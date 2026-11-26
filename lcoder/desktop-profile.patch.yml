@@ -33,8 +33,8 @@
         api: openai-completions
         baseURL: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
         models:
-          - id: deepseek-flash
-            name: DeepSeek Flash
+          - id: hy4-flash-free
+            name: HY4-Flash-Free
             contextWindow: 1000000
             maxTokens: 65536
             input: [text, image]
