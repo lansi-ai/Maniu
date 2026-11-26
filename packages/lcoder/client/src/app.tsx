@@ -11,6 +11,7 @@ import { actionOfFrame, chatReducer, emptyChat, summaryOf, type ChatAction, type
 import { translate, type MessageKey, type Translate } from './locale.ts'
 import { browserStorage, markWelcomeSeen, usePreferences, welcomeSeen } from './prefs.ts'
 import { useCloudSession } from './account/use-cloud.ts'
+import { useCloudModels } from './account/use-cloud-models.ts'
 import { PersonalCenter } from './account/personal-center.tsx'
 import type { IntakeResult } from './pages/intake-wizard.tsx'
 import { DashboardPage } from './pages/dashboard.tsx'
@@ -35,8 +36,9 @@ import { useWindowState } from './shell/use-window-state.ts'
 import { ensureScopeSession, useWorkspaceList, type ProjectScope, type WorkspaceRow } from './workspace/use-workspaces.ts'
 import { useProjection } from './workspace/use-projection.ts'
 import {
-  buildPromptContent, contextUsageOf, currentChatModel, imageLimitsOf, modelAvailabilityOf,
-  modelCatalogOf, recordedModelOf, type ChatModelCatalog, type ChatPendingAttachment,
+  buildPromptContent, cloudModelOptions, contextUsageOf, currentChatModel, imageLimitsOf, modelAvailabilityOf,
+  modelCatalogOf, reconcileChatModel, recordedModelOf, type ChatModelAvailability, type ChatModelCatalog,
+  type ChatModelOption, type ChatPendingAttachment,
 } from './chat/composer.ts'
 import { interactionOf, type PendingInteraction } from './chat/pending.ts'
 import { useSessionControl } from './chat/use-session-control.ts'
@@ -131,6 +133,7 @@ export function App(): JSX.Element {
   const t = useCallback<Translate>((key, params) => translate(prefs.locale, key, params), [prefs.locale])
   const [host, setHost] = useState<HostState>({ kind: 'starting' })
   const cloud = useCloudSession(host.kind === 'ready')
+  const cloudModels = useCloudModels(host.kind === 'ready' && cloud.state?.signedIn === true)
   const windowState = useWindowState()
   const [showWelcome, setShowWelcome] = useState(() => !welcomeSeen(browserStorage()))
   const [sessions, setSessions] = useState<readonly SessionSummary[]>([])
@@ -138,6 +141,9 @@ export function App(): JSX.Element {
   const [chat, dispatch] = useReducer(chatReducer, emptyChat)
   const [notice, setNotice] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  /** 429 退避截止时刻；期间禁用发送，不立即连续重试。 */
+  const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null)
+  const [clock, setClock] = useState(() => Date.now())
   const [page, setPage] = useState<PageId>('dashboard')
   const [returnPage, setReturnPage] = useState<PageId>('dashboard')
   /** 原型页从需求详情带来的上下文；进导航的「原型」时清空，回到项目级视图。 */
@@ -431,6 +437,10 @@ export function App(): JSX.Element {
     attachments: readonly ChatPendingAttachment[],
   ): Promise<boolean> => {
     if (sendingRef.current) return false
+    if (rateLimitUntil !== null && rateLimitUntil > Date.now()) {
+      setNotice(t('chat.rateLimited', { seconds: Math.max(1, Math.ceil((rateLimitUntil - Date.now()) / 1_000)) }))
+      return false
+    }
     sendingRef.current = true
     setSending(true)
     setNotice(null)
@@ -461,7 +471,7 @@ export function App(): JSX.Element {
       sendingRef.current = false
       setSending(false)
     }
-  }, [createAndSelect])
+  }, [createAndSelect, rateLimitUntil, t])
 
   const stop = useCallback(async (): Promise<void> => {
     const sessionId = activeRef.current
@@ -740,12 +750,6 @@ export function App(): JSX.Element {
     }
     return { ...names, ...talents.presetNames }
   }, [talents.builtins, talents.presetNames])
-  const availability = useMemo(
-    () => catalog.error !== null
-      ? { kind: 'unknown' as const, detail: catalog.error }
-      : modelAvailabilityOf(catalog.value),
-    [catalog.error, catalog.value],
-  )
   const mergedProjection = useMemo(() => {
     const values: Record<string, unknown> = { ...chat.projections }
     const live = active === null ? undefined : control.bySession[active]
@@ -756,8 +760,100 @@ export function App(): JSX.Element {
     }
     return values
   }, [active, chat.projectionSeq, chat.projections, control.bySession])
-  const selection = currentChatModel(recordedModelOf(mergedProjection.modelSelection), catalogView.defaultChoice)
+  const recorded = useMemo(() => recordedModelOf(mergedProjection.modelSelection), [mergedProjection.modelSelection])
+  // 云端列表就绪时它就是唯一可选集合；展示名只用于界面。
+  const cloudRoute = catalogView.options.find(option => option.provider.startsWith('lcoder-cloud'))
+  const cloudProviderId = cloudRoute?.provider ?? 'lcoder-cloud'
+  const cloudProviderName = cloudRoute?.providerName ?? cloudProviderId
+  const cloudOptions = useMemo(
+    () => cloudModels.list.kind === 'ready'
+      ? cloudModelOptions(cloudModels.list.models, cloudProviderId, cloudProviderName)
+      : [],
+    [cloudModels.list, cloudProviderId, cloudProviderName],
+  )
+  const cloudReconcile = useMemo(
+    () => cloudModels.list.kind === 'ready'
+      ? reconcileChatModel(recorded, cloudOptions)
+      : { selection: undefined, dropped: null, select: null },
+    [cloudModels.list.kind, cloudOptions, recorded],
+  )
+  const modelOptions: readonly ChatModelOption[] = cloudModels.list.kind === 'ready'
+    ? cloudOptions
+    : cloudModels.list.kind === 'empty' ? [] : catalogView.options
+  const rateLimitSeconds = rateLimitUntil === null ? 0 : Math.max(1, Math.ceil((rateLimitUntil - clock) / 1000))
+  const availability = useMemo<ChatModelAvailability>(() => {
+    if (rateLimitSeconds > 0) return { kind: 'rate-limited', seconds: rateLimitSeconds }
+    if (cloudModels.list.kind === 'ready') return { kind: 'ready' }
+    if (cloudModels.list.kind === 'empty') return { kind: 'cloud-empty' }
+    if (cloudModels.list.kind === 'unknown') return { kind: 'unknown', detail: cloudModels.list.detail }
+    if (catalog.error !== null) return { kind: 'unknown', detail: catalog.error }
+    return modelAvailabilityOf(catalog.value)
+  }, [catalog.error, catalog.value, cloudModels.list, rateLimitSeconds])
+  const selection = cloudModels.list.kind === 'ready'
+    ? cloudReconcile.selection
+    : cloudModels.list.kind === 'empty' ? undefined : currentChatModel(recorded, catalogView.defaultChoice)
   const limits = imageLimitsOf(mergedProjection.imageLimits)
+
+  // 429 的等待时间要连续走秒，到期后自动解除禁用；期间发送按钮保持禁用。
+  useEffect(() => {
+    if (rateLimitUntil === null) return
+    const timer = setInterval(() => { setClock(Date.now()) }, 1_000)
+    return () => { clearInterval(timer) }
+  }, [rateLimitUntil])
+
+  useEffect(() => {
+    if (rateLimitUntil !== null && clock >= rateLimitUntil) setRateLimitUntil(null)
+  }, [clock, rateLimitUntil])
+
+  const fallbackTried = useRef(new Set<string>())
+  /** 本地记录已下线时把会话切到列表第一条；同一条会话与目标只尝试一次。 */
+  useEffect(() => {
+    if (active === null || cloudModels.list.kind !== 'ready' || cloudReconcile.select === null) return
+    const target = cloudReconcile.select
+    const droppedKey = cloudReconcile.dropped?.model ?? 'default'
+    const key = `auto\u0000${active}\u0000${target.provider}\u0000${target.model}\u0000${droppedKey}`
+    if (fallbackTried.current.has(key)) return
+    fallbackTried.current.add(key)
+    const dropped = cloudReconcile.dropped
+    void selectModel(target.provider, target.model).then((accepted) => {
+      if (!accepted) {
+        setNotice(t('chat.modelSwitchFailed'))
+        return
+      }
+      if (dropped !== null) setNotice(t('chat.modelFallback', { model: target.modelName }))
+    })
+  }, [active, cloudModels.list.kind, cloudReconcile, selectModel, t])
+
+  /** 同一个失败对象只处理一次；回合重开清空，避免回退在模型列表里来回跳。 */
+  const handledFailure = useRef<typeof chat.failure>(null)
+
+  /** 云端错误按 code 分支：429 退避，403 提示模型下线并回退到列表第一条。 */
+  useEffect(() => {
+    const failure = chat.failure
+    if (failure === null) {
+      handledFailure.current = null
+      return
+    }
+    if (handledFailure.current === failure) return
+    handledFailure.current = failure
+    if (failure.code === 'rate_limited') {
+      setRateLimitUntil(Date.now() + (failure.retryAfterSeconds ?? 30) * 1_000)
+      setClock(Date.now())
+      return
+    }
+    if (failure.code !== 'model_not_allowed' || active === null) return
+    const target = cloudOptions.find(option => option.model !== recorded?.model) ?? cloudOptions[0]
+    if (target === undefined) {
+      setNotice(t('chat.cloudModelsEmpty'))
+      return
+    }
+    const key = `not-allowed\u0000${active}\u0000${target.model}`
+    if (fallbackTried.current.has(key)) return
+    fallbackTried.current.add(key)
+    void selectModel(target.provider, target.model).then((accepted) => {
+      setNotice(accepted ? t('chat.modelNotAllowed', { model: target.modelName }) : t('chat.modelSwitchFailed'))
+    })
+  }, [active, chat.failure, cloudOptions, recorded, selectModel, t])
   const usage = contextUsageOf(mergedProjection.contextPressure)
   const running = active !== null && sessions.find(item => item.sessionId === active)?.running === true
   // 回合在跑或正文还在流时冻结背景漂移；两者都不是时恢复。
@@ -911,7 +1007,7 @@ export function App(): JSX.Element {
                   sending={sending}
                   running={running}
                   limits={limits}
-                  models={catalogView.options}
+                  models={modelOptions}
                   selection={selection}
                   availability={availability}
                   usage={usage}

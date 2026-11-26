@@ -7,19 +7,19 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CloudApiError } from './api.ts'
-import type { CloudAuthApi, CloudAuthSession, CloudTalentApi } from './api.ts'
+import type { CloudAuthApi, CloudAuthSession, CloudModelApi, CloudTalentApi } from './api.ts'
 import type { CloudGuestManager } from './guest.ts'
 import { cloudErrorInfo, type CloudTokenManager } from './tokens.ts'
 import type {
   CloudAuthValue, CloudCreateTalentInput, CloudDeleteTalentInput, CloudErrorInfo, CloudGuestClaimInput,
-  CloudGuestView, CloudLoginPasswordInput, CloudLoginSmsInput, CloudOkValue, CloudQuota, CloudRegisterInput,
-  CloudResult, CloudSendSmsInput, CloudSmsValue, CloudState, CloudTalent, CloudTalents, CloudTalentsQuery,
-  CloudUpdateTalentInput, CloudUsagePage, CloudUsageQuery, CloudUser,
+  CloudGuestView, CloudLoginPasswordInput, CloudLoginSmsInput, CloudModels, CloudOkValue, CloudQuota,
+  CloudRegisterInput, CloudResult, CloudSendSmsInput, CloudSmsValue, CloudState, CloudTalent, CloudTalents,
+  CloudTalentsQuery, CloudUpdateTalentInput, CloudUsagePage, CloudUsageQuery, CloudUser,
 } from './types.ts'
 
 /** 控制器依赖；由插件入口装配。 */
 export interface CloudControllerDeps {
-  readonly api: CloudAuthApi & CloudTalentApi
+  readonly api: CloudAuthApi & CloudTalentApi & CloudModelApi
   readonly tokens: CloudTokenManager
   readonly guest: CloudGuestManager
   readonly fingerprint: () => string | Promise<string>
@@ -129,6 +129,19 @@ export class CloudController extends TypertRemoteService {
   async me(): Promise<CloudResult<CloudAuthValue>> {
     try {
       return { ok: true, value: await this.deps.tokens.me() }
+    } catch (error: unknown) {
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 读云端已发布且启用的模型列表；整份列表按云端顺序返回。
+   * @returns 可选模型；空数组表示云端暂无可用模型。
+   */
+  @Remote
+  async models(): Promise<CloudResult<CloudModels>> {
+    try {
+      return { ok: true, value: await this.deps.tokens.authenticated(token => this.deps.api.models(token)) }
     } catch (error: unknown) {
       return failureOf(error)
     }

@@ -400,6 +400,36 @@ describe('模型失败可见', () => {
     })
   })
 
+  it('429 从错误详情或 Retry-After 读出等待秒数', () => {
+    const detailed = chatReducer(snapshot([user], 1), {
+      type: 'event',
+      record: record('turn/end', 2, {
+        turn: 1,
+        reason: {
+          kind: 'error',
+          error: {
+            message: '429: {"code":"rate_limited","message":"all upstreams are rate limited."}',
+            code: 'CLIENT',
+            details: { retryAfterSeconds: 60 },
+          },
+        },
+      }),
+    })
+    expect(detailed.failure).toMatchObject({ code: 'rate_limited', retryAfterSeconds: 60 })
+
+    const header = chatReducer(snapshot([user], 1), {
+      type: 'event',
+      record: record('turn/end', 2, {
+        turn: 1,
+        reason: {
+          kind: 'error',
+          error: { message: '429 rate limited; Retry-After: 45', code: 'CLIENT' },
+        },
+      }),
+    })
+    expect(header.failure).toMatchObject({ code: 'CLIENT', retryAfterSeconds: 45 })
+  })
+
   it('快照折叠能恢复等待中的重试提示', () => {
     const state = snapshot([user, retry], 2)
     expect(state.retry).toEqual({ attempt: 2, max: 5 })

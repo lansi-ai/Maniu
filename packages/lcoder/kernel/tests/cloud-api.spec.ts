@@ -121,6 +121,41 @@ describe('云端 HTTP 面', () => {
   })
 })
 
+describe('云端已发布模型列表', () => {
+  it('读 data 数组、按 lcoder.displayName 给展示名，空展示名回退 id', async () => {
+    const fetchImpl = stubFetch({
+      object: 'list',
+      data: [
+        { id: 'hy4-flash-free', object: 'model', lcoder: { displayName: 'HY4 Flash（免费）' } },
+        { id: 'hy4-flash-pro', object: 'model', lcoder: { displayName: '' } },
+        { id: 'deepseek-flash', object: 'model' },
+      ],
+    })
+    const api = new CloudApi({ baseUrl: 'https://cloud.test/v1', fetchImpl })
+    const list = await api.models('access-1')
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://cloud.test/v1/models')
+    const headers = new Headers(fetchImpl.mock.calls[0]?.[1]?.headers)
+    expect(headers.get('authorization')).toBe('Bearer access-1')
+    expect(list.models).toEqual([
+      { id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' },
+      { id: 'hy4-flash-pro', displayName: 'hy4-flash-pro' },
+      { id: 'deepseek-flash', displayName: 'deepseek-flash' },
+    ])
+  })
+
+  it('空数组原样交给界面，不补默认别名', async () => {
+    const api = new CloudApi({ baseUrl: 'https://cloud.test/v1', fetchImpl: stubFetch({ object: 'list', data: [] }) })
+    expect(await api.models('access-1')).toEqual({ models: [] })
+  })
+
+  it('不是 data 数组或条目缺 id 时按响应错误停下', async () => {
+    const missing = new CloudApi({ baseUrl: 'https://cloud.test/v1', fetchImpl: stubFetch({ object: 'list' }) })
+    await expect(missing.models('access-1')).rejects.toBeInstanceOf(CloudApiError)
+    const broken = new CloudApi({ baseUrl: 'https://cloud.test/v1', fetchImpl: stubFetch({ data: [{ object: 'model' }] }) })
+    await expect(broken.models('access-1')).rejects.toBeInstanceOf(CloudApiError)
+  })
+})
+
 /** 一条线上人才的完整响应体。 */
 const TALENT_BODY = {
   id: '0f4c2f3e-1f4a-4d5e-8a1b-2c3d4e5f6a7b',

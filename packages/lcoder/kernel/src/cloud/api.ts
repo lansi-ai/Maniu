@@ -7,9 +7,10 @@
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
   CloudCreateTalentInput, CloudEstimateReason, CloudGuestClaimInput, CloudGuestLimits, CloudGuestView,
-  CloudLoginPasswordInput, CloudLoginSmsInput, CloudQuota, CloudRegisterInput, CloudSendSmsInput, CloudSmsValue,
-  CloudTalent, CloudTalentConfig, CloudTalents, CloudTalentsQuery, CloudTokenEstimate, CloudTokenPrice,
-  CloudUpdateTalentInput, CloudUsageItem, CloudUsagePage, CloudUsageQuery, CloudUser,
+  CloudLoginPasswordInput, CloudLoginSmsInput, CloudModel, CloudModels, CloudQuota, CloudRegisterInput,
+  CloudSendSmsInput, CloudSmsValue, CloudTalent, CloudTalentConfig, CloudTalents, CloudTalentsQuery,
+  CloudTokenEstimate, CloudTokenPrice, CloudUpdateTalentInput, CloudUsageItem, CloudUsagePage, CloudUsageQuery,
+  CloudUser,
 } from './types.ts'
 
 /** 云端错误体里的字段；未知形状按状态码兜底。 */
@@ -201,6 +202,38 @@ function usagePageOf(value: unknown): CloudUsagePage {
   return { items, nextCursor: textOf(page.nextCursor) ?? null }
 }
 
+/**
+ * 读一条已发布模型。`lcoder.displayName` 只用于选择器；缺省或为空时回退 id。
+ * @param value - `data` 数组里的一条。
+ * @returns 模型 id 与展示名；id 不可用时为 undefined。
+ */
+function cloudModelOf(value: unknown): CloudModel | undefined {
+  if (!isRecord(value)) return undefined
+  const id = textOf(value.id)
+  if (id === undefined) return undefined
+  const metadata = isRecord(value.lcoder) ? value.lcoder : undefined
+  return { id, displayName: textOf(metadata?.displayName) ?? id }
+}
+
+/**
+ * 把 `GET /v1/models` 的响应折成选择器可用的列表。
+ * @param value - 云端响应体。
+ * @returns 按云端顺序排列的模型；空数组表示没有已发布模型。
+ * @throws {CloudApiError} 响应不是 `data` 数组，或任一条缺少可用 id。
+ */
+function modelsOf(value: unknown): CloudModels {
+  if (!isRecord(value) || !Array.isArray(value.data)) {
+    throw new CloudApiError({ code: 'internal_error', message: '云端模型列表不完整。' })
+  }
+  const models: CloudModel[] = []
+  for (const raw of value.data) {
+    const model = cloudModelOf(raw)
+    if (model === undefined) throw new CloudApiError({ code: 'internal_error', message: '云端模型条目不完整。' })
+    models.push(model)
+  }
+  return { models }
+}
+
 /** 云端只认对象；数组与标量都是坏响应。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -342,6 +375,11 @@ export interface CloudAuthApi {
   guestStatus(guestToken: string): Promise<CloudGuestView>
 }
 
+/** 已发布模型列表的 HTTP 面；令牌由调用方刷新后传入。 */
+export interface CloudModelApi {
+  models(accessToken: string): Promise<CloudModels>
+}
+
 /** 人才库的 HTTP 面；令牌由调用方按需刷新后传入。 */
 export interface CloudTalentApi {
   talents(accessToken: string, query: CloudTalentsQuery): Promise<CloudTalents>
@@ -351,7 +389,7 @@ export interface CloudTalentApi {
 }
 
 /** 云端 HTTP 客户端。 */
-export class CloudApi implements CloudAuthApi, CloudTalentApi {
+export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi {
   private readonly baseUrl: string
   private readonly fetchImpl: typeof fetch
   private readonly defaultTimeoutMs: number
@@ -540,6 +578,15 @@ export class CloudApi implements CloudAuthApi, CloudTalentApi {
     const encoded = params.toString()
     const suffix = encoded.length === 0 ? '' : `?${encoded}`
     return usagePageOf(await this.request<unknown>(`/me/usage${suffix}`, { token: accessToken }))
+  }
+
+  /**
+   * 读已发布且启用的模型列表。
+   * @param accessToken - 访问令牌。
+   * @returns 按云端顺序排列的模型；空列表表示云端没有已发布模型。
+   */
+  async models(accessToken: string): Promise<CloudModels> {
+    return modelsOf(await this.request<unknown>('/models', { token: accessToken }))
   }
 
   /**

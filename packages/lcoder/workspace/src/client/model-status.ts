@@ -62,6 +62,15 @@ export function statusOfFailure(code: string, message: string): ModelStatus {
   return { state: 'unknown', detail: `${code}: ${message}` }
 }
 
+/**
+ * 云端已发布列表折成可用性；空列表明确不可发送。
+ * @param models - `GET /v1/models` 返回的可选模型。
+ * @returns 有模型为 ready，空列表为 empty。
+ */
+export function statusOfCloudModels(models: readonly { readonly id: string }[]): ModelStatus {
+  return models.length > 0 ? { state: 'ready' } : { state: 'empty', detail: '云端暂无可用模型' }
+}
+
 /** 浮层里一条就地显示的失败说明。`key` 定文案，`detail` 是宿主给的具体原因。 */
 export interface ShellSessionNotice {
   readonly key: 'shell.sendRefused' | 'shell.turnFailed'

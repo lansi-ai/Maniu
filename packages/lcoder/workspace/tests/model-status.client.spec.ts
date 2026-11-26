@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  catalogHasModel, cloudCodeFromError, noticeFromSnapshot, statusFromCatalog, statusOfFailure,
+  catalogHasModel, cloudCodeFromError, noticeFromSnapshot, statusFromCatalog, statusOfCloudModels, statusOfFailure,
 } from '../src/client/model-status.ts'
 import type { ModelCatalogLike } from '../src/client/model-status.ts'
 
@@ -38,6 +38,11 @@ describe('模型可用性', () => {
 
   it('目录查询本身失败 → unknown，不冒充「没有凭据」', () => {
     expect(statusOfFailure('gateway/internal', 'boom')).toEqual({ state: 'unknown', detail: 'gateway/internal: boom' })
+  })
+
+  it('云端空列表明确不可发送，非空即 ready', () => {
+    expect(statusOfCloudModels([])).toEqual({ state: 'empty', detail: '云端暂无可用模型' })
+    expect(statusOfCloudModels([{ id: 'hy4-flash-free' }])).toEqual({ state: 'ready' })
   })
 })
 

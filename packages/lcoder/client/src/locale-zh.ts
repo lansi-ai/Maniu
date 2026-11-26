@@ -1333,6 +1333,11 @@ export const ZH = {
   'requirement.recoveredTitle': '后台任务',
   'requirement.recoveredStatus': '会话仍在运行，可查看对话继续跟踪。',
   'requirement.recoveredRole': '后台会话',
+  'chat.cloudModelsEmpty': '云端暂无可用模型',
+  'chat.modelFallback': '原模型已下线，已切换到 {model}',
+  'chat.modelNotAllowed': '模型已下线，已切换到 {model}',
+  'chat.modelSwitchFailed': '切换模型失败，请重试。',
+  'chat.rateLimited': '请求过多，请 {seconds} 秒后重试。',
 } as const
 
 /** 全部可用消息键。 */

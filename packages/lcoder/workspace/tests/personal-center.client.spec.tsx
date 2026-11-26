@@ -96,6 +96,7 @@ function faceOf(usage: (query: CloudUsageQuery) => Promise<{ ok: true; value: Cl
     me: vi.fn(),
     logout: vi.fn(),
     usage: vi.fn(usage),
+    models: vi.fn(),
     selectRoute: vi.fn(),
   }
 }

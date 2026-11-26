@@ -1335,4 +1335,9 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'requirement.recoveredTitle': 'Background task',
   'requirement.recoveredStatus': 'The session is still running; open the conversation to follow along.',
   'requirement.recoveredRole': 'Background session',
+  'chat.cloudModelsEmpty': 'No cloud models are available',
+  'chat.modelFallback': 'The previous model is no longer available; switched to {model}',
+  'chat.modelNotAllowed': 'This model is no longer available; switched to {model}',
+  'chat.modelSwitchFailed': 'Could not switch models. Try again.',
+  'chat.rateLimited': 'Too many requests; try again in {seconds} seconds.',
 }

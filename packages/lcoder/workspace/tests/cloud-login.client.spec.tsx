@@ -55,6 +55,7 @@ describe('错误码映射', () => {
     expect(cloudErrorKey('unknown_future_code')).toBe('shell.cloudErrorGeneric')
     expect(cloudErrorAction('quota_exhausted')).toBe('own-key')
     expect(cloudErrorAction('banned')).toBe('none')
+    expect(cloudErrorAction('model_not_allowed')).toBe('none')
     expect(cloudErrorAction('upstream_unavailable')).toBe('retry')
     expect(cloudErrorAction('sms_rate_limited')).toBe('countdown')
   })
@@ -87,6 +88,7 @@ function faceOf(overrides: Partial<CloudFace> = {}): CloudFace {
     me: vi.fn(),
     logout: vi.fn(),
     usage: vi.fn(),
+    models: vi.fn(),
     selectRoute: vi.fn().mockResolvedValue({ ok: true, value: { provider: 'lcoder-cloud', model: 'deepseek-flash' } }),
     ...overrides,
   }

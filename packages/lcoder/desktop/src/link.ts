@@ -19,6 +19,7 @@ const UNARY_ALLOWED = new Set([
   'lcoderCloud/me',
   'lcoderCloud/logout',
   'lcoderCloud/usage',
+  'lcoderCloud/models',
   'lcoderCloud/talents',
   'lcoderCloud/createTalent',
   'lcoderCloud/updateTalent',
