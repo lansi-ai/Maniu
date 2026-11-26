@@ -66,10 +66,16 @@ function matchPattern(pattern: string, relPath: string): boolean {
   return globToRegExp(pattern).test(relPath)
 }
 
-/** 递归列出目录下全部文件，返回相对根的 posix 路径，已排序。 */
+/**
+ * 递归列出目录下全部数据文件，返回相对根的 posix 路径，已排序。
+ *
+ * 点号前缀的条目不是规格数据：写锁目录与原子写的临时文件都以点号开头，
+ * 校验器、看板与需求列表统一跳过它们。
+ */
 export function listFiles(root: string, dir = root): string[] {
   const out: string[] = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
       out.push(...listFiles(root, full))

@@ -12,6 +12,7 @@
  *
  * 与 `contract_sign` 同档：人机命令，不进任何角色或状态的工具面。
  */
+import { withSpecLock } from '../kernel/atomic-fs.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
 import { loadAutomationPolicy } from '../kernel/automation.js'
@@ -74,80 +75,82 @@ function advance(rootInput: RootInput, invocation: ContractAdvanceInvocation, no
     return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可推进的任务` }
   }
 
-  let task
-  try {
-    task = loadTask(root, taskId)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `读不到任务 ${taskId}（${taskPath(root, taskId)}）：${errorMessage(error)}` }
-  }
-  if (task.state !== 'drafting') {
-    return {
-      kind: 'error',
-      text: `${taskId} 现在在「${task.state}」，只有起草态才需要这一步；已签约之后用 /task_start ${taskId} 开始开发，提交验收与退回开发分别用 /task_submit ${taskId}、/task_reopen ${taskId}`,
-    }
-  }
-
-  let fact
-  try {
-    fact = loadContractFact(root, taskId)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `契约文件读不懂：${errorMessage(error)}` }
-  }
-  if (fact === null) {
-    return { kind: 'error', text: `找不到 ${taskId} 的契约；先起草或手写 .spec/contracts/${taskId}.contract.yaml` }
-  }
-  if (fact.contract.sig === null) {
-    return { kind: 'error', text: `${taskId} 的契约还没签；先在任务详情里点「签署契约」` }
-  }
-  if (fact.contract.sig.by === 'agent') {
-    let gate: SelfSignGateResult
+  return withSpecLock(root, () => {
+    let task
     try {
-      gate = evaluateSelfSignGate({
-        signAuto: loadAutomationPolicy(root).policy.actions.sign === 'auto',
-        irreversible: task.scope.irreversible,
-        reviewEvidence: hasReviewEvidence(loadEvidence(root, taskId)),
-      })
+      task = loadTask(root, taskId)
     } catch (error: unknown) {
-      return { kind: 'error', text: `自动化策略读不懂，无法复核 AI 自签：${errorMessage(error)}` }
+      return { kind: 'error', text: `读不到任务 ${taskId}（${taskPath(root, taskId)}）：${errorMessage(error)}` }
     }
-    if (!gate.allowed) {
+    if (task.state !== 'drafting') {
       return {
         kind: 'error',
-        text: `${taskId} 的契约是 AI 自签，但三补偿闸未同时成立：${describeSelfSignFailure(gate)}；要人重新签`,
+        text: `${taskId} 现在在「${task.state}」，只有起草态才需要这一步；已签约之后用 /task_start ${taskId} 开始开发，提交验收与退回开发分别用 /task_submit ${taskId}、/task_reopen ${taskId}`,
       }
     }
-  }
-  if (fact.contract.sig.hash !== fact.bodyHash) {
-    return { kind: 'error', text: `${taskId} 的契约在签署后正文被改过，签名作废；要人重签` }
-  }
 
-  const at = now()
-  const { task: advanced } = transition(task, 'contracted', at)
-  saveTask(root, advanced)
+    let fact
+    try {
+      fact = loadContractFact(root, taskId)
+    } catch (error: unknown) {
+      return { kind: 'error', text: `契约文件读不懂：${errorMessage(error)}` }
+    }
+    if (fact === null) {
+      return { kind: 'error', text: `找不到 ${taskId} 的契约；先起草或手写 .spec/contracts/${taskId}.contract.yaml` }
+    }
+    if (fact.contract.sig === null) {
+      return { kind: 'error', text: `${taskId} 的契约还没签；先在任务详情里点「签署契约」` }
+    }
+    if (fact.contract.sig.by === 'agent') {
+      let gate: SelfSignGateResult
+      try {
+        gate = evaluateSelfSignGate({
+          signAuto: loadAutomationPolicy(root).policy.actions.sign === 'auto',
+          irreversible: task.scope.irreversible,
+          reviewEvidence: hasReviewEvidence(loadEvidence(root, taskId)),
+        })
+      } catch (error: unknown) {
+        return { kind: 'error', text: `自动化策略读不懂，无法复核 AI 自签：${errorMessage(error)}` }
+      }
+      if (!gate.allowed) {
+        return {
+          kind: 'error',
+          text: `${taskId} 的契约是 AI 自签，但三补偿闸未同时成立：${describeSelfSignFailure(gate)}；要人重新签`,
+        }
+      }
+    }
+    if (fact.contract.sig.hash !== fact.bodyHash) {
+      return { kind: 'error', text: `${taskId} 的契约在签署后正文被改过，签名作废；要人重签` }
+    }
 
-  const logPath = transitionLogPath(root, taskId)
-  let logNote: string
-  try {
-    appendTransition(root, {
-      task_id: taskId,
-      from: task.state,
-      to: 'contracted',
-      at,
-      trigger: 'task_contract',
-      actor: 'human',
-    })
-    logNote = `状态留痕已记入 ${logPath}`
-  } catch (error: unknown) {
-    logNote = `状态已变更，但留痕写不进去（${logPath}）：${errorMessage(error)}；状态不回滚，请检查证据目录权限`
-  }
+    const at = now()
+    const { task: advanced } = transition(task, 'contracted', at)
+    saveTask(root, advanced)
 
-  const signedHow = fact.contract.sig.by === 'agent'
-    ? `AI 自签（${fact.contract.sig.actor ?? '未记 actor'}）`
-    : '人签'
-  return {
-    kind: 'success',
-    text: `${taskId} 已进入「已签约」（${at}）。契约签名（${signedHow}）覆盖当前正文，实施需要的工具面从下一次求值起放开。${logNote}`,
-  }
+    const logPath = transitionLogPath(root, taskId)
+    let logNote: string
+    try {
+      appendTransition(root, {
+        task_id: taskId,
+        from: task.state,
+        to: 'contracted',
+        at,
+        trigger: 'task_contract',
+        actor: 'human',
+      })
+      logNote = `状态留痕已记入 ${logPath}`
+    } catch (error: unknown) {
+      logNote = `状态已变更，但留痕写不进去（${logPath}）：${errorMessage(error)}；状态不回滚，请检查证据目录权限`
+    }
+
+    const signedHow = fact.contract.sig.by === 'agent'
+      ? `AI 自签（${fact.contract.sig.actor ?? '未记 actor'}）`
+      : '人签'
+    return {
+      kind: 'success',
+      text: `${taskId} 已进入「已签约」（${at}）。契约签名（${signedHow}）覆盖当前正文，实施需要的工具面从下一次求值起放开。${logNote}`,
+    }
+  })
 }
 
 /** 把抛出物说成人话：只取消息，不带栈。 */

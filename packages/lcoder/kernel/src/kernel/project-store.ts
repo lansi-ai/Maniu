@@ -9,12 +9,13 @@
  * （`ProjectInfo`）在写前认，坏文件当场抛，不留半截。
  */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { ProjectInfo } from '../schema/spec.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 
 /** `project.yaml` 在规格库里的路径。 */
 export function projectPath(root: string): string {
@@ -51,8 +52,7 @@ export function loadProject(root: string): ProjectInfo | null {
 export function saveProject(root: string, info: ProjectInfo): string {
   const path = projectPath(root)
   const data = ProjectInfo.parse(info)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, stringifyYaml(data), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(data))
   return path
 }
 

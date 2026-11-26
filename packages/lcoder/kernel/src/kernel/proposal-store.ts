@@ -6,13 +6,14 @@
  * 人机命令 `/proposal_approve` 与 `/proposal_reject` 写 `approved` 或 `rejected`。
  * 模型能出方案，改不了人的结论，与 `contract_sign` 同一档纪律。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { Proposal } from '../schema/spec.js'
 import { listFiles, matchPattern } from '../schema/validate.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 
 /** 方案编号的唯一形态：与任务、规格条目同一套稳定编号（P-01 / DEMO-014）。 */
 const PROPOSAL_ID = /^[A-Z]+-\d{2,}$/
@@ -62,8 +63,7 @@ export function proposalPath(root: string, id: string): string {
  */
 export function saveProposal(root: string, proposal: Proposal): string {
   const path = proposalPath(root, proposal.id)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, stringifyYaml(Proposal.parse(proposal)), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(Proposal.parse(proposal)))
   return path
 }
 

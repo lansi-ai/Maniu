@@ -13,7 +13,7 @@
  *
  * 每次调用都重读磁盘：配置改了，下一次编排与过审判断立刻按新配置走。
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
@@ -23,6 +23,7 @@ import { FlowConfig } from '../schema/spec.js'
 import type { FlowNodeKind, JobRole, RequirementReview } from '../schema/spec.js'
 import { isBuiltinRole } from '../schema/roles.js'
 import type { BuiltinRoleId } from '../schema/roles.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 import { loadRoles, rolesPath } from './role-store.js'
 import { ROLE_TOOLS } from './surface.js'
 
@@ -99,7 +100,7 @@ export function saveFlowConfig(root: string, input: unknown): { readonly path: s
   const path = flowConfigPath(root)
   const parsed = parseFlowConfig(input, path)
   assertFlowRoles(root, parsed, path)
-  writeFileSync(path, stringifyYaml(parsed), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(parsed))
   return { path, config: parsed }
 }
 

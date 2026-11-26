@@ -11,6 +11,7 @@
  */
 import { existsSync } from 'node:fs'
 
+import { withSpecLock } from '../kernel/atomic-fs.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
 import { loadRequirement, requirementPath } from '../kernel/requirement-store.js'
@@ -70,57 +71,59 @@ function advance(rootInput: RootInput, invocation: SplitReadyInvocation, now: ()
     return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可推进的任务` }
   }
 
-  let task
-  try {
-    task = loadTask(root, taskId)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `找不到 ${taskId} 的任务文件（${taskPath(root, taskId)}）：${errorMessage(error)}` }
-  }
-  if (task.state !== 'drafting') {
-    return {
-      kind: 'error',
-      text: `${taskId} 现在在「${task.state}」，只有起草态的拆分任务能直接进入待开发；开始开发用 /task_start ${taskId}，提交验收用 /task_submit ${taskId}，退回开发用 /task_reopen ${taskId}`,
+  return withSpecLock(root, () => {
+    let task
+    try {
+      task = loadTask(root, taskId)
+    } catch (error: unknown) {
+      return { kind: 'error', text: `找不到 ${taskId} 的任务文件（${taskPath(root, taskId)}）：${errorMessage(error)}` }
     }
-  }
-  const source = splitSource(root, task)
-  if ('text' in source) return { kind: 'error', text: source.text }
-  if (task.role === undefined) {
-    return { kind: 'error', text: `${taskId} 还没分配岗位；先 /task_assign ${taskId} <岗位 id>，再进入待开发` }
-  }
+    if (task.state !== 'drafting') {
+      return {
+        kind: 'error',
+        text: `${taskId} 现在在「${task.state}」，只有起草态的拆分任务能直接进入待开发；开始开发用 /task_start ${taskId}，提交验收用 /task_submit ${taskId}，退回开发用 /task_reopen ${taskId}`,
+      }
+    }
+    const source = splitSource(root, task)
+    if ('text' in source) return { kind: 'error', text: source.text }
+    if (task.role === undefined) {
+      return { kind: 'error', text: `${taskId} 还没分配岗位；先 /task_assign ${taskId} <岗位 id>，再进入待开发` }
+    }
 
-  const at = now()
-  const { task: advanced } = transition(task, 'contracted', at)
-  saveTask(root, advanced)
+    const at = now()
+    const { task: advanced } = transition(task, 'contracted', at)
+    saveTask(root, advanced)
 
-  const basis = source.kind === 'requirement'
-    ? `由需求 ${source.id} 拆分直接进入待开发，需求文档为契约依据`
-    : `由方案 ${source.id} 拆分直接进入待开发，方案文档为契约依据`
+    const basis = source.kind === 'requirement'
+      ? `由需求 ${source.id} 拆分直接进入待开发，需求文档为契约依据`
+      : `由方案 ${source.id} 拆分直接进入待开发，方案文档为契约依据`
 
-  const logPath = transitionLogPath(root, taskId)
-  let logNote: string
-  try {
-    appendTransition(root, {
-      task_id: taskId,
-      from: task.state,
-      to: 'contracted',
-      at,
-      trigger: 'task_split_ready',
-      actor: 'human',
-    })
-    logNote = `状态留痕已记入 ${logPath}`
-  } catch (error: unknown) {
-    logNote = `状态已变更，但留痕写不进去（${logPath}）：${errorMessage(error)}；状态不回滚，请检查证据目录权限`
-  }
+    const logPath = transitionLogPath(root, taskId)
+    let logNote: string
+    try {
+      appendTransition(root, {
+        task_id: taskId,
+        from: task.state,
+        to: 'contracted',
+        at,
+        trigger: 'task_split_ready',
+        actor: 'human',
+      })
+      logNote = `状态留痕已记入 ${logPath}`
+    } catch (error: unknown) {
+      logNote = `状态已变更，但留痕写不进去（${logPath}）：${errorMessage(error)}；状态不回滚，请检查证据目录权限`
+    }
 
-  return {
-    kind: 'success',
-    text: [
-      `${taskId} 已进入「待开发」（contracted，${at}）`,
-      basis,
-      `写入 ${taskPath(root, taskId)}`,
-      logNote,
-    ].join('。'),
-  }
+    return {
+      kind: 'success',
+      text: [
+        `${taskId} 已进入「待开发」（contracted，${at}）`,
+        basis,
+        `写入 ${taskPath(root, taskId)}`,
+        logNote,
+      ].join('。'),
+    }
+  })
 }
 
 /** 拆分来源：需求优先于旧流程的方案；两者都没有或需求不合格时给一句拒绝理由。 */

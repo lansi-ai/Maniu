@@ -7,14 +7,15 @@
  * 起草是一次两文件写入：先写正文再写 YAML，任一步失败都要把先写的那份删掉，
  * 不让磁盘上留下「有正文没有元数据」或反过来的半截需求。
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { Requirement, RequirementSplitPlan } from '../schema/spec.js'
 import type { RequirementAmendment, RequirementDismissedIssue, RequirementOption, RequirementReview, RequirementVersion } from '../schema/spec.js'
 import { listFiles, matchPattern } from '../schema/validate.js'
+import { withSpecLock, writeFileAtomicSync } from './atomic-fs.js'
 import { loadFlowConfig, missingReviewRootSet, presetBuiltinRoot } from './flow-config.js'
 
 /** 需求编号的唯一形态：`REQ-` 加两位以上数字。 */
@@ -125,10 +126,9 @@ export function requirementReviewRelativePath(id: string, round: number): string
   return `${REQUIREMENTS_DIR}/${id}/reviews/R${String(round)}.md`
 }
 
-/** 建目录并写文本；版本快照与评审报告共用这一个落盘口。 */
+/** 建目录并原子写文本；版本快照与评审报告共用这一个落盘口。 */
 function writeText(path: string, text: string): void {
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, text, 'utf8')
+  writeFileAtomicSync(path, text)
 }
 
 /**
@@ -139,8 +139,7 @@ function writeText(path: string, text: string): void {
  */
 export function saveRequirement(root: string, requirement: Requirement): string {
   const path = requirementPath(root, requirement.id)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, stringifyYaml(Requirement.parse(requirement)), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(Requirement.parse(requirement)))
   return path
 }
 
@@ -210,6 +209,10 @@ export interface RequirementDraft {
  * @returns 落盘的需求与两个路径。
  */
 export function createRequirement(root: string, input: RequirementDraftInput): RequirementDraft {
+  return withSpecLock(root, () => createRequirementLocked(root, input))
+}
+
+function createRequirementLocked(root: string, input: RequirementDraftInput): RequirementDraft {
   const id = nextRequirementId(listRequirementIds(root))
   const yamlPath = requirementPath(root, id)
   const documentPath = requirementDocPath(root, id)
@@ -218,8 +221,7 @@ export function createRequirement(root: string, input: RequirementDraftInput): R
     throw new Error(`需求编号 ${id} 已被占用；先清理占用它的文件再起草`)
   }
 
-  mkdirSync(dirname(yamlPath), { recursive: true })
-  writeFileSync(documentPath, input.content, 'utf8')
+  writeFileAtomicSync(documentPath, input.content)
   const version: RequirementVersion = {
     n: 1,
     at: input.opened_at,
@@ -341,6 +343,10 @@ function ensureCurrentVersion(
  * @returns 落盘后的需求、版本号与快照路径。
  */
 export function reviseRequirement(root: string, id: string, input: RequirementRevisionInput): RequirementRevision {
+  return withSpecLock(root, () => reviseRequirementLocked(root, id, input))
+}
+
+function reviseRequirementLocked(root: string, id: string, input: RequirementRevisionInput): RequirementRevision {
   const requirement = loadRequirement(root, id)
   const documentPath = requirementDocPath(root, id)
   const previous = readRequirementDocument(root, id)
@@ -359,7 +365,7 @@ export function reviseRequirement(root: string, id: string, input: RequirementRe
       ...ensured.versions,
       { n: next, at: input.at, ...(input.note === undefined ? {} : { note: input.note }) },
     ]
-    writeFileSync(documentPath, input.content, 'utf8')
+    writeFileAtomicSync(documentPath, input.content)
     writeText(snapshotPath, input.content)
     created.push(snapshotPath)
     // 改稿就是「采纳并修改需求」：把所有还没处置的轮次一并标已采纳，关联这次写下的版本；
@@ -373,7 +379,7 @@ export function reviseRequirement(root: string, id: string, input: RequirementRe
     saveRequirement(root, revised)
     return { requirement: revised, version: next, documentPath, snapshotPath, backfilled }
   } catch (error) {
-    writeFileSync(documentPath, previous, 'utf8')
+    writeFileAtomicSync(documentPath, previous)
     for (const path of created) rmSync(path, { force: true })
     throw error
   }
@@ -402,7 +408,7 @@ export function patchRequirementDraft(root: string, id: string, baseContent: str
   if (current !== baseContent) {
     throw new Error(`${id} 的正文已与提案基线不一致（可能已被其他操作改动）；请重新生成修改提案后再应用`)
   }
-  writeFileSync(requirementDocPath(root, id), content, 'utf8')
+  writeFileAtomicSync(requirementDocPath(root, id), content)
   return current
 }
 
@@ -523,6 +529,10 @@ export function reviewStaleReason(
  * @returns 落盘后的需求、轮次与报告路径。
  */
 export function recordRequirementReview(root: string, id: string, input: RequirementReviewInput): RequirementReviewResult {
+  return withSpecLock(root, () => recordRequirementReviewLocked(root, id, input))
+}
+
+function recordRequirementReviewLocked(root: string, id: string, input: RequirementReviewInput): RequirementReviewResult {
   const requirement = loadRequirement(root, id)
   const round = requirement.reviews.reduce((max, review) => Math.max(max, review.round), 0) + 1
   const reportPath = requirementReviewPath(root, id, round)
@@ -713,6 +723,10 @@ export interface RequirementApproval {
  * @returns 落盘后的需求与批准版本号。
  */
 export function approveRequirement(root: string, id: string, at: string): RequirementApproval {
+  return withSpecLock(root, () => approveRequirementLocked(root, id, at))
+}
+
+function approveRequirementLocked(root: string, id: string, at: string): RequirementApproval {
   const requirement = loadRequirement(root, id)
   const document = readRequirementDocument(root, id)
   if (document === undefined) {
@@ -938,6 +952,14 @@ export function amendRequirement(
   id: string,
   input: RequirementAmendInput,
 ): RequirementAmendResult {
+  return withSpecLock(root, () => amendRequirementLocked(root, id, input))
+}
+
+function amendRequirementLocked(
+  root: string,
+  id: string,
+  input: RequirementAmendInput,
+): RequirementAmendResult {
   assertRequirementId(id)
   const summary = input.summary.trim()
   if (summary === '') {
@@ -983,11 +1005,11 @@ export function amendRequirement(
     amendments: [...(requirement.amendments ?? []), amendment],
   })
 
-  writeFileSync(documentPath, nextDocument, 'utf8')
+  writeFileAtomicSync(documentPath, nextDocument)
   try {
     saveRequirement(root, amended)
   } catch (error) {
-    writeFileSync(documentPath, previous, 'utf8')
+    writeFileAtomicSync(documentPath, previous)
     throw error
   }
 

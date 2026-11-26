@@ -12,6 +12,7 @@
  * 会同时主张这条会话，工具面就没有唯一答案。任务本身的状态不由本命令改动。
  */
 import { Task } from '../schema/spec.js'
+import { withSpecLock } from '../kernel/atomic-fs.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
 import { assertTaskId, listTasks, saveTask, taskPath } from '../kernel/task-store.js'
@@ -71,35 +72,37 @@ function bindTask(rootInput: RootInput, invocation: BindInvocation): BindCommand
     return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可认领的任务；先用 task_draft 立项` }
   }
 
-  let tasks: Task[]
-  try {
-    tasks = listTasks(root)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `${root}/tasks 读不懂：${errorMessage(error)}` }
-  }
+  return withSpecLock(root, () => {
+    let tasks: Task[]
+    try {
+      tasks = listTasks(root)
+    } catch (error: unknown) {
+      return { kind: 'error', text: `${root}/tasks 读不懂：${errorMessage(error)}` }
+    }
 
-  const target = tasks.find(task => task.id === taskId)
-  if (target === undefined) {
-    return { kind: 'error', text: `找不到 ${taskId} 的任务文件（${taskPath(root, taskId)}）；先用 task_draft 立项` }
-  }
-  if (target.session === sessionId) {
-    return { kind: 'success', text: `${taskId} 已由本会话认领，无需重复绑定；工具面按 ${taskId} 的 ${target.state} 装配` }
-  }
+    const target = tasks.find(task => task.id === taskId)
+    if (target === undefined) {
+      return { kind: 'error', text: `找不到 ${taskId} 的任务文件（${taskPath(root, taskId)}）；先用 task_draft 立项` }
+    }
+    if (target.session === sessionId) {
+      return { kind: 'success', text: `${taskId} 已由本会话认领，无需重复绑定；工具面按 ${taskId} 的 ${target.state} 装配` }
+    }
 
-  // 一条会话只认领一条任务：先释放它先前认领的，再写新的，避免两条任务同时主张这条会话。
-  // 释放是把 session 这个键整个去掉：留一个空值会让任务文件读不懂，工具面反而全丢。
-  const released = tasks.filter(task => task.session === sessionId)
-  for (const previous of released) saveTask(root, withoutSession(previous))
-  saveTask(root, Task.parse({ ...target, session: sessionId }))
+    // 一条会话只认领一条任务：先释放它先前认领的，再写新的，避免两条任务同时主张这条会话。
+    // 释放是把 session 这个键整个去掉：留一个空值会让任务文件读不懂，工具面反而全丢。
+    const released = tasks.filter(task => task.session === sessionId)
+    for (const previous of released) saveTask(root, withoutSession(previous))
+    saveTask(root, Task.parse({ ...target, session: sessionId }))
 
-  const notes = [
-    `会话 ${sessionId} 已认上 ${taskId}，该会话的工具面按 ${taskId} 的 ${target.state} 装配`,
-    target.session === undefined ? '' : `它原先由会话 ${target.session} 认领，现已改到本会话`,
-    released.length === 0 ? '' : `同时释放它先前认领的 ${released.map(task => task.id).join('、')}`,
-    `写入 ${taskPath(root, taskId)}；任务状态不由本命令改动，仍在 .spec/tasks/${taskId}.yaml 里由人推进`,
-  ]
+    const notes = [
+      `会话 ${sessionId} 已认上 ${taskId}，该会话的工具面按 ${taskId} 的 ${target.state} 装配`,
+      target.session === undefined ? '' : `它原先由会话 ${target.session} 认领，现已改到本会话`,
+      released.length === 0 ? '' : `同时释放它先前认领的 ${released.map(task => task.id).join('、')}`,
+      `写入 ${taskPath(root, taskId)}；任务状态不由本命令改动，仍在 .spec/tasks/${taskId}.yaml 里由人推进`,
+    ]
 
-  return { kind: 'success', text: notes.filter(note => note !== '').join('。') }
+    return { kind: 'success', text: notes.filter(note => note !== '').join('。') }
+  })
 }
 
 /** 去掉认领关系后的任务：`session` 这个键不出现在落盘文本里，任务文件仍读得懂。 */

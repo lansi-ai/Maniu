@@ -19,7 +19,8 @@ vi.mock('node:fs', async (importOriginal) => {
     ...actual,
     default: actual,
     writeFileSync: (path: PathLike | number, data: string | NodeJS.ArrayBufferView, options?: WriteFileOptions) => {
-      if (flags.failProposalWrite && typeof path === 'string' && path.endsWith('P-01.yaml')) {
+      // 原子写先落到临时文件，文件名仍含目标名；两处都算这一次提案写。
+      if (flags.failProposalWrite && typeof path === 'string' && path.includes('P-01.yaml')) {
         throw new Error('模拟磁盘写失败')
       }
       actual.writeFileSync(path, data, options)
