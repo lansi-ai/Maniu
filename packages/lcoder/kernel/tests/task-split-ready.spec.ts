@@ -2,10 +2,10 @@
  * 人机命令 `task_split_ready` 的行为测：只把「需求拆出、已分配岗位」的起草任务
  * 直接推到待开发（contracted）。
  *
- * 四道闸各钉一条：状态不对不写、不是拆分任务不写、没有岗位不写、任务不存在不写。
- * 任何一道不过都只回一句话，任务文件一个字节不动。
+ * 每道闸各钉一条：状态不对不写、回指不合格不写（两者都没有、需求不存在、需求未确认）、
+ * 没有岗位不写、任务不存在不写。任何一道不过都只回一句话，任务文件一个字节不动。
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -16,6 +16,7 @@ import { createTaskSplitReadyCommand } from '../src/commands/task-split-ready.js
 import { openTask, saveTask, taskPath } from '../src/kernel/task-store.js'
 import { transitionLogPath } from '../src/kernel/transition-log.js'
 import { Task } from '../src/schema/spec.js'
+import type { RequirementState } from '../src/schema/spec.js'
 
 const dirs: string[] = []
 afterAll(() => {
@@ -34,10 +35,11 @@ function makeSpec(): string {
 interface TaskShape {
   readonly state?: Task['state']
   readonly proposal?: string
+  readonly requirement?: string
   readonly role?: string
 }
 
-/** 写一条拆分任务；`proposal` 与 `role` 缺省就给齐全，单测按用例抹掉。 */
+/** 写一条拆分任务；`proposal`、`requirement` 与 `role` 缺省就给齐全，单测按用例抹掉。 */
 function writeTask(root: string, shape: TaskShape = {}): void {
   const task = Task.parse({
     ...openTask({
@@ -46,11 +48,24 @@ function writeTask(root: string, shape: TaskShape = {}): void {
       grade: 'B',
       opened_at: '2026-11-12T09:00:00+08:00',
       ...(shape.proposal === undefined ? {} : { proposal: shape.proposal }),
+      ...(shape.requirement === undefined ? {} : { requirement: shape.requirement }),
     }),
     state: shape.state ?? 'drafting',
     ...(shape.role === undefined ? {} : { role: shape.role }),
   })
   saveTask(root, task)
+}
+
+/** 写一条需求元数据；`task_split_ready` 要求回指的需求存在且已确认。 */
+function writeRequirement(root: string, id: string, state: RequirementState = 'confirmed'): void {
+  mkdirSync(join(root, 'requirements'), { recursive: true })
+  writeFileSync(join(root, 'requirements', `${id}.yaml`), [
+    `id: ${id}`,
+    'title: 记一笔',
+    `state: ${state}`,
+    'opened_at: 2026-11-12T09:00:00+08:00',
+    '',
+  ].join('\n'), 'utf8')
 }
 
 function run(root: string, rawInput: string, at = '2026-11-12T10:00:00+08:00') {
@@ -62,15 +77,15 @@ function stateOf(root: string): string {
 }
 
 describe('task_split_ready', () => {
-  it('拆分任务已分配岗位 → 推到 contracted，回执写明需求文档为契约依据', () => {
+  it('旧流程方案拆分任务已分配岗位 → 推到 contracted，回执写明方案文档为契约依据', () => {
     const root = makeSpec()
     writeTask(root, { proposal: 'P-01', role: 'architect' })
 
     const result = run(root, 'T-02')
     expect(result.kind).toBe('success')
     expect(result.text).toContain('待开发')
-    expect(result.text).toContain('P-01')
-    expect(result.text).toContain('需求文档为契约依据')
+    expect(result.text).toContain('方案 P-01')
+    expect(result.text).toContain('方案文档为契约依据')
     expect(stateOf(root)).toBe('contracted')
 
     const onDisk = Task.parse(parseYaml(readFileSync(taskPath(root, 'T-02'), 'utf8')))
@@ -86,6 +101,41 @@ describe('task_split_ready', () => {
       trigger: 'task_split_ready',
       actor: 'human',
     })
+  })
+
+  it('只回指已确认需求 → 推到 contracted，回执写明需求文档为契约依据', () => {
+    const root = makeSpec()
+    writeRequirement(root, 'REQ-01', 'confirmed')
+    writeTask(root, { requirement: 'REQ-01', role: 'architect' })
+
+    const result = run(root, 'T-02')
+    expect(result.kind).toBe('success')
+    expect(result.text).toContain('需求 REQ-01')
+    expect(result.text).toContain('需求文档为契约依据')
+    expect(stateOf(root)).toBe('contracted')
+  })
+
+  it('回指的需求还没确认 → 拒绝推进，状态不动', () => {
+    const root = makeSpec()
+    writeRequirement(root, 'REQ-01', 'draft')
+    writeTask(root, { requirement: 'REQ-01', role: 'architect' })
+
+    const result = run(root, 'T-02')
+    expect(result.kind).toBe('error')
+    expect(result.text).toContain('REQ-01')
+    expect(result.text).toContain('还没确认')
+    expect(stateOf(root)).toBe('drafting')
+  })
+
+  it('回指的需求不存在 → 拒绝推进，状态不动', () => {
+    const root = makeSpec()
+    writeTask(root, { requirement: 'REQ-99', role: 'architect' })
+
+    const result = run(root, 'T-02')
+    expect(result.kind).toBe('error')
+    expect(result.text).toContain('REQ-99')
+    expect(result.text).toContain('不存在')
+    expect(stateOf(root)).toBe('drafting')
   })
 
   it('没有岗位 → 拒绝并指向 /task_assign，状态不动', () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -34,6 +34,25 @@ function makeRoot(): string {
   mkdirSync(dirname(p), { recursive: true })
   writeFileSync(p, RULES, 'utf8')
   return root
+}
+
+/** 在规格根里写一条任务；契约只认 drafting，其余状态按用例给。 */
+function writeTask(root: string, id: string, state = 'drafting'): void {
+  mkdirSync(join(root, 'tasks'), { recursive: true })
+  writeFileSync(join(root, 'tasks', `${id}.yaml`), [
+    `id: ${id}`,
+    'title: 契约载体',
+    'grade: B',
+    `state: ${state}`,
+    'rules: []',
+    'scope:',
+    '  irreversible: []',
+    '  allowed_paths: []',
+    'evidence_required: []',
+    'opened_at: 2026-11-02T15:00:00+08:00',
+    'closed_at: null',
+    '',
+  ].join('\n'), 'utf8')
 }
 
 /** 工具定义里的 execute 只吃 args；exec 上下文在本模块内未使用。 */
@@ -98,6 +117,7 @@ describe('起草态工具集', () => {
 
   it('contract_draft 落盘但 signed 为 false，并给出内容哈希', async () => {
     const root = makeRoot()
+    writeTask(root, 'T-014')
     const r = await call('contract_draft', root, {
       task_id: 'T-014',
       change: ['R-02 下限改为可配置'],
@@ -108,6 +128,34 @@ describe('起草态工具集', () => {
     expect(String(r.hash)).toMatch(/^sha256:[0-9a-f]{64}$/)
     const text = readFileSync(join(root, 'contracts', 'T-014.contract.yaml'), 'utf8')
     expect(text).toContain('T-014')
+  })
+
+  it.each(['contracted', 'implementing', 'verifying', 'closed'] as const)(
+    '任务处于 %s → 拒绝改写契约并说明先退回起草',
+    async (state) => {
+      const root = makeRoot()
+      writeTask(root, 'T-014', state)
+
+      await expect(call('contract_draft', root, {
+        task_id: 'T-014',
+        change: ['x'],
+        acceptance: ['y'],
+      })).rejects.toThrow(/契约已生效，要修改需先退回起草并重新签署/)
+
+      expect(existsSync(join(root, 'contracts', 'T-014.contract.yaml'))).toBe(false)
+    },
+  )
+
+  it('任务不存在 → 拒绝并指向 task_draft，不建契约文件', async () => {
+    const root = makeRoot()
+
+    await expect(call('contract_draft', root, {
+      task_id: 'T-014',
+      change: ['x'],
+      acceptance: ['y'],
+    })).rejects.toThrow(/找不到任务 T-014.*task_draft/)
+
+    expect(existsSync(join(root, 'contracts', 'T-014.contract.yaml'))).toBe(false)
   })
 
   it('哈希只覆盖契约正文，与字段书写顺序无关', () => {
@@ -123,8 +171,10 @@ describe('起草态工具集', () => {
   })
 
   it('contract_draft 缺验收条款被 schema 拒绝', async () => {
+    const root = makeRoot()
+    writeTask(root, 'T-014')
     await expect(
-      call('contract_draft', makeRoot(), { task_id: 'T-014', change: ['x'], acceptance: [] }),
+      call('contract_draft', root, { task_id: 'T-014', change: ['x'], acceptance: [] }),
     ).rejects.toThrow()
   })
 })

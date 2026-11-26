@@ -16,6 +16,7 @@ import {
   openTask,
   pickTaskForSession,
   saveTask,
+  titleScopeOf,
   transition,
   unknownDependencies,
 } from '../src/kernel/task-store.js'
@@ -83,6 +84,12 @@ describe('任务状态机', () => {
     expect(transition(i, 'contracted', AT).task.state).toBe('contracted')
   })
 
+  it('收口工具的口径不改变状态图：drafting 与 contracted 到 closed 的边仍在', () => {
+    // 这两条边留给人手改台账，模型侧的 task_close 另有一道「必须 verifying」的闸。
+    expect(canTransition('drafting', 'closed')).toBe(true)
+    expect(canTransition('contracted', 'closed')).toBe(true)
+  })
+
   it('transition 不改入参（状态漂移的主要来源就是这个）', () => {
     const before = newTask()
     const snapshot = structuredClone(before)
@@ -135,9 +142,33 @@ describe('立项时的编号与标题判定', () => {
 
   it('标题查重忽略全部空白与大小写差异', () => {
     const tasks = [taskAt('T-01', '  佣金下限 可配置 ')]
-    expect(findByTitle(tasks, '佣金下限可配置')?.id).toBe('T-01')
-    expect(findByTitle(tasks, '佣金下限  可配置')?.id).toBe('T-01')
-    expect(findByTitle(tasks, '另一个诉求')).toBeUndefined()
+    const scope = titleScopeOf({})
+    expect(findByTitle(tasks, '佣金下限可配置', scope)?.id).toBe('T-01')
+    expect(findByTitle(tasks, '佣金下限  可配置', scope)?.id).toBe('T-01')
+    expect(findByTitle(tasks, '另一个诉求', scope)).toBeUndefined()
+  })
+
+  it('标题查重只看同一需求、同一方案或无回指的任务', () => {
+    const tasks = [
+      openTask({ id: 'T-01', title: '同名', grade: 'C', opened_at: AT, requirement: 'REQ-01' }),
+      openTask({ id: 'T-02', title: '同名', grade: 'C', opened_at: AT, requirement: 'REQ-02' }),
+      openTask({ id: 'T-03', title: '同名', grade: 'C', opened_at: AT, proposal: 'P-01' }),
+      openTask({ id: 'T-04', title: '同名', grade: 'C', opened_at: AT }),
+    ]
+
+    expect(findByTitle(tasks, '同名', titleScopeOf({ requirement: 'REQ-01' }))?.id).toBe('T-01')
+    expect(findByTitle(tasks, '同名', titleScopeOf({ requirement: 'REQ-02' }))?.id).toBe('T-02')
+    expect(findByTitle(tasks, '同名', titleScopeOf({ proposal: 'P-01' }))?.id).toBe('T-03')
+    expect(findByTitle(tasks, '同名', titleScopeOf({}))?.id).toBe('T-04')
+    // 需求优先于方案：新任务回指 REQ-02 时不再与同方案的 T-03 比较。
+    expect(findByTitle(tasks, '同名', titleScopeOf({ requirement: 'REQ-09', proposal: 'P-01' })))
+      .toBeUndefined()
+  })
+
+  it('回指字段是空白时按没有回指处理', () => {
+    expect(titleScopeOf({ requirement: '   ' })).toEqual({ kind: 'unscoped' })
+    expect(titleScopeOf({ proposal: '  ' })).toEqual({ kind: 'unscoped' })
+    expect(titleScopeOf({ requirement: '  ', proposal: 'P-01' })).toEqual({ kind: 'proposal', id: 'P-01' })
   })
 
   it('编号形态与既有校验一致：不合法就抛', () => {

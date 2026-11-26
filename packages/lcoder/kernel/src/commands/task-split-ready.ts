@@ -4,15 +4,19 @@
  * 用户已拍板：以需求文档作为这批拆分任务的契约依据，分配岗位后跳过逐任务契约，
  * 直接进待开发。需求本体不推进，仍留在「需求确认」。
  *
- * 四道闸只认拆分任务的形状：起草态、回指方案、已有岗位。
+ * 闸门只认拆分任务的形状：起草态、回指需求或旧方案（回指需求时需求须已确认）、已有岗位。
  * 任何一道不过都只回一句话，任务文件一个字节不动。
  *
  * 与 `contract_sign`、`task_contract` 同档：只注册为人机命令，不进任何角色或状态的工具面。
  */
+import { existsSync } from 'node:fs'
+
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
+import { loadRequirement, requirementPath } from '../kernel/requirement-store.js'
 import { appendTransition, transitionLogPath } from '../kernel/transition-log.js'
 import { assertTaskId, loadTask, saveTask, taskPath, transition } from '../kernel/task-store.js'
+import type { Task } from '../schema/spec.js'
 
 /** 一次人机命令调用里 kernel 用到的部分：会话事实加命令名后的原文。 */
 export interface SplitReadyInvocation extends SpecRootContext {
@@ -44,7 +48,7 @@ export function createTaskSplitReadyCommand(
 ): SplitReadyDefinition {
   return {
     name: 'task_split_ready',
-    description: '把需求拆分出来、已分配岗位的起草任务直接推到待开发（contracted），需求文档为契约依据',
+    description: '把需求（或旧流程方案）拆分出来、已分配岗位的起草任务直接推到待开发（contracted），回指的文档为契约依据',
     input: { hint: '<任务编号>' },
     handler: invocation => advance(rootInput, invocation, now),
   }
@@ -78,12 +82,8 @@ function advance(rootInput: RootInput, invocation: SplitReadyInvocation, now: ()
       text: `${taskId} 现在在「${task.state}」，只有起草态的拆分任务能直接进入待开发；更往后的状态仍由人手改 YAML`,
     }
   }
-  if (task.proposal === undefined) {
-    return {
-      kind: 'error',
-      text: `${taskId} 没有回指需求方案，不是需求拆分出来的任务；这类任务仍走 /contract_sign 与 /task_contract`,
-    }
-  }
+  const source = splitSource(root, task)
+  if ('text' in source) return { kind: 'error', text: source.text }
   if (task.role === undefined) {
     return { kind: 'error', text: `${taskId} 还没分配岗位；先 /task_assign ${taskId} <岗位 id>，再进入待开发` }
   }
@@ -91,6 +91,10 @@ function advance(rootInput: RootInput, invocation: SplitReadyInvocation, now: ()
   const at = now()
   const { task: advanced } = transition(task, 'contracted', at)
   saveTask(root, advanced)
+
+  const basis = source.kind === 'requirement'
+    ? `由需求 ${source.id} 拆分直接进入待开发，需求文档为契约依据`
+    : `由方案 ${source.id} 拆分直接进入待开发，方案文档为契约依据`
 
   const logPath = transitionLogPath(root, taskId)
   let logNote: string
@@ -112,10 +116,48 @@ function advance(rootInput: RootInput, invocation: SplitReadyInvocation, now: ()
     kind: 'success',
     text: [
       `${taskId} 已进入「待开发」（contracted，${at}）`,
-      `由需求 ${task.proposal} 拆分直接进入待开发，需求文档为契约依据`,
+      basis,
       `写入 ${taskPath(root, taskId)}`,
       logNote,
     ].join('。'),
+  }
+}
+
+/** 拆分来源：需求优先于旧流程的方案；两者都没有或需求不合格时给一句拒绝理由。 */
+type SplitSource =
+  | { readonly kind: 'requirement'; readonly id: string }
+  | { readonly kind: 'proposal'; readonly id: string }
+  | { readonly text: string }
+
+/**
+ * 判定任务是不是拆分出来的，并核对需求回指可用。
+ * @param root - 规格根。
+ * @param task - 准备直接推进待开发的任务。
+ * @returns 合格的需求或方案来源；不合格时返回拒绝理由。
+ */
+function splitSource(root: string, task: Task): SplitSource {
+  const requirementId = task.requirement
+  if (requirementId !== undefined) {
+    const path = requirementPath(root, requirementId)
+    if (!existsSync(path)) {
+      return {
+        text: `${task.id} 回指的需求 ${requirementId} 不存在（${path}）；先建好需求，或把任务的 requirement 改成实际存在的需求`,
+      }
+    }
+    const requirement = loadRequirement(root, requirementId)
+    if (requirement.state !== 'confirmed') {
+      return {
+        text: `需求 ${requirementId} 当前处于「${requirement.state}」，还没确认；先完成需求评审并确认，再把 ${task.id} 直接推进待开发`,
+      }
+    }
+    return { kind: 'requirement', id: requirementId }
+  }
+
+  const proposalId = task.proposal
+  if (proposalId !== undefined) return { kind: 'proposal', id: proposalId }
+
+  return {
+    text: `${task.id} 没有回指需求方案，不是需求拆分出来的任务；这类任务仍走 /contract_sign 与 /task_contract`,
   }
 }
 

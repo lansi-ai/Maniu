@@ -26,9 +26,11 @@ import { assertRequirementId, listRequirementIds } from '../kernel/requirement-s
 import { loadSpec, textCodeIndexFromDir } from '../kernel/spec-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
-import { assertTaskId, dependencyCycle, findByTitle, listTasks, loadTask, nextTaskId, openTask, saveTask, taskPath, transition, unknownDependencies } from '../kernel/task-store.js'
+import { assertTaskId, dependencyCycle, findByTitle, listTasks, loadTask, nextTaskId, openTask, saveTask, taskPath, titleScopeOf, transition, unknownDependencies } from '../kernel/task-store.js'
+import type { TitleScope } from '../kernel/task-store.js'
 import { appendTransition, transitionLogPath } from '../kernel/transition-log.js'
 import { mustDeliver } from '../schema/deliverable.js'
+import type { TaskState } from '../schema/spec.js'
 import { BUILTIN_TRACKS } from '../schema/tracks.js'
 import type { TrackDescriptor } from '../schema/tracks.js'
 
@@ -124,6 +126,40 @@ function assertAttachmentsInsideSpec(specRoot: string, attachments: readonly str
   }
 }
 
+/**
+ * 命中同标题任务时，说明这次查重落在哪个范围。
+ * @param scope - 新任务回指的需求或方案；两者都没有时是无回指范围。
+ * @returns 写进回执的范围说明。
+ */
+function describeTitleScope(scope: TitleScope): string {
+  switch (scope.kind) {
+    case 'requirement':
+      return `需求 ${scope.id} 内`
+    case 'proposal':
+      return `方案 ${scope.id} 内`
+    case 'unscoped':
+      return '无回指的任务之间'
+  }
+}
+
+/**
+ * 收口前置状态没到时，告诉调用方下一步。
+ * @param state - 任务当前状态；`verifying` 已由调用方放行。
+ * @returns 一句话的下一步动作。
+ */
+function closingPrerequisite(state: Exclude<TaskState, 'verifying'>): string {
+  switch (state) {
+    case 'drafting':
+      return '先起草契约并让人签署，把任务推进到待开发（contracted）。'
+    case 'contracted':
+      return '先开始实施，把任务推进到 implementing。'
+    case 'implementing':
+      return '先提交验收，把任务推进到 verifying，再调 task_close。'
+    case 'closed':
+      return '任务已经收口，不需要再申请。'
+  }
+}
+
 export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
   return [
     defineTool({
@@ -178,7 +214,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'task_draft',
       description:
-        '新建一个起草态（drafting）任务，把调研结论落成 .spec/tasks/<编号>.yaml。任务可标一条归属轨（内置轨或项目追加轨），方案讨论按轨邀请技术岗位；可回指一条需求（requirement）或旧流程的方案（proposal），两者可以并存。状态由本工具写死为 drafting，时间戳取执行时刻：本工具不能改任务状态、不能签契约、不能改代码。同标题已存在任务时返回那个任务，不重复建。',
+        '新建一个起草态（drafting）任务，把调研结论落成 .spec/tasks/<编号>.yaml。任务可标一条归属轨（内置轨或项目追加轨），方案讨论按轨邀请技术岗位；可回指一条需求（requirement）或旧流程的方案（proposal），两者可以并存。状态由本工具写死为 drafting，时间戳取执行时刻：本工具不能改任务状态、不能签契约、不能改代码。同一需求、同一方案或无回指范围内已有同标题任务时返回那个任务，不重复建。',
       parameters: {
         title: { type: 'string', required: true, description: '任务标题，一句话说清要办成什么' },
         description: { type: 'string', description: '需求描述：具体要做什么、为什么，允许换行，最多 4000 个字符' },
@@ -218,7 +254,13 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
         const isUpdateDraft = args.update_draft === true
 
         if (!isUpdateDraft) {
-          const duplicate = findByTitle(existing, title)
+          // 同标题只在同一需求、同一方案或无回指任务之间算重复：不同需求下的同名任务
+          // 是各自要办的事，不能靠标题把它们折成一条。
+          const scope = titleScopeOf({
+            ...(args.requirement === undefined ? {} : { requirement: args.requirement }),
+            ...(args.proposal === undefined ? {} : { proposal: args.proposal }),
+          })
+          const duplicate = findByTitle(existing, title, scope)
           if (duplicate !== undefined) {
             return {
               task_id: duplicate.id,
@@ -234,7 +276,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
               ...(duplicate.requirement === undefined ? {} : { requirement: duplicate.requirement }),
               attachments: duplicate.attachments,
               created: false,
-              note: `已有一个同标题任务 ${duplicate.id}（${duplicate.state}），没有重复新建。要继续就基于它起草契约。`,
+              note: `已在${describeTitleScope(scope)}命中同标题任务 ${duplicate.id}（${duplicate.state}），没有重复新建。要继续就基于它起草契约。`,
             }
           }
         }
@@ -356,7 +398,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'task_close',
       description:
-        '申请收口。依次跑 P1（条目有落点）、P3（不可逆项需合法签署，且签名覆盖当前正文）、P4（条目有证据）、D1（A 级、通用轨或基础/架构类任务必须登记交付索引），全部通过才把任务转为 closed。任一不过则返回违规清单，状态不变。',
+        '申请收口，只对验收中（verifying）的任务开放。依次跑 P1（条目有落点）、P3（不可逆项需合法签署，且签名覆盖当前正文）、P4（条目有证据）、D1（A 级、通用轨或基础/架构类任务必须登记交付索引），全部通过才把任务转为 closed。任一不过则返回违规清单，状态不变；任务不在 verifying 时直接拒绝并说明下一步。',
       parameters: {
         task_id: { type: 'string', required: true, description: '任务编号' },
       },
@@ -367,6 +409,14 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
         /** `.spec` 的上一级就是被开发的仓库根，落点路径相对它。 */
         const repoRoot = resolve(specRoot, '..')
         const task = loadTask(specRoot, args.task_id)
+
+        // 收口只从验收中发起：状态图里 drafting / contracted 也能到 closed，
+        // 但那些边是给人手改台账用的，模型申请收口必须先过验收。
+        if (task.state !== 'verifying') {
+          throw new Error(
+            `${task.id} 当前处于「${task.state}」，不能申请收口：只有验收中（verifying）的任务允许收口。${closingPrerequisite(task.state)}`,
+          )
+        }
 
         const evidence = loadEvidence(specRoot, task.id)
         // 普通任务不读交付索引：一条手写坏的索引不该影响小修收口。
