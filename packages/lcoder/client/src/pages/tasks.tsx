@@ -29,6 +29,8 @@ export interface TasksPageProps {
   readonly onStartSession?: ((
     prompt: string,
     agentPreset?: string,
+    /** 这条会话针对的任务；给了就先认领再发提示词。 */
+    taskId?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
   /** 只显示该需求关联的任务；null 表示不过滤。 */

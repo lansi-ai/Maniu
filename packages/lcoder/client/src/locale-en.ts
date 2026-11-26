@@ -119,6 +119,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'chat.tools': 'Tools: {tools}',
   'flow.projectMissing': 'Select a project first',
   'flow.startSent': 'Instruction sent to session {id}; the model will interview first and only write files after the requirement is confirmed.',
+  'flow.taskBindFailed': 'Could not claim task {taskId}, so the prompt was not sent: {detail}. Please retry.',
   'requirement.intakeBlocked': 'This project already has requirements or tasks; intake analysis is not available.',
   'requirement.colOpened': 'Created',
   'requirement.colActions': 'Actions',

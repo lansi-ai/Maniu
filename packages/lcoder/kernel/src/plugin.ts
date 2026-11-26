@@ -67,9 +67,8 @@ export interface LcoderConfig {
   selfCheck?: boolean
   /**
    * 装载时按哪个任务的状态决定工具面。
-   * 不给则取 `.spec/tasks/` 下第一个任务；一个任务都没有就退回立项面
-   * （`file_read`、`file_list`、`project_draft`、`spec_query`、`spec_draft`、`task_read`、`task_draft`）。
-   * 会话经 `/task_bind` 认领了某条任务时，该会话以认领的那条为准，本字段不参与。
+   * 不给则不按任何任务装配：会话经 `/task_bind` 认领了某条任务时以认领的那条为准，
+   * 没认领就走未归属工具面（`UNSCOPEED_SURFACE`），不取看板第一条任务。
    */
   taskId?: string
   /**
@@ -136,7 +135,8 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
   const reportedRoots = new Set<string>()
   /**
    * 每次求值都重读磁盘：契约签了、任务转移了，工具面与写入范围立刻跟着变。
-   * 返回 null 表示这条会话没有可依据的任务（没有 `.spec`，或 `tasks/` 是空的）。
+   * 返回 null 表示这条会话没有可依据的任务：没有 `.spec`、`tasks/` 是空的，
+   * 或者会话没有认领任务且装配层也没指定 `taskId`。
    */
   const currentTask = (context?: SpecRootContext): Task | null => {
     try {
@@ -183,8 +183,8 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
     const mount = () =>
       ctx.tools.register(tool, {
         when: (context) => {
-          // 取不到任务状态（没有 `.spec`，或 `tasks/` 是空的）时按空看板最小面收：
-          // 立项需要的读与建任务能力留着，改代码与跑命令的能力不放。
+          // 取不到任务（没有 `.spec`、`tasks/` 为空，或这条会话没有认领任务）时按未归属面收：
+          // 立项与需求侧需要的读写能力留着，改代码、跑命令、绑定落点与起草契约都不放。
           // 角色再收一层：这个 preset 拿不到的工具，任何状态都不会放出来。
           return allowedTools(currentState(context), role).includes(tool.name)
         },

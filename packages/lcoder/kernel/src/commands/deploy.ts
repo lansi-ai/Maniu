@@ -94,6 +94,8 @@ async function deploy(
       return { kind: 'error', text: errorMessage(error) }
     }
   } else {
+    // 省略任务号时只认这条会话认领的任务：看板第一条不是它的归属，
+    // 拿别人的任务落证据会把部署记录记到无关任务上。
     const tasks = listTasks(root)
     taskId = pickTaskForSession(tasks, invocation.agent?.session.header.id, undefined)?.id
   }

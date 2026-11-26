@@ -373,9 +373,32 @@ describe('TaskDetail', () => {
     expect(onStartSession).toHaveBeenCalledWith(
       expect.stringContaining('补充详细设计：任务 T-06'),
       'maniu-manager',
+      'T-06',
     )
     expect(container.querySelector('[data-testid="task-design-skeleton"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="task-bg-running"]')).not.toBeNull()
+  })
+
+  it('发起任务会话失败时显示可行动原因，不进入后台运行态，并保留重试入口', async () => {
+    const onStartSession = vi.fn().mockResolvedValue({
+      ok: false,
+      message: '任务 T-06 认领失败，提示词没有发出：找不到任务文件。请重试。',
+    })
+    await renderTask(TASK, PROJECTION, { onStartSession, onOpenSession: vi.fn() })
+
+    const generate = container.querySelector('[data-testid="task-design-generate"]') as HTMLButtonElement | null
+    await act(async () => { generate?.click() })
+
+    expect(onStartSession).toHaveBeenCalledWith(
+      expect.stringContaining('补充详细设计：任务 T-06'),
+      'maniu-manager',
+      'T-06',
+    )
+    const result = container.querySelector('[data-testid="task-action-result"]')
+    expect(result?.getAttribute('data-ok')).toBe('false')
+    expect(container.querySelector('[data-testid="task-action-result-text"]')?.textContent).toContain('认领失败')
+    expect(container.querySelector('[data-testid="task-bg-running"]')).toBeNull()
+    expect(container.querySelector('[data-testid="task-design-retry"]')).not.toBeNull()
   })
 
   it('已确认任务缺详细设计时不显示补写入口', async () => {
@@ -432,6 +455,7 @@ describe('TaskDetail', () => {
     expect(onStartSession).toHaveBeenCalledWith(
       expect.stringContaining('补充开发实施方案：任务 T-06'),
       'maniu-architect',
+      'T-06',
     )
     expect(container.querySelector('[data-testid="task-bg-running"]')).not.toBeNull()
   })
