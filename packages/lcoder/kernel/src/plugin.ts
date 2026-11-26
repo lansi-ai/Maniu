@@ -27,6 +27,7 @@ import { createTaskAssignCommand } from './commands/task-assign.js'
 import { createTaskBindCommand } from './commands/task-bind.js'
 import { createTaskContractCommand } from './commands/task-contract.js'
 import { createTaskDiscardCommand } from './commands/task-discard.js'
+import { createTaskReopenCommand, createTaskStartCommand, createTaskSubmitCommand } from './commands/task-flow.js'
 import { createTaskScheduleCommand } from './commands/task-schedule.js'
 import { createTaskSplitReadyCommand } from './commands/task-split-ready.js'
 import { createEditTools, spawnRunner } from './tools/edit-tools.js'
@@ -201,6 +202,9 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
     createTaskBindCommand(rootInput),
     createTaskAssignCommand(rootInput),
     createTaskContractCommand(rootInput),
+    createTaskStartCommand(rootInput),
+    createTaskSubmitCommand(rootInput),
+    createTaskReopenCommand(rootInput),
     createTaskDiscardCommand(rootInput),
     createTaskSplitReadyCommand(rootInput),
     createTaskScheduleCommand(rootInput),

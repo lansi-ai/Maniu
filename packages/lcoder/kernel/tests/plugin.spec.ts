@@ -201,6 +201,9 @@ describe('插件装配', () => {
         'lcoder.command(task_bind)',
         'lcoder.command(task_assign)',
         'lcoder.command(task_contract)',
+        'lcoder.command(task_start)',
+        'lcoder.command(task_submit)',
+        'lcoder.command(task_reopen)',
         'lcoder.command(task_split_ready)',
         'lcoder.command(task_discard)',
         'lcoder.command(task_schedule)',
@@ -221,7 +224,8 @@ describe('插件装配', () => {
     harness.runEffects()
     expect(harness.registrations.map(r => r.name).sort()).toEqual(TOOL_NAMES)
     expect(harness.commands.map(c => c.name)).toEqual([
-      'contract_sign', 'task_bind', 'task_assign', 'task_contract', 'task_discard', 'task_split_ready', 'task_schedule',
+      'contract_sign', 'task_bind', 'task_assign', 'task_contract', 'task_start', 'task_submit', 'task_reopen',
+      'task_discard', 'task_split_ready', 'task_schedule',
       'flow_status', 'flow_log', 'flow_save', 'agent_bind', 'proposal_approve', 'proposal_reject',
       'requirement_approve', 'requirement_release', 'requirement_close', 'requirement_review_decide', 'role_upsert', 'deploy',
     ])
@@ -265,6 +269,18 @@ describe('插件装配', () => {
 
     expect(harness.registrations.map(r => r.name)).not.toContain('task_split_ready')
     expect(harness.commands.map(c => c.name)).toContain('task_split_ready')
+  })
+
+  it('开始开发、提交验收、退回开发都只进命令面，模型不能自己推进状态', () => {
+    const { spec } = makeRepo()
+    const harness = makeHarness()
+    apply(harness.ctx, { root: spec, selfCheck: false })
+    harness.runEffects()
+
+    for (const name of ['task_start', 'task_submit', 'task_reopen']) {
+      expect(harness.registrations.map(r => r.name)).not.toContain(name)
+      expect(harness.commands.map(c => c.name)).toContain(name)
+    }
   })
 
   it('角色装配：评审在已签契约状态下仍动不了代码', () => {

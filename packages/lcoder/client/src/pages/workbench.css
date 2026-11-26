@@ -3257,6 +3257,39 @@
   align-items: center;
   gap: 8px;
 }
+.task-evidence-check {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-secondary);
+}
+.task-evidence-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.task-evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-evidence-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--foreground);
+}
+.task-evidence-icon.is-ready { color: var(--success, var(--accent)); }
+.task-evidence-icon.is-missing { color: var(--danger); }
+.task-evidence-name { font-weight: 500; }
+.task-evidence-state { margin-left: auto; color: var(--muted); font-size: 11.5px; }
 .task-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

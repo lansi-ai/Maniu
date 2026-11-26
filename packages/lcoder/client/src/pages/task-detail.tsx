@@ -6,12 +6,15 @@ import { Button, Chip } from '@heroui/react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Check, ChevronDown, FileText, Loader2, Pencil, Trash2, X } from 'lucide-react'
 import type { SpecProjection } from '../spec/load.ts'
-import type { ContractRow, TaskRow } from '../spec/rows.ts'
+import { taskTextToRow, type ContractRow, type TaskRow } from '../spec/rows.ts'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import type { SessionSummary } from '../store.ts'
 import { STATE_LABELS, parseRoleIdentity, roleTitleOf, ruleTitleOf, trackLabel } from '../spec/board.ts'
-import { translate, type Translate } from '../locale.ts'
-import { buildTaskDesignPrompt, buildTaskImplementPlanPrompt, buildTaskModifyPrompt } from '../intake/prompts.ts'
+import { translate, type MessageKey, type Translate } from '../locale.ts'
+import { buildTaskClosePrompt, buildTaskDesignPrompt, buildTaskImplementPlanPrompt, buildTaskModifyPrompt } from '../intake/prompts.ts'
+import { readLastAssistantText } from '../intake/summary.ts'
+import { readTaskEvidence, type TaskEvidenceState } from '../spec/evidence.ts'
+import { specFilesOf, TASKS_DIR } from '../spec/files.ts'
 import { MANAGER_PRESET_ID } from '../talents/model.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { DocumentReaderDialog } from '../markdown/document-viewer.tsx'
@@ -26,6 +29,39 @@ import { TaskAttachments } from './task-attachments.tsx'
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
 const ARCHITECT_PRESET_ID = 'maniu-architect'
+/**
+ * 验收/评审 preset：与 `lcoder/desktop-profile.patch.yml` 的 `preset-maniu-review` 同 id，
+ * 该 preset 以 `role: review` 挂 kernel，验证态才有 `task_close`。
+ */
+const REVIEW_PRESET_ID = 'maniu-review'
+
+/** 常见证据名的中文/英文人话；不认识的证据名原样显示，原名同时放在悬停提示里。 */
+const EVIDENCE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  build: 'task.evidence.build',
+  test: 'task.evidence.test',
+  lint: 'task.evidence.lint',
+  review: 'task.evidence.review',
+  deploy: 'task.evidence.deploy',
+}
+
+/**
+ * 证据名的人话标签。
+ * @param name - `evidence_required` 里的原始名称。
+ * @param t - 取词函数。
+ * @returns 已知证据名给中文/英文标签，未知名称原样返回。
+ */
+function evidenceLabel(name: string, t: Translate): string {
+  const key = EVIDENCE_LABEL_KEYS[name]
+  return key === undefined ? name : t(key)
+}
+
+/** 读任务当前状态；读不到时返回 null，由调用方给可解释的失败。 */
+async function readTaskState(scopeSessionId: string, taskId: string): Promise<string | null> {
+  if (!('lcoder' in window)) return null
+  const page = await specFilesOf(scopeSessionId).readPage(`${TASKS_DIR}/${taskId}.yaml`)
+  if (!page.ok) return null
+  return taskTextToRow(`${taskId}.yaml`, page.text)?.state ?? null
+}
 
 /** 人才库里可添人的一条岗位；talentId 只在项目级人才上有。 */
 interface LibraryEntry {
@@ -418,7 +454,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const [modifyNote, setModifyNote] = useState('')
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const [designFailed, setDesignFailed] = useState(false)
-  const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design'; readonly sessionId: string } | null>(null)
+  const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string } | null>(null)
+  const [flowConfirm, setFlowConfirm] = useState<'start' | 'submit' | 'reopen' | null>(null)
+  const [reopenReason, setReopenReason] = useState('')
+  const [evidenceState, setEvidenceState] = useState<TaskEvidenceState | null>(null)
   const sawBgRunningRef = useRef(false)
   const descriptionParts = useMemo(() => splitTaskDescription(task.description), [task.description])
 
@@ -517,6 +556,9 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setDesignFailed(false)
     setBgOp(null)
     setPickerOpen(false)
+    setFlowConfirm(null)
+    setReopenReason('')
+    setEvidenceState(null)
     sawBgRunningRef.current = false
   }, [task.id, task.role])
 
@@ -549,13 +591,38 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     return () => { window.removeEventListener('keydown', onKeyDown) }
   }, [advanceConfirmOpen])
 
+  useEffect(() => {
+    if (flowConfirm === null) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setFlowConfirm(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [flowConfirm])
+
+  const evidenceKey = task.evidence.join('\u0000')
+  useEffect(() => {
+    // 只有开发中才需要「提交验收」的证据清单；其它状态不额外读盘。
+    if (task.state !== 'implementing' || !('lcoder' in window)) {
+      setEvidenceState(null)
+      return
+    }
+    let cancelled = false
+    const required = evidenceKey === '' ? [] : evidenceKey.split('\u0000')
+    void readTaskEvidence(specFilesOf(props.project.scopeSessionId), task.id, required)
+      .then((state) => {
+        if (!cancelled) setEvidenceState(state)
+      })
+    return () => { cancelled = true }
+  }, [evidenceKey, props.project.scopeSessionId, task.id, task.state])
+
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<CommandOutcome | null>(null)
   const bgSessionIds = useMemo(() => (bgOp === null ? [] : [bgOp.sessionId]), [bgOp])
   const bgFeeds = useOpLiveFeeds(bgSessionIds)
   const activeBgFeed = bgOp === null ? undefined : bgFeeds[bgOp.sessionId]
 
-  const finishBgOp = useCallback(async (op: { readonly kind: 'advance' | 'modify' | 'design'; readonly sessionId: string }, turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
+  const finishBgOp = useCallback(async (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string }, turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     sawBgRunningRef.current = false
     setBgOp(null)
     if (turnEnd?.kind === 'error') {
@@ -564,7 +631,24 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         setResult({ ok: false, text: t('task.design.failed') })
         return
       }
+      if (op.kind === 'close') {
+        setResult({ ok: false, text: t('task.close.turnFailed', { detail: turnEnd.message }) })
+        return
+      }
       setResult({ ok: false, text: t('task.advancePlanFailed', { detail: turnEnd.message }) })
+      return
+    }
+    if (op.kind === 'close') {
+      // 评审会话可能因证据不足而没有收口：任务状态是唯一结论，助手回复给违规清单。
+      const report = await readLastAssistantText(op.sessionId)
+      const state = await readTaskState(props.project.scopeSessionId, task.id)
+      props.onReload()
+      if (state === 'closed') {
+        setResult({ ok: true, text: t('task.close.done') })
+        return
+      }
+      const detail = report?.trim() ?? ''
+      setResult({ ok: false, text: detail === '' ? t('task.close.failedFallback') : detail })
       return
     }
     if (op.kind === 'design') {
@@ -800,6 +884,67 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setAdvanceConfirmOpen(true)
   }
 
+  /** 执行一条状态推进命令；成功即刷新投影，失败保留命令回执。 */
+  const runFlowCommand = async (kind: 'start' | 'submit' | 'reopen', line: string): Promise<void> => {
+    if (busy !== null || bgOp !== null) return
+    setBusy(kind)
+    setResult(null)
+    try {
+      const outcome = await runCommand(props.project.scopeSessionId, line)
+      setResult(outcome)
+      if (outcome.ok) props.onReload()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const startDevelopment = async (): Promise<void> => {
+    await runFlowCommand('start', `/task_start ${task.id}`)
+  }
+
+  const submitAcceptance = async (): Promise<void> => {
+    await runFlowCommand('submit', `/task_submit ${task.id}`)
+  }
+
+  const reopenDevelopment = async (): Promise<void> => {
+    const reason = reopenReason.trim()
+    setReopenReason('')
+    await runFlowCommand('reopen', reason === '' ? `/task_reopen ${task.id}` : `/task_reopen ${task.id} ${reason}`)
+  }
+
+  /** 二次确认里的确认键：按当前确认类型分派到对应命令。 */
+  const runConfirmedFlow = async (): Promise<void> => {
+    const kind = flowConfirm
+    setFlowConfirm(null)
+    if (kind === 'start') await startDevelopment()
+    else if (kind === 'submit') await submitAcceptance()
+    else if (kind === 'reopen') await reopenDevelopment()
+  }
+
+  /** 发起验收收口：先认领任务，再让评审 preset 在后台复核、挂证据并调用 task_close。 */
+  const startAcceptanceCloseout = async (): Promise<void> => {
+    if (busy !== null || bgOp !== null) return
+    if (props.onStartSession === undefined) {
+      setResult({ ok: false, text: t('task.close.unavailable') })
+      return
+    }
+    setBusy('close')
+    setResult(null)
+    try {
+      const started = await props.onStartSession(buildTaskClosePrompt(task), REVIEW_PRESET_ID, task.id)
+      if (!started.ok) {
+        setResult({ ok: false, text: started.message })
+        return
+      }
+      if (started.sessionId !== undefined) {
+        sawBgRunningRef.current = false
+        setBgOp({ kind: 'close', sessionId: started.sessionId })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const submitModify = async (): Promise<void> => {
     const note = modifyNote.trim()
     if (note === '' || busy !== null || bgOp !== null || props.onStartSession === undefined) return
@@ -857,6 +1002,27 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     return task.dependsOn.filter(depId => byId.get(depId)?.state !== 'closed')
   }, [props.projection.tasks, task.dependsOn])
   const showContractSection = contract !== undefined || task.state !== 'drafting'
+  const missingEvidence = evidenceState !== null && evidenceState.readable ? evidenceState.missing : []
+  const submitDisabled = busy !== null || bgOp !== null || missingEvidence.length > 0
+  const flowCopy = flowConfirm === null
+    ? null
+    : flowConfirm === 'start'
+      ? {
+        title: t('task.start.confirmTitle'),
+        hint: t('task.start.confirmHint'),
+        confirm: t('task.start.confirm'),
+      }
+      : flowConfirm === 'submit'
+        ? {
+          title: t('task.submit.confirmTitle'),
+          hint: t('task.submit.confirmHint'),
+          confirm: t('task.submit.confirm'),
+        }
+        : {
+          title: t('task.reopen.confirmTitle'),
+          hint: t('task.reopen.confirmHint'),
+          confirm: t('task.reopen.confirm'),
+        }
 
   return (
     <DetailDrawer
@@ -892,7 +1058,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                 aria-label={assigneeName === undefined
                   ? t('task.assigneeProfile.choose')
                   : t('task.assigneeProfile.open', { name: assigneeName })}
-                disabled={busy !== null}
+                disabled={busy !== null || task.state === 'closed'}
                 onClick={toggleAssignee}
               >
                 <span className="task-detail-pill-label">{t('task.assignee.label')}</span>
@@ -1151,17 +1317,6 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                     </Button>
                   </div>
                 </div>
-                {bgOp !== null && props.onOpenSession !== undefined && (
-                  <div className="prototype-generating-bar" data-testid="task-bg-running">
-                    <span className="prototype-generating-bar-main">
-                      <Loader2 className="prototype-spin" size={14} aria-hidden="true" />
-                      <span>{bgOp.kind === 'advance' ? t('task.confirmAdvancing') : bgOp.kind === 'design' ? t('task.design.running') : t('task.modifyRunning')}</span>
-                    </span>
-                    <Button size="sm" variant="ghost" data-testid="task-bg-view-session" onPress={() => { props.onOpenSession?.(bgOp.sessionId) }}>
-                      {t('task.viewSession')}
-                    </Button>
-                  </div>
-                )}
                 {modifyOpen && (
                   <div className="task-modify-box" data-testid="task-modify-box">
                     <textarea
@@ -1204,17 +1359,151 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                     </Button>
                   </div>
                 )}
+                {contract !== undefined && (
+                  <div className="task-detail-action-row">
+                    <div className="task-detail-action-buttons">
+                      <Button variant="secondary" size="sm" data-testid="task-sign" isDisabled={busy !== null} onPress={() => { void execute('sign', `/contract_sign ${task.id}`) }}>{t('task.signContract')}</Button>
+                      <Button variant="secondary" size="sm" data-testid="task-contract" isDisabled={busy !== null} onPress={() => { void execute('contract', `/task_contract ${task.id}`) }}>{t('task.confirmContract')}</Button>
+                    </div>
+                  </div>
+                )}
               </>
             )
-            : (
-              <div className="task-detail-action-row">
-                <div className="task-detail-action-buttons">
-                  <Button variant="primary" size="sm" data-testid="task-sign" isDisabled={busy !== null || contract === undefined} onPress={() => { void execute('sign', `/contract_sign ${task.id}`) }}>签署契约</Button>
-                  <Button variant="secondary" size="sm" data-testid="task-bind" isDisabled={busy !== null} onPress={() => { void execute('bind', `/task_bind ${task.id}`) }}>认领到当前会话</Button>
-                  <Button variant="secondary" size="sm" data-testid="task-contract" isDisabled={busy !== null || contract === undefined} onPress={() => { void execute('contract', `/task_contract ${task.id}`) }}>确认契约签约</Button>
+            : task.state === 'contracted'
+              ? (
+                <div className="task-detail-action-row">
+                  <div className="task-detail-action-buttons">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      data-testid="task-start"
+                      isDisabled={busy !== null || bgOp !== null}
+                      onPress={() => { setFlowConfirm('start') }}
+                    >
+                      {busy === 'start' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                      <span>{busy === 'start' ? t('task.start.running') : t('task.start')}</span>
+                    </Button>
+                    <Button variant="secondary" size="sm" data-testid="task-bind" isDisabled={busy !== null} onPress={() => { void execute('bind', `/task_bind ${task.id}`) }}>{t('task.claimSession')}</Button>
+                  </div>
+                  {blockingDeps.length > 0 && (
+                    <p className="detail-note" data-testid="task-start-blocked">
+                      {t('task.start.blocked', { deps: blockingDeps.join('、') })}
+                    </p>
+                  )}
                 </div>
-              </div>
-            )}
+              )
+              : task.state === 'implementing'
+                ? (
+                  <div className="task-detail-action-row">
+                    <div className="task-detail-action-buttons">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        data-testid="task-submit"
+                        isDisabled={submitDisabled}
+                        onPress={() => { setFlowConfirm('submit') }}
+                      >
+                        {busy === 'submit' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                        <span>{busy === 'submit' ? t('task.submit.running') : t('task.submit')}</span>
+                      </Button>
+                      <Button variant="secondary" size="sm" data-testid="task-bind" isDisabled={busy !== null} onPress={() => { void execute('bind', `/task_bind ${task.id}`) }}>{t('task.claimSession')}</Button>
+                    </div>
+                    {evidenceState !== null && !evidenceState.readable && (
+                      <p className="detail-note" data-testid="task-evidence-unreadable">{t('task.evidence.unreadable')}</p>
+                    )}
+                    {evidenceState !== null && evidenceState.readable && task.evidence.length > 0 && (
+                      <div className="task-evidence-check" data-testid="task-submit-evidence">
+                        <p className="task-evidence-summary" data-testid="task-submit-evidence-summary">
+                          {missingEvidence.length === 0
+                            ? t('task.submit.readySummary')
+                            : t('task.submit.missingSummary', { count: missingEvidence.length })}
+                        </p>
+                        <ul className="task-evidence-list">
+                          {evidenceState.required.map((name) => {
+                            const satisfied = evidenceState.satisfied.includes(name)
+                            return (
+                              <li
+                                key={name}
+                                className="task-evidence-item"
+                                data-testid="task-submit-evidence-item"
+                                data-evidence={name}
+                                data-ok={satisfied ? 'true' : 'false'}
+                                title={name}
+                              >
+                                {satisfied
+                                  ? <Check size={14} className="task-evidence-icon is-ready" aria-hidden="true" />
+                                  : <X size={14} className="task-evidence-icon is-missing" aria-hidden="true" />}
+                                <span className="task-evidence-name">{evidenceLabel(name, t)}</span>
+                                <span className="task-evidence-state">
+                                  {satisfied ? t('task.submit.evidenceReady') : t('task.submit.evidenceMissing')}
+                                </span>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )
+                : task.state === 'verifying'
+                  ? (
+                    <div className="task-detail-action-row">
+                      <div className="task-detail-action-buttons">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          data-testid="task-close-start"
+                          isDisabled={busy !== null || bgOp !== null}
+                          onPress={() => { void startAcceptanceCloseout() }}
+                        >
+                          {(busy === 'close' || bgOp?.kind === 'close') && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                          <span>{busy === 'close' || bgOp?.kind === 'close' ? t('task.close.running') : t('task.close.start')}</span>
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          data-testid="task-reopen"
+                          isDisabled={busy !== null || bgOp !== null}
+                          onPress={() => { setFlowConfirm('reopen') }}
+                        >
+                          {busy === 'reopen' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                          <span>{busy === 'reopen' ? t('task.reopen.running') : t('task.reopen')}</span>
+                        </Button>
+                        <Button variant="ghost" size="sm" data-testid="task-bind" isDisabled={busy !== null} onPress={() => { void execute('bind', `/task_bind ${task.id}`) }}>{t('task.claimSession')}</Button>
+                      </div>
+                    </div>
+                  )
+                  : task.state === 'closed'
+                    ? null
+                    : (
+                      <div className="task-detail-action-row">
+                        <div className="task-detail-action-buttons">
+                          {contract !== undefined && (
+                            <Button variant="primary" size="sm" data-testid="task-sign" isDisabled={busy !== null} onPress={() => { void execute('sign', `/contract_sign ${task.id}`) }}>{t('task.signContract')}</Button>
+                          )}
+                          <Button variant="secondary" size="sm" data-testid="task-bind" isDisabled={busy !== null} onPress={() => { void execute('bind', `/task_bind ${task.id}`) }}>{t('task.claimSession')}</Button>
+                        </div>
+                      </div>
+                    )}
+          {bgOp !== null && props.onOpenSession !== undefined && (
+            <div className="prototype-generating-bar" data-testid="task-bg-running">
+              <span className="prototype-generating-bar-main">
+                <Loader2 className="prototype-spin" size={14} aria-hidden="true" />
+                <span>
+                  {bgOp.kind === 'advance'
+                    ? t('task.confirmAdvancing')
+                    : bgOp.kind === 'design'
+                      ? t('task.design.running')
+                      : bgOp.kind === 'close'
+                        ? t('task.close.running')
+                        : t('task.modifyRunning')}
+                </span>
+              </span>
+              <Button size="sm" variant="ghost" data-testid="task-bg-view-session" onPress={() => { props.onOpenSession?.(bgOp.sessionId) }}>
+                {t('task.viewSession')}
+              </Button>
+            </div>
+          )}
           {result !== null && (
             <p className={result.ok ? 'detail-line' : 'problem'} data-testid="task-action-result" data-ok={result.ok ? 'true' : 'false'}>
               <span data-testid="task-action-result-text">{result.text}</span>
@@ -1390,7 +1679,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                     variant="secondary"
                     size="sm"
                     data-testid="schedule-record"
-                    isDisabled={busy !== null}
+                    isDisabled={busy !== null || task.state === 'closed'}
                     onPress={() => {
                       void execute('schedule', `/task_schedule ${task.id} ${JSON.stringify({ verdict: schedule.verdict, reasons: schedule.reasons })}`)
                     }}
@@ -1441,6 +1730,61 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                 onPress={() => { setAdvanceConfirmOpen(false); void confirmAndAdvance() }}
               >
                 {t('task.advanceConfirmStart')}
+              </Button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+      {flowConfirm !== null && flowCopy !== null && createPortal(
+        <div
+          className="pending-dialog-backdrop"
+          data-testid="task-flow-confirm-backdrop"
+          onClick={(event) => { if (event.target === event.currentTarget) setFlowConfirm(null) }}
+        >
+          <div
+            className="pending-dialog"
+            style={{ width: 'min(420px, calc(100vw - 32px))' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={flowCopy.title}
+            data-testid="task-flow-confirm-dialog"
+            data-flow={flowConfirm}
+          >
+            <header className="pending-dialog-head">
+              <h2>{flowCopy.title}</h2>
+              <button
+                type="button"
+                className="pending-dialog-close"
+                data-testid="task-flow-confirm-dismiss"
+                aria-label={t('drawer.close')}
+                onClick={() => { setFlowConfirm(null) }}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+            <p data-testid="task-flow-confirm-hint">{flowCopy.hint}</p>
+            {flowConfirm === 'reopen' && (
+              <textarea
+                className="prototype-regen-textarea"
+                data-testid="task-flow-confirm-reason"
+                value={reopenReason}
+                placeholder={t('task.reopen.reasonPlaceholder')}
+                onChange={(event) => { setReopenReason(event.target.value) }}
+              />
+            )}
+            <div className="pending-actions">
+              <Button size="sm" variant="secondary" data-testid="task-flow-confirm-cancel" onPress={() => { setFlowConfirm(null) }}>
+                {t('task.cancel')}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid="task-flow-confirm-go"
+                isDisabled={busy !== null}
+                onPress={() => { void runConfirmedFlow() }}
+              >
+                {flowCopy.confirm}
               </Button>
             </div>
           </div>

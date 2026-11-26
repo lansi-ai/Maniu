@@ -27,6 +27,7 @@ import { loadSpec, textCodeIndexFromDir } from '../kernel/spec-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
 import { assertTaskId, dependencyCycle, findByTitle, listTasks, loadTask, nextTaskId, openTask, saveTask, taskPath, transition, unknownDependencies } from '../kernel/task-store.js'
+import { appendTransition, transitionLogPath } from '../kernel/transition-log.js'
 import { mustDeliver } from '../schema/deliverable.js'
 import { BUILTIN_TRACKS } from '../schema/tracks.js'
 import type { TrackDescriptor } from '../schema/tracks.js'
@@ -401,6 +402,22 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
         const { task: closed, event } = transition(task, 'closed', at)
         saveTask(specRoot, closed)
 
+        const logPath = transitionLogPath(specRoot, closed.id)
+        let transitionLog: { readonly path: string; readonly written: boolean; readonly error?: string }
+        try {
+          appendTransition(specRoot, {
+            task_id: closed.id,
+            from: event.from,
+            to: 'closed',
+            at,
+            trigger: 'task_close',
+            actor: 'model',
+          })
+          transitionLog = { path: logPath, written: true }
+        } catch (error: unknown) {
+          transitionLog = { path: logPath, written: false, error: error instanceof Error ? error.message : String(error) }
+        }
+
         return {
           ok: true,
           task_id: closed.id,
@@ -412,6 +429,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
             to: event.to,
             at: event.at,
           },
+          transition_log: transitionLog,
         }
       },
     }),
