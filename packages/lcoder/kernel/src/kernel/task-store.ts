@@ -198,15 +198,46 @@ function titleKey(title: string): string {
   return title.toLowerCase().replace(/\s+/g, '')
 }
 
+/** 标题查重范围：同一需求、同一方案，或都没有回指的任务。 */
+export type TitleScope =
+  | { readonly kind: 'requirement'; readonly id: string }
+  | { readonly kind: 'proposal'; readonly id: string }
+  | { readonly kind: 'unscoped' }
+
+/**
+ * 任务所属的标题查重范围：需求优先，其次方案，都没有就是无回指范围。
+ * @param task - 带需求或方案回指的任务，或准备新建任务的回指字段。
+ * @returns 这次标题比对的范围。
+ */
+export function titleScopeOf(task: {
+  readonly requirement?: string | undefined
+  readonly proposal?: string | undefined
+}): TitleScope {
+  const requirement = task.requirement?.trim()
+  if (requirement !== undefined && requirement !== '') return { kind: 'requirement', id: requirement }
+  const proposal = task.proposal?.trim()
+  if (proposal !== undefined && proposal !== '') return { kind: 'proposal', id: proposal }
+  return { kind: 'unscoped' }
+}
+
+function sameScope(a: TitleScope, b: TitleScope): boolean {
+  if (a.kind === 'unscoped' || b.kind === 'unscoped') return a.kind === b.kind
+  return a.kind === b.kind && a.id === b.id
+}
+
 /**
  * 按标题找已存在的任务——立项时同一个诉求写两遍是常见的重复来源。
+ *
+ * 只在同一需求、同一方案或无回指任务之间比对：不同需求下的同名任务各自要办的事不同，
+ * 靠标题折成一条会吞掉另一条需求。
  * @param tasks - 规格库里已有的任务。
  * @param title - 准备新建的标题。
- * @returns 命中的既有任务；没有则 undefined。
+ * @param scope - 新任务回指的需求或方案；两者都没有时用 `titleScopeOf` 的无回指范围。
+ * @returns 同范围内命中的既有任务；没有则 undefined。
  */
-export function findByTitle(tasks: readonly Task[], title: string): Task | undefined {
+export function findByTitle(tasks: readonly Task[], title: string, scope: TitleScope): Task | undefined {
   const key = titleKey(title)
-  return tasks.find(task => titleKey(task.title) === key)
+  return tasks.find(task => titleKey(task.title) === key && sameScope(titleScopeOf(task), scope))
 }
 
 export function taskPath(root: string, id: string): string {

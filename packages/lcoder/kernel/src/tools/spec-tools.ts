@@ -10,6 +10,8 @@
  * 输出统一用 `{ type: 'json' }` + JSON 渲染。代价是没有输出校验，
  * 理由与后续收紧计划见 docs/cookbook/adding-a-tool.md。
  */
+import { existsSync } from 'node:fs'
+
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
@@ -19,6 +21,7 @@ import { contractHash, saveContract } from '../kernel/contract.js'
 import { findByText, loadSpec, nextRuleId, saveRules } from '../kernel/spec-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
+import { loadTask, taskPath } from '../kernel/task-store.js'
 
 /** `RuleKind` 的合法取值，取自 schema 本身，避免与枚举漂移。 */
 const RuleKindValues: readonly RuleKindName[] = RuleKind.options
@@ -191,7 +194,7 @@ export function createSpecTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'contract_draft',
       description:
-        '为任务起草契约：改什么、不改什么、怎么算过、影响哪些测试、什么算失败。返回内容哈希。契约未经人签署前不生效——本工具不提供签署能力。',
+        '为起草态（drafting）任务起草契约：改什么、不改什么、怎么算过、影响哪些测试、什么算失败。契约未经人签署前不生效——本工具不提供签署能力；契约一旦生效就不再改写，要改需先退回起草并重新签署。',
       parameters: {
         task_id: { type: 'string', required: true, description: '任务编号，如 T-014' },
         change: { type: 'array', items: { type: 'string' }, required: true },
@@ -204,6 +207,17 @@ export function createSpecTools(rootInput: RootInput): ToolDefinition[] {
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
       async execute(args, exec) {
         const root = resolveRoot(rootInput, exec)
+        const taskFile = taskPath(root, args.task_id)
+        if (!existsSync(taskFile)) {
+          throw new Error(`找不到任务 ${args.task_id}（${taskFile}）：契约只能挂在已存在的任务上，先用 task_draft 立项`)
+        }
+        const task = loadTask(root, args.task_id)
+        if (task.state !== 'drafting') {
+          throw new Error(
+            `任务 ${task.id} 当前处于「${task.state}」，契约已生效，要修改需先退回起草并重新签署；contract_draft 只在起草态（drafting）可写`,
+          )
+        }
+
         const draft: Contract = Contract.parse({
           id: args.task_id,
           change: args.change,

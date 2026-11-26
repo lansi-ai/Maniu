@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -59,6 +59,33 @@ function makeUnscopedRepo(): string {
   return repo
 }
 
+/** 写入需求编号占位文件；`task_draft` 只按文件名确认需求存在。 */
+function writeRequirements(spec: string, ids: readonly string[]): void {
+  mkdirSync(join(spec, 'requirements'), { recursive: true })
+  for (const id of ids) {
+    writeFileSync(join(spec, 'requirements', `${id}.yaml`), `id: ${id}\ntitle: ${id}\n`, 'utf8')
+  }
+}
+
+/** 写一条最小方案；`task_draft` 的 proposal 回指会解析它。 */
+function writeProposal(spec: string, id: string): void {
+  mkdirSync(join(spec, 'proposals'), { recursive: true })
+  writeFileSync(join(spec, 'proposals', `${id}.yaml`), [
+    `id: ${id}`,
+    'title: 方案',
+    'problem: 现状有缺口',
+    'options:',
+    '  - name: 做法一',
+    '    summary: 这么做',
+    '    cost: 一天',
+    'recommendation: 做法一',
+    'decision: draft',
+    'decided_at: null',
+    'opened_at: 2026-11-12T09:00:00+08:00',
+    '',
+  ].join('\n'), 'utf8')
+}
+
 describe('任务工具', () => {
   it('提供 task_read、task_draft 与 task_close', () => {
     expect(createTaskTools(makeRepo().spec).map(t => t.name)).toEqual([
@@ -78,26 +105,21 @@ describe('任务工具', () => {
     expect(one).toMatchObject({ id: 'T-01', state: 'drafting', rules: ['R-02'] })
   })
 
-  it('drafting 状态申请收口 → 检查器先拦（返回违规，不抛错）', async () => {
-    const { spec } = makeRepo()
-    const r = await call(spec, 'task_close', { task_id: 'T-01' })
-    expect(r.ok).toBe(false)
-    expect(r.state).toBe('drafting')
-    expect((r.violations as unknown[]).length).toBeGreaterThan(0)
-  })
-
-  it('条件全过但没过 verifying → 状态图兜底拦下', async () => {
+  it.each([
+    ['drafting', '先起草契约'],
+    ['contracted', '先开始实施'],
+    ['implementing', '先提交验收'],
+    ['closed', '已经收口'],
+  ] as const)('%s 状态申请收口 → 拒绝并说明下一步，状态与留痕不动', async (state, hint) => {
     const { repo, spec } = makeRepo()
-    setState(repo, 'implementing')
-    mkdirSync(join(spec, 'evidence', 'T-01'), { recursive: true })
-    writeFileSync(join(spec, 'evidence', 'T-01', 'build.log'), 'ok', 'utf8')
-    writeFileSync(join(spec, 'evidence', 'T-01', 'test.log'), 'ok', 'utf8')
-    writeHumanContract(spec, { id: 'T-01', change: ['x'], acceptance: ['y'] })
+    setState(repo, state)
 
-    // 检查器全过，但 implementing 不能直接 closed —— 这一层由状态机守
     await expect(call(spec, 'task_close', { task_id: 'T-01' })).rejects.toThrow(
-      /不允许从 implementing/,
+      new RegExp(`当前处于「${state}」，不能申请收口.*${hint}`),
     )
+
+    expect((await call(spec, 'task_read', { task_id: 'T-01' })).state).toBe(state)
+    expect(existsSync(join(spec, 'evidence', 'T-01', 'transitions', 'transitions.jsonl'))).toBe(false)
   })
 
   it('verifying 但缺证据 → 返回违规清单，状态不变', async () => {
@@ -261,7 +283,71 @@ describe('task_draft 立项', () => {
     const again = await call(spec, 'task_draft', { title: '佣金下限可配置', grade: 'C' })
 
     expect(again).toMatchObject({ task_id: 'T-01', state: 'drafting', grade: 'A', created: false })
+    expect(String(again.note)).toContain('无回指的任务之间')
     expect(readFileSync(path, 'utf8')).toBe(before)
+  })
+
+  it('不同需求下的同名任务各自创建，同需求同名返回既有任务', async () => {
+    const { spec } = makeRepo()
+    writeRequirements(spec, ['REQ-01', 'REQ-02'])
+
+    const first = await call(spec, 'task_draft', {
+      title: '同名需求项',
+      grade: 'B',
+      requirement: 'REQ-01',
+    })
+    expect(first).toMatchObject({ requirement: 'REQ-01', created: true })
+
+    const second = await call(spec, 'task_draft', {
+      title: '同名需求项',
+      grade: 'B',
+      requirement: 'REQ-02',
+    })
+    expect(second.created).toBe(true)
+    expect(second.task_id).not.toBe(first.task_id)
+    expect(second).toMatchObject({ requirement: 'REQ-02' })
+
+    const again = await call(spec, 'task_draft', {
+      title: '同名需求项',
+      grade: 'B',
+      requirement: 'REQ-01',
+    })
+    expect(again).toMatchObject({ task_id: first.task_id, requirement: 'REQ-01', created: false })
+    expect(String(again.note)).toContain('需求 REQ-01 内')
+  })
+
+  it('同一方案下的同名任务返回既有任务，回执写明方案范围', async () => {
+    const { spec } = makeRepo()
+    writeProposal(spec, 'P-01')
+
+    const first = await call(spec, 'task_draft', {
+      title: '方案同名项',
+      grade: 'B',
+      proposal: 'P-01',
+    })
+    const again = await call(spec, 'task_draft', {
+      title: '方案同名项',
+      grade: 'B',
+      proposal: 'P-01',
+    })
+
+    expect(again).toMatchObject({ task_id: first.task_id, proposal: 'P-01', created: false })
+    expect(String(again.note)).toContain('方案 P-01 内')
+  })
+
+  it('回指需求的任务与无回指的同名任务互不去重', async () => {
+    const { spec } = makeRepo()
+    writeRequirements(spec, ['REQ-01'])
+
+    const unscoped = await call(spec, 'task_draft', { title: '同名需求项', grade: 'B' })
+    const scoped = await call(spec, 'task_draft', {
+      title: '同名需求项',
+      grade: 'B',
+      requirement: 'REQ-01',
+    })
+
+    expect(scoped.created).toBe(true)
+    expect(scoped.task_id).not.toBe(unscoped.task_id)
   })
 
   it('编号取现有 T- 序号的最大值之后，其它前缀不挤号', async () => {
