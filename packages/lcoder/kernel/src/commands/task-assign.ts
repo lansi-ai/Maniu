@@ -12,6 +12,7 @@
  * 「未知岗位」的 id。任务状态不由本命令改动。
  */
 import { Task } from '../schema/spec.js'
+import { withSpecLock } from '../kernel/atomic-fs.js'
 import { resolveRole, rolesPath } from '../kernel/role-store.js'
 import type { RoleResolution } from '../kernel/role-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
@@ -78,49 +79,51 @@ function assignTask(rootInput: RootInput, invocation: AssignInvocation): AssignC
     return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可分配的任务；先用 task_draft 立项` }
   }
 
-  let tasks: Task[]
-  try {
-    tasks = listTasks(root)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `${root}/tasks 读不懂：${errorMessage(error)}` }
-  }
-
-  const target = tasks.find(task => task.id === taskId)
-  if (target === undefined) {
-    return { kind: 'error', text: `找不到 ${taskId} 的任务文件（${taskPath(root, taskId)}）；先用 task_draft 立项` }
-  }
-
-  let resolution: RoleResolution | undefined
-  try {
-    resolution = resolveRole(root, roleId)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `${rolesPath(root)} 读不懂：${errorMessage(error)}` }
-  }
-  if (resolution === undefined) {
-    return {
-      kind: 'error',
-      text: `岗位 ${roleId} 不认识：名册里没有，也不是内置角色（${ROLES.join(' / ')}）；先用 role_draft 起草岗位，或改用内置角色 id`,
+  return withSpecLock(root, () => {
+    let tasks: Task[]
+    try {
+      tasks = listTasks(root)
+    } catch (error: unknown) {
+      return { kind: 'error', text: `${root}/tasks 读不懂：${errorMessage(error)}` }
     }
-  }
 
-  if (target.role === roleId) {
+    const target = tasks.find(task => task.id === taskId)
+    if (target === undefined) {
+      return { kind: 'error', text: `找不到 ${taskId} 的任务文件（${taskPath(root, taskId)}）；先用 task_draft 立项` }
+    }
+
+    let resolution: RoleResolution | undefined
+    try {
+      resolution = resolveRole(root, roleId)
+    } catch (error: unknown) {
+      return { kind: 'error', text: `${rolesPath(root)} 读不懂：${errorMessage(error)}` }
+    }
+    if (resolution === undefined) {
+      return {
+        kind: 'error',
+        text: `岗位 ${roleId} 不认识：名册里没有，也不是内置角色（${ROLES.join(' / ')}）；先用 role_draft 起草岗位，或改用内置角色 id`,
+      }
+    }
+
+    if (target.role === roleId) {
+      return {
+        kind: 'success',
+        text: `${taskId} 已分配给${roleLabel(roleId, resolution)}，无需重复分配；工具面仍按任务状态 ${target.state} 与岗位继承的角色装配`,
+      }
+    }
+    saveTask(root, Task.parse({ ...target, role: roleId }))
+
+    const inheritance = resolution.kind === 'job'
+      ? `继承角色 ${resolution.role.inherits}`
+      : '按内置角色自身的工具天花板'
     return {
       kind: 'success',
-      text: `${taskId} 已分配给${roleLabel(roleId, resolution)}，无需重复分配；工具面仍按任务状态 ${target.state} 与岗位继承的角色装配`,
+      text: [
+        `${taskId} 已分配给${roleLabel(roleId, resolution)}，${inheritance}`,
+        `写入 ${taskPath(root, taskId)}；任务状态不由本命令改动，仍在 ${target.state}`,
+      ].join('。'),
     }
-  }
-  saveTask(root, Task.parse({ ...target, role: roleId }))
-
-  const inheritance = resolution.kind === 'job'
-    ? `继承角色 ${resolution.role.inherits}`
-    : '按内置角色自身的工具天花板'
-  return {
-    kind: 'success',
-    text: [
-      `${taskId} 已分配给${roleLabel(roleId, resolution)}，${inheritance}`,
-      `写入 ${taskPath(root, taskId)}；任务状态不由本命令改动，仍在 ${target.state}`,
-    ].join('。'),
-  }
+  })
 }
 
 /** 给人看的岗位称呼：自定岗位用显示名，内置角色直接用 id。 */

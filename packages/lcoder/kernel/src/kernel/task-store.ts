@@ -9,13 +9,14 @@
  * 状态机只管图：某条边存不存在。「能不能进 contracted」还取决于契约是否签署，
  * 那是谓词（P3）的事，不塞进这里——否则规则和流程会缠死在一起。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { Task, TaskState } from '../schema/spec.js'
 import { listFiles, matchPattern } from '../schema/validate.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 
 /** 合法转移表。空数组 = 终态。 */
 export const TRANSITIONS: Readonly<Record<TaskState, readonly TaskState[]>> = {
@@ -246,8 +247,7 @@ export function taskPath(root: string, id: string): string {
 
 export function saveTask(root: string, task: Task): string {
   const path = taskPath(root, task.id)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, stringifyYaml(Task.parse(task)), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(Task.parse(task)))
   return path
 }
 

@@ -9,12 +9,13 @@
  * 落盘前一律再过一遍 schema：写坏一个 `.spec` 文件比读不到更糟，因为屏幕上会画出假事实。
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { Contract } from '../schema/spec.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 
 /** 契约的落盘位置；与 `SpecLayout` 里 `contracts/*.contract.yaml` 同一条约定。 */
 export function contractPath(root: string, taskId: string): string {
@@ -67,7 +68,6 @@ export function loadContractFact(root: string, taskId: string): ContractFact | n
 export function saveContract(root: string, contract: Contract): string {
   const path = contractPath(root, contract.id)
   const data = Contract.parse(contract)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, stringifyYaml(data), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(data))
   return path
 }

@@ -11,10 +11,11 @@
  *
  * 与 `contract_sign` 同档：人机命令，不进任何角色或状态的工具面。
  */
-import { rmSync, writeFileSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
+import { withSpecLock, writeFileAtomicSync } from '../kernel/atomic-fs.js'
 import { assertProposalId, listProposals, loadProposal, proposalPath, saveProposal } from '../kernel/proposal-store.js'
 import {
   createRequirement,
@@ -80,34 +81,36 @@ function approve(rootInput: RootInput, invocation: ProposalApproveInvocation, no
     return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可批准的方案` }
   }
 
-  let proposal
-  try {
-    proposal = loadProposal(root, id)
-  } catch (error: unknown) {
-    const known = listProposals(root).map(entry => entry.id)
-    return {
-      kind: 'error',
-      text: `读不到方案 ${id}（${proposalPath(root, id)}）：${errorMessage(error)}${known.length === 0 ? '；这个规格里一条方案都没有' : `；已有方案 ${known.join(', ')}`}`,
+  return withSpecLock(root, () => {
+    let proposal
+    try {
+      proposal = loadProposal(root, id)
+    } catch (error: unknown) {
+      const known = listProposals(root).map(entry => entry.id)
+      return {
+        kind: 'error',
+        text: `读不到方案 ${id}（${proposalPath(root, id)}）：${errorMessage(error)}${known.length === 0 ? '；这个规格里一条方案都没有' : `；已有方案 ${known.join(', ')}`}`,
+      }
     }
-  }
 
-  if (proposal.decision !== 'draft') {
-    return {
-      kind: 'error',
-      text: `${id} 的决定态已经是「${proposal.decision}」，不需要重复批准；要改结论由人直接编辑 ${proposalPath(root, id)}`,
+    if (proposal.decision !== 'draft') {
+      return {
+        kind: 'error',
+        text: `${id} 的决定态已经是「${proposal.decision}」，不需要重复批准；要改结论由人直接编辑 ${proposalPath(root, id)}`,
+      }
     }
-  }
 
-  const at = now()
-  if (proposal.requirement_change !== undefined) {
-    return applyChange(root, proposal, proposal.requirement_change, at)
-  }
-  saveProposal(root, { ...proposal, decision: 'approved', decided_at: at })
+    const at = now()
+    if (proposal.requirement_change !== undefined) {
+      return applyChange(root, proposal, proposal.requirement_change, at)
+    }
+    saveProposal(root, { ...proposal, decision: 'approved', decided_at: at })
 
-  return {
-    kind: 'success',
-    text: `${id}「${proposal.title}」已批准（${at}）。可以按 recommendation 用 task_draft 拆任务了，拆出来的任务把 proposal 填成 ${id}。`,
-  }
+    return {
+      kind: 'success',
+      text: `${id}「${proposal.title}」已批准（${at}）。可以按 recommendation 用 task_draft 拆任务了，拆出来的任务把 proposal 填成 ${id}。`,
+    }
+  })
 }
 
 /**
@@ -173,7 +176,7 @@ function applyChange(root: string, proposal: Proposal, change: RequirementChange
   } catch (error: unknown) {
     const maxBefore = before.versions.reduce((max, version) => Math.max(max, version.n), 0)
     return rollbackFailure(proposal.id, error, () => {
-      if (beforeDoc !== undefined) writeFileSync(requirementDocPath(root, change.target), beforeDoc, 'utf8')
+      if (beforeDoc !== undefined) writeFileAtomicSync(requirementDocPath(root, change.target), beforeDoc)
       for (let n = maxBefore + 1; n <= revision.version; n += 1) {
         rmSync(requirementVersionPath(root, change.target, n), { force: true })
       }
@@ -235,7 +238,7 @@ function applyPatch(
     saveProposal(root, approved)
   } catch (error: unknown) {
     return rollbackFailure(proposal.id, error, () => {
-      writeFileSync(requirementDocPath(root, change.target), previous, 'utf8')
+      writeFileAtomicSync(requirementDocPath(root, change.target), previous)
     })
   }
   return {

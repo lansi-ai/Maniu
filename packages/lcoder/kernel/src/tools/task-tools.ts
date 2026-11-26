@@ -16,6 +16,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
 import { checkDeliverable, checkP1, checkP3, checkP4 } from '../checkers/index.js'
 import type { Violation } from '../checkers/index.js'
+import { withSpecLock } from '../kernel/atomic-fs.js'
 import { loadAutomationPolicy } from '../kernel/automation.js'
 import { loadContractFact } from '../kernel/contract.js'
 import { readDeliverable } from '../kernel/deliverable-store.js'
@@ -264,6 +265,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
       async execute(args, exec) {
         const specRoot = resolveRoot(specRootInput, exec)
+        const specExists = hasSpecRoot(specRoot)
         const title = args.title.trim()
         if (title === '') throw new Error('task_draft 需要非空的 title：一句话说清这个任务要办成什么')
 
@@ -273,150 +275,153 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
         }
         const grade: 'A' | 'B' | 'C' = rawGrade
 
-        const existing = hasSpecRoot(specRoot) ? listTasks(specRoot) : []
-        const isUpdateDraft = args.update_draft === true
+        return withSpecLock(specRoot, () => {
+          const existing = specExists ? listTasks(specRoot) : []
+          const isUpdateDraft = args.update_draft === true
 
-        if (!isUpdateDraft) {
-          // 同标题只在同一需求、同一方案或无回指任务之间算重复：不同需求下的同名任务
-          // 是各自要办的事，不能靠标题把它们折成一条。
-          const scope = titleScopeOf({
-            ...(args.requirement === undefined ? {} : { requirement: args.requirement }),
-            ...(args.proposal === undefined ? {} : { proposal: args.proposal }),
-          })
-          const duplicate = findByTitle(existing, title, scope)
-          if (duplicate !== undefined) {
-            return {
-              task_id: duplicate.id,
-              path: taskPath(specRoot, duplicate.id),
-              state: duplicate.state,
-              grade: duplicate.grade,
-              rules: duplicate.rules,
-              description: duplicate.description,
-              ...(duplicate.category === undefined ? {} : { category: duplicate.category }),
-              ...(duplicate.change_type === undefined ? {} : { change_type: duplicate.change_type }),
-              ...(duplicate.track === undefined ? {} : { track: duplicate.track }),
-              ...(duplicate.proposal === undefined ? {} : { proposal: duplicate.proposal }),
-              ...(duplicate.requirement === undefined ? {} : { requirement: duplicate.requirement }),
-              attachments: duplicate.attachments,
-              created: false,
-              note: `已在${describeTitleScope(scope)}命中同标题任务 ${duplicate.id}（${duplicate.state}），没有重复新建。要继续就基于它起草契约。`,
+          if (!isUpdateDraft) {
+            // 同标题只在同一需求、同一方案或无回指任务之间算重复：不同需求下的同名任务
+            // 是各自要办的事，不能靠标题把它们折成一条。
+            const scope = titleScopeOf({
+              ...(args.requirement === undefined ? {} : { requirement: args.requirement }),
+              ...(args.proposal === undefined ? {} : { proposal: args.proposal }),
+            })
+            const duplicate = findByTitle(existing, title, scope)
+            if (duplicate !== undefined) {
+              return {
+                task_id: duplicate.id,
+                path: taskPath(specRoot, duplicate.id),
+                state: duplicate.state,
+                grade: duplicate.grade,
+                rules: duplicate.rules,
+                description: duplicate.description,
+                ...(duplicate.category === undefined ? {} : { category: duplicate.category }),
+                ...(duplicate.change_type === undefined ? {} : { change_type: duplicate.change_type }),
+                ...(duplicate.track === undefined ? {} : { track: duplicate.track }),
+                ...(duplicate.proposal === undefined ? {} : { proposal: duplicate.proposal }),
+                ...(duplicate.requirement === undefined ? {} : { requirement: duplicate.requirement }),
+                attachments: duplicate.attachments,
+                created: false,
+                note: `已在${describeTitleScope(scope)}命中同标题任务 ${duplicate.id}（${duplicate.state}），没有重复新建。要继续就基于它起草契约。`,
+              }
             }
           }
-        }
 
-        const id = args.task_id === undefined ? nextTaskId(existing) : assertTaskId(args.task_id)
-        const occupied = existing.find(task => task.id === id)
-        if (isUpdateDraft) {
-          if (args.task_id === undefined || occupied === undefined) {
-            throw new Error(`update_draft=true 必须传入已存在的 task_id（收到：${args.task_id ?? '未传'}）`)
+          const id = args.task_id === undefined ? nextTaskId(existing) : assertTaskId(args.task_id)
+          const occupied = existing.find(task => task.id === id)
+          if (isUpdateDraft) {
+            if (args.task_id === undefined || occupied === undefined) {
+              throw new Error(`update_draft=true 必须传入已存在的 task_id（收到：${args.task_id ?? '未传'}）`)
+            }
+            if (occupied.state !== 'drafting') {
+              throw new Error(`${id} 当前处于「${occupied.state}」，只有待确认（drafting）状态的任务允许更新`)
+            }
+          } else if (occupied !== undefined) {
+            throw new Error(`任务编号 ${id} 已被「${occupied.title}」占用；省略 task_id 可自动取下一个空号`)
           }
-          if (occupied.state !== 'drafting') {
-            throw new Error(`${id} 当前处于「${occupied.state}」，只有待确认（drafting）状态的任务允许更新`)
-          }
-        } else if (occupied !== undefined) {
-          throw new Error(`任务编号 ${id} 已被「${occupied.title}」占用；省略 task_id 可自动取下一个空号`)
-        }
 
-        const requestedRules = args.rules ?? []
-        if (requestedRules.length > 0) {
-          if (!hasSpecRoot(specRoot)) {
-            throw new Error('这个仓库还没有 .spec 规格库，rules 只能留空；先把规格条目登记进 spec/rules.yaml')
+          const requestedRules = args.rules ?? []
+          if (requestedRules.length > 0) {
+            if (!specExists) {
+              throw new Error('这个仓库还没有 .spec 规格库，rules 只能留空；先把规格条目登记进 spec/rules.yaml')
+            }
+            const known = new Set(loadSpec(specRoot).rules.map(rule => rule.id))
+            const unknown = requestedRules.filter(ruleId => !known.has(ruleId))
+            if (unknown.length > 0) {
+              throw new Error(
+                `rules 里有规格库不存在的编号：${unknown.join(', ')}。可用编号：${[...known].join(', ') || '（规格库还没有条目）'}`,
+              )
+            }
           }
-          const known = new Set(loadSpec(specRoot).rules.map(rule => rule.id))
-          const unknown = requestedRules.filter(ruleId => !known.has(ruleId))
-          if (unknown.length > 0) {
-            throw new Error(
-              `rules 里有规格库不存在的编号：${unknown.join(', ')}。可用编号：${[...known].join(', ') || '（规格库还没有条目）'}`,
-            )
+
+          const proposalId = taskDraftProposal(specRoot, args.proposal)
+          const keepRequirement = isUpdateDraft && occupied !== undefined
+            && args.requirement !== undefined && args.requirement.trim() === occupied.requirement
+          const requirementId = taskDraftRequirement(specRoot, args.requirement, keepRequirement)
+          const track = taskDraftTrack(specRoot, args.track)
+          const dependsOn = args.depends_on ?? []
+          if (dependsOn.length > 0) {
+            if (dependsOn.includes(id)) throw new Error(`任务不能依赖自己：${id}`)
+            const unknown = unknownDependencies(existing, dependsOn)
+            if (unknown.length > 0) {
+              throw new Error(`depends_on 里有不存在的任务：${unknown.join(', ')}；先建好前置任务再挂依赖`)
+            }
+            const cycle = dependencyCycle(existing, id, dependsOn)
+            if (cycle !== undefined) throw new Error(`depends_on 会成环：${cycle.join(' 依赖 ')}`)
           }
-        }
 
-        const proposalId = taskDraftProposal(specRoot, args.proposal)
-        const keepRequirement = isUpdateDraft && occupied !== undefined
-          && args.requirement !== undefined && args.requirement.trim() === occupied.requirement
-        const requirementId = taskDraftRequirement(specRoot, args.requirement, keepRequirement)
-        const track = taskDraftTrack(specRoot, args.track)
-        const dependsOn = args.depends_on ?? []
-        if (dependsOn.length > 0) {
-          if (dependsOn.includes(id)) throw new Error(`任务不能依赖自己：${id}`)
-          const unknown = unknownDependencies(existing, dependsOn)
-          if (unknown.length > 0) {
-            throw new Error(`depends_on 里有不存在的任务：${unknown.join(', ')}；先建好前置任务再挂依赖`)
-          }
-          const cycle = dependencyCycle(existing, id, dependsOn)
-          if (cycle !== undefined) throw new Error(`depends_on 会成环：${cycle.join(' 依赖 ')}`)
-        }
+          const nextCategory = isUpdateDraft && occupied !== undefined ? (args.category ?? occupied.category) : args.category
+          const nextChangeType = isUpdateDraft && occupied !== undefined ? (args.change_type ?? occupied.change_type) : args.change_type
+          const nextProposal = isUpdateDraft && occupied !== undefined ? (proposalId ?? occupied.proposal) : proposalId
+          const nextRequirement = isUpdateDraft && occupied !== undefined ? (requirementId ?? occupied.requirement) : requirementId
+          const nextTrack = isUpdateDraft && occupied !== undefined ? (track ?? occupied.track) : track
 
-        const nextCategory = isUpdateDraft && occupied !== undefined ? (args.category ?? occupied.category) : args.category
-        const nextChangeType = isUpdateDraft && occupied !== undefined ? (args.change_type ?? occupied.change_type) : args.change_type
-        const nextProposal = isUpdateDraft && occupied !== undefined ? (proposalId ?? occupied.proposal) : proposalId
-        const nextRequirement = isUpdateDraft && occupied !== undefined ? (requirementId ?? occupied.requirement) : requirementId
-        const nextTrack = isUpdateDraft && occupied !== undefined ? (track ?? occupied.track) : track
-
-        const task = isUpdateDraft && occupied !== undefined
-          ? {
-            ...openTask({
+          const task = isUpdateDraft && occupied !== undefined
+            ? {
+              ...openTask({
+                id,
+                title,
+                description: args.description ?? occupied.description,
+                ...(nextCategory === undefined ? {} : { category: nextCategory }),
+                ...(nextChangeType === undefined ? {} : { change_type: nextChangeType }),
+                attachments: args.attachments ?? occupied.attachments,
+                grade,
+                rules: args.rules === undefined ? occupied.rules : requestedRules,
+                scope: {
+                  irreversible: args.irreversible ?? occupied.scope.irreversible,
+                  allowed_paths: args.allowed_paths ?? occupied.scope.allowed_paths,
+                },
+                evidence_required: args.evidence_required ?? occupied.evidence_required,
+                ...(nextProposal === undefined ? {} : { proposal: nextProposal }),
+                ...(nextRequirement === undefined ? {} : { requirement: nextRequirement }),
+                ...(nextTrack === undefined ? {} : { track: nextTrack }),
+                depends_on: args.depends_on === undefined ? occupied.depends_on : dependsOn,
+                opened_at: occupied.opened_at,
+              }),
+              ...(occupied.role === undefined ? {} : { role: occupied.role }),
+            }
+            : openTask({
               id,
               title,
-              description: args.description ?? occupied.description,
-              ...(nextCategory === undefined ? {} : { category: nextCategory }),
-              ...(nextChangeType === undefined ? {} : { change_type: nextChangeType }),
-              attachments: args.attachments ?? occupied.attachments,
+              description: args.description ?? '',
+              ...(args.category === undefined ? {} : { category: args.category }),
+              ...(args.change_type === undefined ? {} : { change_type: args.change_type }),
+              attachments: args.attachments ?? [],
               grade,
-              rules: args.rules === undefined ? occupied.rules : requestedRules,
-              scope: {
-                irreversible: args.irreversible ?? occupied.scope.irreversible,
-                allowed_paths: args.allowed_paths ?? occupied.scope.allowed_paths,
-              },
-              evidence_required: args.evidence_required ?? occupied.evidence_required,
-              ...(nextProposal === undefined ? {} : { proposal: nextProposal }),
-              ...(nextRequirement === undefined ? {} : { requirement: nextRequirement }),
-              ...(nextTrack === undefined ? {} : { track: nextTrack }),
-              depends_on: args.depends_on === undefined ? occupied.depends_on : dependsOn,
-              opened_at: occupied.opened_at,
-            }),
-            ...(occupied.role === undefined ? {} : { role: occupied.role }),
-          }
-          : openTask({
-            id,
-            title,
-            description: args.description ?? '',
-            ...(args.category === undefined ? {} : { category: args.category }),
-            ...(args.change_type === undefined ? {} : { change_type: args.change_type }),
-            attachments: args.attachments ?? [],
-            grade,
-            rules: requestedRules,
-            scope: { irreversible: args.irreversible ?? [], allowed_paths: args.allowed_paths ?? [] },
-            evidence_required: args.evidence_required ?? [],
-            ...(proposalId === undefined ? {} : { proposal: proposalId }),
-            ...(requirementId === undefined ? {} : { requirement: requirementId }),
-            ...(track === undefined ? {} : { track }),
-            ...(dependsOn.length === 0 ? {} : { depends_on: dependsOn }),
-            opened_at: new Date().toISOString(),
-          })
-        assertAttachmentsInsideSpec(specRoot, task.attachments)
-        const path = saveTask(specRoot, task)
+              rules: requestedRules,
+              scope: { irreversible: args.irreversible ?? [], allowed_paths: args.allowed_paths ?? [] },
+              evidence_required: args.evidence_required ?? [],
+              ...(proposalId === undefined ? {} : { proposal: proposalId }),
+              ...(requirementId === undefined ? {} : { requirement: requirementId }),
+              ...(track === undefined ? {} : { track }),
+              ...(dependsOn.length === 0 ? {} : { depends_on: dependsOn }),
+              opened_at: new Date().toISOString(),
+            })
+          assertAttachmentsInsideSpec(specRoot, task.attachments)
+          const path = saveTask(specRoot, task)
 
-        return {
-          task_id: task.id,
-          path,
-          state: task.state,
-          grade: task.grade,
-          rules: task.rules,
-          description: task.description,
-          ...(task.category === undefined ? {} : { category: task.category }),
-          ...(task.change_type === undefined ? {} : { change_type: task.change_type }),
-          ...(task.track === undefined ? {} : { track: task.track }),
-          ...(task.proposal === undefined ? {} : { proposal: task.proposal }),
-          ...(task.requirement === undefined ? {} : { requirement: task.requirement }),
-          attachments: task.attachments,
-          depends_on: task.depends_on,
-          created: !isUpdateDraft,
-          ...(isUpdateDraft ? { updated: true } : {}),
-          note: isUpdateDraft
-            ? `任务 ${task.id} 已更新（仍处于 drafting）。`
-            : '任务已建，状态 drafting。契约用 contract_draft 起草；签署只能由人完成，本工具不提供签署。',
-        }
+          return {
+            task_id: task.id,
+            path,
+            state: task.state,
+            grade: task.grade,
+            rules: task.rules,
+            description: task.description,
+            ...(task.category === undefined ? {} : { category: task.category }),
+            ...(task.change_type === undefined ? {} : { change_type: task.change_type }),
+            ...(task.track === undefined ? {} : { track: task.track }),
+            ...(task.proposal === undefined ? {} : { proposal: task.proposal }),
+            ...(task.requirement === undefined ? {} : { requirement: task.requirement }),
+            attachments: task.attachments,
+            depends_on: task.depends_on,
+            created: !isUpdateDraft,
+            ...(isUpdateDraft ? { updated: true } : {}),
+            note: isUpdateDraft
+              ? `任务 ${task.id} 已更新（仍处于 drafting）。`
+              : '任务已建，状态 drafting。契约用 contract_draft 起草；签署只能由人完成，本工具不提供签署。',
+          }
+
+        })
       },
     }),
 
@@ -431,81 +436,83 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
       async execute(args, exec) {
         const specRoot = resolveRoot(specRootInput, exec)
-        /** `.spec` 的上一级就是被开发的仓库根，落点路径相对它。 */
-        const repoRoot = resolve(specRoot, '..')
-        const task = loadTask(specRoot, args.task_id)
+        return withSpecLock(specRoot, () => {
+          /** `.spec` 的上一级就是被开发的仓库根，落点路径相对它。 */
+          const repoRoot = resolve(specRoot, '..')
+          const task = loadTask(specRoot, args.task_id)
 
-        // 收口只从验收中发起：状态图里 drafting / contracted 也能到 closed，
-        // 但那些边是给人手改台账用的，模型申请收口必须先过验收。
-        if (task.state !== 'verifying') {
-          throw new Error(
-            `${task.id} 当前处于「${task.state}」，不能申请收口：只有验收中（verifying）的任务允许收口。${closingPrerequisite(task.state)}`,
-          )
-        }
-
-        const evidence = loadEvidence(specRoot, task.id)
-        // 普通任务不读交付索引：一条手写坏的索引不该影响小修收口。
-        const deliverable = mustDeliver(task)
-          ? readDeliverable(specRoot, task.id)
-          : ({ kind: 'missing' } as const)
-        const violations: Violation[] = [
-          ...checkP1(loadSpec(specRoot), textCodeIndexFromDir(repoRoot)).violations,
-          ...checkP3(task, loadContractFact(specRoot, task.id), {
-            policy: loadAutomationPolicy(specRoot).policy,
-            evidence,
-          }).violations,
-          ...checkP4(task, evidence).violations,
-          ...checkDeliverable(task, deliverable).violations,
-        ]
-
-        if (violations.length > 0) {
-          return {
-            ok: false,
-            task_id: task.id,
-            state: task.state,
-            violations: violations.map(v => ({
-              checker: v.checker,
-              subject: v.subject,
-              detail: v.detail,
-              hint: v.hint,
-            })),
-            note: '状态未变更。按 hint 逐条处理后重试。',
+          // 收口只从验收中发起：状态图里 drafting / contracted 也能到 closed，
+          // 但那些边是给人手改台账用的，模型申请收口必须先过验收。
+          if (task.state !== 'verifying') {
+            throw new Error(
+              `${task.id} 当前处于「${task.state}」，不能申请收口：只有验收中（verifying）的任务允许收口。${closingPrerequisite(task.state)}`,
+            )
           }
-        }
 
-        const at = new Date().toISOString()
-        const { task: closed, event } = transition(task, 'closed', at)
-        saveTask(specRoot, closed)
+          const evidence = loadEvidence(specRoot, task.id)
+          // 普通任务不读交付索引：一条手写坏的索引不该影响小修收口。
+          const deliverable = mustDeliver(task)
+            ? readDeliverable(specRoot, task.id)
+            : ({ kind: 'missing' } as const)
+          const violations: Violation[] = [
+            ...checkP1(loadSpec(specRoot), textCodeIndexFromDir(repoRoot), new Set(task.rules)).violations,
+            ...checkP3(task, loadContractFact(specRoot, task.id), {
+              policy: loadAutomationPolicy(specRoot).policy,
+              evidence,
+            }).violations,
+            ...checkP4(task, evidence).violations,
+            ...checkDeliverable(task, deliverable).violations,
+          ]
 
-        const logPath = transitionLogPath(specRoot, closed.id)
-        let transitionLog: { readonly path: string; readonly written: boolean; readonly error?: string }
-        try {
-          appendTransition(specRoot, {
+          if (violations.length > 0) {
+            return {
+              ok: false,
+              task_id: task.id,
+              state: task.state,
+              violations: violations.map(v => ({
+                checker: v.checker,
+                subject: v.subject,
+                detail: v.detail,
+                hint: v.hint,
+              })),
+              note: '状态未变更。按 hint 逐条处理后重试。',
+            }
+          }
+
+          const at = new Date().toISOString()
+          const { task: closed, event } = transition(task, 'closed', at)
+          saveTask(specRoot, closed)
+
+          const logPath = transitionLogPath(specRoot, closed.id)
+          let transitionLog: { readonly path: string; readonly written: boolean; readonly error?: string }
+          try {
+            appendTransition(specRoot, {
+              task_id: closed.id,
+              from: event.from,
+              to: 'closed',
+              at,
+              trigger: 'task_close',
+              actor: 'model',
+            })
+            transitionLog = { path: logPath, written: true }
+          } catch (error: unknown) {
+            transitionLog = { path: logPath, written: false, error: error instanceof Error ? error.message : String(error) }
+          }
+
+          return {
+            ok: true,
             task_id: closed.id,
-            from: event.from,
-            to: 'closed',
-            at,
-            trigger: 'task_close',
-            actor: 'model',
-          })
-          transitionLog = { path: logPath, written: true }
-        } catch (error: unknown) {
-          transitionLog = { path: logPath, written: false, error: error instanceof Error ? error.message : String(error) }
-        }
-
-        return {
-          ok: true,
-          task_id: closed.id,
-          state: closed.state,
-          event: {
-            type: event.type,
-            task_id: event.task_id,
-            from: event.from,
-            to: event.to,
-            at: event.at,
-          },
-          transition_log: transitionLog,
-        }
+            state: closed.state,
+            event: {
+              type: event.type,
+              task_id: event.task_id,
+              from: event.from,
+              to: event.to,
+              at: event.at,
+            },
+            transition_log: transitionLog,
+          }
+        })
       },
     }),
   ]

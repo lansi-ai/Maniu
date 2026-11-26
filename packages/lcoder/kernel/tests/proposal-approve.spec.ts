@@ -15,7 +15,7 @@ import { parse as parseYaml } from 'yaml'
 
 import { createProposalApproveCommand } from '../src/commands/proposal-approve.js'
 import { saveProposal } from '../src/kernel/proposal-store.js'
-import { createRequirement, loadRequirement, requirementVersionPath, saveRequirement } from '../src/kernel/requirement-store.js'
+import { createRequirement, listRequirementIds, loadRequirement, requirementVersionPath, saveRequirement } from '../src/kernel/requirement-store.js'
 import { Proposal } from '../src/schema/spec.js'
 import type { RequirementChange } from '../src/schema/spec.js'
 
@@ -304,5 +304,16 @@ describe('需求变更提案的批准应用', () => {
 
     expect(run(root, 'P-01')).toMatchObject({ kind: 'error' })
     expect(existsSync(join(root, 'requirements'))).toBe(false)
+  })
+
+  it('同一 new 提案批准两次只建一条需求', () => {
+    const root = makeSpec()
+    writeChange(root, { mode: 'new', content: CONTENT, analysis: ANALYSIS })
+
+    expect(run(root, 'P-01')).toMatchObject({ kind: 'success' })
+    const again = run(root, 'P-01')
+    expect(again).toMatchObject({ kind: 'error' })
+    expect(again.text ?? '').toContain('不需要重复批准')
+    expect(listRequirementIds(root)).toEqual(['REQ-01'])
   })
 })

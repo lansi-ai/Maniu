@@ -7,7 +7,7 @@
  *   3. **不删除。** `role_draft` 只能追加或更新一项；删岗位会让已有任务的 `role`
  *      变成未知岗位，这件事留给以后明确的人工流程。
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
 import { join } from 'node:path'
 
@@ -17,6 +17,7 @@ import { RolesFile } from '../schema/spec.js'
 import type { JobRole } from '../schema/spec.js'
 import { isBuiltinRole } from '../schema/roles.js'
 import type { BuiltinRoleId } from '../schema/roles.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 
 /** 名册相对规格根的位置。 */
 export const ROLES_FILE = 'roles.yaml'
@@ -51,7 +52,7 @@ export function loadRoles(root: string): JobRole[] {
  */
 export function saveRoles(root: string, roles: readonly JobRole[]): string {
   const path = rolesPath(root)
-  writeFileSync(path, stringifyYaml(RolesFile.parse({ roles })), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(RolesFile.parse({ roles })))
   return path
 }
 

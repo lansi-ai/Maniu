@@ -11,6 +11,7 @@
  *
  * 每次成功转移都追加一条状态留痕；留痕写不进去只如实上报，不回滚已经落盘的状态。
  */
+import { withSpecLock } from '../kernel/atomic-fs.js'
 import { loadEvidence } from '../kernel/evidence-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
@@ -222,115 +223,127 @@ function start(rootInput: RootInput, invocation: TaskFlowInvocation, now: () => 
   const args = parseArguments(invocation.rawInput, false, '/task_start T-01')
   if ('kind' in args) return args
 
-  const loaded = readTask(rootInput, invocation, args.taskId)
-  if ('kind' in loaded) return loaded
-  const { root, task } = loaded
+  const root = resolveRoot(rootInput, invocation)
+  if (!hasSpecRoot(root)) return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可推进的任务` }
+  return withSpecLock(root, () => {
+    const loaded = readTask(rootInput, invocation, args.taskId)
+    if ('kind' in loaded) return loaded
+    const { root, task } = loaded
 
-  if (task.state !== 'contracted') {
-    const next = task.state === 'drafting'
-      ? '先完成契约并执行 /task_contract（或 /task_split_ready）进入待开发'
-      : task.state === 'implementing'
-        ? '已经在开发中；证据齐全后用 /task_submit 提交验收'
-        : task.state === 'verifying'
-          ? '已在验收中；验收不过用 /task_reopen 退回开发'
-          : '任务已收口，不需要再开始'
-    return wrongState(task, '开始开发', next, '/task_start T-01')
-  }
-
-  let tasks: readonly Task[]
-  try {
-    tasks = listTasks(root)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `读任务看板失败，无法核前置依赖：${errorMessage(error)}` }
-  }
-  const byId = new Map(tasks.map(item => [item.id, item]))
-  const unfinished = task.depends_on.filter((id) => {
-    const dependency = byId.get(id)
-    return dependency === undefined || dependency.state !== 'closed'
-  })
-  if (unfinished.length > 0) {
-    const detail = unfinished
-      .map((id) => {
-        const dependency = byId.get(id)
-        return dependency === undefined ? `${id}（任务不存在）` : `${id}（${STATE_SHORT[dependency.state]}）`
-      })
-      .join('、')
-    return {
-      kind: 'error',
-      text: `${task.id} 还不能开始开发：前置 ${detail} 还没收口；等它们全部收口后再执行 /task_start ${task.id}`,
+    if (task.state !== 'contracted') {
+      const next = task.state === 'drafting'
+        ? '先完成契约并执行 /task_contract（或 /task_split_ready）进入待开发'
+        : task.state === 'implementing'
+          ? '已经在开发中；证据齐全后用 /task_submit 提交验收'
+          : task.state === 'verifying'
+            ? '已在验收中；验收不过用 /task_reopen 退回开发'
+            : '任务已收口，不需要再开始'
+      return wrongState(task, '开始开发', next, '/task_start T-01')
     }
-  }
 
-  const at = now()
-  const outcome = commit(root, task, 'implementing', at, 'task_start', 'human')
-  return committedText(`${task.id} 已进入「${STATE_TEXT.implementing}」（${at}）`, outcome)
+    let tasks: readonly Task[]
+    try {
+      tasks = listTasks(root)
+    } catch (error: unknown) {
+      return { kind: 'error', text: `读任务看板失败，无法核前置依赖：${errorMessage(error)}` }
+    }
+    const byId = new Map(tasks.map(item => [item.id, item]))
+    const unfinished = task.depends_on.filter((id) => {
+      const dependency = byId.get(id)
+      return dependency === undefined || dependency.state !== 'closed'
+    })
+    if (unfinished.length > 0) {
+      const detail = unfinished
+        .map((id) => {
+          const dependency = byId.get(id)
+          return dependency === undefined ? `${id}（任务不存在）` : `${id}（${STATE_SHORT[dependency.state]}）`
+        })
+        .join('、')
+      return {
+        kind: 'error',
+        text: `${task.id} 还不能开始开发：前置 ${detail} 还没收口；等它们全部收口后再执行 /task_start ${task.id}`,
+      }
+    }
+
+    const at = now()
+    const outcome = commit(root, task, 'implementing', at, 'task_start', 'human')
+    return committedText(`${task.id} 已进入「${STATE_TEXT.implementing}」（${at}）`, outcome)
+  })
 }
 
 function submit(rootInput: RootInput, invocation: TaskFlowInvocation, now: () => string): TaskFlowResult {
   const args = parseArguments(invocation.rawInput, false, '/task_submit T-01')
   if ('kind' in args) return args
 
-  const loaded = readTask(rootInput, invocation, args.taskId)
-  if ('kind' in loaded) return loaded
-  const { root, task } = loaded
+  const root = resolveRoot(rootInput, invocation)
+  if (!hasSpecRoot(root)) return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可推进的任务` }
+  return withSpecLock(root, () => {
+    const loaded = readTask(rootInput, invocation, args.taskId)
+    if ('kind' in loaded) return loaded
+    const { root, task } = loaded
 
-  if (task.state !== 'implementing') {
-    const next = task.state === 'contracted'
-      ? '先用 /task_start 开始开发'
-      : task.state === 'verifying'
-        ? '任务已经在验收中，不需要重复提交'
-        : task.state === 'closed'
-          ? '任务已收口，不需要再提交'
-          : '先完成契约并执行 /task_contract（或 /task_split_ready）进入待开发，再用 /task_start 开始开发'
-    return wrongState(task, '提交验收', next, '/task_submit T-01')
-  }
-
-  let evidence: Readonly<Record<string, number>>
-  try {
-    evidence = loadEvidence(root, task.id)
-  } catch (error: unknown) {
-    return { kind: 'error', text: `读任务证据失败，无法判定是否齐全：${errorMessage(error)}` }
-  }
-  const check = checkP4(task, evidence)
-  if (!check.ok) {
-    const items = check.violations
-      .map(violation => `- ${violation.detail}；${violation.hint}`)
-      .join('\n')
-    return {
-      kind: 'error',
-      text: `${task.id} 还不能提交验收，缺 ${String(check.violations.length)} 项证据：\n${items}`,
+    if (task.state !== 'implementing') {
+      const next = task.state === 'contracted'
+        ? '先用 /task_start 开始开发'
+        : task.state === 'verifying'
+          ? '任务已经在验收中，不需要重复提交'
+          : task.state === 'closed'
+            ? '任务已收口，不需要再提交'
+            : '先完成契约并执行 /task_contract（或 /task_split_ready）进入待开发，再用 /task_start 开始开发'
+      return wrongState(task, '提交验收', next, '/task_submit T-01')
     }
-  }
 
-  const at = now()
-  const outcome = commit(root, task, 'verifying', at, 'task_submit', 'human')
-  return committedText(`${task.id} 已进入「${STATE_TEXT.verifying}」（${at}）`, outcome)
+    let evidence: Readonly<Record<string, number>>
+    try {
+      evidence = loadEvidence(root, task.id)
+    } catch (error: unknown) {
+      return { kind: 'error', text: `读任务证据失败，无法判定是否齐全：${errorMessage(error)}` }
+    }
+    const check = checkP4(task, evidence)
+    if (!check.ok) {
+      const items = check.violations
+        .map(violation => `- ${violation.detail}；${violation.hint}`)
+        .join('\n')
+      return {
+        kind: 'error',
+        text: `${task.id} 还不能提交验收，缺 ${String(check.violations.length)} 项证据：\n${items}`,
+      }
+    }
+
+    const at = now()
+    const outcome = commit(root, task, 'verifying', at, 'task_submit', 'human')
+    return committedText(`${task.id} 已进入「${STATE_TEXT.verifying}」（${at}）`, outcome)
+  })
 }
 
 function reopen(rootInput: RootInput, invocation: TaskFlowInvocation, now: () => string): TaskFlowResult {
   const args = parseArguments(invocation.rawInput, true, '/task_reopen T-01 原因')
   if ('kind' in args) return args
 
-  const loaded = readTask(rootInput, invocation, args.taskId)
-  if ('kind' in loaded) return loaded
-  const { root, task } = loaded
+  const root = resolveRoot(rootInput, invocation)
+  if (!hasSpecRoot(root)) return { kind: 'error', text: `这个仓库还没有 .spec 规格库（${root}），没有可推进的任务` }
+  return withSpecLock(root, () => {
+    const loaded = readTask(rootInput, invocation, args.taskId)
+    if ('kind' in loaded) return loaded
+    const { root, task } = loaded
 
-  if (task.state !== 'verifying') {
-    const next = task.state === 'implementing'
-      ? '任务已经在开发中，不需要退回'
-      : task.state === 'contracted'
-        ? '先用 /task_start 开始开发'
-        : task.state === 'closed'
-          ? '任务已收口，不能再退回开发'
-          : '先完成契约并进入待开发'
-    return wrongState(task, '退回开发', next, '/task_reopen T-01 原因')
-  }
+    if (task.state !== 'verifying') {
+      const next = task.state === 'implementing'
+        ? '任务已经在开发中，不需要退回'
+        : task.state === 'contracted'
+          ? '先用 /task_start 开始开发'
+          : task.state === 'closed'
+            ? '任务已收口，不能再退回开发'
+            : '先完成契约并进入待开发'
+      return wrongState(task, '退回开发', next, '/task_reopen T-01 原因')
+    }
 
-  const at = now()
-  const reason = args.reason === '' ? undefined : args.reason
-  const outcome = commit(root, task, 'implementing', at, 'task_reopen', 'human', reason)
-  const reasonNote = reason === undefined ? '' : `，原因：${reason}`
-  return committedText(`${task.id} 已退回「${STATE_TEXT.implementing}」（${at}${reasonNote}）`, outcome)
+    const at = now()
+    const reason = args.reason === '' ? undefined : args.reason
+    const outcome = commit(root, task, 'implementing', at, 'task_reopen', 'human', reason)
+    const reasonNote = reason === undefined ? '' : `，原因：${reason}`
+    return committedText(`${task.id} 已退回「${STATE_TEXT.implementing}」（${at}${reasonNote}）`, outcome)
+  })
 }
 
 /** 把抛出物说成人话：只取消息，不带栈。 */

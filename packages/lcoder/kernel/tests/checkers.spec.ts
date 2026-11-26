@@ -102,6 +102,23 @@ describe('P1 条目有落点', () => {
   it('draft 条目不参与判定', () => {
     expect(checkP1(snap([{ status: 'draft' }]), textCodeIndex({})).ok).toBe(true)
   })
+
+  it('传入规则集合时只检查集合内的条目', () => {
+    const s = snap([
+      { id: 'R-01', found_at: [{ file: 'gone.ts' }] },
+      { id: 'R-02', found_at: [{ file: 'a.ts', symbol: 'createOrder' }] },
+    ])
+    const index = textCodeIndex({ 'a.ts': 'export function createOrder() {}' })
+
+    expect(checkP1(s, index).ok).toBe(false)
+    expect(checkP1(s, index, new Set(['R-02'])).ok).toBe(true)
+    expect(checkP1(s, index, new Set(['R-01'])).violations.map(v => v.subject)).toEqual(['R-01'])
+  })
+
+  it('空规则集合时本任务 P1 直接通过', () => {
+    const s = snap([{ id: 'R-01', found_at: [] }])
+    expect(checkP1(s, textCodeIndex({}), new Set()).ok).toBe(true)
+  })
 })
 
 describe('P3 不可逆项需人签署', () => {

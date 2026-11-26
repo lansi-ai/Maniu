@@ -7,12 +7,13 @@
  * 读取刻意分三态：没有索引、索引存在但读不懂、索引可用。把「读不懂」
  * 混进「没有」会让一条坏文件被当成没登记，收口提示就指错了下一步。
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { Deliverable } from '../schema/deliverable.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 
 /**
  * 一条任务的交付索引路径。
@@ -67,7 +68,6 @@ export function readDeliverable(root: string, taskId: string): DeliverableRead {
  */
 export function saveDeliverable(root: string, deliverable: Deliverable): string {
   const path = deliverablePath(root, deliverable.task)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, stringifyYaml(Deliverable.parse(deliverable)), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(Deliverable.parse(deliverable)))
   return path
 }

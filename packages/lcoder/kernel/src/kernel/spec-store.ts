@@ -9,13 +9,14 @@
  * 读取失败直接抛：调用方应先跑 `validateSpec` 拿到人能读的错误清单，
  * 而不是在这里猜哪里坏了。
  */
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, sep } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { RulesFile, RuleEntry, StateMachine } from '../schema/spec.js'
 import { listFiles, matchPattern } from '../schema/validate.js'
+import { writeFileAtomicSync } from './atomic-fs.js'
 
 export interface SpecSnapshot {
   root: string
@@ -44,8 +45,7 @@ export function loadSpec(root: string): SpecSnapshot {
 export function saveRules(root: string, rules: RuleEntry[]): string {
   const path = join(root, 'spec', 'rules.yaml')
   const data = RulesFile.parse({ rules })
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, stringifyYaml(data), 'utf8')
+  writeFileAtomicSync(path, stringifyYaml(data))
   return path
 }
 

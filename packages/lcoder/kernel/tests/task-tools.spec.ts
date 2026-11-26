@@ -52,6 +52,13 @@ function setState(repo: string, state: string) {
   writeFileSync(path, text, 'utf8')
 }
 
+/** 改写任务声明的规格条目；用于验证 P1 只检查本任务范围。 */
+function setTaskRules(repo: string, rules: string) {
+  const path = join(repo, '.spec', 'tasks', 'T-01.yaml')
+  const text = readFileSync(path, 'utf8').replace(/^rules: .*$/m, `rules: ${rules}`)
+  writeFileSync(path, text, 'utf8')
+}
+
 /** 只有产品文档、还没有 `.spec` 的仓库：立项流程的起点。 */
 function makeUnscopedRepo(): string {
   const repo = mkdtempSync(join(tmpdir(), 'lcoder-unscoped-'))
@@ -145,9 +152,10 @@ describe('任务工具', () => {
     expect(again.state).toBe('verifying')
   })
 
-  it('落点失效也会被 P1 拦下', async () => {
+  it('本任务声明的规则断落点 → 被 P1 拦下', async () => {
     const { repo, spec } = makeRepo()
     setState(repo, 'verifying')
+    setTaskRules(repo, '[R-01]')
     writeFileSync(join(repo, 'src', 'price.ts'), 'export const nothing = 1;', 'utf8')
     mkdirSync(join(spec, 'evidence', 'T-01'), { recursive: true })
     writeFileSync(join(spec, 'evidence', 'T-01', 'build.log'), 'ok', 'utf8')
@@ -155,8 +163,30 @@ describe('任务工具', () => {
 
     const r = await call(spec, 'task_close', { task_id: 'T-01' })
     expect(r.ok).toBe(false)
-    const checkers = (r.violations as { checker: string }[]).map(v => v.checker)
-    expect(checkers).toContain('P1')
+    const violations = r.violations as { checker: string; subject: string }[]
+    expect(violations.filter(v => v.checker === 'P1').map(v => v.subject)).toEqual(['R-01'])
+  })
+
+  it('库内其它 confirmed 条目断落点但不在本任务规则里 → 本任务可收口', async () => {
+    const { repo, spec } = makeRepo()
+    setState(repo, 'verifying')
+    // R-01 是 confirmed 且落点失效，但 T-01 只声明 R-02（draft），不在本任务 P1 范围。
+    writeFileSync(join(repo, 'src', 'price.ts'), 'export const nothing = 1;', 'utf8')
+    mkdirSync(join(spec, 'evidence', 'T-01'), { recursive: true })
+    writeFileSync(join(spec, 'evidence', 'T-01', 'build.log'), 'ok', 'utf8')
+    writeFileSync(join(spec, 'evidence', 'T-01', 'test.log'), 'ok', 'utf8')
+    writeHumanContract(spec, {
+      id: 'T-01',
+      change: ['R-02 下限改为可配置'],
+      not_change: [],
+      acceptance: ['费率为 0 时不生成结算记录'],
+      affected_tests: [],
+      fail_if: [],
+    })
+
+    const r = await call(spec, 'task_close', { task_id: 'T-01' })
+    expect(r.ok).toBe(true)
+    expect(r.state).toBe('closed')
   })
 
   it('签完又改正文 → 收口被 P3 拦下，签名作废', async () => {

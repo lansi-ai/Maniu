@@ -44,33 +44,43 @@ function summarize(violations: Violation[]): CheckResult {
  * 生效条目必须至少有一个落点，且落点指向的文件与符号真实存在。
  *
  * 复用 K-01 的 `findBindingIssues`——同一套比对逻辑，不再写第二份。
+ * @param snapshot - 规格快照。
+ * @param index - 代码索引。
+ * @param ruleIds - 只检查这些条目的落点；省略时检查全库，供项目巡检使用。
+ * @returns 违规清单；范围内的条目都成立时为空。
  */
-export function checkP1(snapshot: SpecSnapshot, index: CodeIndex): CheckResult {
-  const violations = findBindingIssues(snapshot, index).map((issue): Violation => {
-    switch (issue.kind) {
-      case 'missing-binding':
-        return {
-          checker: 'P1',
-          subject: issue.ruleId,
-          detail: '已确认的规格条目没有任何代码落点',
-          hint: `用 spec_bind 把 ${issue.ruleId} 绑到具体文件与符号`,
-        }
-      case 'missing-file':
-        return {
-          checker: 'P1',
-          subject: issue.ruleId,
-          detail: `落点文件不存在：${issue.detail}`,
-          hint: '文件被改名或移动了？重新绑定，或把条目改回 draft',
-        }
-      case 'missing-symbol':
-        return {
-          checker: 'P1',
-          subject: issue.ruleId,
-          detail: `落点符号在文件内找不到：${issue.detail}`,
-          hint: '符号被重命名了？重新绑定，别让落点指向空气',
-        }
-    }
-  })
+export function checkP1(
+  snapshot: SpecSnapshot,
+  index: CodeIndex,
+  ruleIds?: ReadonlySet<string>,
+): CheckResult {
+  const violations = findBindingIssues(snapshot, index)
+    .filter(issue => ruleIds === undefined || ruleIds.has(issue.ruleId))
+    .map((issue): Violation => {
+      switch (issue.kind) {
+        case 'missing-binding':
+          return {
+            checker: 'P1',
+            subject: issue.ruleId,
+            detail: '已确认的规格条目没有任何代码落点',
+            hint: `用 spec_bind 把 ${issue.ruleId} 绑到具体文件与符号`,
+          }
+        case 'missing-file':
+          return {
+            checker: 'P1',
+            subject: issue.ruleId,
+            detail: `落点文件不存在：${issue.detail}`,
+            hint: '文件被改名或移动了？重新绑定，或把条目改回 draft',
+          }
+        case 'missing-symbol':
+          return {
+            checker: 'P1',
+            subject: issue.ruleId,
+            detail: `落点符号在文件内找不到：${issue.detail}`,
+            hint: '符号被重命名了？重新绑定，别让落点指向空气',
+          }
+      }
+    })
 
   return summarize(violations)
 }
