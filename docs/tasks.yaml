@@ -3857,6 +3857,40 @@ tracks:
       dep: [T-344]
       inferred: false
       note: "B 级 client 工单，来源用户 2026-11-26 实机反馈：后台任务运行态随详情抽屉卸载丢失、卡片在开发中或待验收甚至验收收口中仍显示可开始、会话结束后看板不自动刷新。只改 packages/lcoder/client 下 app.tsx 与 task-detail.tsx 与 tasks.tsx 与 locale 与相应单测，不碰上游核心包与 AGENTS CLAUDE 与 AOCI，不新增持久化字段与 Remote，运行态由 task.session 与 sessions running 与前端内存派生。要求一 launchSession 传入 taskId 且 task_bind 成功后立即 projection.reload；app 用 ref 记录上一帧运行中会话 id 集合，任意会话从 running true 变 false 或从列表消失时防抖三百毫秒调用一次 projection.reload，确保抽屉关闭或切页后看板需求总览仍自动更新。要求二 task-detail 除本地 bgOp 外派生 taskRunningSession 查找 task.session 对应 sessions 条目 running 为 true，bgOp 非空或 taskRunningSession 存在时禁用发起验收收口与退回开发与开始开发与提交验收与确认等主动作并显示进行中状态如验收收口中带旋转，旁提供查看对话调用 onOpenSession，关闭再打开仍显示进行中且不能重复点击。要求三 tasks 的 TaskCard 运行中时右上角徽标显示运行态（verifying 显示验收中其余显示处理中或运行中且明显配色）不再显示可开始且底部不重复运行中 Chip；可开始只在 state 为 drafting 或 contracted 且 blockedBy 为空且 status 非 running 时显示；前置阻塞徽标在 blockedBy 非空且非 closed 时保留；implementing 或 verifying 未运行不显示可开始；同步 data-ready 与既有测试。新文案中英同步。测试覆盖详情卸载重挂仍禁用且有查看对话、TaskCard 三种徽标情形、app 会话结束自动 reload；门禁 fast-check client 与 verify-client-ui-i18n 与 rebuild client；重启桌面用 T-04 验证发起收口后关抽屉卡片显示验收中、再开详情禁用、会话结束看板自动刷新（当前受上游免费额度耗尽影响收口可能失败，但运行态与自动刷新仍可验证）。2026-11-26 监督窗口收口。实现线九文件净增四百零一行：app 新增三百毫秒会话结束防抖与 runningSessionsRef 记录上一帧运行集合，任一会话从 running 变非运行或消失时 projection.reload，首帧空集合不触发，卸载清理定时器；launchSession 在 taskId 且 task_bind 成功后立即 projection.reload；task-detail 派生 taskRunningSession 与 runningWork（bgOp 或 task.session 对应会话 running），所有推进类按钮改以 runningWork 禁用，verifying 运行中显示验收收口中并带旋转，运行条覆盖 bgOp 为空的重开场景并给 task-running-label 与 task-running-open-session 查看对话；tasks TaskCard 新增 canStart 条件仅 drafting 或 contracted 且无阻塞且非运行，data-ready 同步，运行中右上角只显 task-card-running（verifying 验收中其余处理中），移除底部重复运行中 Chip；locale 中英新增七个键。监督复核防抖与 runningWork 与 canStart 与运行徽标到位。门禁实现线与监督复跑 fast-check client 0（七十五文件八百二十一用例）与 i18n 0 与 rebuild client 0 与 diff check 0；合入主线无冲突 HEAD 44b732c558 且主检出 rebuild client 0。实机验证：T-08 发起验收收口后关闭抽屉，看板卡片 runStatus running 且徽标验收中且 data-ready false 无可开始；重开详情发起验收收口 disabled 且显示验收收口中与查看对话；等待后台会话结束后卡片运行态消退，T-04 与 T-08 两个收口会话均成功完成并进入已收口，随后用种子 force 恢复 T-04 verifying 与 T-08 implementing。未验：自动 reload 的精确次数以单测 fake timers 覆盖，实机以看板自动进入已完成为间接证据。未 push。AOCI 物理卸载后无 AOCI 收尾。"
+    - id: T-347
+      title: 工单 E：需求门禁与操作体验修补
+      status: todo
+      face: 用户端
+      type: 缺陷
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: []
+      inferred: false
+      note: "A 级 client 与 kernel 工单，来源用户 2026-11-26 工单包 E。E1 修复修改需求按钮误禁用：requirement-gate.ts 用 versions.some(n 大于 latest.round) 判断新版本，多轮放弃后轮次号大于版本号导致误禁用；改为 latest.appliedVersion 存在时检查 versions 有 n 不小于 appliedVersion 且最新版本号大于该轮前版本，否则按 Date.parse(version.at) 大于 Date.parse(latest.at) 判定与 canReviewRequirement 口径一致；补边界用例两轮 rejected 加第三轮 accepted 改稿 v2 时 canModifyDraft ok，未改稿仍 noNewVersion。E2 需求定稿与上线增加二次确认：requirement-detail 的 requirement-approve 与 requirement-release 点击先弹 pending-dialog 确认，定稿说明正文锁定可拆分且无法退回草稿，上线说明归档终态后续变更需基于此版本新建需求，确认后才执行 requirement_approve 或 requirement_release，取消无副作用，同步单测覆盖取消不执行与确认执行。E3 关闭需求前拦截在途任务：requirement-close 关闭前 listTasks 筛选 requirement 匹配且 state 非 closed 的在途任务，存在则拒绝并列出编号状态与提示先处理或作废，补用例存在在途拒绝与全部 closed 或无关联允许。E4 起草任务回指需求校验已定稿：task_draft 传 requirement 时需求必须存在且 confirmed，update_draft 且未更换 requirement 保持兼容，目标需求 closed 也拒绝，拒绝提示先完成评审定稿，补 draft 与 closed 与 released 被拒与 confirmed 成功，既有夹具若用 draft 建任务同步调整说明。门禁 kernel 与 client 通道各自 fast-check 与 rebuild 加 i18n。"
+    - id: T-348
+      title: 工单 F：收口规则按任务范围与规格库原子写写锁
+      status: todo
+      face: 工程
+      type: 缺陷
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: [T-347]
+      inferred: false
+      note: "A 级 kernel 工单，来源用户 2026-11-26 工单包 F。F1 task_close 的 P1 检查限定到本任务：checkers/index.ts 的 checkP1 增加可选参数或新增 checkP1ForTask，传入 task.rules 时只检查 id 在集合内的 confirmed 规则，task.rules 为空则本任务 P1 通过，保留全库 checkP1 供项目巡检；task_close 改只检查本任务规则；checkers.spec 与 task-tools.spec 补隔离测试库里另一条断落点规则不在本任务时不阻断且本任务规则断落点仍拦截。F2 规格库原子写与同根写锁：新增 kernel/kernel/atomic-fs.ts 提供 writeFileAtomicSync 先写同目录临时文件再 rename 替换并对 Windows EPERM EBUSY 短重试清理临时文件，替换 task-store requirement-store proposal-store contract spec-store role-store deliverable-store flow-config project-store 的 writeFileSync；提供 withSpecLock 用 mkdir 或 O_EXCL 锁文件带过期检测与退避重试 finally 释放，包装 proposal-approve 与 task_draft 与 task-bind 与 task-assign 与 task-contract 与 task-split-ready 与 task-flow 与 task_close 以及 requirement-store 的 createRequirement 与 reviseRequirement 与 recordRequirementReview 与 approveRequirement 与 amendRequirement；新增 atomic-fs.spec 覆盖不留 tmp 残余与写失败原文件完好与锁互斥与过期锁恢复，补 proposal_approve 重复并发防护第二次必拒不会建两条需求。门禁 fast-check kernel 与 rebuild kernel 重点 task-flow-chain 与 atomic-fs 与 checkers 全绿。"
+    - id: T-349
+      title: 工单 G：S 级补丁核验与验收证据可溯源
+      status: todo
+      face: 工程
+      type: 缺陷
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: [T-348]
+      inferred: false
+      note: "B 级 kernel 工单，来源用户 2026-11-26 工单包 G。G1 requirement_amend 不再只信模型自报：执行时除自报参数外用 git status --porcelain 在仓库根排除 .spec 读取实际改动文件，非 git 仓库优雅降级只看自报，自报与工作实际取并集去重送入 evaluateAmendEscalation，并集超过三文件强制升级拦截并在错误列出超出文件；requirement-tools.spec 补自报一个但实际改四个非 spec 文件被拦截要求升级 M/L。G2 evidence_attach 元数据与收口角色边界：增加可选 command_id 与 exit_code 整数与 commit，落盘头部写 attached_at 与 session 与 command_id 与 exit_code 注释行再跟正文，不改路径与 checkP4 读取向下兼容，exit_code 非零直接拒绝挂为通过证据并提示先修绿；暂不破坏 surface.spec 钉死的 ROLE_TOOLS.dev 等于全集契约，在 task_close 执行说明与 TransitionRecord 增记发起会话 session_id 若可得，task-tools.spec 与 edit-tools.spec 补非零退出码拦截与元数据写入测试。门禁 fast-check kernel 与 rebuild kernel。"
+
 
 
 
