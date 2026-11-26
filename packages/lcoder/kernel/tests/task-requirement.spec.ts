@@ -1,5 +1,5 @@
 /**
- * 任务回指需求：写盘前查存在，读侧带回编号，旧 proposal 字段原样保留。
+ * 任务回指需求：写盘前查存在且已定稿，读侧带回编号，旧 proposal 字段原样保留。
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,8 +33,8 @@ function call(spec: string, toolName: string, args: Record<string, unknown>): Pr
   return exec(args, {}) as Promise<Record<string, unknown>>
 }
 
-function writeRequirement(spec: string, id = 'REQ-01'): Requirement {
-  const requirement = Requirement.parse({ id, title: '佣金改造', opened_at: '2026-11-13T09:00:00+08:00' })
+function writeRequirement(spec: string, id = 'REQ-01', state: 'draft' | 'confirmed' = 'confirmed'): Requirement {
+  const requirement = Requirement.parse({ id, title: '佣金改造', state, opened_at: '2026-11-13T09:00:00+08:00' })
   saveRequirement(spec, requirement)
   return requirement
 }
@@ -46,6 +46,14 @@ describe('任务回指需求', () => {
 
     await expect(call(spec, 'task_draft', { title: '按需求实现', grade: 'B', requirement: 'REQ-09' }))
       .rejects.toThrow(/需求不存在：REQ-09.*REQ-01/)
+  })
+
+  it('需求还没定稿就拒绝，提示先完成评审并定稿', async () => {
+    const spec = makeSpec()
+    writeRequirement(spec, 'REQ-01', 'draft')
+
+    await expect(call(spec, 'task_draft', { title: '按需求实现', grade: 'B', requirement: 'REQ-01' }))
+      .rejects.toThrow(/起草态.*先完成需求评审并.*定稿/)
   })
 
   it('形态不对的编号直接拒绝', async () => {

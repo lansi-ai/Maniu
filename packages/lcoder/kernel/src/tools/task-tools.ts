@@ -22,7 +22,7 @@ import { readDeliverable } from '../kernel/deliverable-store.js'
 import { loadEvidence } from '../kernel/evidence-store.js'
 import { hasProject, loadProject } from '../kernel/project-store.js'
 import { assertProposalId, listProposals } from '../kernel/proposal-store.js'
-import { assertRequirementId, listRequirementIds } from '../kernel/requirement-store.js'
+import { assertRequirementId, listRequirementIds, loadRequirement } from '../kernel/requirement-store.js'
 import { loadSpec, textCodeIndexFromDir } from '../kernel/spec-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
@@ -30,7 +30,7 @@ import { assertTaskId, dependencyCycle, findByTitle, listTasks, loadTask, nextTa
 import type { TitleScope } from '../kernel/task-store.js'
 import { appendTransition, transitionLogPath } from '../kernel/transition-log.js'
 import { mustDeliver } from '../schema/deliverable.js'
-import type { TaskState } from '../schema/spec.js'
+import type { RequirementState, TaskState } from '../schema/spec.js'
 import { BUILTIN_TRACKS } from '../schema/tracks.js'
 import type { TrackDescriptor } from '../schema/tracks.js'
 
@@ -90,21 +90,44 @@ function taskDraftProposal(specRoot: string, raw: string | undefined): string | 
   return text
 }
 
+/** 需求状态的中文说法，用于拒绝回执。 */
+const REQUIREMENT_STATE_TEXT: Readonly<Record<RequirementState, string>> = {
+  draft: '起草态',
+  confirmed: '已定稿',
+  released: '已上线',
+  closed: '已关闭',
+}
+
 /**
  * 校验 task_draft 给出的需求编号。
  *
  * 与方案编号同一口径：填了就必须在 `.spec/requirements/` 里查得到，否则看板上就是断链。
+ * 需求还必须已经定稿：起草态的需求正文仍会被评审改掉，已上线或已关闭的需求是终态，
+ * 都不该再挂新任务。`update_draft` 原地更新且没有更换回指时沿用既有任务的需求，不重新过门禁。
  * @param specRoot - 规格根。
  * @param raw - 模型给的 requirement，可能缺省或空白。
+ * @param keepExisting - 是否沿用既有任务的需求编号，不做定稿校验。
  * @returns 校验过的编号；缺省时 undefined。
  */
-function taskDraftRequirement(specRoot: string, raw: string | undefined): string | undefined {
+function taskDraftRequirement(specRoot: string, raw: string | undefined, keepExisting: boolean): string | undefined {
   const text = raw?.trim()
   if (text === undefined || text === '') return undefined
   assertRequirementId(text)
   const known = listRequirementIds(specRoot)
   if (!known.includes(text)) {
     throw new Error(`requirement 里的需求不存在：${text}；${known.length === 0 ? '这个规格里还没有需求，可省略该字段，或先用 requirement_draft 起草' : `已有需求 ${known.join(', ')}`}`)
+  }
+  if (keepExisting) return text
+  const requirement = loadRequirement(specRoot, text)
+  if (requirement.state !== 'confirmed') {
+    const next = requirement.state === 'draft'
+      ? '先完成需求评审并在界面上定稿，再拆分开发任务'
+      : requirement.state === 'closed'
+        ? '需求已关闭，不能再挂新任务；如仍需这版内容，请基于它新建需求并定稿'
+        : '需求已上线归档，后续变更请基于该版本新建需求并定稿'
+    throw new Error(
+      `requirement 里的需求 ${text} 当前处于「${REQUIREMENT_STATE_TEXT[requirement.state]}」，${next}`,
+    )
   }
   return text
 }
@@ -214,7 +237,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'task_draft',
       description:
-        '新建一个起草态（drafting）任务，把调研结论落成 .spec/tasks/<编号>.yaml。任务可标一条归属轨（内置轨或项目追加轨），方案讨论按轨邀请技术岗位；可回指一条需求（requirement）或旧流程的方案（proposal），两者可以并存。状态由本工具写死为 drafting，时间戳取执行时刻：本工具不能改任务状态、不能签契约、不能改代码。同一需求、同一方案或无回指范围内已有同标题任务时返回那个任务，不重复建。',
+        '新建一个起草态（drafting）任务，把调研结论落成 .spec/tasks/<编号>.yaml。任务可标一条归属轨（内置轨或项目追加轨），方案讨论按轨邀请技术岗位；可回指一条需求（requirement）或旧流程的方案（proposal），两者可以并存，回指需求时该需求必须已定稿。状态由本工具写死为 drafting，时间戳取执行时刻：本工具不能改任务状态、不能签契约、不能改代码。同一需求、同一方案或无回指范围内已有同标题任务时返回那个任务，不重复建。',
       parameters: {
         title: { type: 'string', required: true, description: '任务标题，一句话说清要办成什么' },
         description: { type: 'string', description: '需求描述：具体要做什么、为什么，允许换行，最多 4000 个字符' },
@@ -231,7 +254,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
         irreversible: { type: 'array', items: { type: 'string' }, description: '不可逆对象名；填了就必须有人签署的契约才能收口（P3）' },
         evidence_required: { type: 'array', items: { type: 'string' }, description: '收口必备的证据项，对应 env.yaml 里登记的命令 id' },
         proposal: { type: 'string', description: '这条任务出自哪个方案（如 P-01），必须已存在于 proposals/；省略表示不是拆出来的' },
-        requirement: { type: 'string', description: '这条任务出自哪条需求（如 REQ-01），必须已存在于 requirements/；与 proposal 可以并存，读侧优先 requirement' },
+        requirement: { type: 'string', description: '这条任务出自哪条需求（如 REQ-01），必须已存在且已定稿（confirmed）；与 proposal 可以并存，读侧优先 requirement' },
         track: { type: 'string', description: '这条任务归属的轨：内置轨 h5 / admin / api / desktop / host / general，或 .spec/project.yaml 的 tracks 里项目追加的轨 id；一任务一轨，未知轨会被拒绝' },
         depends_on: { type: 'array', items: { type: 'string' }, description: '前置任务编号；这些任务收口之前本条不会开始' },
         task_id: { type: 'string', description: '指定编号，形如 T-014；省略则取现有 T- 编号之后的下一个空号' },
@@ -309,7 +332,9 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
         }
 
         const proposalId = taskDraftProposal(specRoot, args.proposal)
-        const requirementId = taskDraftRequirement(specRoot, args.requirement)
+        const keepRequirement = isUpdateDraft && occupied !== undefined
+          && args.requirement !== undefined && args.requirement.trim() === occupied.requirement
+        const requirementId = taskDraftRequirement(specRoot, args.requirement, keepRequirement)
         const track = taskDraftTrack(specRoot, args.track)
         const dependsOn = args.depends_on ?? []
         if (dependsOn.length > 0) {

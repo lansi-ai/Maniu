@@ -103,8 +103,9 @@ export type ModifyGate = { readonly ok: true } | { readonly ok: false; readonly 
 /**
  * 当前版本能否原地「修改需求」：送审即锁定，只有尚未送审或已采纳且派生出未审新版本时才可改。
  * 没有评审时草稿从未送审，可以修改；最新一轮未决或已放弃时当前版本已锁定，不能改；最新一轮已采纳时，
- * 须存在晚于该轮的版本，且该版本尚未发起新一轮评审——新一轮一旦送审即成为最新未决轮次，由上面的
- * 未决分支拦下。多岗会审豁免不适用于原地修改：只要最新轮未决就锁定。
+ * 按评审记录的落版号判断改稿是否产出了新版本，而不是拿版本号与轮次号比较——多轮放弃后再采纳时，
+ * 版本号可能远小于轮次号。落版号缺省的旧评审回退到版本时间戳，与 `canReviewRequirement` 同口径。
+ * 新一轮一旦送审即成为最新未决轮次，由上面的未决分支拦下；多岗会审豁免不适用于原地修改。
  * @param params - 评审与版本；document 不参与判定，仅为复用 RequirementGateParams。
  * @returns 可修改时 ok 为 true，否则给出原因。
  */
@@ -114,9 +115,24 @@ export function canModifyDraft(params: RequirementGateParams): ModifyGate {
   const latest = reviews.reduce((best, review) => review.round > best.round ? review : best)
   if (isPending(latest)) return { ok: false, reason: 'pending' }
   if (latest.decision === 'rejected') return { ok: false, reason: 'rejected' }
-  return versions.some(version => version.n > latest.round)
-    ? { ok: true }
-    : { ok: false, reason: 'noNewVersion' }
+  const appliedVersion = latest.appliedVersion
+  if (appliedVersion === undefined) {
+    return versions.some(version => Date.parse(version.at) > Date.parse(latest.at))
+      ? { ok: true }
+      : { ok: false, reason: 'noNewVersion' }
+  }
+  // 评审前的版本取落版号之前最大的已有版本；落版号之前没有版本时，存在落版号及之后的版本即可。
+  const beforeReview = versions.reduce<number | undefined>(
+    (best, version) => version.n < appliedVersion && (best === undefined || version.n > best) ? version.n : best,
+    undefined,
+  )
+  const hasAppliedVersion = versions.some(version => version.n >= appliedVersion)
+  const newest = versions.reduce<RequirementVersionRow | undefined>(
+    (best, version) => best === undefined || version.n > best.n ? version : best,
+    undefined,
+  )
+  const changedAfterReview = hasAppliedVersion && (beforeReview === undefined || (newest !== undefined && newest.n > beforeReview))
+  return changedAfterReview ? { ok: true } : { ok: false, reason: 'noNewVersion' }
 }
 
 /**

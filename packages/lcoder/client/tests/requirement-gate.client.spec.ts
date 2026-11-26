@@ -138,6 +138,33 @@ describe('canModifyDraft', () => {
   it('已放弃本轮意见时不可修改，须重新发起评审', () => {
     expect(canModifyDraft(params([R1('rejected')], [V1]))).toEqual({ ok: false, reason: 'rejected' })
   })
+
+  it('多轮放弃后再采纳：按落版号判断改稿，不与轮次号比较', () => {
+    const reviews: readonly RequirementReviewRow[] = [
+      { ...R1('rejected'), round: 1 },
+      { ...R1('rejected'), round: 2, at: '2026-11-17T11:00:00+08:00' },
+      { ...R1('accepted'), round: 3, at: '2026-11-17T13:00:00+08:00', appliedVersion: 2 },
+    ]
+    // 采纳产出 v2，版本号 2 小于轮次号 3；旧判定拿版本号与轮次号比较会误禁用。
+    expect(canModifyDraft(params(reviews, [V1, { n: 2, at: '2026-11-17T14:00:00+08:00' }]))).toEqual({ ok: true })
+    expect(canModifyDraft(params(reviews, [V1]))).toEqual({ ok: false, reason: 'noNewVersion' })
+  })
+
+  it('落版号之前没有版本时，存在落版号及之后的版本即可修改', () => {
+    const review = { ...R1('accepted'), appliedVersion: 1 }
+    expect(canModifyDraft(params([review], [V1]))).toEqual({ ok: true })
+  })
+
+  it('落版号没有对应版本时不可修改', () => {
+    const review = { ...R1('accepted'), appliedVersion: 3 }
+    expect(canModifyDraft(params([review], [V1, V2]))).toEqual({ ok: false, reason: 'noNewVersion' })
+  })
+
+  it('旧评审没有落版号时回退版本时间戳，与复评门禁同口径', () => {
+    const review = { ...R1('accepted'), at: '2026-11-17T12:00:00+08:00' }
+    expect(canModifyDraft(params([review], [V1]))).toEqual({ ok: false, reason: 'noNewVersion' })
+    expect(canModifyDraft(params([review], [V1, { n: 2, at: '2026-11-17T13:00:00+08:00' }]))).toEqual({ ok: true })
+  })
 })
 
 describe('canApproveRequirement', () => {

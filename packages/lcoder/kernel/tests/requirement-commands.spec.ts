@@ -271,6 +271,38 @@ describe('需求关闭命令', () => {
     expect(loadRequirement(root, 'REQ-01').state).toBe('closed')
   })
 
+  it('关联任务仍在途时拒绝关闭，列出任务编号与状态', () => {
+    const root = makeSpec()
+    writeRequirement(root, 'confirmed')
+    writeTask(root, 'T-01', 'drafting')
+    writeTask(root, 'T-02', 'closed')
+    writeTask(root, 'T-03', 'implementing')
+
+    const result = close(root, 'REQ-01')
+    expect(result).toMatchObject({ kind: 'error' })
+    const text = result.kind === 'error' ? result.text : ''
+    expect(text).toContain('T-01（drafting）')
+    expect(text).toContain('T-03（implementing）')
+    expect(text).not.toContain('T-02')
+    expect(text).toContain('请先处理或作废这些任务后再关闭需求')
+    expect(loadRequirement(root, 'REQ-01').state).toBe('confirmed')
+  })
+
+  it('关联任务全部收口，或其它需求的任务在途时，允许关闭', () => {
+    const root = makeSpec()
+    writeRequirement(root, 'confirmed')
+    writeTask(root, 'T-01', 'closed')
+
+    expect(close(root, 'REQ-01')).toMatchObject({ kind: 'success' })
+
+    const other = makeSpec()
+    writeRequirement(other, 'confirmed')
+    writeTask(other, 'T-09', 'implementing', 'REQ-02')
+
+    expect(close(other, 'REQ-01')).toMatchObject({ kind: 'success' })
+    expect(loadRequirement(other, 'REQ-01').state).toBe('closed')
+  })
+
   it('已关闭的需求不再重复关闭', () => {
     const root = makeSpec()
     writeRequirement(root, 'closed')

@@ -8,7 +8,9 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createTaskTools } from '../src/tools/task-tools.js'
 import { saveDeliverable } from '../src/kernel/deliverable-store.js'
 import { contractHash, saveContract } from '../src/kernel/contract.js'
-import { Contract } from '../src/schema/spec.js'
+import { saveRequirement } from '../src/kernel/requirement-store.js'
+import { Contract, Requirement } from '../src/schema/spec.js'
+import type { RequirementState } from '../src/schema/spec.js'
 import { Deliverable } from '../src/schema/deliverable.js'
 
 const dirs: string[] = []
@@ -59,11 +61,15 @@ function makeUnscopedRepo(): string {
   return repo
 }
 
-/** 写入需求编号占位文件；`task_draft` 只按文件名确认需求存在。 */
-function writeRequirements(spec: string, ids: readonly string[]): void {
-  mkdirSync(join(spec, 'requirements'), { recursive: true })
+/** 写入已定稿需求；`task_draft` 的回指要求需求已存在且已定稿。 */
+function writeRequirements(spec: string, ids: readonly string[], state: RequirementState = 'confirmed'): void {
   for (const id of ids) {
-    writeFileSync(join(spec, 'requirements', `${id}.yaml`), `id: ${id}\ntitle: ${id}\n`, 'utf8')
+    saveRequirement(spec, Requirement.parse({
+      id,
+      title: id,
+      state,
+      opened_at: '2026-11-12T09:00:00+08:00',
+    }))
   }
 }
 
@@ -314,6 +320,55 @@ describe('task_draft 立项', () => {
     })
     expect(again).toMatchObject({ task_id: first.task_id, requirement: 'REQ-01', created: false })
     expect(String(again.note)).toContain('需求 REQ-01 内')
+  })
+
+  it('回指未定稿、已关闭或已上线的需求 → 拒绝并提示先定稿', async () => {
+    const { spec } = makeRepo()
+    writeRequirements(spec, ['REQ-01'], 'draft')
+    await expect(call(spec, 'task_draft', { title: '起草态不挂任务', grade: 'B', requirement: 'REQ-01' }))
+      .rejects.toThrow(/起草态.*先完成需求评审并.*定稿/)
+
+    writeRequirements(spec, ['REQ-02'], 'closed')
+    await expect(call(spec, 'task_draft', { title: '已关闭不挂任务', grade: 'B', requirement: 'REQ-02' }))
+      .rejects.toThrow(/已关闭.*不能再挂新任务/)
+
+    writeRequirements(spec, ['REQ-03'], 'released')
+    await expect(call(spec, 'task_draft', { title: '已上线不挂任务', grade: 'B', requirement: 'REQ-03' }))
+      .rejects.toThrow(/已上线归档.*基于该版本新建需求/)
+
+    expect(existsSync(join(spec, 'tasks', 'T-02.yaml'))).toBe(false)
+  })
+
+  it('回指已定稿的需求可以建任务；update_draft 未更换需求时保持兼容', async () => {
+    const { spec } = makeRepo()
+    writeRequirements(spec, ['REQ-01'])
+    const created = await call(spec, 'task_draft', {
+      title: '定稿需求任务',
+      grade: 'B',
+      requirement: 'REQ-01',
+    })
+    expect(created).toMatchObject({ requirement: 'REQ-01', created: true })
+
+    // 回指需求在任务起草后失去定稿态时，原地更新且不更换需求仍可保存。
+    writeRequirements(spec, ['REQ-01'], 'draft')
+    const updated = await call(spec, 'task_draft', {
+      task_id: created.task_id,
+      update_draft: true,
+      title: '原地改名',
+      grade: 'B',
+      requirement: 'REQ-01',
+    })
+    expect(updated).toMatchObject({ task_id: created.task_id, requirement: 'REQ-01' })
+
+    // 更换到起草态需求仍被拒绝。
+    writeRequirements(spec, ['REQ-02'], 'draft')
+    await expect(call(spec, 'task_draft', {
+      task_id: created.task_id,
+      update_draft: true,
+      title: '改挂起草态',
+      grade: 'B',
+      requirement: 'REQ-02',
+    })).rejects.toThrow(/起草态/)
   })
 
   it('同一方案下的同名任务返回既有任务，回执写明方案范围', async () => {

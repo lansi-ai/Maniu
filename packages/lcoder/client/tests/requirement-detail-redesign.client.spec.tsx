@@ -207,6 +207,16 @@ async function press(testId: string): Promise<void> {
   })
 }
 
+/** 二次确认弹窗挂在 document.body 的 portal 上，不能用只查容器内节点的 `element`。 */
+async function pressDialog(testId: string): Promise<void> {
+  const node = document.body.querySelector(`[data-testid="${testId}"]`)
+  expect(node).not.toBeNull()
+  await act(async () => {
+    ;(node as HTMLElement).click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+}
+
 async function openTab(selector: string): Promise<void> {
   const node = container.querySelector(selector)
   expect(node).not.toBeNull()
@@ -595,21 +605,34 @@ describe('发布与关闭通道', () => {
     expect(element('requirement-approve')).toBeNull()
   })
 
-  it('上线点击走对应人机命令字符串，成功不渲染回执行', async () => {
+  it('上线先弹二次确认，取消不执行，确认后才走对应人机命令，成功不渲染回执行', async () => {
     const confirmed: RequirementDocRow = { ...DRAFT, state: 'confirmed' }
     await renderDetail(confirmed, callsOf())
     await press('requirement-release')
+    expect(commands).toEqual([])
+    const dialog = document.body.querySelector('[data-testid="requirement-release-confirm-dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.textContent).toContain('上线后需求归档为终态')
+    expect(dialog?.textContent).toContain('基于此版本新建需求')
+
+    await pressDialog('requirement-release-confirm-cancel')
+    expect(document.body.querySelector('[data-testid="requirement-release-confirm-dialog"]')).toBeNull()
+    expect(commands).toEqual([])
+
+    await press('requirement-release')
+    await pressDialog('requirement-release-confirm')
     expect(commands[commands.length - 1]).toBe('/requirement_release REQ-01')
     expect(element('requirement-action-result')).toBeNull()
   })
 
-  it('kernel 拒绝时按钮仍可点，失败给可读提示', async () => {
+  it('kernel 拒绝时按钮仍可点，确认后失败给可读提示', async () => {
     commandError = 'REQ-01 尚有未完成任务，暂不能上线'
     const confirmed: RequirementDocRow = { ...DRAFT, state: 'confirmed' }
     await renderDetail(confirmed, callsOf())
     const release = element('requirement-release') as HTMLButtonElement
     expect(release.disabled).toBe(false)
     await press('requirement-release')
+    await pressDialog('requirement-release-confirm')
     expect(commands).toEqual(['/requirement_release REQ-01'])
     const result = element('requirement-action-result')
     expect(result?.getAttribute('data-ok')).toBe('false')
