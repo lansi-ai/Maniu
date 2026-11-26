@@ -1,11 +1,14 @@
 /** 设置页的模型服务面板：只读展示 provider 目录、默认模型与密钥状态。 */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Card, Chip, Separator } from '@heroui/react'
-import { ChevronDown, Cpu } from 'lucide-react'
+import { ChevronDown, Cpu, RefreshCw } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import { loadModelSettings, rowStatus, type ModelSnapshot, type ProviderRow } from '../settings/model-settings.ts'
+
+/** 面板挂载期间的自动重读间隔；云端模型目录可能在面板打开后变化。 */
+const REFRESH_INTERVAL_MS = 60_000
 
 /** 面板属性。 */
 export interface ModelPanelProps {
@@ -29,14 +32,53 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
   const [snapshot, setSnapshot] = useState<ModelSnapshot | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const inFlight = useRef(false)
+  const mounted = useRef(true)
 
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  // 只替换快照与错误；展开状态与本地草稿留在组件里不受影响。
   const reload = useCallback(async (): Promise<void> => {
-    const next = await loadModelSettings()
-    setSnapshot(next)
-    setLoadError(next.status === 'error' ? next.error : null)
+    if (inFlight.current) return
+    inFlight.current = true
+    setRefreshing(true)
+    try {
+      const next = await loadModelSettings()
+      if (!mounted.current) return
+      // 刷新失败只报错并保留上一次可用快照，列表不因一次瞬时失败被清空。
+      if (next.status === 'error') {
+        setLoadError(next.error)
+        return
+      }
+      setSnapshot(next)
+      setLoadError(null)
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setRefreshing(false)
+    }
   }, [])
 
   useEffect(() => { void reload() }, [reload])
+
+  // 回到前台或页面重新可见时重读；挂载期间每 60 秒轮询一次。
+  useEffect(() => {
+    const refresh = (): void => { void reload() }
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    const timer = window.setInterval(refresh, REFRESH_INTERVAL_MS)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.clearInterval(timer)
+    }
+  }, [reload])
 
   // 宿主写入设置、凭据或模型目录后即时重读，不必手动刷新页面。
   useEffect(() => window.lcoder.onEvent((event) => {
@@ -67,6 +109,23 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
         </div>
         <div className="bento-head-actions">
           <Chip size="sm" variant="soft" color="accent" data-testid="settings-default-model-chip">{currentText}</Chip>
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            className="bento-refresh"
+            data-testid="settings-models-refresh"
+            aria-label={refreshing ? t('settings.modelsRefreshing') : t('settings.modelsRefresh')}
+            isDisabled={refreshing}
+            ref={(node) => { if (node !== null) node.title = refreshing ? t('settings.modelsRefreshing') : t('settings.modelsRefresh') }}
+            onPress={() => { void reload() }}
+          >
+            <RefreshCw
+              size={14}
+              className={refreshing ? 'bento-refresh-icon spinning' : 'bento-refresh-icon'}
+              aria-hidden="true"
+            />
+          </Button>
           <Button
             size="sm"
             variant="secondary"

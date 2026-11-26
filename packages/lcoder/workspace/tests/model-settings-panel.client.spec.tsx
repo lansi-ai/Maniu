@@ -5,7 +5,7 @@
  * 数据面用记录器替身；这里断言页面可见文案与发给 face 的参数，不涉及远程。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh } from '../src/client/locales.ts'
 import { ModelSettings } from '../src/client/shell/ModelSettings.tsx'
@@ -158,5 +158,109 @@ describe('默认模型区', () => {
     fireEvent.click(screen.getByRole('button', { name: '设为默认' }))
     expect(await screen.findByText('没有这个模型')).toBeTruthy()
     expect(load).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('模型服务刷新', () => {
+  function refreshButton(): HTMLButtonElement {
+    return screen.getByTestId('model-settings-refresh') as HTMLButtonElement
+  }
+
+  it('点击刷新按钮重新加载模型目录', async () => {
+    const load = vi.fn().mockResolvedValue(snapshot())
+    render(<ModelSettings face={faceWith(load, vi.fn().mockResolvedValue(undefined))} sessionId={'session-1' as never} t={t} />)
+    await defaultSelect()
+    expect(load).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(refreshButton())
+
+    await waitFor(() => { expect(load).toHaveBeenCalledTimes(2) })
+    expect(screen.getByText('当前默认：DeepSeek · DeepSeek Chat')).toBeTruthy()
+  })
+
+  it('刷新未完成时按钮禁用并旋转，focus 不叠加第二次读取', async () => {
+    const load = vi.fn().mockResolvedValue(snapshot())
+    render(<ModelSettings face={faceWith(load, vi.fn().mockResolvedValue(undefined))} sessionId={'session-1' as never} t={t} />)
+    await defaultSelect()
+
+    let release: (() => void) | undefined
+    load.mockImplementation(async () => {
+      await new Promise<void>((resolve) => { release = resolve })
+      return snapshot()
+    })
+
+    fireEvent.click(refreshButton())
+
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(refreshButton().disabled).toBe(true)
+    expect(refreshButton().getAttribute('aria-label')).toBe('刷新中…')
+    expect(refreshButton().querySelector('svg')?.getAttribute('class')).toContain('modelRefreshSpin')
+
+    fireEvent.focus(window)
+    expect(load).toHaveBeenCalledTimes(2)
+
+    await act(async () => { release?.() })
+    expect(refreshButton().disabled).toBe(false)
+    expect(refreshButton().getAttribute('aria-label')).toBe('刷新模型列表')
+  })
+
+  it('窗口重新聚焦时自动刷新', async () => {
+    const load = vi.fn().mockResolvedValue(snapshot())
+    render(<ModelSettings face={faceWith(load, vi.fn().mockResolvedValue(undefined))} sessionId={'session-1' as never} t={t} />)
+    await defaultSelect()
+    expect(load).toHaveBeenCalledTimes(1)
+
+    fireEvent.focus(window)
+
+    await waitFor(() => { expect(load).toHaveBeenCalledTimes(2) })
+  })
+
+  it('页面恢复可见时自动刷新，隐藏在后台时不刷新', async () => {
+    const load = vi.fn().mockResolvedValue(snapshot())
+    render(<ModelSettings face={faceWith(load, vi.fn().mockResolvedValue(undefined))} sessionId={'session-1' as never} t={t} />)
+    await defaultSelect()
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    fireEvent(document, new Event('visibilitychange'))
+    expect(load).toHaveBeenCalledTimes(1)
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => { expect(load).toHaveBeenCalledTimes(2) })
+  })
+
+  it('挂载期间每 60 秒刷新，卸载后 focus 与定时器都不再触发', async () => {
+    vi.useFakeTimers()
+    try {
+      const load = vi.fn().mockResolvedValue(snapshot())
+      const { unmount } = render(<ModelSettings face={faceWith(load, vi.fn().mockResolvedValue(undefined))} sessionId={'session-1' as never} t={t} />)
+      await act(async () => {})
+      expect(load).toHaveBeenCalledTimes(1)
+
+      await act(async () => { vi.advanceTimersByTime(60_000) })
+      expect(load).toHaveBeenCalledTimes(2)
+
+      unmount()
+      await act(async () => {
+        vi.advanceTimersByTime(60_000)
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(load).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('刷新失败时显示错误并保留已有列表', async () => {
+    const load = vi.fn().mockResolvedValue(snapshot())
+    render(<ModelSettings face={faceWith(load, vi.fn().mockResolvedValue(undefined))} sessionId={'session-1' as never} t={t} />)
+    await defaultSelect()
+    expect(screen.getAllByText('DeepSeek').length).toBeGreaterThan(0)
+
+    load.mockResolvedValue(snapshot({ status: 'error', error: 'host/down' }))
+    fireEvent.click(refreshButton())
+
+    expect(await screen.findByText('读不到模型服务目录：host/down')).toBeTruthy()
+    expect(screen.getAllByText('DeepSeek').length).toBeGreaterThan(0)
   })
 })

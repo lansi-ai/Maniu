@@ -32,6 +32,10 @@
 .bento-heading { display: flex; flex-direction: column; text-align: left; gap: 2px; min-width: 0; flex: 1; }
 .bento-head-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 #root .bento-toggle.button { min-height: 32px; padding: 5px 12px; border-radius: 999px; font-size: 12px; }
+#root .bento-refresh.button { min-width: 32px; min-height: 32px; width: 32px; padding: 0; border-radius: 999px; }
+.bento-refresh-icon.spinning { animation: bento-refresh-spin 900ms linear infinite; }
+@media (prefers-reduced-motion: reduce) { .bento-refresh-icon.spinning { animation: none; } }
+@keyframes bento-refresh-spin { to { transform: rotate(360deg); } }
 .bento-chevron { transition: transform 160ms ease; }
 .bento-chevron.expanded { transform: rotate(180deg); }
 #root .bento-card-head .card__title { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: var(--foreground); }

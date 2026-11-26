@@ -920,6 +920,8 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'settings.modelsHintShort': 'Routable services and the default model; read-only for now.',
   'settings.modelsExpand': 'Expand services ({count})',
   'settings.modelsCollapse': 'Collapse',
+  'settings.modelsRefresh': 'Refresh model list',
+  'settings.modelsRefreshing': 'Refreshing…',
   'settings.loading': 'Loading…',
   'settings.loadError': 'Failed to read settings: {detail}',
   'settings.credentialsError': 'Failed to read key state: {detail}',
