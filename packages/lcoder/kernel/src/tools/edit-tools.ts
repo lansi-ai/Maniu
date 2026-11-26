@@ -414,11 +414,14 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
     defineTool({
       name: 'evidence_attach',
       description:
-        '把一次执行的证据写入 .spec/evidence/<task_id>/<kind>.log。收口时按证据判定，所以这里写什么，收口就认什么。',
+        '把一次执行的证据写入 .spec/evidence/<task_id>/<kind>.log。收口时按证据判定，所以这里写什么，收口就认什么。文件开头写固定格式的溯源注释行（挂载时间、发起会话、可选的命令 id / 退出码 / 提交短哈希），空行后是证据正文。exit_code 非 0 一律拒绝：没跑绿的执行不能挂成通过证据。',
       parameters: {
         task_id: { type: 'string', required: true, description: '任务编号' },
         kind: { type: 'string', required: true, description: '证据类型，如 build / test' },
         content: { type: 'string', required: true, description: '证据正文（命令输出摘要等）' },
+        command_id: { type: 'string', description: '产生这份证据的命令 id（env.yaml 里 commands[].id）' },
+        exit_code: { type: 'integer', description: '该次执行的退出码；只有 0 能挂为通过证据，非 0 直接拒绝' },
+        commit: { type: 'string', description: '证据对应的提交短哈希' },
       },
       output: { schema: { type: 'json' }, render: renderJson },
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
@@ -430,15 +433,35 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
         const name = safeEvidenceName(args.kind)
         const file = join(taskDir, `${name}.log`)
 
+        if (args.exit_code !== undefined && args.exit_code !== 0) {
+          throw new Error(
+            `证据的 exit_code 是 ${String(args.exit_code)}，非零说明这次执行没有通过：先修绿再挂证据，本次没有写 ${relative(root, file).split(sep).join('/')}`,
+          )
+        }
+
+        const attachedAt = new Date().toISOString()
+        const sessionId = exec.agent?.session.header.id
+        const metadata = {
+          attached_at: attachedAt,
+          ...(sessionId === undefined ? {} : { session: sessionId }),
+          ...(args.command_id === undefined ? {} : { command_id: args.command_id }),
+          ...(args.exit_code === undefined ? {} : { exit_code: args.exit_code }),
+          ...(args.commit === undefined ? {} : { commit: args.commit }),
+        }
+        // 元数据行统一 `# key: value`，空行分隔正文；P4 只看非空字节数，不受它影响。
+        const header = Object.entries(metadata).map(([key, value]) => `# ${key}: ${String(value)}`)
+        const body = `${header.join('\n')}\n\n${args.content}`
+
         mkdirSync(taskDir, { recursive: true })
-        writeFileSync(file, args.content, 'utf8')
+        writeFileSync(file, body, 'utf8')
 
         return {
           task_id: args.task_id,
           kind: name,
           // 目标平台是 Windows 桌面端：sep 在 win32 是 '\'，与 validate/spec-store 的归一化保持同一写法。
           path: relative(root, file).split(sep).join('/'),
-          bytes: Buffer.byteLength(args.content, 'utf8'),
+          bytes: Buffer.byteLength(body, 'utf8'),
+          metadata,
         }
       },
     }),

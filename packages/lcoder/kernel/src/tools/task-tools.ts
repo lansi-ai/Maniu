@@ -428,7 +428,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'task_close',
       description:
-        '申请收口，只对验收中（verifying）的任务开放。依次跑 P1（条目有落点）、P3（不可逆项需合法签署，且签名覆盖当前正文）、P4（条目有证据）、D1（A 级、通用轨或基础/架构类任务必须登记交付索引），全部通过才把任务转为 closed。任一不过则返回违规清单，状态不变；任务不在 verifying 时直接拒绝并说明下一步。',
+        '申请收口，只对验收中（verifying）的任务开放。依次跑 P1（条目有落点）、P3（不可逆项需合法签署，且签名覆盖当前正文）、P4（条目有证据）、D1（A 级、通用轨或基础/架构类任务必须登记交付索引），全部通过才把任务转为 closed。任一不过则返回违规清单，状态不变；任务不在 verifying 时直接拒绝并说明下一步。收口成功会写一条状态留痕，记录发起会话便于追溯。',
       parameters: {
         task_id: { type: 'string', required: true, description: '任务编号' },
       },
@@ -485,6 +485,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
 
           const logPath = transitionLogPath(specRoot, closed.id)
           let transitionLog: { readonly path: string; readonly written: boolean; readonly error?: string }
+          const sessionId = exec.agent?.session.header.id
           try {
             appendTransition(specRoot, {
               task_id: closed.id,
@@ -493,6 +494,7 @@ export function createTaskTools(specRootInput: RootInput): ToolDefinition[] {
               at,
               trigger: 'task_close',
               actor: 'model',
+              ...(sessionId === undefined ? {} : { session_id: sessionId }),
             })
             transitionLog = { path: logPath, written: true }
           } catch (error: unknown) {

@@ -23,6 +23,7 @@ import {
 } from '../src/kernel/requirement-store.js'
 import { Requirement } from '../src/schema/spec.js'
 import { createRequirementTools } from '../src/tools/requirement-tools.js'
+import { HAS_GIT, TMP_OUTSIDE_GIT, gitInit } from './git-fixture.js'
 
 const dirs: string[] = []
 afterAll(() => {
@@ -33,6 +34,13 @@ function makeRepo(): { repo: string; spec: string } {
   const repo = mkdtempSync(join(tmpdir(), 'lcoder-requirement-'))
   dirs.push(repo)
   return { repo, spec: join(repo, '.spec') }
+}
+
+/** 带真实 git 仓库的临时工作区：S 级护栏要读 `git status` 的实际改动。 */
+function makeGitRepo(): { repo: string; spec: string } {
+  const made = makeRepo()
+  gitInit(made.repo)
+  return made
 }
 
 function callTool(spec: string, name: string, args: Record<string, unknown>, exec: unknown = {}): Promise<Record<string, unknown>> {
@@ -1034,6 +1042,89 @@ describe('已确认需求 S 级轻量修补（requirement_amend）', () => {
       affected_files: ['a.ts', 'b.ts', 'c.ts', 'a.ts'],
     })
     expect(boundaryOk).toMatchObject({ ok: true, amendCount: 1 })
+  })
+
+  it.skipIf(!HAS_GIT)('工作区实际改动 4 个文件而模型只自报 1 个：仍按 S 级上限拦截，并列出实际文件', async () => {
+    const { repo, spec } = makeGitRepo()
+    seedConfirmed(spec)
+    for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts']) writeFileSync(join(repo, name), 'x', 'utf8')
+
+    const result = await callTool(spec, 'requirement_amend', {
+      id: 'REQ-01',
+      summary: '只改一个文件',
+      content: '# 佣金改造\n\n实际改了四个文件。',
+      affected_files: ['a.ts'],
+    })
+
+    expect(result).toMatchObject({ ok: false, rejected: true, escalateTo: 'M' })
+    const reasons = (result.reasons as string[]).join('；')
+    expect(reasons).toContain('工作区实际改动')
+    for (const name of ['b.ts', 'c.ts', 'd.ts']) expect(reasons).toContain(name)
+    expect([...(result.workspace_files as string[])].sort()).toEqual(['a.ts', 'b.ts', 'c.ts', 'd.ts'])
+    // 拦截不写盘
+    expect(readFileSync(join(spec, 'requirements', 'REQ-01.md'), 'utf8')).toBe(CONTENT)
+
+    // 完全不自报时护栏同样生效，并明确写出「模型自报：无」。
+    const undeclared = await callTool(spec, 'requirement_amend', {
+      id: 'REQ-01',
+      summary: '不自报任何文件',
+      content: '# 佣金改造\n\n实际改了四个文件。',
+    })
+    expect(undeclared).toMatchObject({ ok: false, rejected: true, escalateTo: 'M' })
+    expect((undeclared.reasons as string[]).join('；')).toContain('模型自报：无')
+  })
+
+  it.skipIf(!HAS_GIT)('实际改动与自报合并后不超过 3 个 → 允许，落盘 files 用同一并集', async () => {
+    const { repo, spec } = makeGitRepo()
+    seedConfirmed(spec)
+    mkdirSync(join(repo, 'src'), { recursive: true })
+    writeFileSync(join(repo, 'src', 'a.ts'), 'x', 'utf8')
+    writeFileSync(join(repo, 'src', 'b.ts'), 'x', 'utf8')
+
+    const result = await callTool(spec, 'requirement_amend', {
+      id: 'REQ-01',
+      summary: '三文件内微调',
+      content: '# 佣金改造\n\n并集恰好三个文件。',
+      affected_files: ['src/a.ts', 'src/c.ts'],
+    })
+
+    expect(result).toMatchObject({ ok: true, amendCount: 1 })
+    expect(read(spec, 'REQ-01').amendments?.[0]?.files).toEqual(['src/a.ts', 'src/c.ts', 'src/b.ts'])
+  })
+
+  it.skipIf(!HAS_GIT)('只在 .spec 下改 4 个文件 + 自报 1 个 → 规格库改动不计入，允许', async () => {
+    const { spec } = makeGitRepo()
+    seedConfirmed(spec)
+    mkdirSync(join(spec, 'tmp'), { recursive: true })
+    for (const name of ['x1.yaml', 'x2.yaml', 'x3.yaml', 'x4.yaml']) {
+      writeFileSync(join(spec, 'tmp', name), 'x', 'utf8')
+    }
+
+    const result = await callTool(spec, 'requirement_amend', {
+      id: 'REQ-01',
+      summary: '仅规格库内部改动',
+      content: '# 佣金改造\n\n规格库改动不算代码范围。',
+      affected_files: ['src/only.ts'],
+    })
+
+    expect(result).toMatchObject({ ok: true, amendCount: 1 })
+    expect(read(spec, 'REQ-01').amendments?.[0]?.files).toEqual(['src/only.ts'])
+  })
+
+  it.skipIf(!TMP_OUTSIDE_GIT)('非 git 目录只看模型自报：磁盘上 4 个改动不影响 S 级判定', async () => {
+    const { repo, spec } = makeRepo()
+    seedConfirmed(spec)
+    for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts']) writeFileSync(join(repo, name), 'x', 'utf8')
+
+    const result = await callTool(spec, 'requirement_amend', {
+      id: 'REQ-01',
+      summary: '非 git 目录只认自报',
+      content: '# 佣金改造\n\n读不到工作区就退回自报。',
+      affected_files: ['a.ts'],
+    })
+
+    expect(result).toMatchObject({ ok: true, amendCount: 1 })
+    expect(read(spec, 'REQ-01').amendments?.[0]?.files).toEqual(['a.ts'])
   })
 
   it('累计修补达到默认阈值（5 次）时明确返回 needsConsistencyCheck: true 与核对提醒', async () => {
