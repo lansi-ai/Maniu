@@ -151,22 +151,32 @@ describe('按会话取任务', () => {
   const t2 = { ...openTask({ id: 'T-02', title: 'T-02', grade: 'C', opened_at: AT }), session: 'session-B' }
   const tasks = [t1, t2]
 
-  it('认领该会话的任务优先，两条会话各看各的', () => {
+  it('已认领该会话的任务优先，两条会话各看各的', () => {
     expect(pickTaskForSession(tasks, 'session-B')?.id).toBe('T-02')
-    expect(pickTaskForSession(tasks, 'session-A')?.id).toBe('T-01')
+    expect(pickTaskForSession(tasks, 'session-A')).toBeUndefined()
   })
 
-  it('没有会话时按配置任务，没配置就取第一条', () => {
+  it('未认领且没配置任务时返回 undefined，不取看板第一条', () => {
+    expect(pickTaskForSession(tasks, 'session-A')).toBeUndefined()
+    expect(pickTaskForSession(tasks, undefined)).toBeUndefined()
+    expect(pickTaskForSession(tasks, '')).toBeUndefined()
+  })
+
+  it('没有会话时按配置任务取，配了哪条就是哪条', () => {
     expect(pickTaskForSession(tasks, undefined, 'T-02')?.id).toBe('T-02')
-    expect(pickTaskForSession(tasks, undefined)?.id).toBe('T-01')
+    expect(pickTaskForSession(tasks, undefined, 'T-01')?.id).toBe('T-01')
   })
 
-  it('认领失效（换机器或删会话）按未认领回落，不抛', () => {
-    expect(pickTaskForSession(tasks, 'session-gone')?.id).toBe('T-01')
+  it('认领优先于配置任务', () => {
+    expect(pickTaskForSession(tasks, 'session-B', 'T-01')?.id).toBe('T-02')
+  })
+
+  it('认领失效（换机器或删会话）按未认领处理，只回落到配置任务，不抛', () => {
+    expect(pickTaskForSession(tasks, 'session-gone')).toBeUndefined()
     expect(pickTaskForSession(tasks, 'session-gone', 'T-02')?.id).toBe('T-02')
   })
 
-  it('配置的任务读不到就返回 undefined，由调用方按空看板面处理', () => {
+  it('配置的任务读不到就返回 undefined，由调用方按未归属面处理', () => {
     expect(pickTaskForSession([t1], 'session-x', 'T-09')).toBeUndefined()
     expect(pickTaskForSession([], 'session-B')).toBeUndefined()
   })

@@ -48,6 +48,7 @@ import { INTAKE_PRESET_ID, isIntakePreset } from './talents/model.ts'
 import { hasIntakeWork } from './intake/eligibility.ts'
 import { INTAKE_CONFIRM_PROMPT } from './intake/prompts.ts'
 import { titleIntakeSession } from './intake/session-title.ts'
+import { runCommand } from './commands/run.ts'
 
 /** 工作台页面。 */
 type PageId = 'dashboard' | 'chat' | 'requirements' | 'prototype' | 'tasks' | 'office' | 'projects' | 'talents' | 'prototype-library' | 'settings' | 'account'
@@ -549,7 +550,20 @@ export function App(): JSX.Element {
     })
   }, [])
 
-  const launchSession = useCallback(async (prompt: string, agentPreset = WORKBENCH_PRESET, route = true): Promise<{
+  /**
+   * 新建会话并发出一条提示词。
+   * @param prompt - 首条指令正文。
+   * @param agentPreset - 会话使用的角色 preset。
+   * @param route - true 时切到该会话的对话页；false 只登记进列表。
+   * @param taskId - 这条会话针对的任务；给了就先 `/task_bind` 认领，认领失败不发提示词。
+   * @returns 成功与回执文案；失败带可展示的原因。
+   */
+  const launchSession = useCallback(async (
+    prompt: string,
+    agentPreset = WORKBENCH_PRESET,
+    route = true,
+    taskId?: string,
+  ): Promise<{
     readonly ok: boolean
     readonly message: string
     readonly sessionId?: string
@@ -576,6 +590,14 @@ export function App(): JSX.Element {
         agentPreset,
       },
     ]))
+    if (taskId !== undefined) {
+      // 认领先于首条消息：工具面在第一次求值时就按这条任务装配，模型不会先拿到未归属面。
+      const bound = await runCommand(sessionId, `/task_bind ${taskId}`)
+      if (!bound.ok) {
+        // 认领失败就不发提示词：否则模型按未归属面开工，写出的东西不归这条任务。
+        return { ok: false, message: t('flow.taskBindFailed', { taskId, detail: bound.text }) }
+      }
+    }
     if (isIntakePreset(agentPreset)) {
       // 宿主按首条消息起的标题对访谈没有意义；改成本地化的固定标题。
       const title = t('intake.sessionTitle')
@@ -613,8 +635,8 @@ export function App(): JSX.Element {
     return { ok: true, message, sessionId }
   }, [loadSessions, markSessionRunning, project, selectSession, t])
 
-  const startSession = useCallback(async (prompt: string, agentPreset?: string) => {
-    return launchSession(prompt, agentPreset, false)
+  const startSession = useCallback(async (prompt: string, agentPreset?: string, taskId?: string) => {
+    return launchSession(prompt, agentPreset, false, taskId)
   }, [launchSession])
 
   const openSession = useCallback((sessionId: string): void => {

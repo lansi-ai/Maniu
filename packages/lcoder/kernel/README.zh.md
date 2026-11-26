@@ -1,5 +1,5 @@
 ---
-description: "LCoder 的宿主插件：规格、任务、需求与编辑工具的可见性随任务状态收放；仓库没有可读任务时退回四工具立项面，规格根按会话工作区解析。"
+description: "LCoder 的宿主插件：规格、任务、需求与编辑工具的可见性随任务状态或未认领会话的未归属面收放，规格根按会话工作区解析。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@maniu/kernel` 向 DeepSeek Harness 宿主注册 LCoder 的规格、任务与需求工具。工具面随当前任务状态收放：`drafting` 给读取、契约与立项工具，`contracted` 增加编辑、命令执行与证据，`closed` 只读。取不到任务状态的仓库不再拿到全量能力，而是拿到立项面 `file_read`、`spec_query`、`task_read`、`task_draft`。规格根跟随会话工作区，因此桌面端宿主读目标仓库的 `.spec`，而不是它的 profile 目录。宿主提供 `tools` 服务后，通过 LCoder patch 层挂载本包。`contract_sign` 刻意不存在。
+`@maniu/kernel` 向 DeepSeek Harness 宿主注册 LCoder 的规格、任务与需求工具。工具面随当前任务状态收放：`drafting` 给读取、契约与立项工具，`contracted` 增加编辑、命令执行与证据，`closed` 只读。取不到任务状态的仓库，以及没有认领任务的会话，不再拿到全量能力，而是拿到未归属面：项目、需求与任务起草工具照给，改代码与跑命令仍在外面。规格根跟随会话工作区，因此桌面端宿主读目标仓库的 `.spec`，而不是它的 profile 目录。宿主提供 `tools` 服务后，通过 LCoder patch 层挂载本包。`contract_sign` 刻意不存在。
 
 ## 目录
 
@@ -45,7 +45,7 @@ kind: "package-reference"
 |---|---|---|
 | `root` | `process.cwd()/.spec` | 会话没有 cwd 时的备案规格根 |
 | `selfCheck` | `true` | 加载时打印工具面自检 |
-| `taskId` | 第一个任务 | 没有会话认领时，用哪个任务的状态选择工具面；某条会话被任务的 `session` 字段认领时，该会话改按那条任务取状态，并行的两条会话各读各的。读不到任何任务时按立项面收 |
+| `taskId` | 不设 | 没有会话认领时，用哪个任务的状态选择工具面。未认领的会话不继承看板第一条任务：先用未归属工具面，直到 `/task_bind` 认领了某条任务，或本字段指定了一条。读不到任务时同样按未归属面收 |
 | `role` | 未设 | 角色天花板，取值 `intake`、`architect`、`pm`、`dev`、`git`、`ops`、`review`、`scheduler`、`flow`、`manager`；工具面取状态掩码与该角色工具表的交集，角色只会减去能力，`scheduler` 与 `flow` 只有 `file_read`、`file_list`、`spec_query`、`task_read`，`role_draft` 与 `requirement_split_plan` 只有 `manager` 看得见。配错角色名在装载时即失败 |
 
 本插件通过 patch 层作为插件行挂载，没有 `dsh plugin add` 安装路径。一次工具调用从 `session.header.cwd/.spec` 解析规格根；没有会话 cwd 时用 `root`，没有 `root` 时用 `process.cwd()/.spec`。除工具外它注册若干人机命令：`contract_sign` 由人签署任务的契约，`task_bind` 把任务认给当前会话，`task_assign` 把任务分配给岗位，`task_contract` 推进到已签约，`task_split_ready` 把需求拆出且已分配岗位的起草任务直接推进到待开发，`proposal_approve` 采纳方案（带 `requirement_change` 载荷的提案先把需求落盘再转 approved：new 建新需求，v1 快照 note 记「基于 REQ-xx vN」或「对话新建」；revise 给起草态目标改稿，note 记「对话改稿，基于 vN」；提案写失败时回滚需求改动），`proposal_reject` 驳回方案（需求本体一个字都不动），`requirement_approve` 确认需求，`requirement_release` 把已确认需求标为已上线，`requirement_close` 取消未上线需求，`requirement_review_decide` 处置某轮评审意见，`deploy` 执行部署，`task_schedule` 把一次调度判定追加到 `.spec/evidence/<任务>/schedule.jsonl`，入队判定还会在 `.spec/evidence/scheduling/` 下写联调组记录；`flow_status` 只读求值，返回策略、下一步与逐任务计划的一行 JSON；`flow_log` 把一次开工或流程结果追加到 `.spec/evidence/<任务>/flow.jsonl`；`flow_save` 用 JSON 载荷写项目流程配置 `.spec/flow.yaml`，或用 `preset` 参数删除该文件恢复内置预制流程；`agent_bind` 把智能调度或流程控制的单例会话号写进 `.spec/agents.yaml`。工作台各端调用它们，它们都不进模型工具面。它们都由宿主写 `.spec`，都留在命令面而不是工具面——注册成工具就等于模型能给自己签字、能自己挑工具面，也能自己写审计记录。`task_assign <任务编号> <岗位 id>` 先查 `.spec/roles.yaml`、再查内置角色，写回 `Task.role`，不改任务状态。`task_split_ready <任务编号>` 只接受需求拆出、已分配岗位的 drafting 任务，直接写入 contracted，以需求文档作为契约依据；没有方案回指或没有岗位的会被拒绝。`role_draft` 是模型唯一的岗位写入口：它只能追加或更新一项、不能删除，继承不合法当场拒绝，并且只有 `manager` 角色看得见；分配始终只由人做。它还接受可选的 `signals`，是三组字符串数组——`strong` 技术栈强特征词、`medium` 弱语义词、`preferredPaths` 文件落点前缀——每组最多 32 条、每条最多 64 个字符，忽略大小写去重；名册只把它们存给本地建议层，调度硬闸从不读取。AI 自签是 kernel 函数而不是命令或工具：`selfSignContract` 只在 `.spec/automation.yaml` 的 `sign` 为 `auto`、任务没有 `scope.irreversible`、契约有非空 `review*.log` 证据时写 `by: agent`，并记下 `actor` preset 与策略路径、哈希、文件修改时刻。P3 用同一套三闸复核，收口时任何一道不成立的 agent 签名都无效。
@@ -141,7 +141,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-工具的名称、描述与 `parameters` JSON Schema，先按当前任务状态经 `when` 过滤，再按配置的角色天花板收窄；读不到任务状态时给立项面。人机命令永不出现在其中。
+工具的名称、描述与 `parameters` JSON Schema，先按当前任务状态经 `when` 过滤，再按配置的角色天花板收窄；读不到任务状态或会话没有认领任务时给未归属面。人机命令永不出现在其中。
 
 #### Token 影响
 

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/lcoder/kernel/README.md
 /:
-  en: acb6f2b35b4985af
-  zh: 81344e09f4e9ebb9
+  en: e9d05e8d525c2efb
+  zh: a1cb18d687ce34b6
 /maniu-kernel:
   en: cb2b78e1d1a6caee
   zh: f485f945f920bd6d
 /maniu-kernel/summary:
-  en: e637a3a4a2670c09
-  zh: ccefb1b1650fc606
+  en: bda51317056a31a8
+  zh: ca183f90ee70d27e
 /maniu-kernel/table-of-contents:
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
@@ -21,8 +21,8 @@
   en: 0116022a4a852132
   zh: afab15ff1a52da7e
 /maniu-kernel/use-this-package/minimal-configuration:
-  en: cd97f358217d7f73
-  zh: bde39bccdbc46761
+  en: 3bd1e9782ecb452e
+  zh: 48c740b4d321b75d
 /maniu-kernel/use-this-package/talent-library-host-presets:
   en: 0404d605a6168135
   zh: 3421341830df9a8a
@@ -39,8 +39,8 @@
   en: a16d0961a3504ff2
   zh: cb31599adb4c7f0c
 /maniu-kernel/model-experience/registered-tools/what-the-model-sees:
-  en: af12c95e6e3401fe
-  zh: f7155c2ded22854c
+  en: dce23c327431c7f6
+  zh: 2903d2b5457723e6
 /maniu-kernel/model-experience/registered-tools/token-effect:
   en: 96e3087ddc03dd14
   zh: cc71ba26943a9e71

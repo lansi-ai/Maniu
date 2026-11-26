@@ -37,7 +37,7 @@ commands:
 `
 
 /** 建一个带 `.spec`、env.yaml 与一条任务的临时检出；返回仓库根。 */
-function makeRepo(options: { env?: string; task?: boolean } = {}): string {
+function makeRepo(options: { env?: string; task?: boolean; claim?: string } = {}): string {
   const repo = mkdtempSync(join(tmpdir(), 'lcoder-deploy-'))
   dirs.push(repo)
   const spec = join(repo, '.spec')
@@ -45,7 +45,8 @@ function makeRepo(options: { env?: string; task?: boolean } = {}): string {
   writeFileSync(join(spec, 'env.yaml'), options.env ?? ENV, 'utf8')
   if (options.task !== false) {
     mkdirSync(join(spec, 'tasks'), { recursive: true })
-    saveTask(spec, openTask({ id: 'T-01', title: '上线自营佣金', grade: 'B', opened_at: '2026-11-05T10:00:00+08:00' }))
+    const task = openTask({ id: 'T-01', title: '上线自营佣金', grade: 'B', opened_at: '2026-11-05T10:00:00+08:00' })
+    saveTask(spec, options.claim === undefined ? task : { ...task, session: options.claim })
   }
   return repo
 }
@@ -62,16 +63,18 @@ function fakeRun(result: { code: number; stdout: string; stderr: string }): { ca
   }
 }
 
-function run(repo: string, rawInput: string, runner: CommandRunner) {
-  return createDeployCommand(join(repo, '.spec'), runner, () => '2026-11-05T12:00:00+08:00').handler({ rawInput })
+function run(repo: string, rawInput: string, runner: CommandRunner, sessionId?: string) {
+  return createDeployCommand(join(repo, '.spec'), runner, () => '2026-11-05T12:00:00+08:00').handler(
+    sessionId === undefined ? { rawInput } : { rawInput, agent: { session: { header: { id: sessionId } } } },
+  )
 }
 
 describe('部署命令', () => {
-  it('跑登记为 human 的命令，并把输出落成任务证据', async () => {
-    const repo = makeRepo()
+  it('跑登记为 human 的命令，把输出落到这条会话认领的任务证据里', async () => {
+    const repo = makeRepo({ claim: 'session-deploy' })
     const { calls, run: runner } = fakeRun({ code: 0, stdout: 'deployed ok', stderr: '' })
 
-    const result = await run(repo, 'deploy-prod', runner)
+    const result = await run(repo, 'deploy-prod', runner, 'session-deploy')
     expect(result).toMatchObject({ kind: 'success' })
     expect(String(result.text)).toContain('证据落在')
     expect(calls).toEqual([{ cmd: 'bash deploy/run.sh', cwd: resolve(repo, 'deploy') }])
@@ -134,12 +137,17 @@ describe('部署命令', () => {
     expect(existsSync(join(repo, '.spec', 'evidence', 'T-01', 'deploy.log'))).toBe(false)
   })
 
-  it('没有可依据的任务时仍执行，只说明没落成证据', async () => {
-    const repo = makeRepo({ task: false })
+  it('没有认领任务时仍执行，只说明没落成证据', async () => {
+    const repo = makeRepo({ claim: 'another-session' })
     const { run: runner } = fakeRun({ code: 0, stdout: 'ok', stderr: '' })
 
-    const result = await run(repo, 'deploy-prod', runner)
+    const result = await run(repo, 'deploy-prod', runner, 'session-deploy')
     expect(String(result.text)).toContain('没有对应任务')
     expect(existsSync(join(repo, '.spec', 'evidence'))).toBe(false)
+
+    const bare = makeRepo({ task: false })
+    const bareResult = await run(bare, 'deploy-prod', runner)
+    expect(String(bareResult.text)).toContain('没有对应任务')
+    expect(existsSync(join(bare, '.spec', 'evidence'))).toBe(false)
   })
 })

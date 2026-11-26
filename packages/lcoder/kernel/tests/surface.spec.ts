@@ -111,27 +111,39 @@ describe('掩码自检', () => {
     expect(UNSCOPEED_SURFACE.length).toBeGreaterThan(0)
   })
 
-  it('自检把空看板面的工具也算作已声明，不报 orphan', () => {
+  it('自检把未归属面的工具也算作已声明，不报 orphan', () => {
     expect(checkSurface(allToolNames())).toEqual({ missing: [], orphan: [] })
   })
 })
 
-describe('空看板工具面', () => {
+describe('未归属工具面', () => {
   it('只放开立项需要的读取、建任务与立项落盘能力，外加出方案、起草与改写需求', () => {
-    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_list', 'project_draft', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'git_status', 'git_diff'])
+    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_list', 'project_draft', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'git_status', 'git_diff', 'role_draft'])
     expect(UNSCOPEED_SURFACE).not.toContain('file_edit')
     expect(UNSCOPEED_SURFACE).not.toContain('cmd_run')
     expect(UNSCOPEED_SURFACE).not.toContain('spec_bind')
     expect(UNSCOPEED_SURFACE).not.toContain('contract_draft')
+    expect(UNSCOPEED_SURFACE).not.toContain('deliverable_draft')
     expect(UNSCOPEED_SURFACE).not.toContain('task_close')
   })
 
-  it('allowedTools 无任务时给空看板面，有任务时按状态表', () => {
+  it('需求侧角色在未归属会话里拿得到起草入口：岗位名册也能落盘', () => {
+    expect(UNSCOPEED_SURFACE).toContain('role_draft')
+    expect(allowedTools(null, 'manager')).toContain('role_draft')
+    expect(allowedTools(null, 'manager')).toContain('requirement_split_plan')
+    expect(allowedTools(null, 'manager')).toContain('requirement_review_draft')
+    expect(allowedTools(null, 'pm')).toContain('requirement_review_draft')
+    expect(allowedTools(null, 'intake')).toContain('requirement_draft')
+    expect(allowedTools(null, 'prototype')).toContain('prototype_draft')
+    expect(allowedTools(null, 'requirement-editor')).toContain('requirement_patch_propose')
+  })
+
+  it('allowedTools 无任务时给未归属面，有任务时按状态表', () => {
     expect(allowedTools(null)).toEqual(UNSCOPEED_SURFACE)
     expect(allowedTools('drafting')).toEqual(SURFACE.drafting)
   })
 
-  it('空看板面是起草面的子集：立完项能力只增不减', () => {
+  it('未归属面是起草面的子集：立完项或认领任务后能力只增不减', () => {
     for (const tool of UNSCOPEED_SURFACE) expect(SURFACE.drafting).toContain(tool)
   })
 

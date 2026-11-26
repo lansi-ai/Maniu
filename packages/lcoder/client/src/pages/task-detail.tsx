@@ -65,6 +65,8 @@ export interface TaskDetailProps {
   readonly onStartSession?: ((
     prompt: string,
     agentPreset?: string,
+    /** 这条会话针对的任务；给了就先认领再发提示词。 */
+    taskId?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
   readonly t?: Translate | undefined
@@ -774,7 +776,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       const prompt = buildTaskImplementPlanPrompt(task, siblingTasks, technicalPlan)
-      const started = await props.onStartSession(prompt, ARCHITECT_PRESET_ID)
+      const started = await props.onStartSession(prompt, ARCHITECT_PRESET_ID, task.id)
       if (!started.ok) {
         setResult({ ok: false, text: started.message })
         return
@@ -805,7 +807,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setResult(null)
     try {
       const prompt = buildTaskModifyPrompt(task, note, technicalPlan)
-      const started = await props.onStartSession(prompt, MANAGER_PRESET_ID)
+      const started = await props.onStartSession(prompt, MANAGER_PRESET_ID, task.id)
       if (!started.ok) {
         setResult({ ok: false, text: started.message })
         return
@@ -827,7 +829,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     try {
       const requirementText = props.projection.requirements.find(row => row.id === task.requirement)?.text ?? ''
       const prompt = buildTaskDesignPrompt(task, requirementText)
-      const started = await props.onStartSession(prompt, MANAGER_PRESET_ID)
+      const started = await props.onStartSession(prompt, MANAGER_PRESET_ID, task.id)
       if (!started.ok) {
         setDesignFailed(true)
         setResult({ ok: false, text: started.message })
@@ -1215,7 +1217,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
             )}
           {result !== null && (
             <p className={result.ok ? 'detail-line' : 'problem'} data-testid="task-action-result" data-ok={result.ok ? 'true' : 'false'}>
-              {result.text}
+              <span data-testid="task-action-result-text">{result.text}</span>
             </p>
           )}
         </section>

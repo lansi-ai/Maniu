@@ -3,7 +3,7 @@
  *
  * 这里用结构满足 `ToolRegistry` 的桩，不启动 Loader——真实装配证据按 LCoder 的
  * 既有做法走桌面端启动（`lcoder/RUN.md`），本测钉住插件自身的判定：
- * 空看板最小面、按任务状态收放、每次求值重读磁盘、注册的解除能力。
+ * 空看板与未归属面、按任务状态收放、每次求值重读磁盘、注册的解除能力。
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -291,10 +291,11 @@ describe('插件装配', () => {
   it('不配角色时状态表原样生效，保持单维旧行为', () => {
     const { repo, spec } = makeRepo()
     setState(repo, 'contracted')
+    setSession(repo, 'T-01', 'session-A')
     const harness = makeHarness()
     const registrations = mounted(harness, { root: spec, selfCheck: false })
 
-    expect(visible(registrations, sessionAt(repo))).toEqual(sorted(SURFACE.contracted))
+    expect(visible(registrations, sessionAt(repo, 'session-A'))).toEqual(sorted(SURFACE.contracted))
   })
 
   it('配错角色名在装载时就响，不静默按无角色装配', () => {
@@ -314,11 +315,11 @@ describe('插件装配', () => {
     // 认领了 verifying 任务的会话拿到收口与编辑。
     expect(visible(registrations, sessionAt(repo, 'session-B'))).toContain('task_close')
     expect(visible(registrations, sessionAt(repo, 'session-B'))).toContain('file_edit')
-    // 另一条会话仍按看板第一条（drafting），拿不到编辑。
+    // 没认领的会话不继承看板第一条任务（drafting），走未归属面。
     const other = visible(registrations, sessionAt(repo, 'session-A'))
+    expect(other).toEqual(sorted(UNSCOPEED_SURFACE))
     expect(other).not.toContain('file_edit')
-    expect(other).toContain('task_draft')
-    // 无会话号（headless、启动自检）也按看板第一条。
+    // 无会话号（headless、启动自检）同样不取第一条任务。
     expect(visible(registrations, sessionAt(repo))).toEqual(other)
   })
 
@@ -352,26 +353,67 @@ describe('插件装配', () => {
     expect(harness.registrations.map(r => r.name)).toHaveLength(TOOL_NAMES.length)
   })
 
-  it('仓库还没有 .spec 时只放开七个立项工具', () => {
+  it('仓库还没有 .spec 时只放开未归属面', () => {
     const { repo, spec } = makeUnscopedRepo()
     const registrations = mounted(makeHarness(), { root: spec, selfCheck: false })
 
     expect(visible(registrations, sessionAt(repo))).toEqual(sorted(UNSCOPEED_SURFACE))
   })
 
-  it('有 drafting 任务时给起草面，仍不放 file_edit 与 cmd_run', () => {
+  it('认领了 drafting 任务时给起草面，仍不放 file_edit 与 cmd_run', () => {
     const { repo, spec } = makeRepo()
+    setSession(repo, 'T-01', 'session-A')
     const registrations = mounted(makeHarness(), { root: spec, selfCheck: false })
 
-    expect(visible(registrations, sessionAt(repo))).toEqual(sorted(SURFACE.drafting))
+    expect(visible(registrations, sessionAt(repo, 'session-A'))).toEqual(sorted(SURFACE.drafting))
   })
 
   it('任务状态改了，下一次求值就跟着变', () => {
     const { repo, spec } = makeRepo()
+    setSession(repo, 'T-01', 'session-A')
     const registrations = mounted(makeHarness(), { root: spec, selfCheck: false })
     setState(repo, 'contracted')
 
-    expect(visible(registrations, sessionAt(repo))).toEqual(sorted(SURFACE.contracted))
+    expect(visible(registrations, sessionAt(repo, 'session-A'))).toEqual(sorted(SURFACE.contracted))
+  })
+
+  it('未认领的会话拿不到别的任务的 file_edit，也就不继承它的 allowed_paths', () => {
+    const { repo, spec } = makeRepo()
+    const path = join(spec, 'tasks', 'T-01.yaml')
+    writeFileSync(
+      path,
+      readFileSync(path, 'utf8').replace('allowed_paths: [src/]', 'allowed_paths:\n    - src/only-this-task'),
+      'utf8',
+    )
+    setState(repo, 'contracted')
+    setSession(repo, 'T-01', 'session-A')
+    const harness = makeHarness()
+    const registrations = mounted(harness, { root: spec, selfCheck: false })
+
+    // 认领了的会话按任务的 scope 拿 file_edit；没认领的会话不继承这条任务的写入范围。
+    expect(visible(registrations, sessionAt(repo, 'session-A'))).toContain('file_edit')
+    const unclaimed = visible(registrations, sessionAt(repo, 'session-unclaimed'))
+    expect(unclaimed).toEqual(sorted(UNSCOPEED_SURFACE))
+    expect(unclaimed).not.toContain('file_edit')
+    expect(unclaimed).not.toContain('cmd_run')
+  })
+
+  it('收口任务与 drafting 任务并存时，未认领的需求评审会话仍能起草评审与拆分计划', () => {
+    const { repo, spec } = makeRepo()
+    setState(repo, 'closed')
+    addTask(repo, 'T-02', 'drafting')
+    const pm = mounted(makeHarness(), { root: spec, role: 'pm', selfCheck: false })
+    const manager = mounted(makeHarness(), { root: spec, role: 'manager', selfCheck: false })
+
+    const review = visible(pm, sessionAt(repo, 'session-review'))
+    expect(review).toContain('requirement_review_draft')
+    expect(review).not.toContain('file_edit')
+
+    const split = visible(manager, sessionAt(repo, 'session-split'))
+    expect(split).toContain('requirement_review_draft')
+    expect(split).toContain('requirement_split_plan')
+    expect(split).toContain('role_draft')
+    expect(split).not.toContain('file_edit')
   })
 
   it('config.taskId 指定按哪个任务取面', () => {
