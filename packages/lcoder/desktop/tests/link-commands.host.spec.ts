@@ -51,8 +51,12 @@ describe('commands/execute 白名单', () => {
     const start = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_start T-06', submittedAttachments: [] })
     const submit = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_submit T-06', submittedAttachments: [] })
     const reopen = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_reopen T-06 证据对不上', submittedAttachments: [] })
-    expect([start.ok, submit.ok, reopen.ok]).toEqual([true, true, true])
+    const accept = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_accept T-06 验收通过', submittedAttachments: [] })
+    const merge = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_merge T-06', submittedAttachments: [] })
+    expect([start.ok, submit.ok, reopen.ok, accept.ok, merge.ok]).toEqual([true, true, true, true, true])
     expect(fetched).toEqual([
+      'http://127.0.0.1:9/api/commands/execute',
+      'http://127.0.0.1:9/api/commands/execute',
       'http://127.0.0.1:9/api/commands/execute',
       'http://127.0.0.1:9/api/commands/execute',
       'http://127.0.0.1:9/api/commands/execute',

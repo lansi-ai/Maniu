@@ -4,14 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip } from '@heroui/react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, ChevronDown, FileText, Loader2, Pencil, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, FileText, Loader2, Pencil, Play, Trash2, X } from 'lucide-react'
+import { ProjectRunnerPanel, findLaunchCommand, useProjectRunner } from '../components/project-runner.tsx'
 import type { SpecProjection } from '../spec/load.ts'
 import { taskTextToRow, type ContractRow, type TaskRow } from '../spec/rows.ts'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import type { SessionSummary } from '../store.ts'
 import { STATE_LABELS, parseRoleIdentity, roleTitleOf, ruleTitleOf, trackLabel } from '../spec/board.ts'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
-import { buildTaskClosePrompt, buildTaskDesignPrompt, buildTaskImplementPlanPrompt, buildTaskModifyPrompt } from '../intake/prompts.ts'
+import { buildTaskClosePrompt, buildTaskDesignPrompt, buildTaskImplementPlanPrompt, buildTaskMergeConflictPrompt, buildTaskModifyPrompt } from '../intake/prompts.ts'
 import { readLastAssistantText } from '../intake/summary.ts'
 import { readTaskEvidence, type TaskEvidenceState } from '../spec/evidence.ts'
 import { specFilesOf, TASKS_DIR } from '../spec/files.ts'
@@ -34,6 +35,7 @@ const ARCHITECT_PRESET_ID = 'maniu-architect'
  * 该 preset 以 `role: review` 挂 kernel，验证态才有 `task_close`。
  */
 const REVIEW_PRESET_ID = 'maniu-review'
+const GIT_PRESET_ID = 'maniu-git'
 
 /** 后台会话启动宽限期：`session/list` 的瞬时 running=false 不算回合结束。 */
 const BG_START_GRACE_MS = 3_000
@@ -104,6 +106,57 @@ function nextRoleId(used: readonly string[]): string {
 /** 取展示名的首字做圆形头像；空名不给头像。 */
 function initialOf(name: string): string {
   return Array.from(name.trim())[0] ?? ''
+}
+
+/**
+ * 纯前端从任务验收标准与契约 `acceptance` 提取可核对条款（仅辅助人工核对，不写回 `.spec`）。
+ * @param task - 当前任务行。
+ * @param contract - 关联开发契约（可选）。
+ * @returns 去重后的验收核对条款列表。
+ */
+export function extractAcceptanceChecklist(task: TaskRow, contract: ContractRow | undefined): readonly string[] {
+  const seen = new Set<string>()
+  const items: string[] = []
+  const push = (raw: string): void => {
+    const cleaned = raw.trim()
+      .replace(/^[-*+]\s+/u, '')
+      .replace(/^\d+[.)]\s+/u, '')
+      .replace(/^\[[ xX]\]\s+/u, '')
+      .trim()
+    if (cleaned === '' || seen.has(cleaned)) return
+    seen.add(cleaned)
+    items.push(cleaned)
+  }
+
+  for (const item of contract?.acceptance ?? []) {
+    push(item)
+  }
+
+  const lines = task.description.split(/\r?\n/u)
+  let inAcceptance = false
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    if (/^#{2,4}\s*验收(?:标准)?\s*$/u.test(trimmed)) {
+      inAcceptance = true
+      continue
+    }
+    if (/^(?:验收标准|验收)[：:]\s*(.*)$/u.test(trimmed)) {
+      inAcceptance = true
+      const inline = trimmed.replace(/^(?:验收标准|验收)[：:]\s*/u, '').trim()
+      if (inline !== '') push(inline)
+      continue
+    }
+    if (inAcceptance) {
+      if (/^#{1,4}\s+\S/u.test(trimmed) || /^(?:范围|技术方案|技术实施|背景|目标)[：:]/u.test(trimmed)) {
+        inAcceptance = false
+        continue
+      }
+      if (/^(?:[-*+]|\d+[.)]|\[[ xX]\])\s+/u.test(trimmed)) {
+        push(trimmed)
+      }
+    }
+  }
+  return items
 }
 
 /** 任务详情属性。 */
@@ -471,9 +524,24 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const [modifyNote, setModifyNote] = useState('')
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const [designFailed, setDesignFailed] = useState(false)
-  const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string } | null>(null)
-  const [flowConfirm, setFlowConfirm] = useState<'start' | 'submit' | 'reopen' | null>(null)
+  const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge'; readonly sessionId: string } | null>(null)
+  const [flowConfirm, setFlowConfirm] = useState<'start' | 'submit' | 'reopen' | 'accept' | 'merge' | null>(null)
   const [reopenReason, setReopenReason] = useState('')
+  const [acceptReason, setAcceptReason] = useState('')
+  const [mergeError, setMergeError] = useState<string | null>(null)
+  const [manualMergeOpen, setManualMergeOpen] = useState(false)
+  const [checkedVerifyItems, setCheckedVerifyItems] = useState<ReadonlySet<number>>(() => new Set())
+  const [verifyRunnerOpen, setVerifyRunnerOpen] = useState(false)
+  const runnerWorkspacePath = task.worktreePath ?? props.project.path
+  const runner = useProjectRunner(task.state === 'verifying' ? runnerWorkspacePath : null)
+  const launchCommand = findLaunchCommand(props.projection.envCommands)
+  const verifyChecklist = useMemo(() => extractAcceptanceChecklist(task, contract), [contract, task])
+  useEffect(() => {
+    setCheckedVerifyItems(new Set())
+    setVerifyRunnerOpen(false)
+    setMergeError(null)
+    setManualMergeOpen(false)
+  }, [task.id])
   const [evidenceState, setEvidenceState] = useState<TaskEvidenceState | null>(null)
   /** 当前后台会话的启动时刻；宽限期从这一刻算。 */
   const bgStartedAtRef = useRef(0)
@@ -665,7 +733,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const activeBgFeed = bgOp === null ? undefined : bgFeeds[bgOp.sessionId]
 
   const finishBgOp = useCallback(async (
-    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string },
+    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge'; readonly sessionId: string },
     turnEnd?: OpLiveFeed['turnEnd'],
     feed?: OpLiveFeed,
   ): Promise<void> => {
@@ -678,6 +746,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     }
     setBgOp(null)
     if (turnEnd?.kind === 'error') {
+      if (op.kind === 'merge') {
+        setResult({ ok: false, text: turnEnd.message, sessionId: op.sessionId })
+        return
+      }
       if (op.kind === 'design') {
         setDesignFailed(true)
         setResult({ ok: false, text: t('task.design.failed'), sessionId: op.sessionId })
@@ -703,6 +775,13 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       const detail = report?.trim() ?? ''
       const text = detail !== '' ? detail : (feed?.snippet.trim() ?? '')
       setResult({ ok: false, text: text === '' ? t('task.close.failedFallback') : text, sessionId: op.sessionId })
+      return
+    }
+    if (op.kind === 'merge') {
+      const report = await readLastAssistantText(op.sessionId)
+      const detail = report?.trim() ?? feed?.snippet.trim() ?? ''
+      setResult({ ok: true, text: detail === '' ? t('task.merge.gitExpertRunning') : detail, sessionId: op.sessionId })
+      props.onReload()
       return
     }
     if (op.kind === 'design') {
@@ -731,7 +810,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }, [props, t, task.id])
 
   /** 登记一条后台会话并记录启动时刻；宽限期从这一刻算。 */
-  const beginBgOp = (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string }): void => {
+  const beginBgOp = (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge'; readonly sessionId: string }): void => {
     if (graceTimerRef.current !== null) {
       clearTimeout(graceTimerRef.current)
       graceTimerRef.current = null
@@ -968,13 +1047,21 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }
 
   /** 执行一条状态推进命令；成功即刷新投影，失败保留命令回执。 */
-  const runFlowCommand = async (kind: 'start' | 'submit' | 'reopen', line: string): Promise<void> => {
+  const runFlowCommand = async (kind: 'start' | 'submit' | 'reopen' | 'accept' | 'merge', line: string): Promise<void> => {
     if (busy !== null || runningWork) return
     setBusy(kind)
     setResult(null)
+    if (kind === 'merge') {
+      setMergeError(null)
+      setManualMergeOpen(false)
+    }
     try {
       const outcome = await runCommand(props.project.scopeSessionId, line)
-      setResult(outcome)
+      if (kind === 'merge' && !outcome.ok) {
+        setMergeError(outcome.text)
+      } else {
+        setResult(outcome)
+      }
       if (outcome.ok) props.onReload()
     } finally {
       setBusy(null)
@@ -995,6 +1082,42 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     await runFlowCommand('reopen', reason === '' ? `/task_reopen ${task.id}` : `/task_reopen ${task.id} ${reason}`)
   }
 
+  const acceptTask = async (): Promise<void> => {
+    const reason = acceptReason.trim()
+    setAcceptReason('')
+    await runFlowCommand('accept', reason === '' ? `/task_accept ${task.id}` : `/task_accept ${task.id} ${reason}`)
+  }
+
+  const mergeTask = async (): Promise<void> => {
+    await runFlowCommand('merge', `/task_merge ${task.id}`)
+  }
+
+  const startGitConflictSession = async (): Promise<void> => {
+    if (busy !== null || runningWork || mergeError === null) return
+    if (props.onStartSession === undefined) {
+      setResult({ ok: false, text: t('task.close.unavailable') })
+      return
+    }
+    setBusy('merge')
+    setResult(null)
+    try {
+      const started = await props.onStartSession(
+        buildTaskMergeConflictPrompt(task, mergeError),
+        GIT_PRESET_ID,
+        task.id,
+      )
+      if (!started.ok) {
+        setResult({ ok: false, text: started.message })
+        return
+      }
+      if (started.sessionId !== undefined) {
+        beginBgOp({ kind: 'merge', sessionId: started.sessionId })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
   /** 二次确认里的确认键：按当前确认类型分派到对应命令。 */
   const runConfirmedFlow = async (): Promise<void> => {
     const kind = flowConfirm
@@ -1002,6 +1125,8 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     if (kind === 'start') await startDevelopment()
     else if (kind === 'submit') await submitAcceptance()
     else if (kind === 'reopen') await reopenDevelopment()
+    else if (kind === 'accept') await acceptTask()
+    else if (kind === 'merge') await mergeTask()
   }
 
   /** 发起验收收口：先认领任务，再让评审 preset 在后台复核、挂证据并调用 task_close。 */
@@ -1092,12 +1217,19 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const startBlockedHint = blockingDeps.length === 0
     ? undefined
     : t('task.start.blocked', { deps: blockingDeps.join('、') })
+  const willIsolateBranch = task.grade === 'A'
+    || task.grade === 'B'
+    || props.projection.tasks.some(
+      other => other.id !== task.id && (other.state === 'implementing' || other.state === 'verifying'),
+    )
   const flowCopy = flowConfirm === null
     ? null
     : flowConfirm === 'start'
       ? {
         title: t('task.start.confirmTitle'),
-        hint: t('task.start.confirmHint'),
+        hint: willIsolateBranch
+          ? t('task.start.confirmHintIsolated', { branch: `task/${task.id}` })
+          : t('task.start.confirmHint'),
         confirm: t('task.start.confirm'),
       }
       : flowConfirm === 'submit'
@@ -1106,11 +1238,23 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
           hint: t('task.submit.confirmHint'),
           confirm: t('task.submit.confirm'),
         }
-        : {
-          title: t('task.reopen.confirmTitle'),
-          hint: t('task.reopen.confirmHint'),
-          confirm: t('task.reopen.confirm'),
-        }
+        : flowConfirm === 'accept'
+          ? {
+            title: t('task.accept.confirmTitle'),
+            hint: t('task.accept.confirmHint'),
+            confirm: t('task.accept.confirm'),
+          }
+          : flowConfirm === 'merge'
+            ? {
+              title: t('task.merge.confirmTitle'),
+              hint: t('task.merge.confirmHint', { branch: task.worktree?.branch ?? `task/${task.id}` }),
+              confirm: t('task.merge.confirm'),
+            }
+            : {
+              title: t('task.reopen.confirmTitle'),
+              hint: t('task.reopen.confirmHint'),
+              confirm: t('task.reopen.confirm'),
+            }
 
   return (
     <DetailDrawer
@@ -1543,6 +1687,16 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                         <Button
                           variant="primary"
                           size="sm"
+                          data-testid="task-accept"
+                          isDisabled={busy !== null || runningWork}
+                          onPress={() => { setFlowConfirm('accept') }}
+                        >
+                          {busy === 'accept' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                          <span>{busy === 'accept' ? t('task.accept.running') : t('task.accept')}</span>
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           data-testid="task-close-start"
                           isDisabled={busy !== null || runningWork}
                           onPress={() => { void startAcceptanceCloseout() }}
@@ -1567,7 +1721,26 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                     </div>
                   )
                   : task.state === 'closed'
-                    ? null
+                    ? (
+                      task.worktree !== undefined && task.worktree.mergedAt === undefined
+                        ? (
+                          <div className="task-detail-action-row">
+                            <div className="task-detail-action-buttons">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                data-testid="task-merge"
+                                isDisabled={busy !== null || runningWork}
+                                onPress={() => { setFlowConfirm('merge') }}
+                              >
+                                {(busy === 'merge' || bgOp?.kind === 'merge') && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                                <span>{busy === 'merge' ? t('task.merge.running') : t('task.merge')}</span>
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                        : null
+                    )
                     : (
                       <div className="task-detail-action-row">
                         <div className="task-detail-action-buttons">
@@ -1591,7 +1764,9 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                         ? t('task.design.running')
                         : bgOp.kind === 'close'
                           ? t('task.close.running')
-                          : t('task.modifyRunning')}
+                          : bgOp.kind === 'merge'
+                            ? t('task.merge.gitExpertRunning')
+                            : t('task.modifyRunning')}
                 </span>
               </span>
               <Button
@@ -1602,6 +1777,51 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
               >
                 {bgOp === null ? t('task.viewRunningSession') : t('task.viewSession')}
               </Button>
+            </div>
+          )}
+          {mergeError !== null && (
+            <div className="problem task-action-result" data-testid="task-merge-conflict" data-ok="false">
+              <div>
+                <strong>{t('task.merge.conflictTitle')}</strong>
+                <div className="task-action-result-text" data-testid="task-merge-conflict-text">{mergeError}</div>
+                <div className="task-detail-action-buttons" style={{ marginTop: 8 }}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="task-merge-manual"
+                    onPress={() => { setManualMergeOpen(open => !open) }}
+                  >
+                    {t('task.merge.manual')}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    data-testid="task-merge-git-expert"
+                    isDisabled={busy !== null || runningWork}
+                    onPress={() => { void startGitConflictSession() }}
+                  >
+                    {t('task.merge.gitExpert')}
+                  </Button>
+                </div>
+                {manualMergeOpen && (
+                  <div className="task-detail-disclosure" style={{ marginTop: 8 }} data-testid="task-merge-manual-guide">
+                    <p className="detail-line">{t('task.merge.manualHint')}</p>
+                    <p className="detail-line mono">{t('task.merge.manualBranch', { branch: task.worktree?.branch ?? `task/${task.id}` })}</p>
+                    {task.worktree?.path !== undefined && (
+                      <p className="detail-line mono">{t('task.merge.manualPath', { path: task.worktree.path })}</p>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      data-testid="task-merge-retry"
+                      isDisabled={busy !== null || runningWork}
+                      onPress={() => { void mergeTask() }}
+                    >
+                      {t('task.merge.retry')}
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
           {result !== null && (
@@ -1752,6 +1972,89 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
               )}
             </section>
 
+            {task.state === 'verifying' && (
+              <section className="task-detail-card" data-testid="task-verify-guide">
+                <div className="task-detail-card-head">
+                  <h4 className="task-detail-card-title">{t('task.verifyGuide.title')}</h4>
+                  {verifyChecklist.length > 0 && (
+                    <span className="detail-line" data-testid="task-verify-progress">
+                      {t('task.verifyGuide.progress', { checked: checkedVerifyItems.size, total: verifyChecklist.length })}
+                    </span>
+                  )}
+                </div>
+
+                <div className="verify-guide-section">
+                  <div className="verify-guide-subhead">
+                    <span>{t('task.verifyGuide.checklistTitle')}</span>
+                  </div>
+                  {verifyChecklist.length === 0
+                    ? <p className="empty" data-testid="task-verify-empty">{t('task.verifyGuide.emptyChecklist')}</p>
+                    : (
+                      <ul className="verify-guide-list" data-testid="task-verify-checklist">
+                        {verifyChecklist.map((item, index) => {
+                          const checked = checkedVerifyItems.has(index)
+                          return (
+                            <li
+                              key={`${String(index)}-${item}`}
+                              className={`verify-guide-item${checked ? ' is-checked' : ''}`}
+                              data-testid="task-verify-item"
+                            >
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    setCheckedVerifyItems((prev) => {
+                                      const next = new Set(prev)
+                                      if (next.has(index)) next.delete(index)
+                                      else next.add(index)
+                                      return next
+                                    })
+                                  }}
+                                />
+                                <span>{item}</span>
+                              </label>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                </div>
+
+                <div className="verify-guide-section">
+                  <div className="verify-guide-subhead">
+                    <span>{t('task.verifyGuide.runTitle')}</span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="task-verify-launch"
+                      isDisabled={runner.busy}
+                      onPress={() => {
+                        setVerifyRunnerOpen(true)
+                        if (launchCommand !== undefined) {
+                          void runner.start()
+                        }
+                      }}
+                    >
+                      <Play size={13} aria-hidden="true" />
+                      <span>{t('task.verifyGuide.launchPreview')}</span>
+                    </Button>
+                  </div>
+                  {(verifyRunnerOpen || runner.snapshot?.status === 'starting' || runner.snapshot?.status === 'running' || runner.snapshot?.status === 'error') && (
+                    <ProjectRunnerPanel
+                      t={t}
+                      workspacePath={runnerWorkspacePath}
+                      envCommands={props.projection.envCommands}
+                      runner={runner}
+                      onStartSession={props.onStartSession}
+                      onOpenSession={props.onOpenSession}
+                      testId="task-verify-runner-panel"
+                    />
+                  )}
+                </div>
+              </section>
+            )}
+
             {task.deliverable !== undefined && (
               <section className="task-detail-card" data-testid="task-deliverable">
                 <h4 className="task-detail-card-title">交付物</h4>
@@ -1883,13 +2186,16 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
             </header>
             <div className="pending-dialog-body">
               <p data-testid="task-flow-confirm-hint">{flowCopy.hint}</p>
-              {flowConfirm === 'reopen' && (
+              {(flowConfirm === 'reopen' || flowConfirm === 'accept') && (
                 <textarea
                   className="prototype-regen-textarea"
                   data-testid="task-flow-confirm-reason"
-                  value={reopenReason}
-                  placeholder={t('task.reopen.reasonPlaceholder')}
-                  onChange={(event) => { setReopenReason(event.target.value) }}
+                  value={flowConfirm === 'accept' ? acceptReason : reopenReason}
+                  placeholder={flowConfirm === 'accept' ? t('task.accept.reasonPlaceholder') : t('task.reopen.reasonPlaceholder')}
+                  onChange={(event) => {
+                    if (flowConfirm === 'accept') setAcceptReason(event.target.value)
+                    else setReopenReason(event.target.value)
+                  }}
                 />
               )}
             </div>

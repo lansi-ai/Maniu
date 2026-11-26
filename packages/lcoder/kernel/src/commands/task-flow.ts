@@ -12,12 +12,14 @@
  * 每次成功转移都追加一条状态留痕；留痕写不进去只如实上报，不回滚已经落盘的状态。
  */
 import { withSpecLock } from '../kernel/atomic-fs.js'
+import { resolve } from 'node:path'
 import { loadEvidence } from '../kernel/evidence-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
 import { appendTransition, transitionLogPath } from '../kernel/transition-log.js'
 import type { TransitionActor } from '../kernel/transition-log.js'
 import { assertTaskId, listTasks, loadTask, saveTask, taskPath, transition } from '../kernel/task-store.js'
+import { createTaskWorktree, isGitRepository, shouldCreateWorktree } from '../kernel/worktree.js'
 import { checkP4 } from '../checkers/index.js'
 import type { Task, TaskState } from '../schema/spec.js'
 
@@ -266,8 +268,20 @@ function start(rootInput: RootInput, invocation: TaskFlowInvocation, now: () => 
     }
 
     const at = now()
-    const outcome = commit(root, task, 'implementing', at, 'task_start', 'human')
-    return committedText(`${task.id} 已进入「${STATE_TEXT.implementing}」（${at}）`, outcome)
+    let targetTask = task
+    let worktreeNote = ''
+    const repoRoot = resolve(root, '..')
+    if (task.worktree === undefined && shouldCreateWorktree(task, tasks) && isGitRepository(repoRoot)) {
+      try {
+        const worktree = createTaskWorktree(repoRoot, task.id)
+        targetTask = { ...task, worktree }
+        worktreeNote = `，已创建独立分支 ${worktree.branch}`
+      } catch (error: unknown) {
+        return { kind: 'error', text: errorMessage(error) }
+      }
+    }
+    const outcome = commit(root, targetTask, 'implementing', at, 'task_start', 'human')
+    return committedText(`${task.id} 已进入「${STATE_TEXT.implementing}」（${at}${worktreeNote}）`, outcome)
   })
 }
 

@@ -13,6 +13,7 @@ import { HostLink } from './link.ts'
 import { createModelDebugLog } from './model-debug.ts'
 import { installMenu } from './menu.ts'
 import { REPO_ROOT, releaseProfileSourceDir } from './profile.ts'
+import { ProjectRunnerManager } from './runner.ts'
 import { RunningTurns } from './running-turns.ts'
 import { DesktopTray } from './tray.ts'
 import { checkUpdate } from './update.ts'
@@ -58,6 +59,9 @@ let closeConfirmed = false
 
 const runningTurns = new RunningTurns()
 const modelDebug = createModelDebugLog(process.env.LCODER_DEBUG === '1')
+const projectRunner = new ProjectRunnerManager({
+  onChange: (snapshot) => { send(IPC_CHANNELS.projectRunnerState, snapshot) },
+})
 
 /** 当前 Prototype Studio 的协作界面；未打开时为 undefined。 */
 let studioUi: StudioUiReader | undefined
@@ -209,6 +213,7 @@ async function shutdown(): Promise<void> {
   tray = undefined
   link?.close()
   link = undefined
+  await projectRunner.stopAll()
   const started = Date.now()
   await supervisor?.stop()
   supervisor = undefined
@@ -225,6 +230,7 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.themeSource = preferences.skin === 'light' ? 'light' : 'dark'
     studioUi = registerIpc({
       link: () => link,
+      runner: projectRunner,
       appInfo: () => ({ version: app.getVersion(), ...(link === undefined ? {} : { hostUrl: supervisor?.readyUrl ?? '' }) }),
       window: () => mainWindow,
       hostState: () => publisher.current(),

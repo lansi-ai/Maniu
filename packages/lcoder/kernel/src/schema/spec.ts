@@ -229,6 +229,12 @@ export const Task = z.object({
    * 不报故障——与会话号失效同一口径。缺省表示还没分配。
    */
   role: z.string().min(1).optional(),
+  /** 隔离开发的工作树元数据；未隔离时缺省。 */
+  worktree: z.object({
+    branch: z.string().min(1),
+    path: z.string().min(1),
+    merged_at: IsoDateTime.optional(),
+  }).strict().optional(),
   opened_at: IsoDateTime,
   closed_at: IsoDateTime.nullable().default(null),
 }).strict()

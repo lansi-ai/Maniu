@@ -4,8 +4,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from './contract.ts'
 import type {
   CloseRequest, DesktopLocaleId, DesktopPreferences, DirectoryPickResult, EventOutcome, HostEvent, HostState,
-  HostWaterfall, HostWaterfallCancel, LcoderApi, PrototypeSelectionInfo, PrototypeStudioDockAction,
-  PrototypeStudioDockState, PrototypeStudioFloatingRect, RemoteResult, StreamFrame, UpdateCheck, WindowStateInfo,
+  HostWaterfall, HostWaterfallCancel, LcoderApi, ProjectRunnerSnapshot, PrototypeSelectionInfo,
+  PrototypeStudioDockAction, PrototypeStudioDockState, PrototypeStudioFloatingRect, RemoteResult, StreamFrame,
+  UpdateCheck, WindowStateInfo,
 } from './contract.ts'
 
 function onHostState(listener: (state: HostState) => void): () => void {
@@ -62,6 +63,12 @@ function onPrototypeStudioDockState(listener: (state: PrototypeStudioDockState) 
   return () => { ipcRenderer.removeListener(IPC_CHANNELS.prototypeStudioDockState, handler) }
 }
 
+function onProjectRunnerState(listener: (snapshot: ProjectRunnerSnapshot) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, snapshot: ProjectRunnerSnapshot): void => { listener(snapshot) }
+  ipcRenderer.on(IPC_CHANNELS.projectRunnerState, handler)
+  return () => { ipcRenderer.removeListener(IPC_CHANNELS.projectRunnerState, handler) }
+}
+
 const api: LcoderApi = {
   hostState: onHostState,
   hostStateNow: () => ipcRenderer.invoke(IPC_CHANNELS.hostStateNow) as Promise<HostState>,
@@ -107,6 +114,14 @@ const api: LcoderApi = {
   onPrototypeStudioDockState,
   controlPrototypeStudioDock: (action: PrototypeStudioDockAction) =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioRestore, action) as Promise<void>,
+  projectRunnerStart: (workspacePath, commandId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.projectRunnerStart, workspacePath, commandId) as Promise<ProjectRunnerSnapshot>,
+  projectRunnerStop: workspacePath =>
+    ipcRenderer.invoke(IPC_CHANNELS.projectRunnerStop, workspacePath) as Promise<ProjectRunnerSnapshot>,
+  projectRunnerStatus: workspacePath =>
+    ipcRenderer.invoke(IPC_CHANNELS.projectRunnerStatus, workspacePath) as Promise<ProjectRunnerSnapshot>,
+  onProjectRunnerState,
+  openExternalUrl: url => ipcRenderer.invoke(IPC_CHANNELS.openExternalUrl, url) as Promise<void>,
 }
 
 contextBridge.exposeInMainWorld('lcoder', api)

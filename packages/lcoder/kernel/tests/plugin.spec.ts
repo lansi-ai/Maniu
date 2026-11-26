@@ -203,6 +203,8 @@ describe('插件装配', () => {
         'lcoder.command(task_contract)',
         'lcoder.command(task_start)',
         'lcoder.command(task_submit)',
+        'lcoder.command(task_accept)',
+        'lcoder.command(task_merge)',
         'lcoder.command(task_reopen)',
         'lcoder.command(task_split_ready)',
         'lcoder.command(task_discard)',
@@ -224,7 +226,7 @@ describe('插件装配', () => {
     harness.runEffects()
     expect(harness.registrations.map(r => r.name).sort()).toEqual(TOOL_NAMES)
     expect(harness.commands.map(c => c.name)).toEqual([
-      'contract_sign', 'task_bind', 'task_assign', 'task_contract', 'task_start', 'task_submit', 'task_reopen',
+      'contract_sign', 'task_bind', 'task_assign', 'task_contract', 'task_start', 'task_submit', 'task_accept', 'task_merge', 'task_reopen',
       'task_discard', 'task_split_ready', 'task_schedule',
       'flow_status', 'flow_log', 'flow_save', 'agent_bind', 'proposal_approve', 'proposal_reject',
       'requirement_approve', 'requirement_release', 'requirement_close', 'requirement_review_decide', 'role_upsert', 'deploy',

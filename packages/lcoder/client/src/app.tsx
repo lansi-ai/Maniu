@@ -161,6 +161,7 @@ export function App(): JSX.Element {
   const [requirementStateFilter, setRequirementStateFilter] = useState<RequirementStateFilter>({ seq: 0, value: '' })
   /** 任务页的漏斗阶段筛选；总览漏斗设置，导航直达时清空。 */
   const [taskStageFilter, setTaskStageFilter] = useState<TaskStage | null>(null)
+  const [taskFocusId, setTaskFocusId] = useState<string | null>(null)
   /** 需求页的一次性入口意图；seq 区分重复点击。 */
   const [requirementIntent, setRequirementIntent] = useState<RequirementsIntent | undefined>(undefined)
   const requirementIntentSeq = useRef(0)
@@ -1079,6 +1080,14 @@ export function App(): JSX.Element {
                   onOpenChat={() => { setPage('chat') }}
                   onStartIntake={() => { openRequirements({ kind: 'intake' }) }}
                   onOpenRequirement={(requirementId) => { openRequirements({ kind: 'focus', id: requirementId }) }}
+                  onStartSession={startSession}
+                  onOpenSession={openSession}
+                  onOpenTask={(taskId) => {
+                    setTaskRequirement(null)
+                    setTaskStageFilter(null)
+                    setTaskFocusId(taskId)
+                    setPage('tasks')
+                  }}
                 />
               )}
 
@@ -1176,6 +1185,8 @@ export function App(): JSX.Element {
                   onClearRequirementFilter={() => { setTaskRequirement(null) }}
                   stageFilter={taskStageFilter ?? undefined}
                   onClearStageFilter={() => { setTaskStageFilter(null) }}
+                  initialTaskId={taskFocusId}
+                  onClearInitialTask={() => { setTaskFocusId(null) }}
                   t={t}
                 />
               )}

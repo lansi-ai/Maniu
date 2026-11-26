@@ -4175,3 +4175,477 @@ button.task-assignee-pill:disabled {
   font-size: 13px;
   color: var(--muted);
 }
+
+.task-action-result-text,
+[data-testid="task-action-result-text"] {
+  white-space: pre-wrap;
+}
+
+.runner-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.runner-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.runner-status-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.runner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  flex: none;
+}
+
+.runner-dot.is-running { background: #16a34a; }
+.runner-dot.is-starting { background: #d97706; }
+.runner-dot.is-error { background: #dc2626; }
+
+.runner-status-text {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.runner-cmd-badge {
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface-subtle, rgba(127, 127, 127, 0.1));
+  color: var(--muted);
+}
+
+.runner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.runner-logs {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle, rgba(127, 127, 127, 0.06));
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.runner-empty,
+.runner-error-bar,
+.runner-ai-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.runner-error-bar {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  color: #dc2626;
+}
+
+.runner-btn-running {
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.4);
+}
+
+.verify-guide-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.verify-guide-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.verify-guide-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.verify-guide-item label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.verify-guide-item.is-checked span {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.dashboard-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dashboard-charts-top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 960px) {
+  .dashboard-charts-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.dashboard-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dashboard-chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dashboard-chart-head h3 {
+  margin: 0;
+}
+
+.dashboard-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-legend-line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.chart-legend-line.is-actual {
+  background: var(--accent);
+}
+
+.chart-legend-line.is-ideal {
+  border-top: 2px dashed var(--muted);
+  height: 0;
+}
+
+.chart-legend-dot,
+.gantt-state-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.chart-legend-dot.is-pending,
+.workload-seg.is-pending,
+.gantt-state-dot.is-pending { background: color-mix(in srgb, var(--muted) 55%, transparent); }
+
+.chart-legend-dot.is-implementing,
+.workload-seg.is-implementing,
+.gantt-state-dot.is-implementing { background: var(--accent); }
+
+.chart-legend-dot.is-verifying,
+.workload-seg.is-verifying,
+.gantt-state-dot.is-verifying { background: var(--warning, #d97706); }
+
+.chart-legend-dot.is-closed,
+.workload-seg.is-closed,
+.gantt-state-dot.is-closed { background: var(--success, #16a34a); }
+
+.burndown-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.burndown-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.burndown-grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.burndown-axis-text {
+  fill: var(--muted);
+  font-size: 10.5px;
+}
+
+.burndown-ideal-line {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0.75;
+}
+
+.burndown-actual-line {
+  stroke: var(--accent);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.burndown-node-dot {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.burndown-tooltip {
+  position: absolute;
+  top: 8px;
+  transform: translateX(-15%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.workload-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.workload-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 10px;
+}
+
+.workload-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workload-bar-track {
+  height: 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 50%, transparent);
+  overflow: hidden;
+}
+
+.workload-bar-fill {
+  height: 100%;
+  display: flex;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.workload-seg {
+  height: 100%;
+  min-width: 4px;
+}
+
+.workload-total {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.gantt-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gantt-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.gantt-ticks-row {
+  display: grid;
+  grid-template-columns: 200px minmax(260px, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.gantt-ticks-track {
+  position: relative;
+  height: 18px;
+}
+
+.gantt-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.gantt-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.gantt-deps-svg {
+  position: absolute;
+  top: 0;
+  left: 212px;
+  width: calc(100% - 212px);
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.gantt-dep-line {
+  stroke: color-mix(in srgb, var(--muted) 45%, transparent);
+  stroke-width: 1.5;
+  transition: stroke 120ms ease, stroke-width 120ms ease;
+}
+
+.gantt-dep-line.is-highlighted {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.gantt-row {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0 4px;
+  height: 34px;
+  display: grid;
+  grid-template-columns: 200px minmax(260px, 1fr);
+  align-items: center;
+  gap: 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  position: relative;
+  z-index: 2;
+}
+
+.gantt-row:hover,
+.gantt-row.is-hovered {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.gantt-row-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gantt-row-id {
+  font-size: 11.5px;
+  color: var(--muted);
+  flex: none;
+}
+
+.gantt-row-title {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gantt-row-track {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 35%, transparent);
+}
+
+.gantt-bar {
+  position: absolute;
+  top: 1px;
+  height: 12px;
+  border-radius: 999px;
+}
+
+.gantt-bar.is-closed {
+  background: color-mix(in srgb, var(--success, #16a34a) 78%, transparent);
+}
+
+.gantt-bar.is-verifying {
+  background: color-mix(in srgb, var(--warning, #d97706) 80%, transparent);
+}
+
+.gantt-bar.is-implementing {
+  background: var(--accent);
+}
+
+.gantt-bar.is-pending {
+  background: transparent;
+  border: 1.5px dashed var(--muted);
+}

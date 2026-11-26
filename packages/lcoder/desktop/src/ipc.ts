@@ -1,7 +1,7 @@
 /** 窄 IPC 注册：校验载荷后转给 link / 窗口；渲染端拿不到宿主 cookie。 */
 
 import {
-  dialog, ipcMain, nativeTheme, type BrowserWindow, type IpcMainInvokeEvent, type OpenDialogOptions,
+  dialog, ipcMain, nativeTheme, shell, type BrowserWindow, type IpcMainInvokeEvent, type OpenDialogOptions,
   type WebContents,
 } from 'electron'
 import { Buffer } from 'node:buffer'
@@ -17,6 +17,7 @@ import type {
 import { DESKTOP_MESSAGES, fillDesktop, readDesktopPreferences, writeDesktopPreferences } from './desktop-locale.ts'
 import { isDesktopLocale, preferencePatchOf } from './preferences.ts'
 import type { HostLink } from './link.ts'
+import type { ProjectRunnerManager } from './runner.ts'
 import {
   createPrototypePreviewWindow, createPrototypeStudioWindow, MAX_PROTOTYPE_PREVIEW_BYTES, prototypePreviewDataUrl,
   type PrototypeStudioController,
@@ -24,6 +25,7 @@ import {
 
 interface IpcDependencies {
   readonly link: () => HostLink | undefined
+  readonly runner?: ProjectRunnerManager
   readonly appInfo: () => { readonly version: string; readonly hostUrl?: string }
   readonly window: () => BrowserWindow | undefined
   readonly hostState: () => HostState
@@ -464,6 +466,46 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
       minimized: false,
       ...(studioRequirementId === undefined ? {} : { requirementId: studioRequirementId }),
     })
+  })
+  ipcMain.handle(IPC_CHANNELS.projectRunnerStart, (_event: IpcMainInvokeEvent, workspacePath: unknown, commandId?: unknown) => {
+    if (typeof workspacePath !== 'string' || workspacePath.trim() === '') {
+      throw new Error('lcoder: 项目目录不合法')
+    }
+    if (commandId !== undefined && typeof commandId !== 'string') {
+      throw new Error('lcoder: 启动命令标识不合法')
+    }
+    if (deps.runner === undefined) throw new Error('lcoder: 运行器尚未初始化')
+    return deps.runner.start(workspacePath, commandId)
+  })
+  ipcMain.handle(IPC_CHANNELS.projectRunnerStop, (_event: IpcMainInvokeEvent, workspacePath: unknown) => {
+    if (typeof workspacePath !== 'string' || workspacePath.trim() === '') {
+      throw new Error('lcoder: 项目目录不合法')
+    }
+    if (deps.runner === undefined) throw new Error('lcoder: 运行器尚未初始化')
+    return deps.runner.stop(workspacePath)
+  })
+  ipcMain.handle(IPC_CHANNELS.projectRunnerStatus, (_event: IpcMainInvokeEvent, workspacePath: unknown) => {
+    if (typeof workspacePath !== 'string' || workspacePath.trim() === '') {
+      throw new Error('lcoder: 项目目录不合法')
+    }
+    if (deps.runner === undefined) throw new Error('lcoder: 运行器尚未初始化')
+    return deps.runner.status(workspacePath)
+  })
+  ipcMain.handle(IPC_CHANNELS.openExternalUrl, async (_event: IpcMainInvokeEvent, rawUrl: unknown) => {
+    if (typeof rawUrl !== 'string' || rawUrl.trim() === '') {
+      throw new Error('lcoder: 预览地址不合法')
+    }
+    let parsed: URL
+    try {
+      parsed = new URL(rawUrl)
+    } catch {
+      throw new Error('lcoder: 预览地址格式错误')
+    }
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+      || (parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1')) {
+      throw new Error('lcoder: 仅允许在系统浏览器打开 localhost / 127.0.0.1 预览地址')
+    }
+    await shell.openExternal(parsed.href)
   })
 
   return {

@@ -1,6 +1,6 @@
 /** 任务页：六列看板与列表，筛选共用一份投影。 */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Card, Chip, EmptyState, Input, ListBox, Select, Table, Tabs } from '@heroui/react'
 import { Inbox } from 'lucide-react'
@@ -39,6 +39,9 @@ export interface TasksPageProps {
   /** 只显示该漏斗阶段的任务；undefined 表示不过滤。 */
   readonly stageFilter?: TaskStage | undefined
   readonly onClearStageFilter?: (() => void) | undefined
+  /** 从总览页等入口指定打开的任务编号。 */
+  readonly initialTaskId?: string | null | undefined
+  readonly onClearInitialTask?: (() => void) | undefined
   /** 取词函数；缺省为中文词典。 */
   readonly t?: Translate
 }
@@ -60,9 +63,16 @@ export function TasksPage(props: TasksPageProps): JSX.Element {
   const t = props.t ?? ((key, params) => translate('zh', key, params))
   const [view, setView] = useState<'board' | 'list'>('board')
   const [filter, setFilter] = useState<TaskFilter>(emptyTaskFilter)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(props.initialTaskId ?? null)
   const [readerPath, setReaderPath] = useState<string | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
+
+  useEffect(() => {
+    if (props.initialTaskId !== undefined && props.initialTaskId !== null) {
+      setSelected(props.initialTaskId)
+      props.onClearInitialTask?.()
+    }
+  }, [props.initialTaskId, props.onClearInitialTask])
 
   const running = useMemo(
     () => new Set(props.sessions.filter(session => session.running).map(session => session.sessionId)),

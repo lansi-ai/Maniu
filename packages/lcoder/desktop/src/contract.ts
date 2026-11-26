@@ -49,6 +49,16 @@ export const IPC_CHANNELS = {
   prototypeStudioRestore: 'lcoder:prototype-studio-restore',
   /** 原型画布 preload 单向通知主进程微调并排对比的左右比例。 */
   prototypeStudioCompareResize: 'lcoder:prototype-studio-compare-resize',
+  /** 启动受控项目预览进程。 */
+  projectRunnerStart: 'lcoder:project-runner-start',
+  /** 停止受控项目预览进程。 */
+  projectRunnerStop: 'lcoder:project-runner-stop',
+  /** 查询受控项目预览进程当前快照。 */
+  projectRunnerStatus: 'lcoder:project-runner-status',
+  /** 主进程向渲染端推送受控项目预览进程状态与日志增量。 */
+  projectRunnerState: 'lcoder:project-runner-state',
+  /** 用系统默认浏览器打开受限本地预览地址。 */
+  openExternalUrl: 'lcoder:open-external-url',
 } as const
 
 /** 宿主子进程生命周期状态。 */
@@ -248,6 +258,24 @@ export interface PrototypeStudioDockState {
 /** 主窗对停靠工作台的动作：恢复窗口或直接关闭。 */
 export type PrototypeStudioDockAction = 'restore' | 'close'
 
+/** 受控项目启动器状态。 */
+export type ProjectRunnerStatus = 'idle' | 'starting' | 'running' | 'stopped' | 'error'
+
+/** 受控项目启动器的只读快照。 */
+export interface ProjectRunnerSnapshot {
+  readonly workspacePath: string
+  readonly status: ProjectRunnerStatus
+  readonly commandId?: string
+  readonly commandLabel?: string
+  readonly command?: string
+  readonly pid?: number
+  readonly previewUrl?: string
+  readonly exitCode?: number | null
+  readonly logs: readonly string[]
+  readonly error?: string
+  readonly updatedAt: number
+}
+
 /** preload 暴露给渲染端的完整面。 */
 export interface LcoderApi {
   /** 订阅宿主状态；返回取消订阅函数。 */
@@ -326,4 +354,14 @@ export interface LcoderApi {
    * @param action - `restore` 唤醒窗口，`close` 直接关掉它。
    */
   controlPrototypeStudioDock(action: PrototypeStudioDockAction): Promise<void>
+  /** 启动指定工作目录在 `.spec/env.yaml` 中登记的预览命令。 */
+  projectRunnerStart(workspacePath: string, commandId?: string): Promise<ProjectRunnerSnapshot>
+  /** 停止指定工作目录的预览进程树。 */
+  projectRunnerStop(workspacePath: string): Promise<ProjectRunnerSnapshot>
+  /** 查询指定工作目录当前的预览进程快照。 */
+  projectRunnerStatus(workspacePath: string): Promise<ProjectRunnerSnapshot>
+  /** 订阅受控项目预览状态更新；返回取消订阅函数。 */
+  onProjectRunnerState(listener: (snapshot: ProjectRunnerSnapshot) => void): () => void
+  /** 用系统浏览器打开本地预览地址（仅限 localhost / 127.0.0.1 HTTP(S)）。 */
+  openExternalUrl(url: string): Promise<void>
 }

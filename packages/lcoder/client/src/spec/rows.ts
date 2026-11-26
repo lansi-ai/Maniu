@@ -23,7 +23,25 @@ export interface TaskRow {
   readonly paths: readonly string[]
   readonly irreversible: readonly string[]
   readonly openedAt?: string
+  readonly closedAt?: string
+  readonly worktreePath?: string
+  readonly worktree?: TaskWorktreeRow
   readonly deliverable?: DeliverableRow
+}
+
+/** 任务隔离工作树元数据。 */
+export interface TaskWorktreeRow {
+  readonly branch: string
+  readonly path: string
+  readonly mergedAt?: string
+}
+
+/** `.spec/env.yaml` 里的一条命令登记。 */
+export interface EnvCommandRow {
+  readonly id: string
+  readonly name?: string
+  readonly cmd: string
+  readonly cwd?: string
 }
 
 /** 交付索引。 */
@@ -355,6 +373,21 @@ export function taskTextToRow(fileName: string, text: string): TaskRow | undefin
   const role = asText(fields.role)
   const track = asText(fields.track)
   const openedAt = asText(fields.opened_at)
+  const closedAt = asText(fields.closed_at)
+  const worktreeDoc = recordOf(fields.worktree)
+  const wtBranch = asText(worktreeDoc?.branch)
+  const wtPath = asText(worktreeDoc?.path)
+  const wtMergedAt = asText(worktreeDoc?.merged_at)
+  const worktree: TaskWorktreeRow | undefined = wtBranch !== undefined && wtPath !== undefined
+    ? {
+      branch: wtBranch,
+      path: wtPath,
+      ...(wtMergedAt === undefined ? {} : { mergedAt: wtMergedAt }),
+    }
+    : undefined
+  const worktreePath = (worktree !== undefined && worktree.mergedAt === undefined ? worktree.path : undefined)
+    ?? asText(fields.worktree_path)
+    ?? asText(fields.worktree)
   return {
     id: asText(fields.id) ?? fileName.replace(/\.yaml$/, ''),
     title,
@@ -375,6 +408,9 @@ export function taskTextToRow(fileName: string, text: string): TaskRow | undefin
     paths: stringArray(scope?.allowed_paths),
     irreversible: stringArray(scope?.irreversible),
     ...(openedAt === undefined ? {} : { openedAt }),
+    ...(closedAt === undefined ? {} : { closedAt }),
+    ...(worktreePath === undefined ? {} : { worktreePath }),
+    ...(worktree === undefined ? {} : { worktree }),
   }
 }
 
@@ -916,6 +952,31 @@ export function agentsTextToRow(text: string): AgentsRow | undefined {
     ...(schedulerSession === undefined ? {} : { schedulerSession }),
     ...(flowSession === undefined ? {} : { flowSession }),
   }
+}
+
+/**
+ * `env.yaml` → 命令登记列表。
+ * @param text - 文件正文。
+ * @returns 命令列表；解析失败或缺少 commands 时为空表。
+ */
+export function envCommandsTextToRows(text: string): EnvCommandRow[] {
+  const doc = parsed(text)
+  const list = doc?.commands
+  if (!Array.isArray(list)) return []
+  return list.flatMap((entry: unknown) => {
+    const fields = recordOf(entry)
+    const id = asText(fields?.id)
+    const cmd = asText(fields?.cmd)
+    if (fields === undefined || id === undefined || cmd === undefined) return []
+    const name = asText(fields.name)
+    const cwd = asText(fields.cwd)
+    return [{
+      id,
+      cmd,
+      ...(name === undefined ? {} : { name }),
+      ...(cwd === undefined ? {} : { cwd }),
+    }]
+  })
 }
 
 /**

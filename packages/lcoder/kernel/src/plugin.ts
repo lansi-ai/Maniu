@@ -8,6 +8,7 @@
  * 工具面的收放（restrict 掩码）需要 Agent 作用域，由 surface 在会话侧接管，
  * 不在这里做——否则会变成全局限制，把每个 Agent 都罩住（DSH 会直接抛错）。
  */
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { createAgentBindCommand } from './commands/agent-bind.js'
@@ -27,6 +28,8 @@ import { createTaskAssignCommand } from './commands/task-assign.js'
 import { createTaskBindCommand } from './commands/task-bind.js'
 import { createTaskContractCommand } from './commands/task-contract.js'
 import { createTaskDiscardCommand } from './commands/task-discard.js'
+import { createTaskAcceptCommand } from './commands/task-accept.js'
+import { createTaskMergeCommand } from './commands/task-merge.js'
 import { createTaskReopenCommand, createTaskStartCommand, createTaskSubmitCommand } from './commands/task-flow.js'
 import { createTaskScheduleCommand } from './commands/task-schedule.js'
 import { createTaskSplitReadyCommand } from './commands/task-split-ready.js'
@@ -130,8 +133,6 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
   const fallbackRoot = config.root ?? join(process.cwd(), '.spec')
   /** 每次调用按当前会话解析；没有会话时退回备案根。 */
   const rootInput: RootInput = context => sessionSpecRoot(context, fallbackRoot)
-  // 规格根保存 env/evidence；文件工具必须读仓库根（规格根的上一级）。
-  const repoRootInput: RootInput = context => resolve(rootInput(context), '..')
   const taskId = config.taskId
   const reportedRoots = new Set<string>()
   /**
@@ -160,6 +161,20 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
 
   /** 契约签了、任务转移了，工具面立刻跟着变。 */
   const currentState = (context?: SpecRootContext): TaskState | null => currentTask(context)?.state ?? null
+  /** 开发与验收阶段的隔离任务工作区自动落入对应 worktree；其余状态或合并冲突处理保持主仓根。 */
+  const repoRootInput: RootInput = (context) => {
+    const task = currentTask(context)
+    if (
+      task !== null
+      && (task.state === 'implementing' || task.state === 'verifying')
+      && task.worktree !== undefined
+      && task.worktree.merged_at === undefined
+      && existsSync(task.worktree.path)
+    ) {
+      return task.worktree.path
+    }
+    return resolve(rootInput(context), '..')
+  }
   /** 这条会话所属任务声明的写入范围；没有任务或没声明就返回 null，由 `file_edit` 按不设限处理。 */
   const allowedPaths = (context?: SpecRootContext): readonly string[] | null => {
     const task = currentTask(context)
@@ -204,6 +219,8 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
     createTaskContractCommand(rootInput),
     createTaskStartCommand(rootInput),
     createTaskSubmitCommand(rootInput),
+    createTaskAcceptCommand(rootInput),
+    createTaskMergeCommand(rootInput),
     createTaskReopenCommand(rootInput),
     createTaskDiscardCommand(rootInput),
     createTaskSplitReadyCommand(rootInput),

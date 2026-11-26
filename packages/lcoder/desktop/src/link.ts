@@ -104,6 +104,8 @@ const COMMAND_ALLOWED = new Set([
   'task_schedule',
   'task_start',
   'task_submit',
+  'task_accept',
+  'task_merge',
   'task_reopen',
   'contract_sign',
   'proposal_approve',

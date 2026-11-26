@@ -458,6 +458,37 @@ ${evidenceBlock}
 5. 你没有编辑与命令能力；缺工具就如实说，不要假称已完成。`
 }
 
+/**
+ * 构造「合并分支遇冲突时请 Git 专家介入处理」的提示词，发给 `maniu-git` 后台会话。
+ * @param task - 目标任务及隔离分支/目录信息。
+ * @param errorDetail - `/task_merge` 返回的冲突文件与报错详情。
+ * @returns 发给 `maniu-git` 的提示词。
+ */
+export function buildTaskMergeConflictPrompt(
+  task: {
+    readonly id: string
+    readonly title: string
+    readonly worktree?: { readonly branch: string; readonly path: string } | undefined
+  },
+  errorDetail: string,
+): string {
+  const branch = task.worktree?.branch ?? `task/${task.id}`
+  const wtPath = task.worktree?.path ?? '（未记录）'
+  return `任务 ${task.id}（${task.title}）已验收通过，但在执行合并分支 \`${branch}\` 回主分支时遇到冲突或未提交现场，需要你协助梳理并处理。
+
+【隔离分支与目录】
+- 分支：${branch}
+- 目录：${wtPath}
+
+【合并报错与冲突清单】
+${errorDetail}
+
+【执行要求】
+1. 先用 git_status / git_diff 查看主仓与冲突文件现场，不要强行丢弃用户或分支上的有效改动。
+2. 若分支工作目录仍有未提交改动，协助整理提交范围并说明；若主仓存在冲突标记，逐个文件列出冲突双方差异与推荐保留方案。
+3. 完成后用人话汇报：已处理哪些项、还需人确认或手动执行哪一步，最后单独一行以「下一步：」给出明确操作。`
+}
+
 /** 发起需求评审时的上下文：用于区分初评与复评回归，并注入历史已排除项。 */
 export interface ReviewPromptContext {
   readonly completedRounds?: number | undefined

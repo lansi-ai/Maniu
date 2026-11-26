@@ -8,8 +8,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Card, Chip, Modal, Separator, useOverlayState } from '@heroui/react'
-import { ArrowRight, Frame, LayoutDashboard, MessageSquare, Sparkles } from 'lucide-react'
+import { ArrowRight, ExternalLink, Frame, LayoutDashboard, MessageSquare, Play, Sparkles, Square } from 'lucide-react'
 
+import { ProjectRunnerPanel, findLaunchCommand, useProjectRunner } from '../components/project-runner.tsx'
 import type { MessageKey, Translate } from '../locale.ts'
 import type { PrototypeSnapshotMeta, PrototypeStagedView, UnaryCall } from '../prototype/remote.ts'
 import { getStagedPrototype, listPrototypeSnapshots } from '../prototype/remote.ts'
@@ -20,6 +21,7 @@ import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import {
   nextActionOf, recentActivityOf, requirementFunnelOf, taskFunnelOf, type NextAction, type NextActionKind,
 } from './dashboard-model.ts'
+import { DashboardChartsSection } from './dashboard-charts-view.tsx'
 import { ProjectInfoPage } from './project-info.tsx'
 import { formatTimestamp } from './requirement-report.ts'
 
@@ -84,6 +86,15 @@ export interface DashboardPageProps {
   readonly onOpenRequirement: (requirementId: string) => void
   /** preset 名册显示名；项目详情里的流程配置优先取它。 */
   readonly presetNames?: Readonly<Record<string, string>>
+  /** 后台发起开发会话（用于 AI 配置启动方式或修复启动报错）。 */
+  readonly onStartSession?: ((
+    prompt: string,
+    agentPreset?: string,
+  ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
+  /** 跳转到指定会话。 */
+  readonly onOpenSession?: ((sessionId: string) => void) | undefined
+  /** 点击甘特图任务行跳到任务详情。 */
+  readonly onOpenTask?: ((taskId: string) => void) | undefined
   /** 一元调用注入点；缺省走宿主 preload。 */
   readonly call?: UnaryCall
 }
@@ -106,6 +117,11 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
   const [prototypeError, setPrototypeError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
+  const [runnerOpen, setRunnerOpen] = useState(false)
+  const runner = useProjectRunner(props.project?.path ?? null)
+  const launchCommand = findLaunchCommand(props.projection.envCommands)
+  const runnerStatus = runner.snapshot?.status ?? 'idle'
+  const runnerActive = runnerStatus === 'starting' || runnerStatus === 'running'
   const detailState = useOverlayState({
     isOpen: detailOpen,
     onOpenChange: (open) => { if (!open) setDetailOpen(false) },
@@ -241,6 +257,51 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
           </p>
         </div>
         <div className="page-actions">
+          {runnerActive
+            ? (
+              <>
+                <Button
+                  variant="secondary"
+                  className="runner-btn-running"
+                  data-testid="dashboard-run-preview"
+                  onPress={() => {
+                    if (runner.snapshot?.previewUrl !== undefined) {
+                      void runner.openPreview()
+                    } else {
+                      setRunnerOpen(true)
+                    }
+                  }}
+                >
+                  <ExternalLink size={14} aria-hidden="true" />
+                  <span>{t('dashboard.runProjectRunning')}</span>
+                </Button>
+                <Button
+                  variant="ghost"
+                  data-testid="dashboard-run-stop"
+                  isDisabled={runner.busy}
+                  onPress={() => { void runner.stop() }}
+                >
+                  <Square size={14} aria-hidden="true" />
+                  <span>{t('dashboard.runProjectStop')}</span>
+                </Button>
+              </>
+            )
+            : (
+              <Button
+                variant="secondary"
+                data-testid="dashboard-run-project"
+                isDisabled={runner.busy}
+                onPress={() => {
+                  setRunnerOpen(true)
+                  if (launchCommand !== undefined) {
+                    void runner.start()
+                  }
+                }}
+              >
+                <Play size={14} aria-hidden="true" />
+                <span>{t('dashboard.runProject')}</span>
+              </Button>
+            )}
           <Button variant="secondary" data-testid="dashboard-refresh" isDisabled={props.loading} onPress={reload}>
             {props.loading ? t('dashboard.refreshing') : t('dashboard.refresh')}
           </Button>
@@ -252,6 +313,19 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
           </Button>
         </div>
       </header>
+
+      {(runnerOpen || runnerActive || runnerStatus === 'error') && (
+        <ProjectRunnerPanel
+          t={t}
+          workspacePath={props.project.path}
+          envCommands={props.projection.envCommands}
+          runner={runner}
+          onStartSession={props.onStartSession}
+          onOpenSession={props.onOpenSession}
+          onClose={() => { setRunnerOpen(false) }}
+          testId="dashboard-runner-panel"
+        />
+      )}
 
       {props.error !== null && (
         <pre className="problem" data-testid="dashboard-problems">{props.error}</pre>
@@ -334,6 +408,14 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
           </div>
         </Card>
       </div>
+
+      <DashboardChartsSection
+        t={t}
+        tasks={tasks}
+        roles={props.projection.roles}
+        presetNames={props.presetNames}
+        onOpenTask={props.onOpenTask}
+      />
 
       <div className="dashboard-grid">
         <Card className="info-card dashboard-card" data-testid="dashboard-prototype-card">

@@ -1,19 +1,19 @@
 /** 读 `.spec/` 目录，折成工作台各页共用的投影。 */
 
 import {
-  AGENTS_FILE, AUTOMATION_FILE, CONTRACTS_DIR, DELIVERABLES_DIR, FLOW_FILE, LOCAL_FILE, PROJECT_FILE,
+  AGENTS_FILE, AUTOMATION_FILE, CONTRACTS_DIR, DELIVERABLES_DIR, ENV_FILE, FLOW_FILE, LOCAL_FILE, PROJECT_FILE,
   PROPOSALS_DIR, REQUIREMENTS_DIR, ROLES_FILE, RULES_FILE, SCHEDULING_DIR, TASKS_DIR,
 } from './files.ts'
 import type { SpecFiles } from './files.ts'
 import { messageOf } from './files.ts'
 import {
-  agentsTextToRow, automationTextToRow, contractTextToRow, deliverableTextToRow, flowTextToRow, groupTextToRow,
-  isMissing, localSecretsOf, projectTextToRow, proposalTextToRow, requirementTextToRow,
+  agentsTextToRow, automationTextToRow, contractTextToRow, deliverableTextToRow, envCommandsTextToRows, flowTextToRow,
+  groupTextToRow, isMissing, localSecretsOf, projectTextToRow, proposalTextToRow, requirementTextToRow,
   rolesTextToRows, rulesTextToRows, splitPlanTextToRow, taskTextToRow,
 } from './rows.ts'
 import type {
-  AgentsRow, AutomationPolicyRow, ContractRow, DeliverableRow, FlowConfigRow, JobRoleRow, ProjectInfoRow,
-  ProposalRow, RequirementDocRow, RequirementSplitPlanRow, RuleRow, SchedulingGroupRow, TaskRow,
+  AgentsRow, AutomationPolicyRow, ContractRow, DeliverableRow, EnvCommandRow, FlowConfigRow, JobRoleRow,
+  ProjectInfoRow, ProposalRow, RequirementDocRow, RequirementSplitPlanRow, RuleRow, SchedulingGroupRow, TaskRow,
 } from './rows.ts'
 
 /** 工作台一次读取的全部规格事实。 */
@@ -31,6 +31,8 @@ export interface SpecProjection {
   readonly agents: AgentsRow | null
   /** 流程配置；缺省表示没有 flow.yaml，编排与配置节走内置预制。 */
   readonly flow?: FlowConfigRow | null
+  /** `.spec/env.yaml` 中登记的命令列表。 */
+  readonly envCommands?: readonly EnvCommandRow[]
   readonly problems: readonly string[]
 }
 
@@ -189,12 +191,13 @@ export async function loadSpecProjection(files: SpecFiles, signal: AbortSignal):
     loadDir(files, SCHEDULING_DIR, '.yaml', groupTextToRow, signal),
     readFileRow(files, ROLES_FILE, rolesTextToRows),
   ])
-  const [project, secrets, automation, agents, flow] = await Promise.all([
+  const [project, secrets, automation, agents, flow, envCommands] = await Promise.all([
     readFileRow(files, PROJECT_FILE, projectTextToRow),
     readFileRow(files, LOCAL_FILE, localSecretsOf),
     readFileRow(files, AUTOMATION_FILE, automationTextToRow),
     readFileRow(files, AGENTS_FILE, agentsTextToRow),
     readFileRow(files, FLOW_FILE, flowTextToRow),
+    readFileRow(files, ENV_FILE, envCommandsTextToRows),
   ])
   const deliverableByTask = new Map(deliverables.rows.map(row => [row.task, row]))
   return {
@@ -213,11 +216,12 @@ export async function loadSpecProjection(files: SpecFiles, signal: AbortSignal):
     automation: automation.row,
     agents: agents.row,
     flow: flow.row,
+    envCommands: envCommands.row ?? [],
     problems: [
       ...tasks.problems, ...rules.problems, ...contracts.problems, ...proposals.problems,
       ...requirements.problems, ...deliverables.problems, ...groups.problems, ...roles.problems,
       ...project.problems, ...secrets.problems, ...automation.problems, ...agents.problems,
-      ...flow.problems,
+      ...flow.problems, ...envCommands.problems,
     ],
   }
 }
