@@ -35,6 +35,23 @@ const ARCHITECT_PRESET_ID = 'maniu-architect'
  */
 const REVIEW_PRESET_ID = 'maniu-review'
 
+/** 后台会话启动宽限期：`session/list` 的瞬时 running=false 不算回合结束。 */
+const BG_START_GRACE_MS = 3_000
+
+/** 后台动作结束后展示的回执；失败时带上会话，便于回看检查器清单。 */
+type TaskActionResult = CommandOutcome & { readonly sessionId?: string }
+
+/**
+ * 后台会话是否已经产生可见活动。
+ * @param feed - 该会话的实时过程快照。
+ * @returns 收到正文片段、步骤进展或回合结束时为 true。
+ */
+function hasBgActivity(feed: OpLiveFeed | undefined): boolean {
+  if (feed === undefined) return false
+  return feed.snippet.trim() !== '' || feed.turnEnd !== undefined || feed.step > 0
+    || (feed.phase !== 'connecting' && feed.phase !== 'idle')
+}
+
 /** 常见证据名的中文/英文人话；不认识的证据名原样显示，原名同时放在悬停提示里。 */
 const EVIDENCE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
   build: 'task.evidence.build',
@@ -458,7 +475,13 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const [flowConfirm, setFlowConfirm] = useState<'start' | 'submit' | 'reopen' | null>(null)
   const [reopenReason, setReopenReason] = useState('')
   const [evidenceState, setEvidenceState] = useState<TaskEvidenceState | null>(null)
-  const sawBgRunningRef = useRef(false)
+  /** 当前后台会话的启动时刻；宽限期从这一刻算。 */
+  const bgStartedAtRef = useRef(0)
+  /** 已结束的会话：同一条会话只收口一次，避免宽限复查与 feed 回调重复处理。 */
+  const finishedBgRef = useRef(new Set<string>())
+  const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** 宽限期到点后递增，强制重新读一次当前 sessions 再决定是否收口。 */
+  const [graceTick, setGraceTick] = useState(0)
   const descriptionParts = useMemo(() => splitTaskDescription(task.description), [task.description])
 
   const officeEntries = useMemo(() => {
@@ -559,8 +582,20 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setFlowConfirm(null)
     setReopenReason('')
     setEvidenceState(null)
-    sawBgRunningRef.current = false
+    bgStartedAtRef.current = 0
+    finishedBgRef.current.clear()
+    if (graceTimerRef.current !== null) {
+      clearTimeout(graceTimerRef.current)
+      graceTimerRef.current = null
+    }
   }, [task.id, task.role])
+
+  useEffect(() => () => {
+    if (graceTimerRef.current !== null) {
+      clearTimeout(graceTimerRef.current)
+      graceTimerRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (!pickerOpen) return
@@ -617,25 +652,35 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }, [evidenceKey, props.project.scopeSessionId, task.id, task.state])
 
   const [busy, setBusy] = useState<string | null>(null)
-  const [result, setResult] = useState<CommandOutcome | null>(null)
+  const [result, setResult] = useState<TaskActionResult | null>(null)
   const bgSessionIds = useMemo(() => (bgOp === null ? [] : [bgOp.sessionId]), [bgOp])
   const bgFeeds = useOpLiveFeeds(bgSessionIds)
   const activeBgFeed = bgOp === null ? undefined : bgFeeds[bgOp.sessionId]
 
-  const finishBgOp = useCallback(async (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string }, turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
-    sawBgRunningRef.current = false
+  const finishBgOp = useCallback(async (
+    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string },
+    turnEnd?: OpLiveFeed['turnEnd'],
+    feed?: OpLiveFeed,
+  ): Promise<void> => {
+    // 回合结束帧与列表兜底可能先后到达同一条会话，只处理第一次。
+    if (finishedBgRef.current.has(op.sessionId)) return
+    finishedBgRef.current.add(op.sessionId)
+    if (graceTimerRef.current !== null) {
+      clearTimeout(graceTimerRef.current)
+      graceTimerRef.current = null
+    }
     setBgOp(null)
     if (turnEnd?.kind === 'error') {
       if (op.kind === 'design') {
         setDesignFailed(true)
-        setResult({ ok: false, text: t('task.design.failed') })
+        setResult({ ok: false, text: t('task.design.failed'), sessionId: op.sessionId })
         return
       }
       if (op.kind === 'close') {
-        setResult({ ok: false, text: t('task.close.turnFailed', { detail: turnEnd.message }) })
+        setResult({ ok: false, text: t('task.close.turnFailed', { detail: turnEnd.message }), sessionId: op.sessionId })
         return
       }
-      setResult({ ok: false, text: t('task.advancePlanFailed', { detail: turnEnd.message }) })
+      setResult({ ok: false, text: t('task.advancePlanFailed', { detail: turnEnd.message }), sessionId: op.sessionId })
       return
     }
     if (op.kind === 'close') {
@@ -647,8 +692,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         setResult({ ok: true, text: t('task.close.done') })
         return
       }
+      // 优先助手原文；读不到原文时用实时片段；仍为空才用兜底文案。
       const detail = report?.trim() ?? ''
-      setResult({ ok: false, text: detail === '' ? t('task.close.failedFallback') : detail })
+      const text = detail !== '' ? detail : (feed?.snippet.trim() ?? '')
+      setResult({ ok: false, text: text === '' ? t('task.close.failedFallback') : text, sessionId: op.sessionId })
       return
     }
     if (op.kind === 'design') {
@@ -667,29 +714,59 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setBusy('ready')
     try {
       const outcome = await runCommand(props.project.scopeSessionId, `/task_split_ready ${task.id}`)
-      setResult(outcome.ok ? { ok: true, text: t('task.advancePlanDone') } : outcome)
+      setResult(outcome.ok
+        ? { ok: true, text: t('task.advancePlanDone') }
+        : { ...outcome, sessionId: op.sessionId })
       if (outcome.ok) props.onReload()
     } finally {
       setBusy(null)
     }
   }, [props, t, task.id])
 
+  /** 登记一条后台会话并记录启动时刻；宽限期从这一刻算。 */
+  const beginBgOp = (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close'; readonly sessionId: string }): void => {
+    if (graceTimerRef.current !== null) {
+      clearTimeout(graceTimerRef.current)
+      graceTimerRef.current = null
+    }
+    bgStartedAtRef.current = Date.now()
+    setBgOp(op)
+  }
+
   useEffect(() => {
     if (bgOp === null || activeBgFeed?.turnEnd === undefined) return
-    void finishBgOp(bgOp, activeBgFeed.turnEnd)
-  }, [activeBgFeed?.turnEnd, bgOp, finishBgOp])
+    void finishBgOp(bgOp, activeBgFeed.turnEnd, activeBgFeed)
+  }, [activeBgFeed, bgOp, finishBgOp])
 
   useEffect(() => {
     if (bgOp === null) return
     const session = props.sessions.find(item => item.sessionId === bgOp.sessionId)
     if (session?.running === true) {
-      sawBgRunningRef.current = true
+      // 运行中：撤销待复查的宽限计时，等下一条结束信号。
+      if (graceTimerRef.current !== null) {
+        clearTimeout(graceTimerRef.current)
+        graceTimerRef.current = null
+      }
       return
     }
-    if (sawBgRunningRef.current) {
-      void finishBgOp(bgOp, activeBgFeed?.turnEnd)
+    if (hasBgActivity(activeBgFeed)) {
+      // 已经看到实际输出：列表里的 false 就是回合结束，不必再等宽限期。
+      void finishBgOp(bgOp, activeBgFeed?.turnEnd, activeBgFeed)
+      return
     }
-  }, [activeBgFeed?.turnEnd, bgOp, finishBgOp, props.sessions])
+    const wait = Math.max(0, bgStartedAtRef.current + BG_START_GRACE_MS - Date.now())
+    if (wait === 0) {
+      // 宽限期已过且复查仍不在运行：按结束处理；没有原文时由结果分支给兜底文案。
+      void finishBgOp(bgOp, undefined, activeBgFeed)
+      return
+    }
+    if (graceTimerRef.current !== null) return
+    graceTimerRef.current = setTimeout(() => {
+      graceTimerRef.current = null
+      // 到点后回到本效果重新读一次 sessions，确认仍非运行才收口。
+      setGraceTick(current => current + 1)
+    }, wait)
+  }, [activeBgFeed, bgOp, finishBgOp, graceTick, props.sessions])
 
   const schedule = useMemo(() => {
     const ruleModules: Record<string, string> = {}
@@ -866,8 +943,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        sawBgRunningRef.current = false
-        setBgOp({ kind: 'advance', sessionId: started.sessionId })
+        beginBgOp({ kind: 'advance', sessionId: started.sessionId })
       }
     } finally {
       setBusy(null)
@@ -937,8 +1013,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        sawBgRunningRef.current = false
-        setBgOp({ kind: 'close', sessionId: started.sessionId })
+        beginBgOp({ kind: 'close', sessionId: started.sessionId })
       }
     } finally {
       setBusy(null)
@@ -958,8 +1033,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        sawBgRunningRef.current = false
-        setBgOp({ kind: 'modify', sessionId: started.sessionId })
+        beginBgOp({ kind: 'modify', sessionId: started.sessionId })
       }
     } finally {
       setBusy(null)
@@ -981,8 +1055,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        sawBgRunningRef.current = false
-        setBgOp({ kind: 'design', sessionId: started.sessionId })
+        beginBgOp({ kind: 'design', sessionId: started.sessionId })
       }
     } finally {
       setBusy(null)
@@ -1004,6 +1077,11 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const showContractSection = contract !== undefined || task.state !== 'drafting'
   const missingEvidence = evidenceState !== null && evidenceState.readable ? evidenceState.missing : []
   const submitDisabled = busy !== null || bgOp !== null || missingEvidence.length > 0
+  /** 失败回执对应后台会话且页面能打开它时，错误条右侧给出「查看对话」。 */
+  const openFailedSession = result !== null && !result.ok && result.sessionId !== undefined
+    && props.onOpenSession !== undefined
+    ? { sessionId: result.sessionId, open: props.onOpenSession }
+    : undefined
   const startBlockedHint = blockingDeps.length === 0
     ? undefined
     : t('task.start.blocked', { deps: blockingDeps.join('、') })
@@ -1511,9 +1589,25 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
             </div>
           )}
           {result !== null && (
-            <p className={result.ok ? 'detail-line' : 'problem'} data-testid="task-action-result" data-ok={result.ok ? 'true' : 'false'}>
-              <span data-testid="task-action-result-text">{result.text}</span>
-            </p>
+            openFailedSession !== undefined
+              ? (
+                <div className="problem task-action-result" data-testid="task-action-result" data-ok="false">
+                  <span data-testid="task-action-result-text">{result.text}</span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="task-action-result-open-session"
+                    onPress={() => { openFailedSession.open(openFailedSession.sessionId) }}
+                  >
+                    {t('task.resultViewSession')}
+                  </Button>
+                </div>
+              )
+              : (
+                <p className={result.ok ? 'detail-line' : 'problem'} data-testid="task-action-result" data-ok={result.ok ? 'true' : 'false'}>
+                  <span data-testid="task-action-result-text">{result.text}</span>
+                </p>
+              )
           )}
         </section>
 

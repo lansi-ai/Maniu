@@ -46,6 +46,7 @@ interface BridgeState {
 let state: BridgeState
 let container: HTMLDivElement
 let root: Root
+let frameSinks: ((streamId: string, frame: unknown) => void)[]
 
 function projectionOf(task: TaskRow): SpecProjection {
   return { ...emptyProjection, tasks: [task] }
@@ -101,7 +102,10 @@ function installBridge(): void {
       call: vi.fn(fakeCall),
       openStream: vi.fn(async () => 'stream-1'),
       cancelStream: async () => {},
-      onStreamFrame: () => () => {},
+      onStreamFrame: (listener: (streamId: string, frame: unknown) => void) => {
+        frameSinks.push(listener)
+        return () => {}
+      },
     },
   })
 }
@@ -115,6 +119,7 @@ beforeEach(() => {
     taskStateOnDisk: 'implementing',
     assistantText: null,
   }
+  frameSinks = []
   installBridge()
   container = document.createElement('div')
   document.body.append(container)
@@ -140,6 +145,7 @@ interface RenderOptions {
     readonly sessionId?: string
   }>
   readonly onReload?: () => void
+  readonly onOpenSession?: (sessionId: string) => void
   readonly projection?: SpecProjection
 }
 
@@ -153,7 +159,7 @@ async function render(task: TaskRow, options: RenderOptions = {}): Promise<void>
         sessions={options.sessions ?? []}
         onClose={vi.fn()}
         onOpenDoc={vi.fn()}
-        onOpenSession={vi.fn()}
+        onOpenSession={options.onOpenSession ?? vi.fn()}
         onReload={options.onReload ?? vi.fn()}
         {...(options.onStartSession === undefined ? {} : { onStartSession: options.onStartSession })}
       />,
@@ -166,6 +172,19 @@ async function flush(): Promise<void> {
   for (let index = 0; index < 8; index += 1) {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
   }
+}
+
+/** 把一帧发给所有流订阅者（任务详情的后台过程订阅也注册在这里）。 */
+function emitFrame(frame: unknown): void {
+  act(() => {
+    for (const sink of frameSinks) sink('stream-1', frame)
+  })
+}
+
+/** 等过实时过程快照的 120ms 合并窗口。 */
+async function settleFeed(): Promise<void> {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 160)) })
+  await flush()
 }
 
 function element(testId: string): HTMLElement | null {
@@ -295,6 +314,10 @@ describe('任务状态主按钮', () => {
 })
 
 describe('验收收口结果', () => {
+  // 只伪造系统时钟：后台会话的 3 秒启动宽限期按 Date.now() 计算，超时复查仍走真实 timer。
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
   it('收口失败时展示评审会话给出的检查器清单与下一步', async () => {
     const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: '已启动', sessionId: 'session-new' })
     const onReload = vi.fn()
@@ -308,6 +331,8 @@ describe('验收收口结果', () => {
       sessions: [{ sessionId: 'session-new', running: true, updatedAt: 1, blank: false }],
     })
     state.assistantText = 'P4 缺少证据：test\n下一步：补测试证据后再收口'
+    // 宽限期结束且列表仍报非运行，才算回合结束。
+    vi.setSystemTime(Date.now() + 3_100)
     await render({ ...TASK, state: 'verifying' }, {
       onStartSession,
       onReload,
@@ -333,6 +358,7 @@ describe('验收收口结果', () => {
       onReload,
       sessions: [{ sessionId: 'session-new', running: true, updatedAt: 1, blank: false }],
     })
+    vi.setSystemTime(Date.now() + 3_100)
     await render({ ...TASK, state: 'verifying' }, {
       onStartSession,
       onReload,
@@ -342,5 +368,94 @@ describe('验收收口结果', () => {
 
     expect(element('task-action-result-text')?.textContent).toContain('验收通过，任务已收口')
     expect(onReload).toHaveBeenCalled()
+  })
+})
+
+describe('收口失败保留会话入口', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('会话瞬时 running:false 不提前结束，宽限期后复查仍非运行才收口', async () => {
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: '已启动', sessionId: 'session-new' })
+    await render({ ...TASK, state: 'verifying' }, { onStartSession })
+    await press('task-close-start')
+
+    await render({ ...TASK, state: 'verifying' }, {
+      onStartSession,
+      sessions: [{ sessionId: 'session-new', running: true, updatedAt: 1, blank: false }],
+    })
+    // session/list 抖动：刚登记运行就返回一次 running:false。
+    await render({ ...TASK, state: 'verifying' }, {
+      onStartSession,
+      sessions: [{ sessionId: 'session-new', running: false, updatedAt: 2, blank: false }],
+    })
+    await flush()
+    expect(element('task-action-result')).toBeNull()
+    expect(element('task-bg-running')).not.toBeNull()
+
+    // 宽限期结束后复查仍非运行，才按回合结束处理。
+    vi.setSystemTime(Date.now() + 3_100)
+    await render({ ...TASK, state: 'verifying' }, {
+      onStartSession,
+      sessions: [{ sessionId: 'session-new', running: false, updatedAt: 3, blank: false }],
+    })
+    await flush()
+    expect(element('task-action-result')).not.toBeNull()
+    expect(element('task-bg-running')).toBeNull()
+  })
+
+  it('收口失败时红框保留「查看对话」，回合错误优先于助手原文', async () => {
+    state.assistantText = '助手原文不该胜出'
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: '已启动', sessionId: 'session-new' })
+    const onOpenSession = vi.fn()
+    await render({ ...TASK, state: 'verifying' }, { onStartSession, onOpenSession })
+    await press('task-close-start')
+    await flush()
+
+    emitFrame({
+      kind: 'item',
+      value: {
+        type: 'event',
+        event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '模型调用失败' } } } },
+      },
+    })
+    await settleFeed()
+
+    const result = element('task-action-result')
+    expect(result?.getAttribute('data-ok')).toBe('false')
+    const text = element('task-action-result-text')?.textContent ?? ''
+    expect(text).toContain('验收会话没有跑完：模型调用失败')
+    expect(text).not.toContain('助手原文不该胜出')
+    expect(element('task-bg-running')).toBeNull()
+
+    const open = element('task-action-result-open-session')
+    expect(open?.textContent).toContain('查看对话')
+    await press('task-action-result-open-session')
+    expect(onOpenSession).toHaveBeenCalledWith('session-new')
+  })
+
+  it('没有助手原文时用实时片段说明失败原因', async () => {
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: '已启动', sessionId: 'session-new' })
+    await render({ ...TASK, state: 'verifying' }, { onStartSession })
+    await press('task-close-start')
+    await flush()
+
+    emitFrame({
+      kind: 'item',
+      value: {
+        type: 'assistant-stream',
+        frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'P4 缺少证据：test' } },
+      },
+    })
+    await settleFeed()
+    emitFrame({
+      kind: 'item',
+      value: { type: 'event', event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } },
+    })
+    await settleFeed()
+
+    expect(element('task-action-result')?.getAttribute('data-ok')).toBe('false')
+    expect(element('task-action-result-text')?.textContent).toContain('P4 缺少证据：test')
+    expect(element('task-action-result-open-session')).not.toBeNull()
   })
 })

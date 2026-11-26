@@ -38,7 +38,7 @@ import { useProjection } from './workspace/use-projection.ts'
 import {
   buildPromptContent, cloudModelOptions, contextUsageOf, currentChatModel, imageLimitsOf, modelAvailabilityOf,
   modelCatalogOf, reconcileChatModel, recordedModelOf, type ChatModelAvailability, type ChatModelCatalog,
-  type ChatModelOption, type ChatPendingAttachment,
+  type ChatModelOption, type ChatModelSelectionView, type ChatPendingAttachment,
 } from './chat/composer.ts'
 import { interactionOf, type PendingInteraction } from './chat/pending.ts'
 import { useSessionControl } from './chat/use-session-control.ts'
@@ -127,6 +127,13 @@ function sortSessions(sessions: readonly SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((left, right) => right.updatedAt - left.updatedAt)
 }
 
+/** 发起会话时对齐云端模型所需的只读快照；列表未就绪时按未知处理。 */
+interface LaunchCloudModels {
+  readonly kind: 'unknown' | 'empty' | 'ready'
+  readonly options: readonly ChatModelOption[]
+  readonly selection: ChatModelSelectionView | undefined
+}
+
 /** 应用根。 */
 export function App(): JSX.Element {
   const prefs = usePreferences()
@@ -194,6 +201,8 @@ export function App(): JSX.Element {
   const hostEventSeen = useRef(false)
   /** 最近一次后台发起且仍在运行的会话；切到对话页时优先把它带到眼前。 */
   const backgroundSessionRef = useRef<string | null>(null)
+  /** 云端模型的可选集合与当前选择；发给新会话前按它对齐，避免首条消息落到本地默认模型。 */
+  const launchCloudRef = useRef<LaunchCloudModels>({ kind: 'unknown', options: [], selection: undefined })
   // 流式帧先排队、按 80ms 合并提交；逐帧 dispatch 会让整段消息与背景层反复重绘。
   const batcherRef = useRef<FrameBatcher<ChatAction> | null>(null)
   batcherRef.current ??= createFrameBatcher<ChatAction>((actions) => {
@@ -432,6 +441,34 @@ export function App(): JSX.Element {
     return current !== null ? current : createAndSelect()
   }, [createAndSelect])
 
+  /**
+   * 新建会话在发首条提示词前对齐云端可用模型。
+   * @param sessionId - 刚创建的会话。
+   * @returns 失败文案；成功或云端列表未就绪时为 undefined。
+   */
+  const alignSessionModel = useCallback(async (sessionId: string): Promise<string | undefined> => {
+    const cloud = launchCloudRef.current
+    if (cloud.kind === 'empty') return t('chat.cloudModelsEmpty')
+    if (cloud.kind !== 'ready') return undefined
+    const preferred = cloud.selection
+    const target = (preferred === undefined
+      ? undefined
+      : cloud.options.find(option => option.provider === preferred.provider && option.model === preferred.model))
+      ?? cloud.options[0]
+    if (target === undefined) return undefined
+    const answer = await window.lcoder.call('session', 'selectModel', {
+      request: { sessionId, provider: target.provider, model: target.model },
+    })
+    if (!answer.ok) return `${t('chat.modelSwitchFailed')} ${answer.error.code}: ${answer.error.message}`
+    const value = answer.value
+    // 宿主回执必须指回刚选的模型，否则这条会话会按别的模型跑完整个回合。
+    if (!isRecord(value) || !isRecord(value.selected)
+      || value.selected.provider !== target.provider || value.selected.model !== target.model) {
+      return t('chat.modelSwitchFailed')
+    }
+    return undefined
+  }, [t])
+
   const send = useCallback(async (
     text: string,
     attachments: readonly ChatPendingAttachment[],
@@ -445,8 +482,17 @@ export function App(): JSX.Element {
     setSending(true)
     setNotice(null)
     try {
-      const sessionId = activeRef.current ?? await createAndSelect()
+      const existing = activeRef.current
+      const sessionId = existing ?? await createAndSelect()
       if (sessionId === null) return false
+      if (existing === null) {
+        // 前台新建会话同样先对齐模型，首条消息才与输入区显示的模型一致。
+        const alignment = await alignSessionModel(sessionId)
+        if (alignment !== undefined) {
+          setNotice(alignment)
+          return false
+        }
+      }
       let content: ReturnType<typeof buildPromptContent>
       try {
         content = buildPromptContent(text, attachments)
@@ -471,7 +517,7 @@ export function App(): JSX.Element {
       sendingRef.current = false
       setSending(false)
     }
-  }, [createAndSelect, rateLimitUntil, t])
+  }, [alignSessionModel, createAndSelect, rateLimitUntil, t])
 
   const stop = useCallback(async (): Promise<void> => {
     const sessionId = activeRef.current
@@ -608,6 +654,9 @@ export function App(): JSX.Element {
         return { ok: false, message: t('flow.taskBindFailed', { taskId, detail: bound.text }) }
       }
     }
+    // 云端列表就绪时按同一份可选集合选模型；列表还没拿到或查询失败时沿用本地目录。
+    const alignment = await alignSessionModel(sessionId)
+    if (alignment !== undefined) return { ok: false, message: alignment }
     if (isIntakePreset(agentPreset)) {
       // 宿主按首条消息起的标题对访谈没有意义；改成本地化的固定标题。
       const title = t('intake.sessionTitle')
@@ -643,7 +692,7 @@ export function App(): JSX.Element {
       markSessionRunning(sessionId, agentPreset, project.path)
     }
     return { ok: true, message, sessionId }
-  }, [loadSessions, markSessionRunning, project, selectSession, t])
+  }, [alignSessionModel, loadSessions, markSessionRunning, project, selectSession, t])
 
   const startSession = useCallback(async (prompt: string, agentPreset?: string, taskId?: string) => {
     return launchSession(prompt, agentPreset, false, taskId)
@@ -793,6 +842,17 @@ export function App(): JSX.Element {
     ? cloudReconcile.selection
     : cloudModels.list.kind === 'empty' ? undefined : currentChatModel(recorded, catalogView.defaultChoice)
   const limits = imageLimitsOf(mergedProjection.imageLimits)
+
+  // 发起会话是命令式回调，读不到同一次渲染里的局部变量；把最近一次列表快照交给 ref。
+  useEffect(() => {
+    launchCloudRef.current = {
+      kind: cloudModels.list.kind === 'ready' || cloudModels.list.kind === 'empty'
+        ? cloudModels.list.kind
+        : 'unknown',
+      options: cloudOptions,
+      selection,
+    }
+  }, [cloudModels.list.kind, cloudOptions, selection])
 
   // 429 的等待时间要连续走秒，到期后自动解除禁用；期间发送按钮保持禁用。
   useEffect(() => {

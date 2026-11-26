@@ -42,12 +42,33 @@ let calls: CallRecord[]
 let sessionItems: Record<string, unknown>[]
 let createdSessions: string[]
 let bindResult: 'success' | 'error'
+let cloudModelsCase: 'unknown' | 'empty' | 'ready'
+let selectModelResult: 'ok' | 'error'
 
 async function fakeCall(namespace: string, method: string, args: Record<string, unknown>): Promise<unknown> {
   calls.push({ namespace, method, args })
   if (namespace === 'lcoderCloud' && method === 'state') {
     const state = { signedIn: true, needsLogin: false, user: null, quota: null, estimate: null, lastError: null }
     return { ok: true, value: { ok: true, value: state } }
+  }
+  if (namespace === 'lcoderCloud' && method === 'models') {
+    if (cloudModelsCase === 'empty') return { ok: true, value: { ok: true, value: { models: [] } } }
+    if (cloudModelsCase === 'ready') {
+      return {
+        ok: true,
+        value: {
+          ok: true,
+          value: {
+            models: [
+              { id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' },
+              { id: 'hy4-flash-pro', displayName: 'HY4 Flash Pro' },
+            ],
+          },
+        },
+      }
+    }
+    // 结构不完整按查询失败处理，客户端会退回本地目录。
+    return { ok: true, value: { ok: true, value: {} } }
   }
   if (namespace === 'session' && method === 'list') return { ok: true, value: { items: sessionItems } }
   if (namespace === 'session' && method === 'create') {
@@ -58,7 +79,14 @@ async function fakeCall(namespace: string, method: string, args: Record<string, 
     sessionItems = [...sessionItems, { sessionId, updatedAt: Date.now(), running: false, agentPreset }]
     return { ok: true, value: { sessionId, agentPreset } }
   }
-  if (namespace === 'session' && (method === 'prompt' || method === 'rename' || method === 'selectModel')) {
+  if (namespace === 'session' && method === 'selectModel') {
+    if (selectModelResult === 'error') {
+      return { ok: false, error: { code: 'session/model-unavailable', message: '模型不可用' } }
+    }
+    const request = args.request as Record<string, unknown>
+    return { ok: true, value: { selected: { provider: request.provider, model: request.model } } }
+  }
+  if (namespace === 'session' && (method === 'prompt' || method === 'rename')) {
     return { ok: true, value: {} }
   }
   if (namespace === 'commands' && method === 'execute') {
@@ -89,6 +117,8 @@ beforeEach(() => {
   sessionItems = []
   createdSessions = []
   bindResult = 'success'
+  cloudModelsCase = 'unknown'
+  selectModelResult = 'ok'
   localStorage.clear()
   localStorage.setItem(PROJECT_KEY, JSON.stringify(PROJECT))
   let streamSeq = 0
@@ -204,5 +234,50 @@ describe('任务会话先认领再发提示词', () => {
     expect(text).toContain('提示词没有发出')
     expect(text).toContain('找不到 T-01 的任务文件')
     expect(text).toContain('请重试')
+  })
+})
+
+describe('后台会话发首条提示词前对齐云端模型', () => {
+  it('云端列表就绪时 create → /task_bind → selectModel → prompt', async () => {
+    cloudModelsCase = 'ready'
+    await startTaskSession()
+
+    const sessionId = createdSessions[0]
+    const create = indexOf('session', 'create')
+    const command = indexOf('commands', 'execute')
+    const select = indexOf('session', 'selectModel')
+    const prompt = indexOf('session', 'prompt')
+    expect(create).toBeGreaterThanOrEqual(0)
+    expect(select).toBeGreaterThan(command)
+    expect(prompt).toBeGreaterThan(select)
+
+    const request = calls[select]?.args.request as Record<string, unknown> | undefined
+    expect(request).toMatchObject({ sessionId, provider: 'lcoder-cloud', model: 'hy4-flash-free' })
+    expect(container.querySelector('[data-testid="task-bg-running"]')).not.toBeNull()
+  })
+
+  it('云端模型为空时不发提示词并给出可读错误', async () => {
+    cloudModelsCase = 'empty'
+    await startTaskSession()
+
+    expect(indexOf('session', 'selectModel')).toBe(-1)
+    expect(indexOf('session', 'prompt')).toBe(-1)
+    expect(container.querySelector('[data-testid="task-bg-running"]')).toBeNull()
+    expect(container.querySelector('[data-testid="task-action-result"]')?.getAttribute('data-ok')).toBe('false')
+    const text = container.querySelector('[data-testid="task-action-result-text"]')?.textContent ?? ''
+    expect(text).toContain('云端暂无可用模型')
+  })
+
+  it('selectModel 失败时不发提示词', async () => {
+    cloudModelsCase = 'ready'
+    selectModelResult = 'error'
+    await startTaskSession()
+
+    expect(indexOf('session', 'selectModel')).toBeGreaterThan(indexOf('commands', 'execute'))
+    expect(indexOf('session', 'prompt')).toBe(-1)
+    expect(container.querySelector('[data-testid="task-bg-running"]')).toBeNull()
+    const text = container.querySelector('[data-testid="task-action-result-text"]')?.textContent ?? ''
+    expect(text).toContain('切换模型失败')
+    expect(text).toContain('模型不可用')
   })
 })
