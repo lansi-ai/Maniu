@@ -925,6 +925,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'settings.loading': 'Loading…',
   'settings.loadError': 'Failed to read settings: {detail}',
   'settings.credentialsError': 'Failed to read key state: {detail}',
+  'settings.cloudModelsFallback': 'Cloud models are unavailable; showing the local configuration for now.',
   'settings.readOnly': 'Read-only for this first version: services, key state, and the default model can be viewed, but keys, base URLs, and model lists cannot be edited here.',
   'settings.official': 'Official',
   'settings.others': 'Other services',

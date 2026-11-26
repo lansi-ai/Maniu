@@ -923,6 +923,7 @@ export const ZH = {
   'settings.loading': '正在读取…',
   'settings.loadError': '读取设置失败：{detail}',
   'settings.credentialsError': '读取密钥状态失败：{detail}',
+  'settings.cloudModelsFallback': '云端模型列表不可用，暂时显示本地配置。',
   'settings.readOnly': '首版只读：可查看服务、密钥状态与默认模型，不能在这里改密钥、baseURL 或模型列表。',
   'settings.official': '官方',
   'settings.others': '其他服务',

@@ -1,5 +1,6 @@
 /** 设置页的模型数据面：provider 目录、设置命名空间、密钥三态与模型目录。 */
 
+import { cloudFace, type CloudModel } from '../account/cloud.ts'
 import type { MessageKey } from '../locale.ts'
 
 /** 一次远程调用的结果；业务失败也落在结果里。 */
@@ -42,6 +43,8 @@ export interface ModelSnapshot {
   readonly writable: boolean
   readonly rows: readonly ProviderRow[]
   readonly defaultSelection?: { readonly provider: string; readonly model: string }
+  /** 云端模型列表不可用、云路由行显示的是本地配置时为 true。 */
+  readonly cloudFallback?: boolean
 }
 
 /** 一次默认模型写入的结果。 */
@@ -164,6 +167,15 @@ async function call<T>(namespace: string, method: string, args: object): Promise
   }
 }
 
+/**
+ * 读云端已发布模型。
+ * @returns 模型列表；调用失败或返回结构不完整时为 undefined，空数组表示云端确实没有模型。
+ */
+async function cloudModels(): Promise<readonly CloudModel[] | undefined> {
+  const answer = await cloudFace.models()
+  return answer.ok ? answer.value : undefined
+}
+
 function groupOf(entry: DirectoryEntry): ProviderRow['group'] {
   if (entry.provider === 'deepseek-account' || entry.provider === 'deepseek-official'
     || entry.provider.startsWith('lcoder-cloud')) return 'official'
@@ -179,11 +191,12 @@ function isAccountProvider(provider: string): boolean {
  * @returns 行表、默认模型与失败信息。
  */
 export async function loadModelSettings(): Promise<ModelSnapshot> {
-  const [described, directory, registered, catalog] = await Promise.all([
+  const [described, directory, registered, catalog, cloud] = await Promise.all([
     call<unknown>('settings', 'describe', {}),
     call<unknown>('llm', 'listConfigurableProviders', {}),
     call<unknown>('llm', 'listProviders', {}),
     call<unknown>('session', 'modelCatalog', {}),
+    cloudModels(),
   ])
   if (!described.ok) {
     return { status: 'error', error: `${described.error.code}: ${described.error.message}`, credentialError: null, writable: false, rows: [] }
@@ -210,7 +223,17 @@ export async function loadModelSettings(): Promise<ModelSnapshot> {
   }
   const active = new Set(providersOf(registered.value).map(provider => provider.id))
   const models = catalog.ok ? modelGroupsOf(catalog.value) : new Map<string, ModelRow[]>()
-  const defaultSelection = catalog.ok ? defaultOf(catalog.value) : undefined
+  // 云路由的模型只来自云端列表；云端不可用时才沿用本地 profile 的目录。
+  const cloudRows = cloud === undefined ? undefined : cloud.map(model => ({ id: model.id, name: model.displayName }))
+  let defaultSelection = catalog.ok ? defaultOf(catalog.value) : undefined
+  if (cloudRows !== undefined && defaultSelection !== undefined && defaultSelection.provider.startsWith('lcoder-cloud')) {
+    // 默认模型记录里可能是已下线的旧别名：不在云端列表内就改为第一条，列表为空则取消默认。
+    const selection = defaultSelection
+    if (!cloudRows.some(model => model.id === selection.model)) {
+      const first = cloudRows[0]
+      defaultSelection = first === undefined ? undefined : { provider: selection.provider, model: first.id }
+    }
+  }
   const writable = isRecord(described.value) && described.value.writable === true
 
   const draft = entries
@@ -221,6 +244,7 @@ export async function loadModelSettings(): Promise<ModelSnapshot> {
       const apiKeyEnv = account ? undefined : stringOf(readPath(namespace?.value, [...entry.settingsPath, 'apiKeyEnv']))
       const keyRef = account || entry.settingsNs === '' ? undefined : apiKeyEnv ?? deriveKeyRef(entry.provider)
       const defaultModel = defaultSelection?.provider === entry.provider ? defaultSelection.model : undefined
+      const override = cloudRows !== undefined && entry.provider.startsWith('lcoder-cloud') ? cloudRows : undefined
       return {
         provider: entry.provider,
         displayName: entry.displayName,
@@ -236,7 +260,7 @@ export async function loadModelSettings(): Promise<ModelSnapshot> {
         keyConfigured: false,
         keyWritable: false,
         nativeConfigured: false,
-        models: models.get(entry.provider) ?? [],
+        models: override ?? models.get(entry.provider) ?? [],
         ...defaultModel === undefined ? {} : { defaultModel },
         ...entry.error === undefined ? {} : { error: entry.error },
       }
@@ -273,6 +297,9 @@ export async function loadModelSettings(): Promise<ModelSnapshot> {
     }
   })
 
+  // 只有存在云路由行时，云端失败才影响界面；没有云路由不打扰用户。
+  const cloudFallback = cloudRows === undefined && entries.some(entry => entry.provider.startsWith('lcoder-cloud'))
+
   return {
     status: 'ready',
     error: null,
@@ -280,6 +307,7 @@ export async function loadModelSettings(): Promise<ModelSnapshot> {
     writable,
     rows,
     ...defaultSelection === undefined ? {} : { defaultSelection },
+    ...cloudFallback ? { cloudFallback: true } : {},
   }
 }
 

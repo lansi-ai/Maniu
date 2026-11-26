@@ -21,14 +21,33 @@ const CATALOG = {
   groups: [{ id: 'deepseek-official', models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }] }],
   default: { provider: 'deepseek-official', model: 'deepseek-chat' },
 }
+/** 本地 profile 里的云路由：模型是静态别名，云端列表才是发布内容。 */
+const CLOUD_DIRECTORY = [
+  { provider: 'lcoder-cloud', displayName: '慢牛云', settingsNs: 'llm.lcoder-cloud', settingsPath: [], declared: true, nativeAuth: undefined },
+]
+const CLOUD_REGISTERED = [{ id: 'lcoder-cloud', name: '慢牛云' }]
+const CLOUD_CATALOG = {
+  groups: [{ id: 'lcoder-cloud', models: [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }] }],
+  default: { provider: 'lcoder-cloud', model: 'deepseek-flash' },
+}
+const CLOUD_MODELS = { ok: true, value: { ok: true, value: { models: [{ id: 'hy4-flash-free', displayName: 'HY4-Flash-Free' }] } } }
 
 let container: HTMLDivElement
 let root: Root
 /** 每次加载都会读一次模型目录，可用来数刷新次数。 */
 let catalogLoads = 0
+/** 各用例可替换的宿主返回。 */
+let directoryAnswer: unknown
+let registeredAnswer: unknown
+let catalogAnswer: unknown
+let cloudAnswer: unknown
 
 beforeEach(() => {
   catalogLoads = 0
+  directoryAnswer = DIRECTORY
+  registeredAnswer = REGISTERED
+  catalogAnswer = CATALOG
+  cloudAnswer = CLOUD_MODELS
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   Object.defineProperty(window, 'lcoder', {
     configurable: true,
@@ -36,10 +55,11 @@ beforeEach(() => {
       call: vi.fn(async (namespace: string, method: string) => {
         if (namespace === 'session' && method === 'modelCatalog') catalogLoads += 1
         if (namespace === 'settings' && method === 'describe') return { ok: true, value: { namespaces: [], writable: false } }
-        if (namespace === 'llm' && method === 'listConfigurableProviders') return { ok: true, value: DIRECTORY }
-        if (namespace === 'llm' && method === 'listProviders') return { ok: true, value: REGISTERED }
-        if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: CATALOG }
+        if (namespace === 'llm' && method === 'listConfigurableProviders') return { ok: true, value: directoryAnswer }
+        if (namespace === 'llm' && method === 'listProviders') return { ok: true, value: registeredAnswer }
+        if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: catalogAnswer }
         if (namespace === 'credentials' && method === 'describe') return { ok: true, value: {} }
+        if (namespace === 'lcoderCloud' && method === 'models') return cloudAnswer
         return { ok: false, error: { code: 'unexpected', message: `${namespace}.${method}` } }
       }),
       onEvent: () => () => {},
@@ -216,5 +236,77 @@ describe('模型服务卡刷新', () => {
     expect(query('settings-models-error')?.textContent).toContain('host/down: 主机未响应')
     expect(rows()).toHaveLength(2)
     expect(query('settings-models-toggle')?.textContent).toContain('收起')
+  })
+})
+
+/** 把夹具切到只有一条云路由的本地 profile，模型别名是静态的 `deepseek-flash`。 */
+function useCloudFixture(): void {
+  directoryAnswer = CLOUD_DIRECTORY
+  registeredAnswer = CLOUD_REGISTERED
+  catalogAnswer = CLOUD_CATALOG
+}
+
+async function expandProviderRow(providerId: string): Promise<HTMLElement> {
+  await act(async () => { query('settings-models-toggle')?.click() })
+  const row = rows().find(item => item.getAttribute('data-provider') === providerId)
+  expect(row).toBeDefined()
+  await act(async () => { row?.querySelector('button')?.click() })
+  return row as HTMLElement
+}
+
+describe('云端模型列表', () => {
+  it('云路由行的模型来自云端列表，默认 Chip 与摘要显示云端展示名', async () => {
+    useCloudFixture()
+    await render()
+
+    expect(query('settings-default-model-chip')?.textContent).toContain('慢牛云 · HY4-Flash-Free')
+    expect(query('settings-default-model')?.textContent).toContain('慢牛云 · HY4-Flash-Free')
+    expect(query('settings-cloud-fallback')).toBeNull()
+
+    const row = await expandProviderRow('lcoder-cloud')
+    expect(row.textContent).toContain('1 个模型')
+    expect(row.textContent).toContain('HY4-Flash-Free')
+    expect(row.textContent).toContain('hy4-flash-free')
+  })
+
+  it('记录里的旧别名不在云端列表内时，默认模型改为云端第一条', async () => {
+    useCloudFixture()
+    cloudAnswer = { ok: true, value: { ok: true, value: { models: [
+      { id: 'hy4-flash-free', displayName: 'HY4-Flash-Free' },
+      { id: 'hy4-flash-pro', displayName: 'HY4-Flash-Pro' },
+    ] } } }
+    await render()
+
+    const row = await expandProviderRow('lcoder-cloud')
+    expect(row.textContent).toContain('默认 HY4-Flash-Free')
+    expect(row.textContent).not.toContain('默认 deepseek-flash')
+    expect(query('settings-default-model-chip')?.textContent).toContain('慢牛云 · HY4-Flash-Free')
+  })
+
+  it('云端调用失败时回退本地目录并显示轻量提示', async () => {
+    useCloudFixture()
+    cloudAnswer = { ok: false, error: { code: 'cloud_unavailable', message: '离线' } }
+    await render()
+
+    expect(query('settings-cloud-fallback')?.textContent).toContain('云端模型列表不可用')
+    expect(query('settings-default-model-chip')?.textContent).toContain('慢牛云 · DeepSeek Flash')
+
+    const row = await expandProviderRow('lcoder-cloud')
+    expect(row.textContent).toContain('DeepSeek Flash')
+    expect(row.textContent).toContain('deepseek-flash')
+  })
+
+  it('云端返回空列表时不留旧别名，也不显示默认模型', async () => {
+    useCloudFixture()
+    cloudAnswer = { ok: true, value: { ok: true, value: { models: [] } } }
+    await render()
+
+    expect(query('settings-cloud-fallback')).toBeNull()
+    expect(query('settings-default-model-chip')?.textContent).toContain('尚未设置默认模型')
+
+    const row = await expandProviderRow('lcoder-cloud')
+    expect(row.textContent).not.toContain('DeepSeek Flash')
+    expect(row.textContent).not.toContain('deepseek-flash')
+    expect(row.textContent).toContain('还没有缓存模型目录。')
   })
 })
