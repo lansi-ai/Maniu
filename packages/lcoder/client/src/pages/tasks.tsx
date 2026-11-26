@@ -249,6 +249,7 @@ export function TasksPage(props: TasksPageProps): JSX.Element {
                       running={running}
                       selected={row.id === selected}
                       onOpen={setSelected}
+                      t={t}
                     />
                   ))}
                   {columnRows.length === 0 && (
@@ -347,11 +348,16 @@ function TaskCard(props: {
   readonly running: ReadonlySet<string>
   readonly selected: boolean
   readonly onOpen: (id: string) => void
+  readonly t: Translate
 }): JSX.Element {
   const status = runStatusOf(props.task, props.running)
   const blockedBy = blockingDependenciesOf(props.task, props.allTasks)
   const area = trackLabel(props.task.track)
   const assignee = roleLabel(props.task.role, props.roles)
+  // 可开始只对还没动工、没有前置阻塞且当前不在跑的任务成立。
+  const canStart = status !== 'running' && blockedBy.length === 0
+    && (props.task.state === 'drafting' || props.task.state === 'contracted')
+  const runningLabel = props.task.state === 'verifying' ? props.t('task.cardVerifying') : props.t('task.cardRunning')
   return (
     <button
       type="button"
@@ -359,17 +365,21 @@ function TaskCard(props: {
       data-testid="task-card"
       data-task-id={props.task.id}
       data-run-status={status}
-      data-ready={props.task.state !== 'closed' && blockedBy.length === 0 ? 'true' : 'false'}
+      data-ready={canStart ? 'true' : 'false'}
       onClick={() => { props.onOpen(props.task.id) }}
     >
       <span className="task-card-head">
         <span className="mono task-card-id">{props.task.id}</span>
         <span className="task-card-head-badges">
-          {props.task.state !== 'closed' && (
-            blockedBy.length === 0
-              ? <Chip size="sm" variant="soft" color="success" data-testid="task-card-ready">可开始</Chip>
-              : <Chip size="sm" variant="soft" color="warning" data-testid="task-card-blocked">需先完成 {blockedBy.join('、')}</Chip>
+          {status === 'running' && (
+            <Chip size="sm" variant="soft" color="success" data-testid="task-card-running">{runningLabel}</Chip>
           )}
+          {status !== 'running' && props.task.state !== 'closed' && blockedBy.length > 0 && (
+            <Chip size="sm" variant="soft" color="warning" data-testid="task-card-blocked">
+              {props.t('task.cardBlocked', { deps: blockedBy.join('、') })}
+            </Chip>
+          )}
+          {canStart && <Chip size="sm" variant="soft" color="success" data-testid="task-card-ready">{props.t('task.cardReady')}</Chip>}
           <Chip size="sm" variant="soft" color="accent">{props.task.grade}</Chip>
         </span>
       </span>
@@ -378,8 +388,7 @@ function TaskCard(props: {
         {props.task.requirement !== undefined && <span className="task-card-meta-item">{props.task.requirement}</span>}
         {area !== undefined && <span className="task-card-meta-item">{area}</span>}
         {assignee !== undefined && <span className="task-card-meta-item">{assignee}</span>}
-        {status === 'running' && <Chip size="sm" variant="soft" color="success">运行中</Chip>}
-        {status === 'queued' && <Chip size="sm" variant="soft" color="warning">已认领</Chip>}
+        {status === 'queued' && <Chip size="sm" variant="soft" color="warning">{props.t('task.cardQueued')}</Chip>}
       </span>
     </button>
   )

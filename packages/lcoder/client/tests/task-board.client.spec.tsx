@@ -137,3 +137,99 @@ describe('TasksPage board cards', () => {
     expect(text).not.toContain('轨 ')
   })
 })
+
+describe('任务卡运行态徽标', () => {
+  function projectionOf(tasks: readonly TaskRow[]): SpecProjection {
+    return {
+      root: `${PROJECT.path}/.spec`,
+      project: { name: 'seed-sandbox', description: '', tracks: [] },
+      requirements: [],
+      proposals: [],
+      tasks: [...tasks],
+      contracts: [],
+      deliverables: [],
+      roles: [],
+      rules: [],
+      flow: null,
+      automation: null,
+      env: null,
+      issues: [],
+    }
+  }
+
+  async function renderBoard(
+    tasks: readonly TaskRow[],
+    sessions: readonly { readonly sessionId: string; readonly running: boolean; readonly updatedAt: number; readonly blank: boolean }[],
+  ): Promise<void> {
+    await act(async () => {
+      root.render(
+        <TasksPage
+          project={PROJECT}
+          projection={projectionOf(tasks)}
+          sessions={sessions}
+          onOpenDoc={vi.fn()}
+          onReload={vi.fn()}
+        />,
+      )
+    })
+  }
+
+  function cardOf(taskId: string): HTMLElement | null {
+    return container.querySelector(`[data-task-id="${taskId}"]`)
+  }
+
+  it('验收中且会话在跑：只在右上角显示验收徽标，不显示可开始', async () => {
+    const task = makeTask({ id: 'T-01', title: '验收中的任务', state: 'verifying', session: 'session-run' })
+    await renderBoard([task], [{ sessionId: 'session-run', running: true, updatedAt: 1, blank: false }])
+
+    const card = cardOf('T-01')
+    expect(card?.getAttribute('data-run-status')).toBe('running')
+    expect(card?.getAttribute('data-ready')).toBe('false')
+    expect(card?.querySelector('[data-testid="task-card-running"]')?.textContent).toBe('验收中')
+    expect(card?.querySelector('[data-testid="task-card-ready"]')).toBeNull()
+    expect(card?.querySelector('[data-testid="task-card-blocked"]')).toBeNull()
+    expect(card?.textContent).not.toContain('可开始')
+  })
+
+  it('开发中且会话在跑：显示处理中徽标，底部不再重复运行中', async () => {
+    const task = makeTask({ id: 'T-01', title: '开发中的任务', state: 'implementing', session: 'session-run' })
+    await renderBoard([task], [{ sessionId: 'session-run', running: true, updatedAt: 1, blank: false }])
+
+    const card = cardOf('T-01')
+    expect(card?.getAttribute('data-ready')).toBe('false')
+    expect(card?.querySelector('[data-testid="task-card-running"]')?.textContent).toBe('处理中')
+    expect(card?.querySelector('[data-testid="task-card-ready"]')).toBeNull()
+    expect(card?.textContent).not.toContain('运行中')
+  })
+
+  it('开发中未运行：不显示可开始', async () => {
+    const task = makeTask({ id: 'T-01', title: '开发中的任务', state: 'implementing', session: 'session-idle' })
+    await renderBoard([task], [{ sessionId: 'session-idle', running: false, updatedAt: 1, blank: false }])
+
+    const card = cardOf('T-01')
+    expect(card?.getAttribute('data-run-status')).toBe('queued')
+    expect(card?.getAttribute('data-ready')).toBe('false')
+    expect(card?.querySelector('[data-testid="task-card-ready"]')).toBeNull()
+  })
+
+  it('待开发无阻塞未运行：显示可开始，data-ready 同步为 true', async () => {
+    const task = makeTask({ id: 'T-01', title: '待开发的任务', state: 'contracted', session: 'session-idle' })
+    await renderBoard([task], [{ sessionId: 'session-idle', running: false, updatedAt: 1, blank: false }])
+
+    const card = cardOf('T-01')
+    expect(card?.getAttribute('data-ready')).toBe('true')
+    expect(card?.querySelector('[data-testid="task-card-ready"]')?.textContent).toBe('可开始')
+    expect(card?.querySelector('[data-testid="task-card-running"]')).toBeNull()
+  })
+
+  it('被前置阻塞的待开发任务只显示阻塞提示，data-ready 为 false', async () => {
+    const prerequisite = makeTask({ id: 'T-01', title: '前置任务', state: 'implementing' })
+    const blocked = makeTask({ id: 'T-02', title: '被阻塞任务', state: 'drafting', dependsOn: ['T-01'] })
+    await renderBoard([prerequisite, blocked], [])
+
+    const card = cardOf('T-02')
+    expect(card?.getAttribute('data-ready')).toBe('false')
+    expect(card?.querySelector('[data-testid="task-card-blocked"]')?.textContent).toBe('需先完成 T-01')
+    expect(card?.querySelector('[data-testid="task-card-ready"]')).toBeNull()
+  })
+})

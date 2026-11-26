@@ -84,6 +84,8 @@ const NAV_BOTTOM: readonly NavItem[] = [
 
 const PROJECT_KEY = 'lcoder.m2.project'
 const SESSION_KEY = 'lcoder.s1.session'
+/** 会话结束到重读看板的防抖间隔：等任务文件写完再读，避免读到收口中。 */
+const SESSION_END_RELOAD_DELAY_MS = 300
 
 function savedProject(): ProjectScope | null {
   try {
@@ -201,6 +203,9 @@ export function App(): JSX.Element {
   const hostEventSeen = useRef(false)
   /** 最近一次后台发起且仍在运行的会话；切到对话页时优先把它带到眼前。 */
   const backgroundSessionRef = useRef<string | null>(null)
+  /** 上一帧运行中的会话 id；用于发现会话结束并重读看板。null 表示还没拿到首帧列表。 */
+  const runningSessionsRef = useRef<ReadonlySet<string> | null>(null)
+  const sessionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 云端模型的可选集合与当前选择；发给新会话前按它对齐，避免首条消息落到本地默认模型。 */
   const launchCloudRef = useRef<LaunchCloudModels>({ kind: 'unknown', options: [], selection: undefined })
   // 流式帧先排队、按 80ms 合并提交；逐帧 dispatch 会让整段消息与背景层反复重绘。
@@ -309,6 +314,25 @@ export function App(): JSX.Element {
       void loadCatalog()
     }
   }, [host.kind, loadCatalog, loadSessions])
+
+  // 会话结束意味着后台任务可能改完了任务文件：防抖后重读一次看板。
+  // 首帧列表只作为基线，不从空集合触发；连续结束共用同一个定时器。
+  useEffect(() => {
+    const current = new Set(sessions.filter(item => item.running).map(item => item.sessionId))
+    const previous = runningSessionsRef.current
+    runningSessionsRef.current = current
+    if (previous === null) return
+    if (![...previous].some(sessionId => !current.has(sessionId))) return
+    if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
+    sessionEndTimerRef.current = setTimeout(() => {
+      sessionEndTimerRef.current = null
+      projection.reload()
+    }, SESSION_END_RELOAD_DELAY_MS)
+  }, [projection.reload, sessions])
+
+  useEffect(() => () => {
+    if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
+  }, [])
 
   useEffect(() => {
     const off = window.lcoder.onEvent((event: HostEvent) => {
@@ -653,6 +677,8 @@ export function App(): JSX.Element {
         // 认领失败就不发提示词：否则模型按未归属面开工，写出的东西不归这条任务。
         return { ok: false, message: t('flow.taskBindFailed', { taskId, detail: bound.text }) }
       }
+      // 认领改写了任务的会话归属，看板与详情要立刻读到，不能等下一次手动刷新。
+      projection.reload()
     }
     // 云端列表就绪时按同一份可选集合选模型；列表还没拿到或查询失败时沿用本地目录。
     const alignment = await alignSessionModel(sessionId)
@@ -692,7 +718,7 @@ export function App(): JSX.Element {
       markSessionRunning(sessionId, agentPreset, project.path)
     }
     return { ok: true, message, sessionId }
-  }, [alignSessionModel, loadSessions, markSessionRunning, project, selectSession, t])
+  }, [alignSessionModel, loadSessions, markSessionRunning, project, projection.reload, selectSession, t])
 
   const startSession = useCallback(async (prompt: string, agentPreset?: string, taskId?: string) => {
     return launchSession(prompt, agentPreset, false, taskId)

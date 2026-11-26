@@ -216,6 +216,11 @@ describe('任务会话先认领再发提示词', () => {
     const request = promptCall?.args.request as Record<string, unknown> | undefined
     expect(request?.sessionId).toBe(sessionId)
     expect(container.querySelector('[data-testid="task-bg-running"]')).not.toBeNull()
+
+    // 首次投影读取一次；认领成功后立即重读一次任务目录，看板不必等手动刷新。
+    const taskListCalls = calls.filter(item => item.namespace === 'workspaceFiles' && item.method === 'list'
+      && item.args.path === '.spec/tasks')
+    expect(taskListCalls.length).toBeGreaterThanOrEqual(2)
   })
 
   it('认领失败时不发提示词，任务详情给出可行动提示且停在任务页', async () => {
