@@ -1371,4 +1371,9 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'task.evidence.review': 'Review',
   'task.evidence.deploy': 'Deploy',
   'task.evidence.unreadable': 'Evidence status is unavailable; the command will check it on submit.',
+  'chat.cloudModelsEmpty': 'No cloud models are available',
+  'chat.modelFallback': 'The previous model is no longer available; switched to {model}',
+  'chat.modelNotAllowed': 'This model is no longer available; switched to {model}',
+  'chat.modelSwitchFailed': 'Could not switch models. Try again.',
+  'chat.rateLimited': 'Too many requests; try again in {seconds} seconds.',
 }

@@ -32,7 +32,15 @@ export interface ModelSettingsRemote {
   mutateSettings(ns: string, ops: SettingsPathOpView[], expectedRevision: number | undefined): Promise<Result<SettingsNamespaceView>>
   discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<Result<readonly LlmDiscoveredModel[]>>
   modelCatalog(): Promise<Result<ModelCatalog>>
+  /** 云端已发布模型；空列表表示云端暂无可用模型。 */
+  cloudModels(): Promise<Result<readonly CloudModelRow[]>>
   selectModel(request: { sessionId: SessionId; provider: string; model: string }): Promise<Result<unknown>>
+}
+
+/** 云端发布的一条模型；展示名只用于选择器。 */
+export interface CloudModelRow {
+  readonly id: string
+  readonly displayName: string
 }
 
 /** 本页读取协议枚举所需的最小 schema 面。 */
@@ -316,11 +324,12 @@ export async function loadModelSettings(
   remote: ModelSettingsRemote,
   schema: ModelSettingsSchema,
 ): Promise<ModelSettingsSnapshot> {
-  const [providers, directory, described, catalog] = await Promise.all([
+  const [providers, directory, described, catalog, cloudModels] = await Promise.all([
     remote.listProviders(),
     remote.listConfigurableProviders(),
     remote.describeSettings(),
     remote.modelCatalog(),
+    remote.cloudModels(),
   ])
   if (!providers.ok) {
     return { status: 'error', error: `${providers.error.code}: ${providers.error.message}`, credentialError: null, writable: false, rows: [], protocols: [] }
@@ -385,7 +394,10 @@ export async function loadModelSettings(
       apiKeyWritable: false,
       nativeConfigured: false,
       nativeEnv: [...entry.nativeAuth?.env ?? []],
-      models: modelsByProvider.get(entry.provider) ?? [],
+      // 云端路线以已发布列表为准；空列表就是没有可选模型，不沿用旧别名。
+      models: entry.provider.startsWith('lcoder-cloud') && cloudModels.ok
+        ? cloudModels.value.map(model => ({ id: model.id, name: model.displayName.trim().length > 0 ? model.displayName : model.id }))
+        : modelsByProvider.get(entry.provider) ?? [],
       ...defaultModel === undefined ? {} : { defaultModel },
       accountAvailable,
       ...entry.error === undefined ? {} : { error: entry.error },

@@ -45,7 +45,7 @@ import { ChatPromptError } from './shell/chat-composer.ts'
 import type { ChatUploadResult } from './shell/chat-composer.ts'
 import { WORKSPACE_ID, workspaceDefinition } from './definition.ts'
 import { withOpenDeadline } from './open-failure.ts'
-import { noticeFromSnapshot, statusFromCatalog, statusOfFailure } from './model-status.ts'
+import { noticeFromSnapshot, statusFromCatalog, statusOfCloudModels, statusOfFailure } from './model-status.ts'
 import type { ModelStatus, ShellSessionNotice } from './model-status.ts'
 import { en, zh } from './locales.ts'
 import { loadWorkspaceProjection, PAGE_LINES, SPEC_DIR } from './projection.ts'
@@ -177,7 +177,7 @@ function protocolChoices(ctx: ClientContext, view: SettingsNamespaceView): reado
  * @param ctx - 客户端根 context。
  * @returns 设置页的读取与写入面。
  */
-function modelSettingsFace(ctx: ClientContext): ModelSettingsFace {
+function modelSettingsFace(ctx: ClientContext, cloud: CloudFace): ModelSettingsFace {
   const remote: ModelSettingsRemote = {
     listProviders: () => ctx.remote.llm.listProviders(),
     listConfigurableProviders: () => ctx.remote.llm.listConfigurableProviders(),
@@ -188,6 +188,18 @@ function modelSettingsFace(ctx: ClientContext): ModelSettingsFace {
     mutateSettings: (ns, ops, revision) => ctx.remote.settings.mutate(ns, ops, revision),
     discoverModels: (ns, request) => ctx.remote.llm.discoverModels(ns, request),
     modelCatalog: () => ctx.remote.session.modelCatalog(),
+    cloudModels: async () => {
+      if (!cloud.available) return { ok: false, error: { code: 'cloud_unavailable', message: '云端面未挂载' } }
+      try {
+        const listed = await cloud.models()
+        return listed.ok ? { ok: true, value: listed.value.models } : listed
+      } catch (error: unknown) {
+        return {
+          ok: false,
+          error: { code: 'cloud_unavailable', message: error instanceof Error ? error.message : String(error) },
+        }
+      }
+    },
     selectModel: request => ctx.remote.session.selectModel(request),
   }
   return createModelSettingsFace(remote, { protocols: view => protocolChoices(ctx, view) })
@@ -219,6 +231,7 @@ function cloudPort(ctx: ClientContext): CloudRemotePort & CloudModelPort {
     refresh: async () => unwrapCloud(await cloud.refresh()),
     me: async () => unwrapCloud(await cloud.me()),
     logout: async () => unwrapCloud(await cloud.logout()),
+    models: async () => unwrapCloud(await cloud.models()),
     usage: async query => unwrapCloud(await cloud.usage(query)),
     selectModel: request => ctx.remote.session.selectModel(request),
   }
@@ -453,10 +466,28 @@ export async function apply(ctx: ClientContext, config: Config = {}): Promise<vo
       return { id, document: result.value.content, prompt: personaPromptOf(result.value.content) }
     }
     /**
-     * 宿主侧还有没有能跑的模型。目录查询本身失败时报 unknown 而不是 empty：
+     * 读云端已发布模型；未挂载、未登录或传输失败时返回 null，交给目录判定。
+     * @returns 模型列表，或读不到时的 null。
+     */
+    const readCloudModels = async (): Promise<readonly { readonly id: string }[] | null> => {
+      if (!cloud.available) return null
+      try {
+        const listed = await cloud.models()
+        return listed.ok ? listed.value.models : null
+      } catch (error: unknown) {
+        // 未登录时云端面会拒绝这次调用；登录前的入口不能被自己挡住。
+        void error
+        return null
+      }
+    }
+    /**
+     * 宿主侧还有没有能跑的模型。云端列表优先；目录查询本身失败时报 unknown 而不是 empty：
      * 查询故障不能当成「没有凭据」，否则我们会把一次网络问题说成配置缺失。
      */
     const checkModels = async (): Promise<ModelStatus> => {
+      // 云端列表是登录后的权威集合；空列表明确不可发送，不静默退回旧别名。
+      const listed = await readCloudModels()
+      if (listed !== null) return statusOfCloudModels(listed)
       const catalog = await ctx.remote.session.modelCatalog()
       if (!catalog.ok) return statusOfFailure(catalog.error.code, catalog.error.message)
       const status = statusFromCatalog(catalog.value)
@@ -468,8 +499,11 @@ export async function apply(ctx: ClientContext, config: Config = {}): Promise<vo
         && providers.value.some(provider => provider.id === CLOUD_USER_ROUTE)
       return cloudReady ? { state: 'ready' } : status
     }
-    /** 目录默认模型；查询失败返回 null，chip 宁可不显示也不编造。 */
+    /** 当前默认模型：云端列表第一条优先，否则用宿主目录默认；都读不到返回 null。 */
     const readDefaultModel = async (): Promise<{ provider: string; model: string } | null> => {
+      const listed = await readCloudModels()
+      const first = listed?.[0]
+      if (first !== undefined) return { provider: CLOUD_USER_ROUTE, model: first.id }
       const catalog = await ctx.remote.session.modelCatalog()
       return catalog.ok ? { provider: catalog.value.default.provider, model: catalog.value.default.model } : null
     }
@@ -486,7 +520,7 @@ export async function apply(ctx: ClientContext, config: Config = {}): Promise<vo
       ]
       return () => { for (const dispose of disposers) dispose() }
     }
-    const modelSettings = modelSettingsFace(ctx)
+    const modelSettings = modelSettingsFace(ctx, cloud)
     /** 会话快照里的失败：准入被拒，或这一轮没跑起来。事件流里没有这些东西。 */
     const readSessionNotice = (sessionId: SessionId): ShellSessionNotice | null => {
       const binding = ctx.sessions.binding(sessionId)

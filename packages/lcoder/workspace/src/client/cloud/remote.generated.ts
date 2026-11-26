@@ -362,6 +362,25 @@ const _maniu_kernel_lcoderCloud_me_result$schema = () => (_maniu_kernel_lcoderCl
   'expiresIn': z.number().readonly(),
 }).readonly(),
 })]))
+let _maniu_kernel_lcoderCloud_models_result$schema$value
+const _maniu_kernel_lcoderCloud_models_result$schema = () => (_maniu_kernel_lcoderCloud_models_result$schema$value ??= z.union([z.object({
+  'ok': z.literal(false).readonly(),
+  'error': z.object({
+  'code': z.string().readonly().describe('云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。'),
+  'message': z.string().readonly().describe('面向人的一句话；不含令牌、手机号明文与上游原文。'),
+  'requestId': z.string().readonly().optional().describe('服务端请求号；只用于诊断展示。'),
+  'retryAfterSeconds': z.number().readonly().optional().describe('429/402 的 Retry-After 秒数。'),
+  'status': z.number().readonly().optional().describe('HTTP 状态码；网络失败时缺省。'),
+}).readonly(),
+}), z.object({
+  'ok': z.literal(true).readonly(),
+  'value': z.object({
+  'models': z.array(z.object({
+  'id': z.string().readonly().describe('`POST /v1/chat/completions` 接受的模型 id。'),
+  'displayName': z.string().readonly().describe('选择器展示名；云端未配置或为空时等于 `id`。'),
+})).readonly(),
+}).readonly(),
+})]))
 let _maniu_kernel_lcoderCloud_refresh_result$schema$value
 const _maniu_kernel_lcoderCloud_refresh_result$schema = () => (_maniu_kernel_lcoderCloud_refresh_result$schema$value ??= z.union([z.object({
   'ok': z.literal(false).readonly(),
@@ -719,7 +738,7 @@ const _maniu_kernel_prototype_commitStaged_parameter_0$schema = () => (_maniu_ke
   'applyRequirementDiff': z.boolean().readonly().optional(),
   'requirementAmendMode': z.union([z.literal("patch"), z.literal("amend")]).readonly().optional(),
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_commitStaged_result$schema$value
 const _maniu_kernel_prototype_commitStaged_result$schema = () => (_maniu_kernel_prototype_commitStaged_result$schema$value ??= z.object({
@@ -731,21 +750,31 @@ const _maniu_kernel_prototype_commitStaged_result$schema = () => (_maniu_kernel_
 let _maniu_kernel_prototype_discardStaged_parameter_0$schema$value
 const _maniu_kernel_prototype_discardStaged_parameter_0$schema = () => (_maniu_kernel_prototype_discardStaged_parameter_0$schema$value ??= z.object({
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_discardStaged_result$schema$value
 const _maniu_kernel_prototype_discardStaged_result$schema = () => (_maniu_kernel_prototype_discardStaged_result$schema$value ??= z.object({
   'ok': z.literal(true).readonly(),
 }))
+let _maniu_kernel_prototype_getSnapshot_parameter_0$schema$value
+const _maniu_kernel_prototype_getSnapshot_parameter_0$schema = () => (_maniu_kernel_prototype_getSnapshot_parameter_0$schema$value ??= z.object({
+  'snapshotId': z.string().readonly(),
+  'sessionId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
+}))
+let _maniu_kernel_prototype_getSnapshot_result$schema$value
+const _maniu_kernel_prototype_getSnapshot_result$schema = () => (_maniu_kernel_prototype_getSnapshot_result$schema$value ??= z.object({
+  'html': z.string().readonly(),
+}))
 let _maniu_kernel_prototype_getStaged_parameter_0$schema$value
 const _maniu_kernel_prototype_getStaged_parameter_0$schema = () => (_maniu_kernel_prototype_getStaged_parameter_0$schema$value ??= z.object({
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_getStaged_result$schema$value
 const _maniu_kernel_prototype_getStaged_result$schema = () => (_maniu_kernel_prototype_getStaged_result$schema$value ??= z.object({
   'staged': z.union([z.literal(null), z.object({
-  'requirementId': z.string().readonly(),
+  'requirementId': z.string().readonly().describe('作用域标识：需求编号（`REQ-01`）或项目级统一活原型的 `__project__`。'),
   'html': z.string().readonly(),
   'changeKind': z.union([z.literal("visual"), z.literal("business")]).readonly(),
   'summary': z.array(z.string()).readonly().describe('1–4 条给人读的改动摘要。'),
@@ -762,7 +791,7 @@ const _maniu_kernel_prototype_getStaged_result$schema = () => (_maniu_kernel_pro
 let _maniu_kernel_prototype_listSnapshots_parameter_0$schema$value
 const _maniu_kernel_prototype_listSnapshots_parameter_0$schema = () => (_maniu_kernel_prototype_listSnapshots_parameter_0$schema$value ??= z.object({
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_listSnapshots_result$schema$value
 const _maniu_kernel_prototype_listSnapshots_result$schema = () => (_maniu_kernel_prototype_listSnapshots_result$schema$value ??= z.object({
@@ -792,7 +821,7 @@ let _maniu_kernel_prototype_restoreSnapshot_parameter_0$schema$value
 const _maniu_kernel_prototype_restoreSnapshot_parameter_0$schema = () => (_maniu_kernel_prototype_restoreSnapshot_parameter_0$schema$value ??= z.object({
   'snapshotId': z.string().readonly(),
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_restoreSnapshot_result$schema$value
 const _maniu_kernel_prototype_restoreSnapshot_result$schema = () => (_maniu_kernel_prototype_restoreSnapshot_result$schema$value ??= z.object({
@@ -964,22 +993,28 @@ const _maniu_kernel_prototype_commitStaged_parameter_0_strict$schema = () => (_m
   'applyRequirementDiff': z.boolean().readonly().optional(),
   'requirementAmendMode': z.union([z.literal("patch"), z.literal("amend")]).readonly().optional(),
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_discardStaged_parameter_0_strict$schema$value
 const _maniu_kernel_prototype_discardStaged_parameter_0_strict$schema = () => (_maniu_kernel_prototype_discardStaged_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
+}))
+let _maniu_kernel_prototype_getSnapshot_parameter_0_strict$schema$value
+const _maniu_kernel_prototype_getSnapshot_parameter_0_strict$schema = () => (_maniu_kernel_prototype_getSnapshot_parameter_0_strict$schema$value ??= z.strictObject({
+  'snapshotId': z.string().readonly(),
+  'sessionId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_getStaged_parameter_0_strict$schema$value
 const _maniu_kernel_prototype_getStaged_parameter_0_strict$schema = () => (_maniu_kernel_prototype_getStaged_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_listSnapshots_parameter_0_strict$schema$value
 const _maniu_kernel_prototype_listSnapshots_parameter_0_strict$schema = () => (_maniu_kernel_prototype_listSnapshots_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_prefetch_parameter_0_strict$schema$value
 const _maniu_kernel_prototype_prefetch_parameter_0_strict$schema = () => (_maniu_kernel_prototype_prefetch_parameter_0_strict$schema$value ??= z.strictObject({
@@ -989,7 +1024,7 @@ let _maniu_kernel_prototype_restoreSnapshot_parameter_0_strict$schema$value
 const _maniu_kernel_prototype_restoreSnapshot_parameter_0_strict$schema = () => (_maniu_kernel_prototype_restoreSnapshot_parameter_0_strict$schema$value ??= z.strictObject({
   'snapshotId': z.string().readonly(),
   'sessionId': z.string().readonly(),
-  'requirementId': z.string().readonly(),
+  'requirementId': z.union([z.undefined(), z.string()]).readonly().optional().describe('需求编号；缺省或空白表示项目级统一活原型。'),
 }))
 let _maniu_kernel_prototype_uploadRef_parameter_0_strict$schema$value
 const _maniu_kernel_prototype_uploadRef_parameter_0_strict$schema = () => (_maniu_kernel_prototype_uploadRef_parameter_0_strict$schema$value ??= z.strictObject({
@@ -1239,7 +1274,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '服务端承认的授权状态。',
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"grantDate":{"type":"string"},"expiresAt":{"type":"string"},"remainingRequests":{"type":"number"},"remainingCostMicroUsd":{"type":"number"},"limits":{"type":"object","properties":{"maxRequests":{"type":"number"},"maxCostMicroUsd":{"type":"number"},"dailyGrantLimit":{"type":"number"}},"required":["maxRequests","maxCostMicroUsd","dailyGrantLimit"],"additionalProperties":true},"model":{"type":"string"},"scope":{"type":"string"},"revoked":{"type":"boolean"},"estimate":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"available":{"type":"boolean"},"unavailableReason":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["no_effective_price","zero_unit_price","zero_balance","estimate_overflow"]}]},"model":{"type":"string"},"availableMicroUsd":{"type":"number"},"lowerBoundTokens":{"type":"number"},"upperBoundTokens":{"type":"number"},"inputOutputRatio":{"type":"string","description":"云端固定输入输出占比，例如 `8:2`。"},"price":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"inputMicroUsdPerMtok":{"type":"number"},"cachedInputMicroUsdPerMtok":{"type":"number"},"outputMicroUsdPerMtok":{"type":"number"}},"required":["inputMicroUsdPerMtok","cachedInputMicroUsdPerMtok","outputMicroUsdPerMtok"],"additionalProperties":true}]}},"required":["available","unavailableReason","model","availableMicroUsd","lowerBoundTokens","upperBoundTokens","inputOutputRatio","price"],"additionalProperties":true}],"description":"匿名授权的 token 预估；服务端没给时为 null。"}},"required":["grantDate","expiresAt","remainingRequests","remainingCostMicroUsd","limits","model","scope","revoked","estimate"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":228,"column":9},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":241,"column":9},
     },
     'lcoderCloud/createTalent': {
       service: 'lcoderCloud',
@@ -1271,7 +1306,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '云端落库后的人才。',
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"id":{"type":"string"},"scope":{"type":"string","enum":["global","project"]},"projectId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"ownerUserId":{"type":"string"},"createdBy":{"type":"string","enum":["user","ai"]},"name":{"type":"string"},"description":{"type":"string"},"config":{"type":"object","properties":{"version":{"type":"number"},"basePreset":{"type":"string"},"persona":{"type":"string"},"plugins":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"config":{"type":"object","properties":{},"required":[],"additionalProperties":true}},"required":["name"],"additionalProperties":true}},"tools":{"type":"array","items":{"type":"string"}},"model":{"type":"object","properties":{"provider":{"type":"string"},"modelId":{"type":"string"}},"required":["provider","modelId"],"additionalProperties":true},"budget":{"type":"object","properties":{"maxCostMicroUsd":{"type":"number"},"maxRequestsPerSession":{"type":"number"}},"required":[],"additionalProperties":true}},"required":["version"],"additionalProperties":true},"revision":{"type":"number"},"canManage":{"type":"boolean","description":"当前账号能否改删；由云端按创建者与项目 owner 判定。"},"createdAt":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","scope","projectId","ownerUserId","createdBy","name","description","config","revision","canManage","createdAt","updatedAt"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":171,"column":9},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":184,"column":9},
     },
     'lcoderCloud/deleteTalent': {
       service: 'lcoderCloud',
@@ -1303,7 +1338,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '成功标记。',
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":199,"column":9},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":212,"column":9},
     },
     'lcoderCloud/loginPassword': {
       service: 'lcoderCloud',
@@ -1382,7 +1417,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '成功标记。',
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":213,"column":9},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":226,"column":9},
     },
     'lcoderCloud/me': {
       service: 'lcoderCloud',
@@ -1398,6 +1433,21 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"user":{"type":"object","properties":{"id":{"type":"string"},"displayName":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"phoneMasked":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"status":{"type":"string"},"createdAt":{"type":"string"},"lastLoginAt":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["id","displayName","phoneMasked","status"],"additionalProperties":true},"quota":{"type":"object","properties":{"grantedMicroUsd":{"type":"number"},"reservedMicroUsd":{"type":"number"},"spentMicroUsd":{"type":"number"},"availableMicroUsd":{"type":"number"},"currency":{"type":"string"},"updatedAt":{"type":"string"}},"required":["grantedMicroUsd","reservedMicroUsd","spentMicroUsd","availableMicroUsd","currency"],"additionalProperties":true},"expiresIn":{"type":"number"}},"required":["user","quota","expiresIn"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
       sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":129,"column":9},
+    },
+    'lcoderCloud/models': {
+      service: 'lcoderCloud',
+      description: '读云端已发布且启用的模型列表；整份列表按云端顺序返回。',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@maniu/kernel/cloud/types#CloudResult',
+        create: _maniu_kernel_lcoderCloud_models_result$schema,
+        description: '可选模型；空数组表示云端暂无可用模型。',
+        jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"models":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","description":"`POST /v1/chat/completions` 接受的模型 id。"},"displayName":{"type":"string","description":"选择器展示名；云端未配置或为空时等于 `id`。"}},"required":["id","displayName"],"additionalProperties":true}}},"required":["models"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
+      },
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":142,"column":9},
     },
     'lcoderCloud/refresh': {
       service: 'lcoderCloud',
@@ -1523,7 +1573,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '人才列表。',
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"scope":{"type":"string","enum":["global","project"]},"projectId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"ownerUserId":{"type":"string"},"createdBy":{"type":"string","enum":["user","ai"]},"name":{"type":"string"},"description":{"type":"string"},"config":{"type":"object","properties":{"version":{"type":"number"},"basePreset":{"type":"string"},"persona":{"type":"string"},"plugins":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"config":{"type":"object","properties":{},"required":[],"additionalProperties":true}},"required":["name"],"additionalProperties":true}},"tools":{"type":"array","items":{"type":"string"}},"model":{"type":"object","properties":{"provider":{"type":"string"},"modelId":{"type":"string"}},"required":["provider","modelId"],"additionalProperties":true},"budget":{"type":"object","properties":{"maxCostMicroUsd":{"type":"number"},"maxRequestsPerSession":{"type":"number"}},"required":[],"additionalProperties":true}},"required":["version"],"additionalProperties":true},"revision":{"type":"number"},"canManage":{"type":"boolean","description":"当前账号能否改删；由云端按创建者与项目 owner 判定。"},"createdAt":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","scope","projectId","ownerUserId","createdBy","name","description","config","revision","canManage","createdAt","updatedAt"],"additionalProperties":true}}},"required":["items"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":157,"column":9},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":170,"column":9},
     },
     'lcoderCloud/updateTalent': {
       service: 'lcoderCloud',
@@ -1555,7 +1605,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '更新后的人才。',
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"id":{"type":"string"},"scope":{"type":"string","enum":["global","project"]},"projectId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"ownerUserId":{"type":"string"},"createdBy":{"type":"string","enum":["user","ai"]},"name":{"type":"string"},"description":{"type":"string"},"config":{"type":"object","properties":{"version":{"type":"number"},"basePreset":{"type":"string"},"persona":{"type":"string"},"plugins":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"config":{"type":"object","properties":{},"required":[],"additionalProperties":true}},"required":["name"],"additionalProperties":true}},"tools":{"type":"array","items":{"type":"string"}},"model":{"type":"object","properties":{"provider":{"type":"string"},"modelId":{"type":"string"}},"required":["provider","modelId"],"additionalProperties":true},"budget":{"type":"object","properties":{"maxCostMicroUsd":{"type":"number"},"maxRequestsPerSession":{"type":"number"}},"required":[],"additionalProperties":true}},"required":["version"],"additionalProperties":true},"revision":{"type":"number"},"canManage":{"type":"boolean","description":"当前账号能否改删；由云端按创建者与项目 owner 判定。"},"createdAt":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","scope","projectId","ownerUserId","createdBy","name","description","config","revision","canManage","createdAt","updatedAt"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":185,"column":9},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":198,"column":9},
     },
     'lcoderCloud/usage': {
       service: 'lcoderCloud',
@@ -1587,7 +1637,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '流水与下一页游标。',
         jsonSchema: {"oneOf":[{"type":"object","properties":{"ok":{"type":"boolean","const":false},"error":{"type":"object","properties":{"code":{"type":"string","description":"云端 `error.code`，或客户端侧补的 `offline` / `needs_login` / `guest_missing`。"},"message":{"type":"string","description":"面向人的一句话；不含令牌、手机号明文与上游原文。"},"requestId":{"type":"string","description":"服务端请求号；只用于诊断展示。"},"retryAfterSeconds":{"type":"number","description":"429/402 的 Retry-After 秒数。"},"status":{"type":"number","description":"HTTP 状态码；网络失败时缺省。"}},"required":["code","message"],"additionalProperties":true}},"required":["ok","error"],"additionalProperties":true},{"type":"object","properties":{"ok":{"type":"boolean","const":true},"value":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"requestId":{"type":"string"},"source":{"type":"string","enum":["user","guest"]},"model":{"type":"string"},"promptTokens":{"type":"number"},"cachedTokens":{"type":"number"},"completionTokens":{"type":"number"},"costMicroUsd":{"type":"number"},"absorbedMicroUsd":{"type":"number"},"status":{"type":"string","enum":["settled","failed","reserved","released"]},"createdAt":{"type":"string"}},"required":["requestId","source","model","promptTokens","cachedTokens","completionTokens","costMicroUsd","status","createdAt"],"additionalProperties":true}},"nextCursor":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["items","nextCursor"],"additionalProperties":true}},"required":["ok","value"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":143,"column":9},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/cloud/controller.ts","line":156,"column":9},
     },
     'prototype/adopt': {
       service: 'prototype',
@@ -1619,7 +1669,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '成功标记。',
         jsonSchema: {"type":"object","properties":{"ok":{"type":"boolean","const":true}},"required":["ok"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":106,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":110,"column":3},
     },
     'prototype/clear': {
       service: 'prototype',
@@ -1651,7 +1701,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '成功标记。',
         jsonSchema: {"type":"object","properties":{"ok":{"type":"boolean","const":true}},"required":["ok"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":90,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":94,"column":3},
     },
     'prototype/commitStaged': {
       service: 'prototype',
@@ -1660,19 +1710,19 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
       parameters: [
         {
           name: 'input',
-          description: '会话号、需求编号与可选的正文回写开关。',
+          description: '会话号、可选需求编号与可选的正文回写开关。',
           source: 'json',
           codec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeCommitStagedInput',
             create: _maniu_kernel_prototype_commitStaged_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"applyRequirementDiff":{"type":"boolean"},"requirementAmendMode":{"type":"string","enum":["patch","amend"]},"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"applyRequirementDiff":{"type":"boolean"},"requirementAmendMode":{"type":"string","enum":["patch","amend"]},"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeCommitStagedInput',
             create: _maniu_kernel_prototype_commitStaged_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"applyRequirementDiff":{"type":"boolean"},"requirementAmendMode":{"type":"string","enum":["patch","amend"]},"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"applyRequirementDiff":{"type":"boolean"},"requirementAmendMode":{"type":"string","enum":["patch","amend"]},"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":false},
           },
         },
       ],
@@ -1683,28 +1733,28 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '提交时刻、归档编号与正文同步结果。',
         jsonSchema: {"type":"object","properties":{"committedAt":{"type":"string"},"snapshotId":{"type":"string"},"requirementSync":{"type":"string","enum":["none","patched","amended","skipped_pending","skipped_locked"]},"message":{"type":"string"}},"required":["committedAt","requirementSync"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":141,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":148,"column":3},
     },
     'prototype/discardStaged': {
       service: 'prototype',
-      description: '丢弃一条需求的暂存原型；正式版与需求正文不受影响。',
+      description: '丢弃暂存原型；正式版与需求正文不受影响。',
       invocation: { kind: 'direct' },
       parameters: [
         {
           name: 'input',
-          description: '会话号与需求编号。',
+          description: '会话号与可选需求编号。',
           source: 'json',
           codec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeScopeInput',
             create: _maniu_kernel_prototype_discardStaged_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeScopeInput',
             create: _maniu_kernel_prototype_discardStaged_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":false},
           },
         },
       ],
@@ -1715,28 +1765,60 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '成功标记。',
         jsonSchema: {"type":"object","properties":{"ok":{"type":"boolean","const":true}},"required":["ok"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":156,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":163,"column":3},
     },
-    'prototype/getStaged': {
+    'prototype/getSnapshot': {
       service: 'prototype',
-      description: '读一条需求的暂存原型与当前正式版 HTML。',
+      description: '只读读取指定历史快照的 HTML，不改写正式版与任何磁盘状态。',
       invocation: { kind: 'direct' },
       parameters: [
         {
           name: 'input',
-          description: '会话号与需求编号。',
+          description: '会话号、可选需求编号与快照编号。',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@maniu/kernel/prototype/types#PrototypeGetSnapshotInput',
+            create: _maniu_kernel_prototype_getSnapshot_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"snapshotId":{"type":"string"},"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["snapshotId","sessionId"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@maniu/kernel/prototype/types#PrototypeGetSnapshotInput',
+            create: _maniu_kernel_prototype_getSnapshot_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"snapshotId":{"type":"string"},"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["snapshotId","sessionId"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@maniu/kernel/prototype/types#PrototypeGetSnapshotValue',
+        create: _maniu_kernel_prototype_getSnapshot_result$schema,
+        description: '快照 HTML 原文。',
+        jsonSchema: {"type":"object","properties":{"html":{"type":"string"}},"required":["html"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":193,"column":3},
+    },
+    'prototype/getStaged': {
+      service: 'prototype',
+      description: '读暂存原型与当前正式版 HTML；需求编号缺省时读项目级统一活原型，需求自身尚无正式版时回退到项目级正式版。',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'input',
+          description: '会话号与可选需求编号。',
           source: 'json',
           codec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeScopeInput',
             create: _maniu_kernel_prototype_getStaged_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeScopeInput',
             create: _maniu_kernel_prototype_getStaged_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":false},
           },
         },
       ],
@@ -1745,30 +1827,30 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@maniu/kernel/prototype/types#PrototypeStagedView',
         create: _maniu_kernel_prototype_getStaged_result$schema,
         description: '暂存视图；没有暂存或没有正式版时对应字段为 null。',
-        jsonSchema: {"type":"object","properties":{"staged":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"requirementId":{"type":"string"},"html":{"type":"string"},"changeKind":{"type":"string","enum":["visual","business"]},"summary":{"type":"array","items":{"type":"string"},"description":"1–4 条给人读的改动摘要。"},"changedDomPaths":{"type":"array","items":{"type":"string"}},"requirementDiff":{"type":"object","properties":{"baseContent":{"type":"string"},"proposedContent":{"type":"string"},"summary":{"type":"string"}},"required":["baseContent","proposedContent","summary"],"additionalProperties":true},"createdAt":{"type":"string"}},"required":["requirementId","html","changeKind","summary","changedDomPaths","createdAt"],"additionalProperties":true}]},"committedHtml":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["staged","committedHtml"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"staged":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"requirementId":{"type":"string","description":"作用域标识：需求编号（`REQ-01`）或项目级统一活原型的 `__project__`。"},"html":{"type":"string"},"changeKind":{"type":"string","enum":["visual","business"]},"summary":{"type":"array","items":{"type":"string"},"description":"1–4 条给人读的改动摘要。"},"changedDomPaths":{"type":"array","items":{"type":"string"}},"requirementDiff":{"type":"object","properties":{"baseContent":{"type":"string"},"proposedContent":{"type":"string"},"summary":{"type":"string"}},"required":["baseContent","proposedContent","summary"],"additionalProperties":true},"createdAt":{"type":"string"}},"required":["requirementId","html","changeKind","summary","changedDomPaths","createdAt"],"additionalProperties":true}]},"committedHtml":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["staged","committedHtml"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":122,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":126,"column":3},
     },
     'prototype/listSnapshots': {
       service: 'prototype',
-      description: '列出一条需求的历史快照，按时间倒序、最多 10 条。',
+      description: '列出历史快照，按时间倒序、最多 10 条；需求编号缺省时列项目级作用域。',
       invocation: { kind: 'direct' },
       parameters: [
         {
           name: 'input',
-          description: '会话号与需求编号。',
+          description: '会话号与可选需求编号。',
           source: 'json',
           codec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeScopeInput',
             create: _maniu_kernel_prototype_listSnapshots_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeScopeInput',
             create: _maniu_kernel_prototype_listSnapshots_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["sessionId","requirementId"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["sessionId"],"additionalProperties":false},
           },
         },
       ],
@@ -1779,7 +1861,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '快照元数据列表。',
         jsonSchema: {"type":"object","properties":{"snapshots":{"type":"array","items":{"type":"object","properties":{"snapshotId":{"type":"string"},"createdAt":{"type":"string"},"bytes":{"type":"number"}},"required":["snapshotId","createdAt","bytes"],"additionalProperties":true}}},"required":["snapshots"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":172,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":178,"column":3},
     },
     'prototype/prefetch': {
       service: 'prototype',
@@ -1811,28 +1893,28 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '结构化摘要。',
         jsonSchema: {"type":"object","properties":{"url":{"type":"string"},"title":{"type":"string"},"headings":{"type":"array","items":{"type":"string"}},"text":{"type":"string"},"colors":{"type":"array","items":{"type":"string"}},"font":{"type":"string","description":"空串表示未识别；Remote 边界不接受 `undefined`。"},"layout":{"type":"string"},"buttonStyle":{"type":"string"},"truncated":{"type":"boolean"}},"required":["url","title","headings","text","colors","font","layout","buttonStyle","truncated"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":57,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":61,"column":3},
     },
     'prototype/restoreSnapshot': {
       service: 'prototype',
-      description: '恢复一份历史快照：当前正式版先归档，再把快照写回并刷新 YAML 登记。',
+      description: '恢复一份历史快照：当前正式版先归档，再把快照写回；需求级作用域同时刷新 YAML 登记。',
       invocation: { kind: 'direct' },
       parameters: [
         {
           name: 'input',
-          description: '会话号、需求编号与快照编号。',
+          description: '会话号、可选需求编号与快照编号。',
           source: 'json',
           codec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeRestoreSnapshotInput',
             create: _maniu_kernel_prototype_restoreSnapshot_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"snapshotId":{"type":"string"},"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["snapshotId","sessionId","requirementId"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"snapshotId":{"type":"string"},"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["snapshotId","sessionId"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@maniu/kernel/prototype/types#PrototypeRestoreSnapshotInput',
             create: _maniu_kernel_prototype_restoreSnapshot_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"snapshotId":{"type":"string"},"sessionId":{"type":"string"},"requirementId":{"type":"string"}},"required":["snapshotId","sessionId","requirementId"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"snapshotId":{"type":"string"},"sessionId":{"type":"string"},"requirementId":{"type":"string","description":"需求编号；缺省或空白表示项目级统一活原型。"}},"required":["snapshotId","sessionId"],"additionalProperties":false},
           },
         },
       ],
@@ -1843,7 +1925,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '恢复时刻与恢复后的 HTML。',
         jsonSchema: {"type":"object","properties":{"restoredAt":{"type":"string"},"html":{"type":"string"}},"required":["restoredAt","html"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":188,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":208,"column":3},
     },
     'prototype/uploadRef': {
       service: 'prototype',
@@ -1875,7 +1957,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: '规格根相对路径与字节数。',
         jsonSchema: {"type":"object","properties":{"path":{"type":"string"},"bytes":{"type":"number"}},"required":["path","bytes"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":75,"column":3},
+      sourceLocation: {"file":"packages/lcoder/kernel/src/prototype/controller.ts","line":79,"column":3},
     },
   },
 }, z)

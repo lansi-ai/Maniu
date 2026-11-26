@@ -108,6 +108,67 @@ export interface ChatModelOption extends ChatModelChoice {
   readonly modelName: string
 }
 
+/** 云端发布的一条模型；展示名只用于界面。 */
+export interface ChatCloudModel {
+  readonly id: string
+  readonly displayName: string
+}
+
+/**
+ * 把云端模型列表折成 chip 选项；展示名缺失时回退 id。
+ * @param models - `lcoderCloud/models` 返回值。
+ * @param provider - 云端路由 id。
+ * @param providerName - 路由展示名。
+ * @returns 保持云端顺序的选项。
+ */
+export function cloudModelOptions(
+  models: readonly ChatCloudModel[],
+  provider: string,
+  providerName: string,
+): readonly ChatModelOption[] {
+  return models.map(model => ({
+    provider,
+    model: model.id,
+    providerName,
+    modelName: model.displayName.trim().length > 0 ? model.displayName : model.id,
+  }))
+}
+
+/** 一次模型对账：界面要显示的选中项，以及是否要写回会话。 */
+export interface ChatModelReconcile {
+  /** 输入区与下拉共用的当前选择。 */
+  readonly selection: ChatModelSelectionView | undefined
+  /** 会话记录过但已不在列表里的模型；触发回退提示。 */
+  readonly dropped: ChatModelChoice | null
+  /** 需要写回会话的模型；已经一致时为 null。 */
+  readonly select: ChatModelOption | null
+}
+
+/**
+ * 用可用列表对账会话记录。
+ *
+ * 列表为空时不给选择，也不回退旧别名；记录过但已下线的 id 回退到列表第一条，
+ * 并把原选择交给界面提示。记录为空时也选中第一条，保证请求与界面显示的是同一个 id。
+ * @param recorded - 会话投影里的 `modelSelection.next`；null 表示本会话还没有记录。
+ * @param options - 当前可选模型，按服务端顺序。
+ * @returns 显示选择、下线记录与要写回的模型。
+ */
+export function reconcileChatModel(
+  recorded: ChatModelChoice | null | undefined,
+  options: readonly ChatModelOption[],
+): ChatModelReconcile {
+  const first = options[0]
+  if (first === undefined) {
+    return { selection: undefined, dropped: recorded ?? null, select: null }
+  }
+  if (recorded === null || recorded === undefined) {
+    return { selection: { ...first, source: 'default' }, dropped: null, select: first }
+  }
+  const found = options.find(option => option.provider === recorded.provider && option.model === recorded.model)
+  if (found !== undefined) return { selection: { ...found, source: 'session' }, dropped: null, select: null }
+  return { selection: { ...first, source: 'default' }, dropped: recorded, select: first }
+}
+
 /** `session/modelCatalog` 里本页用到的部分。 */
 export interface ChatModelCatalog {
   readonly defaultChoice?: ChatModelChoice
@@ -153,11 +214,18 @@ export function modelCatalogOf(value: unknown): ChatModelCatalog {
   }
 }
 
-/** 模型目录的三态：可用、明确为空、查询失败。 */
+/**
+ * 模型目录状态。
+ *
+ * `empty` 是宿主目录没有可用模型；`cloud-empty` 是云端已发布列表为空；两者都不
+ * 静默回退旧别名。`rate-limited` 保留云端给出的等待秒数，期间禁用发送。
+ */
 export type ChatModelAvailability =
   | { readonly kind: 'ready' }
   | { readonly kind: 'empty'; readonly detail: string }
   | { readonly kind: 'unknown'; readonly detail: string }
+  | { readonly kind: 'cloud-empty' }
+  | { readonly kind: 'rate-limited'; readonly seconds: number }
 
 /**
  * 目录是否还有能跑的模型；`routableProviders` 与分组任一有内容即可。

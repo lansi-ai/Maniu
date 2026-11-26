@@ -12,8 +12,25 @@ export const CLOUD_USER_ROUTE = 'lcoder-cloud'
 /** 匿名令牌对应的 provider 路由。 */
 export const CLOUD_GUEST_ROUTE = 'lcoder-cloud-guest'
 
-/** 云端唯一白名单模型别名。 */
+/**
+ * 云端没有已发布模型时的旧别名。
+ *
+ * 只作为内核与云端旧接口的回退常量；客户端不得用它填充模型选择列表。
+ */
 export const CLOUD_MODEL = 'deepseek-flash'
+
+/** 云端一条已发布且启用的模型；展示名来自 `lcoder.displayName`。 */
+export interface CloudModel {
+  /** `POST /v1/chat/completions` 接受的模型 id。 */
+  readonly id: string
+  /** 选择器展示名；云端未配置或为空时等于 `id`。 */
+  readonly displayName: string
+}
+
+/** `GET /v1/models` 的结果；空数组表示云端没有已发布模型。 */
+export interface CloudModels {
+  readonly models: readonly CloudModel[]
+}
 
 /** 云端凭据存储里的四条引用名。 */
 export const CLOUD_ACCESS_REF = 'LCODER_CLOUD_ACCESS_TOKEN'

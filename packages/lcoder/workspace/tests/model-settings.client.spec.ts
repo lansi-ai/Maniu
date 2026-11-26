@@ -71,6 +71,7 @@ function remoteWith(overrides: Partial<ModelSettingsRemote> = {}): ModelSettings
         failures: [],
       },
     }),
+    cloudModels: vi.fn().mockResolvedValue({ ok: true, value: [] }),
     selectModel: vi.fn().mockResolvedValue({ ok: true, value: { selected: { provider: 'deepseek-official', model: 'deepseek-chat' } } }),
     ...overrides,
   }
@@ -178,6 +179,37 @@ describe('loadModelSettings', () => {
     expect(anthropic).toMatchObject({
       group: 'other', defaultBaseURL: 'https://api.anthropic.com', profilePresent: true, keyRef: 'ANTHROPIC_API_KEY', apiKeyConfigured: false,
     })
+  })
+
+  it('云端路线以已发布列表为准，展示名取 displayName', async () => {
+    const snapshot = await loadModelSettings(remoteWith({
+      listProviders: vi.fn().mockResolvedValue({ ok: true, value: [{ id: 'lcoder-cloud', name: '慢牛云' }] }),
+      listConfigurableProviders: vi.fn().mockResolvedValue({
+        ok: true,
+        value: [{ provider: 'lcoder-cloud', displayName: '慢牛云', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'lcoder-cloud'] }],
+      }),
+      modelCatalog: vi.fn().mockResolvedValue({
+        ok: true,
+        value: {
+          default: { provider: 'lcoder-cloud', model: 'deepseek-flash' },
+          routableProviders: ['lcoder-cloud'],
+          groups: [{ id: 'lcoder-cloud', name: '慢牛云', models: [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }] }],
+          failures: [],
+        },
+      }),
+      cloudModels: vi.fn().mockResolvedValue({
+        ok: true,
+        value: [
+          { id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' },
+          { id: 'hy4-flash-pro', displayName: '' },
+        ],
+      }),
+    }), SCHEMA)
+    const cloud = snapshot.rows.find(entry => entry.provider === 'lcoder-cloud')
+    expect(cloud?.models).toEqual([
+      { id: 'hy4-flash-free', name: 'HY4 Flash（免费）' },
+      { id: 'hy4-flash-pro', name: 'hy4-flash-pro' },
+    ])
   })
 
   it('目录读取失败 → 整体报错，不画半张表', async () => {

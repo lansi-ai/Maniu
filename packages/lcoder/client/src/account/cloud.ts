@@ -79,6 +79,12 @@ export interface CloudUsagePage {
   readonly nextCursor: string | null
 }
 
+/** 云端一条已发布模型；展示名只用于界面。 */
+export interface CloudModel {
+  readonly id: string
+  readonly displayName: string
+}
+
 /** 登录门禁与顶栏需要的状态。 */
 export interface CloudState {
   readonly signedIn: boolean
@@ -240,6 +246,27 @@ export function usagePageOf(value: unknown): CloudUsagePage | undefined {
 }
 
 /**
+ * 解析 `lcoderCloud/models` 的列表。
+ *
+ * 展示名取云端 `lcoder.displayName`，缺失或为空时回退 id；`lcoder` 的其余字段
+ * 只属于展示元数据，不进入模型上下文或对话历史。
+ * @param value - 云端返回值。
+ * @returns 模型列表；结构不完整时为 undefined（查询失败，不冒充空列表）。
+ */
+export function cloudModelsOf(value: unknown): readonly CloudModel[] | undefined {
+  if (!isRecord(value) || !Array.isArray(value.models)) return undefined
+  const models: CloudModel[] = []
+  for (const entry of value.models) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id === '') continue
+    const displayName = typeof entry.displayName === 'string' && entry.displayName !== ''
+      ? entry.displayName
+      : entry.id
+    models.push({ id: entry.id, displayName })
+  }
+  return models
+}
+
+/**
  * 调一次云端方法并拆开两层信封（RemoteResult 与 CloudResult）。
  * @param method - `lcoderCloud` 下的方法名。
  * @param args - 线上命名参数。
@@ -300,6 +327,18 @@ export const cloudFace = {
    * @returns 回执。
    */
   logout: (): Promise<CloudResult<unknown>> => call('logout', {}),
+  /**
+   * 读云端已发布且启用的模型。
+   * @returns 模型列表；空列表表示云端暂无可用模型。
+   */
+  models: async (): Promise<CloudResult<readonly CloudModel[]>> => {
+    const answer = await call<unknown>('models', {})
+    if (!answer.ok) return answer
+    const models = cloudModelsOf(answer.value)
+    return models === undefined
+      ? { ok: false, error: { code: 'cloud_invalid_response', message: '云端返回了无法识别的模型列表' } }
+      : { ok: true, value: models }
+  },
   /**
    * 读一页用量流水。
    * @param query - 分页参数。

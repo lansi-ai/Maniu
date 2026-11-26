@@ -33,6 +33,13 @@ function controller(
 }
 
 describe('云端人才 Remote', () => {
+  it('模型列表走已登录请求并原样交回', async () => {
+    const models = vi.fn(async () => ({ models: [{ id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' }] }))
+    const answer = await controller({ models }).models()
+    expect(models).toHaveBeenCalledWith('access')
+    expect(answer).toEqual({ ok: true, value: { models: [{ id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' }] } })
+  })
+
   it('列表把查询参数原样交给 HTTP 面', async () => {
     const talents = vi.fn(async () => ({ items: [TALENT] }))
     const answer = await controller({ talents }).talents({ scope: 'project', projectId: 'p1' })

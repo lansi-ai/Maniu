@@ -6,11 +6,11 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  CloudAuthValue, CloudLoginPasswordInput, CloudLoginSmsInput,
-  CloudOkValue, CloudRegisterInput, CloudResult, CloudSendSmsInput, CloudSmsValue, CloudState,
+  CloudAuthValue, CloudLoginPasswordInput, CloudLoginSmsInput, CloudModel,
+  CloudModels, CloudOkValue, CloudRegisterInput, CloudResult, CloudSendSmsInput, CloudSmsValue, CloudState,
   CloudUsagePage, CloudUsageQuery,
 } from '@maniu/kernel/src/cloud/types.ts'
-import { CLOUD_MODEL, CLOUD_USER_ROUTE } from './routes.ts'
+import { CLOUD_USER_ROUTE } from './routes.ts'
 
 /** 生成贡献在 `ctx.remote` 上的签名；与 `typert.remote-client.d.ts` 一致。 */
 export interface CloudRemoteNamespace {
@@ -22,6 +22,7 @@ export interface CloudRemoteNamespace {
   refresh(): Promise<RemoteResult<CloudResult<CloudAuthValue>>>
   me(): Promise<RemoteResult<CloudResult<CloudAuthValue>>>
   logout(): Promise<RemoteResult<CloudResult<CloudOkValue>>>
+  models(): Promise<RemoteResult<CloudResult<CloudModels>>>
   usage(query: CloudUsageQuery): Promise<RemoteResult<CloudResult<CloudUsagePage>>>
 }
 
@@ -41,6 +42,7 @@ export interface CloudRemotePort {
   refresh(): Promise<CloudResult<CloudAuthValue>>
   me(): Promise<CloudResult<CloudAuthValue>>
   logout(): Promise<CloudResult<CloudOkValue>>
+  models(): Promise<CloudResult<CloudModels>>
   usage(query: CloudUsageQuery): Promise<CloudResult<CloudUsagePage>>
 }
 
@@ -63,7 +65,7 @@ export interface CloudFace extends CloudRemotePort {
   /** Remote 贡献是否成功挂载。 */
   readonly available: boolean
   /**
-   * 把一条会话切到用户路由；桌面端已没有匿名路由可切。
+   * 把一条会话切到用户路由，并使用云端当前列表的第一条模型。
    * @param sessionId - 要切换的会话。
    */
   selectRoute(sessionId: SessionId): Promise<CloudResult<{ readonly provider: string; readonly model: string }>>
@@ -78,6 +80,18 @@ function thrown(error: unknown): { readonly ok: false; readonly error: { readonl
       message: error instanceof Error ? error.message : String(error),
     },
   }
+}
+
+/** 云端没有已发布模型时的稳定错误码；界面据此显示不可发送。 */
+export const CLOUD_MODEL_LIST_EMPTY = 'model_list_empty'
+
+/**
+ * 展示名只在界面上使用；空串或缺失一律回退 id。
+ * @param model - 云端返回的一条模型。
+ * @returns 非空的展示名。
+ */
+export function cloudModelLabel(model: CloudModel): string {
+  return model.displayName.trim().length > 0 ? model.displayName : model.id
 }
 
 /**
@@ -103,17 +117,25 @@ export function createCloudFace(port: CloudRemotePort & CloudModelPort): CloudFa
     refresh: () => call(() => port.refresh()),
     me: () => call(() => port.me()),
     logout: () => call(() => port.logout()),
+    models: () => call(() => port.models()),
     usage: query => call(() => port.usage(query)),
     async selectRoute(sessionId) {
       const provider = CLOUD_USER_ROUTE
+      const listed = await call(() => port.models())
+      if (!listed.ok) return listed
+      const first = listed.value.models[0]
+      if (first === undefined) {
+        return { ok: false, error: { code: CLOUD_MODEL_LIST_EMPTY, message: '云端暂无可用模型。' } }
+      }
+      const model = first.id
       let selected: Awaited<ReturnType<CloudModelPort['selectModel']>>
       try {
-        selected = await port.selectModel({ sessionId, provider, model: CLOUD_MODEL })
+        selected = await port.selectModel({ sessionId, provider, model })
       } catch (error: unknown) {
         return thrown(error)
       }
       if (!selected.ok) return selected
-      return { ok: true, value: { provider, model: CLOUD_MODEL } }
+      return { ok: true, value: { provider, model } }
     },
   }
 }
@@ -131,6 +153,7 @@ export function unavailableCloudFace(error: unknown): CloudFace {
     refresh: fail,
     me: fail,
     logout: fail,
+    models: fail,
     usage: fail,
     selectRoute: fail,
   }

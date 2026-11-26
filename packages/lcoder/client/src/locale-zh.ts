@@ -1369,6 +1369,11 @@ export const ZH = {
   'task.evidence.review': '复核',
   'task.evidence.deploy': '部署',
   'task.evidence.unreadable': '证据状态暂时读不到，提交时由命令复核。',
+  'chat.cloudModelsEmpty': '云端暂无可用模型',
+  'chat.modelFallback': '原模型已下线，已切换到 {model}',
+  'chat.modelNotAllowed': '模型已下线，已切换到 {model}',
+  'chat.modelSwitchFailed': '切换模型失败，请重试。',
+  'chat.rateLimited': '请求过多，请 {seconds} 秒后重试。',
 } as const
 
 /** 全部可用消息键。 */

@@ -69,6 +69,7 @@ function signedInCloud(): CloudFace {
     me: vi.fn(),
     logout: vi.fn(),
     usage: vi.fn(),
+    models: vi.fn(),
     selectRoute: async () => ({ ok: true, value: { provider: 'lcoder-cloud', model: 'deepseek-flash' } }),
   }
 }

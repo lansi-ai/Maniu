@@ -184,8 +184,9 @@ export function Composer({
     setAttachments(current => current.filter(item => item.id !== id))
   }
 
-  // 只有目录明确为空才拦住发送；查询本身失败不冒充「没有模型」。
-  const modelBlocked = availability.kind === 'empty'
+  // 列表明确为空或正在退避时拦住发送；查询本身失败不冒充「没有模型」。
+  const modelBlocked = availability.kind === 'empty' || availability.kind === 'cloud-empty'
+    || availability.kind === 'rate-limited'
   const ready = attachmentsReady(attachments)
   // 文本区是非受控的：按钮不按当前文本禁用，空文本由 submit 自己吃掉。
   const canSend = !sending && !modelBlocked && ready
@@ -342,8 +343,14 @@ export function Composer({
           {usageText}
         </span>
         {availability.kind !== 'ready' ? (
-          <span className="model-warning" data-testid="model-blocked">
-            {availability.kind === 'empty' ? t('chat.modelBlocked') : t('chat.modelUnknown', { detail: availability.detail })}
+          <span className="model-warning" data-testid="model-blocked" data-reason={availability.kind}>
+            {availability.kind === 'empty'
+              ? t('chat.modelBlocked')
+              : availability.kind === 'cloud-empty'
+                ? t('chat.cloudModelsEmpty')
+                : availability.kind === 'rate-limited'
+                  ? t('chat.rateLimited', { seconds: availability.seconds })
+                  : t('chat.modelUnknown', { detail: availability.detail })}
           </span>
         ) : null}
       </div>

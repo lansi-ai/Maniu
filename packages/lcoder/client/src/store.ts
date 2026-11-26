@@ -94,6 +94,8 @@ export interface ChatFailure {
   readonly message: string
   readonly code: string | null
   readonly requestId: string | null
+  /** 429 的等待秒数；来自错误详情或 `Retry-After`。 */
+  readonly retryAfterSeconds?: number
 }
 
 /** 一个回合里还没落成行的过程条目与正文。 */
@@ -323,6 +325,36 @@ function embeddedError(text: string): Record<string, unknown> | undefined {
   }
 }
 
+/** 正数秒数；其余一律不当等待时间。 */
+function positiveSeconds(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+/** `Retry-After` 响应头在适配器文案里的常见写法。 */
+const RETRY_AFTER_TEXT = /\bretry-after\b\s*[:=]\s*"?(\d+)/iu
+
+/**
+ * 读 429 的等待秒数：错误详情优先，其次错误体字段，最后文本里的 `Retry-After`。
+ * @param error - 回合失败的原始错误。
+ * @param embedded - 从文案里解析出的云端错误体。
+ * @param raw - 原始错误文案。
+ * @returns 等待秒数；没有可用值时为 undefined。
+ */
+function retryAfterOf(
+  error: Record<string, unknown>,
+  embedded: Record<string, unknown> | undefined,
+  raw: string,
+): number | undefined {
+  const details = isRecord(error.details) ? error.details : undefined
+  const embeddedDetails = isRecord(embedded?.details) ? embedded.details : undefined
+  const header = RETRY_AFTER_TEXT.exec(raw)?.[1]
+  return positiveSeconds(error.retryAfterSeconds)
+    ?? positiveSeconds(details?.retryAfterSeconds)
+    ?? positiveSeconds(embedded?.retryAfterSeconds)
+    ?? positiveSeconds(embeddedDetails?.retryAfterSeconds)
+    ?? (header === undefined ? undefined : positiveSeconds(Number(header)))
+}
+
 function failureOf(error: unknown): ChatFailure {
   if (!isRecord(error)) return { message: '', code: null, requestId: null }
   const raw = typeof error.message === 'string' ? error.message : ''
@@ -336,7 +368,13 @@ function failureOf(error: unknown): ChatFailure {
   const code = embedded !== undefined && typeof embedded.code === 'string'
     ? embedded.code
     : typeof error.code === 'string' ? error.code : null
-  return { message, code, requestId }
+  const retryAfterSeconds = retryAfterOf(error, embedded, raw)
+  return {
+    message,
+    code,
+    requestId,
+    ...retryAfterSeconds === undefined ? {} : { retryAfterSeconds },
+  }
 }
 
 function retryOf(data: unknown): ChatRetryNotice | null {
