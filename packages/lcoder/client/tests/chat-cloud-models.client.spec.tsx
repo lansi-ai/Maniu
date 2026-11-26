@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /** 云端模型列表驱动的模型 chip、空列表门禁与 429 退避提示。 */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act } from 'react'
 import type { ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -114,6 +116,16 @@ describe('云端模型 chip', () => {
     expect(query('model-blocked')).toBeNull()
   })
 
+  it('芯片容器用完整名称作为 title，窄窗口省略时仍可悬停查看', () => {
+    const models = cloudModelOptions([{ id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' }], CLOUD, '慢牛云')
+    const only = models[0]
+    render(<ChatView {...viewProps({ models, selection: only === undefined ? undefined : { ...only, source: 'session' } })} />)
+
+    const chip = element('model-chip')
+    expect(chip.textContent).toContain('慢牛云 · HY4 Flash（免费）')
+    expect(chip.getAttribute('title')).toBe('慢牛云 · HY4 Flash（免费）')
+  })
+
   it('多个模型按云端 displayName 展示', () => {
     const models = cloudModelOptions([
       { id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' },
@@ -129,6 +141,32 @@ describe('云端模型 chip', () => {
     expect(element('model-blocked').textContent).toContain('云端暂无可用模型')
     expect(element('model-blocked').getAttribute('data-reason')).toBe('cloud-empty')
     expect(element('send').hasAttribute('disabled') || element('send').getAttribute('data-disabled') === 'true').toBe(true)
+  })
+
+  it('触发器单行省略、箭头固定，芯片宽度可伸缩', () => {
+    const css = readFileSync(resolve(import.meta.dirname, '../src/styles.css'), 'utf8')
+    const body = (selector: string): string => {
+      const start = css.indexOf(selector)
+      expect(start).toBeGreaterThan(-1)
+      const open = css.indexOf('{', start)
+      return css.slice(open + 1, css.indexOf('}', open))
+    }
+
+    const select = body('.model-chip-select')
+    expect(select).toContain('min-width: 0')
+    expect(select).toContain('max-width: min(420px, 72vw)')
+
+    const trigger = body(".model-chip-select [data-slot='select-trigger']")
+    expect(trigger).toContain('display: flex')
+    expect(trigger).toContain('min-width: 0')
+
+    const value = body(".model-chip-select [data-slot='select-value']")
+    expect(value).toContain('overflow: hidden')
+    expect(value).toContain('text-overflow: ellipsis')
+    expect(value).toContain('white-space: nowrap')
+    expect(value).toContain('min-width: 0')
+
+    expect(body(".model-chip-select [data-slot='select-indicator']")).toContain('flex: 0 0 auto')
   })
 
   it('429 退避期间显示等待秒数且不能发送', () => {

@@ -805,13 +805,22 @@ html body {
 .composer-problem { margin: 0; }
 
 .composer-meta { display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 11px; color: var(--muted); min-height: 18px; }
-.model-chip { display: inline-flex; align-items: center; gap: 6px; }
-.model-chip-label { color: var(--muted); }
+.model-chip { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.model-chip-label { flex: 0 0 auto; color: var(--muted); white-space: nowrap; }
+/* 模型名是唯一可伸缩项：宽窗完整显示，窄窗省略号截断，箭头固定不压字。 */
 .model-chip-select {
-  min-width: 120px;
-  max-width: 260px;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(420px, 72vw);
 }
 .model-chip-select [data-slot='select-trigger'] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 28px;
   padding: 2px 12px;
   border: 1px solid var(--glass-border);
@@ -820,6 +829,17 @@ html body {
   box-shadow: none;
   color: var(--foreground);
   font-size: 11px;
+}
+.model-chip-select [data-slot='select-value'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-chip-select [data-slot='select-indicator'],
+.model-chip-select [data-slot='select-default-indicator'] {
+  flex: 0 0 auto;
 }
 .model-warning { color: var(--danger); }
 .context-usage { margin-left: auto; }

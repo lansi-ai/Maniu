@@ -149,6 +149,9 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
             {snapshot.credentialError !== null ? (
               <p className="settings-muted">{t('settings.credentialsError', { detail: snapshot.credentialError })}</p>
             ) : null}
+            {snapshot.cloudFallback === true ? (
+              <p className="settings-muted" data-testid="settings-cloud-fallback">{t('settings.cloudModelsFallback')}</p>
+            ) : null}
             <p className="settings-muted" data-testid="settings-models-readonly">{t('settings.readOnly')}</p>
 
             <div className="model-default" data-testid="settings-default-model">

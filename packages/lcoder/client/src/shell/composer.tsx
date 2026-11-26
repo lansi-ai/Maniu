@@ -313,7 +313,12 @@ export function Composer({
         </Button>
       </div>
       <div className="composer-meta">
-        <div className="model-chip" data-testid="model-chip" data-source={selection?.source ?? 'none'}>
+        <div
+          className="model-chip"
+          data-testid="model-chip"
+          data-source={selection?.source ?? 'none'}
+          title={selectionLabel}
+        >
           <span className="model-chip-label">{t('chat.modelLabel')}</span>
           <Select
             className="model-chip-select"
