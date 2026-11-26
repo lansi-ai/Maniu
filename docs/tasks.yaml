@@ -3736,6 +3736,51 @@ tracks:
       dep: []
       inferred: false
       note: "A 级 client 与种子工单，来源用户 2026-11-25 独立工单「任务详情与进度卡整理（含任务详细设计）」。只改 packages/lcoder 与 lcoder 下文件涉及 task-detail.tsx 与 requirements.tsx 与 shell/operation-cards.tsx 与 workbench.css（进度卡样式文件先确认）与 intake/prompts.ts 与 locale zh en 与 seed-sandbox.mjs，不碰上游核心包与 AGENTS CLAUDE，spec 为唯一数据源不新增持久化字段与 Remote，只跑 client 门禁禁全仓构建与全量单测，文案与 aria 与 tooltip 走 t 中英同步英文句首大写。范围一删除需求页有后台任务正在运行横条 requirement-background-recovery 与只给它用的 recoverySessions 与词典键 requirement.backgroundRunning 与 viewConversation 与样式 requirement-recovery；删前确认重启恢复的后台会话能在悬浮进度卡看到并能查看对话，若不能则以进度卡形式补入口不让用户失去入口；同步更新引用该 testid 的测试。范围二悬浮进度卡改窄卡约三百到三百四十像素不再撑宽，去掉三节点横向连线 op-steps-horizontal；第一行状态图标与标题与用时与右侧查看对话最小化关闭保持不变，第二行一句话进度如第 N 步共 M 步与步骤名人话文案不露英文工具名，第三行三像素细进度条按已完成步骤占比且运行中保留流光完成后静止绿失败静止红，完成或失败才显示底部提示运行中不显示；动效耗时拖动不变保留已有 testid 并同步更新被删节点测试，亮暗自查。范围三任务详情负责人胶囊删除圆形首字头像只显示负责人加人名点击弹名片不变，名片内大头像保留。范围四删除顶部 task.grade 字母徽标不在界面显示 ABC 内部风险等级，在改动范围与约束折叠区最前加改动规模大中小（A 大 B 中 C 小，其他值不显示），新增键 task.scope.gradeLabel 与 gradeA B C。范围五删除右侧独立 task-scope 卡片与滑杆图标，内容并入任务说明卡片下半部分可折叠区域；任务说明卡片自上而下为概述与详细设计与折叠区改动范围与约束默认收起整行点击标题加向下箭头带文字与折叠区开发契约仅当存在契约或状态非待确认时出现沿用 showContractSection 判断；技术实施细节图标 task-tech-open 保持位于卡片标题右侧不变；原开发契约独立卡片删除但 task-contract-section 与 task-contract-signed 与 task-acceptance 与 task-contract-missing 全部保留；窄屏单列不出现空右栏，右栏只剩调度建议时保持现状。范围六任务详细设计与技术实施细节严格分开：详细设计回答系统怎么运转面向产品业务评审含业务流程触发响应规则状态流转数值口径空态异常与本任务不做什么，技术实施细节面向开发含文件落点接口字段命令技术验收，详细设计在拆分任务时生成留在待确认供审核标题为二级详细设计直接展示在任务说明卡片，技术实施细节在人点确认推进待开发时生成标题沿用二级技术实施细节在阅读器打开，详细设计严禁出现文件路径函数类名接口地址数据库表字段技术栈命令；提示词改 buildManagerSplitPrompt 任务描述写法保留一到两段人话概述后追加详细设计并用小标题加列表分块含业务流程有序列表与系统规则当什么时候系统应什么含状态数值口径校验且数字写明禁合理适当等模糊词与空态异常与用户能看到的结果可选不超三条与本任务不做，依据需求正文与存在时项目原型不得矛盾不写内部编号，技术实施细节仍只在确认时生成；检查 buildTaskModifyPrompt 与 buildTaskImplementPlanPrompt 修改待确认任务必须保留并按意见更新详细设计不得删除压缩，确认时追加技术实施细节不得覆盖合并或改写详细设计且规则不一致以详细设计为准并在回复提示；新增 buildTaskDesignPrompt 给已存在无详细设计的待确认任务补写设计只改该任务 description 不改状态与负责人。解析改 splitTaskDescription 返回 summary design technical，design 取二级详细设计到下一个二级标题或文末，先抽 design 再对剩余做原技术识别避免详细设计里出现验收标准等字样被误判，旧数据 design 为空行为不变，补改单测覆盖只有概述与概述加设计与三者与旧格式与详细设计含验收标准；技术实施细节图标行为不变只开技术部分；无详细设计且待确认时显示浅色提示与让 AI 补充详细设计文字按钮走现有 onStartSession 与后台操作进度完成后刷新，已确认不显示。种子每条待确认任务 description 为概述加详细设计含业务流程系统规则空态异常本任务不做且不写文件路径接口，T-01 单笔超五千需二级审批至少写出流程与金额口径币种与边界大于或大于等于与二级审批人确定方式与驳回能否重提与审批人缺失重复提交审批期间修改等异常；已有技术实施细节的任务保持且内容只写开发怎么做详细设计放前面；待确认仍不挂契约并至少留一条没有详细设计的待确认任务用于测试补充入口；至少留一条详细设计超三十条用于测阅读器兜底与一条十二到三十条用于测折叠。新增词典键 task.design.title 与 empty 与 generate 与 itemsCount 与 expandAll 与 collapseAll 与 viewFull 与 failed 与 retry。样式与长内容处理：源头限长在提示词写明每个小标题最多八条每条不超约六十字整段不超约八百字写不下提示建议拆成更小任务且规则不重复；结构按三级标题或粗体小标题拆块拆不出一整块，每块可折叠行标题显示小标题加条数与向下箭头整行可点带 aria-expanded；默认合计不超十二条全展开，超过只展开第一块其余收起，块数大于等于三时块上方右侧显示全部展开与全部收起文字按钮，折叠以块为单位不切断列表；合计超三十条或正文超三千字时卡片只显示概述与第一块与查看完整详细设计链接点击复用现有阅读器传标题与内容完整显示，技术图标仍只开技术；样式类名加 task-design 前缀用现有变量亮暗自查，容器在概述与详细设计间加一像素浅分隔线详细设计顶部小标题十二点五像素粗体 muted 不再套边框盒，正文十三像素行高一点七列表缩进十八像素条目间距六像素标记 muted，块标题行十二点五像素粗体高三十二像素悬停浅底条数 muted 小字箭头十四像素，有序序号普通数字不做圆圈徽章，长词长数字下划线字符串 overflow-wrap anywhere 无横向滚动，表格包 overflow-x auto 容器表头不换行只表格自身滚，行内代码淡底小圆角不换代码框代码块 max-height 二百四十像素内部滚动，展开收起一百二十到一百六十毫秒高度过渡且 reduced-motion 关闭，抽屉宽度变化 min-width 0 保证 flex 收缩不横向溢出；与周围区域关系任务说明自上而下概述与详细设计与改动范围与开发契约，详细设计不再单独滚动避免卡片套滚动，抽屉整体滚动不变，点块标题展开若上沿被挡用 scrollIntoView nearest 露出，两个折叠区仍默认收起；状态加载中显示两到三行浅色骨架不整卡闪动，失败显示一行说明加重试文字按钮不影响概述，无详细设计沿用提示与补充按钮。约束界面不出现英文 id 内部工具名开发黑话含 ABC 等级字母，保留已有 testid 并同步更新测试，亮暗自查，十二与三十与三千三个阈值集中定义常量同一处。验证 fast-check client 与 verify-client-ui-i18n 与 rebuild client 并手动用种子检查待确认有设计与无设计与不超十二条与十二到三十条与超三十条与已确认带契约与进度卡运行完成失败与重启后后台入口与窄屏放大无横向滚动。未授权不提交不推送。2026-11-25 监督窗口登记。2026-11-25 监督窗口收口。实现线二十文件净增九百七十四行：requirements 删除后台运行横条并新增 orphanSessionIds 把运行中且未在 watches 的恢复会话并入实时订阅并追加为后台任务卡 title 后台任务与单步后台会话且 sessionId 直达查看对话并复用 withPending 保留待答入口，删除 recoverySessions 与两个词典键与 requirement-recovery 样式；operation-cards 删除三节点横向连线 op-steps-horizontal 改为第二行第 N 步共 M 步与步骤名与第三行三像素进度条含 role progressbar 与 aria 与 data-status 三态，底部状态文案仅结束态显示，卡片宽 min 三百二十像素且 min-width 零，styles 原位替换旧步骤样式为 op-progress 并保留 reduced-motion 关闭流光；task-detail 删除胶囊内小圆头像与顶部 task.grade 徽标，新增 gradeText 在改动范围折叠区首行显示改动规模大中小，删除右侧独立 task-scope 卡片与图标按钮改为任务说明卡内 details 折叠行且 task-scope testid 复用在该 details 上，开发契约同样并入 details 并保留四个契约 testid，技术细节图标仅开技术部分；新增 TaskDesignSection 与 DESIGN_LIMITS 常量集中十二与三十与三千，splitTaskDescription 先抽二级详细设计再识别技术避免设计内验收标准被误判并返回 summary design technical，设计按三级标题或整行粗体拆块且块标题显示小标题与条数与箭头与 aria-expanded，默认不超十二条全展开超过只开第一块且块数大于等于三显示全部展开收起，超三十条或三千字只留概述与第一块与查看完整详细设计链接并复用阅读器，无设计且待确认显示提示与让 AI 补充详细设计走 onStartSession 与 buildTaskDesignPrompt 与后台进度，补写中骨架与失败重试不影响概述，展开调用 scrollIntoView nearest；prompts 在 buildManagerSplitPrompt 追加详细设计要求含读者与内容边界与禁止路径函数接口表字段技术栈命令与限长八条六十字八百字与建议拆分，buildTaskModifyPrompt 要求保留并按意见更新详细设计，buildTaskImplementPlanPrompt 确认时只追加技术实施细节不得覆盖且不一致以详细设计为准，新增 buildTaskDesignPrompt；种子 T-01 详细设计十九条含金额口径与大于边界与二级审批人确定与驳回重提与三类异常，T-02 至 T-05 详细设计在前并保留原技术实施细节，新增 T-06 待确认无详细设计与 T-07 待确认三十四条。监督复核详细设计与折叠与阈值与阅读器链接与后台横条删除与进度卡结构到位。门禁实现线与监督复跑 fast-check client 0（六十八文件七百四十一用例）与 i18n 0 与 rebuild client 0 与 seed force 0（二十四份 YAML 零错误）与 diff check 0；合入主线无冲突 HEAD 2dffa253d3 且合并态主检出复跑 fast-check client 0 与 i18n 0 与 rebuild client 0 与 seed force 0。实机 CDP 复验：需求页无后台横条且操作浮卡宿主存在；T-01 无 ABC 徽标无胶囊头像详细设计四块正常展示且改动范围 details 默认收起展开后显示改动规模中与路径与规范与验收命令且位于任务说明卡内；T-06 显示无详细设计提示与补充按钮；T-07 显示查看完整详细设计共三十四条；进度卡注入实测宽三百二十与左边框一像素与进度条三像素且运行流光完成绿失败红与旧步骤规则为零与 reduced-motion 四条生效。未验：未做真机亮暗主题与拖动交互目测，运行中卡状态文案隐藏后相关测试已改为断言进度行与按钮。未 push。AOCI 物理卸载后无 AOCI 收尾。"
+    - id: T-336
+      title: 主流程 C：未认领会话不再回落到看板第一条任务
+      status: todo
+      face: 工程
+      type: 缺陷
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: []
+      inferred: false
+      note: "A 级 kernel 与 client 工单，来源用户 2026-11-26 主流程闭环工单包工单 C。现状 pickTaskForSession 在会话未认领且未配置任务编号时回落 tasks[0]，导致第一条任务收口后新建评审拆分架构师会话拿到只读工具面且未认领会话按别的任务状态与写入范围装配。要求一改回落规则为没有认领也没有配置编号时返回没有任务并走现有未归属工具面，签名与注释同步写清没认领就不按任何任务装配；二先核对未归属工具面够不够用，对需求侧角色立项项目经理评审架构师研发经理需求分析逐项核对 UNSCOPEED_SURFACE 与各角色上限交集是否覆盖其依赖的需求提案任务起草角色起草原型相关工具，缺的补进 UNSCOPEED_SURFACE 但不得放开 file_edit 与 cmd_run 与 contract_draft 与 spec_bind，补的每项在交付说明写理由；三需要任务上下文的会话必须认领，客户端凡针对某条任务发起的会话（任务详情修改补技术细节认领开发等逐一从 task-detail.tsx 与 app.tsx 找全）创建后发第一条提示词前先执行认领命令绑定该任务，需求侧会话不绑定，认领失败界面给可行动提示且不发提示词；四不改 task_bind 命令语义。测试 kernel task-store.spec 原回落用例按新规则改并新增未认领得到没有任务与已认领按认领与配置编号按编号；kernel 用 T-01 已收口加另一条 drafting 的真实 spec 夹具断言未认领需求评审会话仍能调 requirement_review_draft 与 requirement_split_plan；kernel 断言未认领会话 file_edit 写入范围不取别的任务 allowed_paths；client 任务详情先认领再发提示词顺序用例与认领失败不发提示词。门禁 fast-check kernel 与 rebuild kernel 加 client 通道。交付说明列出补进未归属工具面的工具与理由。"
+    - id: T-337
+      title: 主流程 B：禁止模型写规格库并拦截敏感文件读取
+      status: todo
+      face: 工程
+      type: 缺陷
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: []
+      inferred: false
+      note: "A 级 kernel 与启动配置工单，来源用户 2026-11-26 主流程闭环工单包工单 B。现状 file_edit 只拦仓库外路径且 allowed_paths 为空完全不限，模型可直接改 .spec 下任务需求契约 automation 与 roles 与 flow 绕过人机命令，file_read 不排除 local.yaml 与 .env，上游 read write edit bash pwsh 不受本包 when 控制。要求一 file_edit 一律拒绝写入规格根，以会话解析出的 rootInput 为准不硬编码 .spec，对解析后真实路径处理点点大小写反斜杠符号链接或目录联接判断是否落在规格根内则拒绝并用人话说明规格库只能通过专用工具修改；二先审计全部提示词角色人设与技能里是否有要求模型用 file_edit 写 .spec 的指令并列出结果，有合法用途如任务附件图片则改走专用工具或最小窄白名单并写测试；三 file_read 拒绝规格根下 local.yaml 与仓库根 .env 与 .env 点星，列表放常量，其余 spec 文件仍可读，同样处理大小写与链接；四核对上游工具实际可见性，读 desktop-profile.patch.yml 与相关配置列出模型实际能看到的写文件与执行命令类工具含上游自带，若可见则在 lcoder 下 profile 用 Agent 作用域 restrict 收掉让受控 file_edit 与 cmd_run 成为唯一入口并逐个角色核对无能力损失，若已禁用则写明配置位置并加测试或自检防止回退，无法确定标需补充；五不改状态机与契约与检查器。测试 edit-tools.spec 拒绝写 tasks 需求契约 automation roles flow 覆盖点点与点点斜杠与 SPEC 大小写与反斜杠与链接，仓库内其他路径仍可写且 allowed_paths 既有行为不变；file_read 拒绝 local.yaml 与 .env 且普通文件不受影响；改 profile 则加配置自检。门禁 fast-check kernel 与 rebuild kernel，桌面配置有改则加 desktop 通道。交付说明含模型可见写入工具清单与上游工具处理结论与提示词审计结果。"
+    - id: T-338
+      title: 主流程 A：开始开发与提交验收与退回开发入口及状态留痕
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: [T-336]
+      inferred: false
+      note: "A 级 kernel 与 client 与种子工单，来源用户 2026-11-26 主流程闭环工单包工单 A。现状只有 task_contract 与 task_split_ready 与 task_close 写状态，没有代码写 implementing 或 verifying，任务详情进入已签约后没有下一步，task_close 只在 verifying 工具面所以停在已签约后收口不可达，transition 产生 task/transition 事件但三处调用点都没持久化。要求 A1 新增三条人机命令不进任何模型工具面并更新 surface.spec 固定清单：开始开发 contracted 到 implementing 前置当前 contracted 且 depends_on 全部 closed 否则状态不变回执说明哪条前置未完成；提交验收 implementing 到 verifying 前置当前 implementing 且 evidence_required 每项都有非空证据复用 checkP4 不另写判定否则列出缺哪几项与怎么补；退回开发 verifying 到 implementing 可带一句原因；每条只写任务状态、重复调用因状态不符被拒幂等、description 用中文人话、命令名小写加下划线。A2 状态变更留痕抽公共函数把每次转移追加一行到任务证据目录下的追加式文件沿用 flow-log 做法与目录但文件名区别 flow.jsonl，字段含前后状态时间触发方式命令或工具名操作人类型人或模型可选原因，接入三条新命令与现有 task_contract 与 task_split_ready 与 task_close，写记录失败时状态已改要在回执如实说明状态已变更但留痕失败不回滚，核对不能影响 loadEvidence 与 hasReviewEvidence 否则换位置并说明。A3 任务详情按状态给主按钮待开发开始开发开发中提交验收加证据清单验收中发起验收收口与退回开发已收口只读，证据清单用任务要求证据名与现有证据情况从已有快照读不新增数据，缺证据时提交验收置灰并写明用人话缺几项，证据名技术名用人话显示原名放悬停并沿用现有验收命令展示，发起验收收口后台起会话让评审或验收角色做收口检查且该会话必须先认领任务，角色预设先核对现有角色表与预设拿不准写依据不硬编码猜测，结果用现有后台进度卡失败展示检查器违规清单与下一步，退回开发展开二次确认可填原因，开始开发与提交验收都二次确认且不出现命令名，每个按钮执行中禁用失败给人话错误不出现原始异常成功后刷新。A4 种子新增至少一条待开发与一条开发中带部分证据与一条开发中证据齐全与一条验收中，每条符合生命周期，保留一条前置未收口任务测开始开发被拒。测试 kernel 三命令各 spec 正常转移只改状态与状态不符拒绝与前置不满足拒绝与重复调用拒绝与错误回执含下一步，留痕每次转移含旧三处追加一行与留痕失败回执如实且状态保持，surface.spec 更新命令不进工具面并断言新命令不在任何状态与角色工具表，全链路真实文件测试 drafting 到 contracted 到 implementing 到 verifying 到 closed 每步真实命令或工具且中间任一前置缺失停住；client 按状态显示按钮与证据缺失置灰有原因与二次确认与失败人话。门禁 fast-check kernel 与 rebuild kernel 加 client 通道。"
+    - id: T-339
+      title: 主流程 D：收口校验状态与契约起草限制与拆分回指与标题去重范围
+      status: todo
+      face: 工程
+      type: 缺陷
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: [T-338]
+      inferred: false
+      note: "B 级 kernel 工单，来源用户 2026-11-26 主流程闭环工单包工单 D。D1 task_close 校验当前状态必须 verifying 否则人话错误说明应先做什么且不改 TRANSITIONS 表，测试非 verifying 调用被拒状态不变。D2 contract_draft 只在起草阶段可写，执行时读任务任务不存在或状态不是 drafting 拒绝并说明契约已生效要修改需先退回起草并重新签署，不改 SURFACE 与角色表只在执行处加校验，由需求拆分直接进入待开发无契约的任务不受影响，测试各状态行为与任务不存在与起草阶段覆盖仍可用。D3 task_split_ready 接受需求回指，任务有 proposal 或 requirement 之一即可，有 requirement 时对应需求必须存在且已确认否则拒绝并说明，两者都无沿用现有提示，回执来源说明按实际字段写，测试只回指需求已确认能推进与需求未确认被拒与需求不存在被拒与只有旧方案字段的老数据行为不变。D4 task_draft 标题去重限定范围，去重只在同一需求或同一方案内进行，都没有回指的任务只与同样无回指任务比较，返回已存在任务时回执说明在哪个范围命中，测试跨需求同名各自创建与同需求同名返回既有与无回指任务去重不变。门禁 fast-check kernel 与 rebuild kernel。已有测试因行为变化修改的交付说明写明原因。"
+
 
 
     - id: T-333
