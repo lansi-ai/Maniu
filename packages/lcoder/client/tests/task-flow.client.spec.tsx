@@ -140,6 +140,7 @@ interface RenderOptions {
     readonly sessionId?: string
   }>
   readonly onReload?: () => void
+  readonly projection?: SpecProjection
 }
 
 async function render(task: TaskRow, options: RenderOptions = {}): Promise<void> {
@@ -147,7 +148,7 @@ async function render(task: TaskRow, options: RenderOptions = {}): Promise<void>
     root.render(
       <TaskDetail
         task={task}
-        projection={projectionOf(task)}
+        projection={options.projection ?? projectionOf(task)}
         project={PROJECT}
         sessions={options.sessions ?? []}
         onClose={vi.fn()}
@@ -196,6 +197,8 @@ describe('任务状态主按钮', () => {
     await press('task-start')
     expect(element('task-flow-confirm-dialog')).not.toBeNull()
     expect(element('task-flow-confirm-hint')?.textContent).toContain('开发中')
+    expect(document.querySelector('[data-testid="task-flow-confirm-dialog"] .pending-dialog-body')).not.toBeNull()
+    expect(document.querySelector('[data-testid="task-flow-confirm-dialog"] .pending-dialog-actions')).not.toBeNull()
     expect(state.commandLines).toHaveLength(0)
 
     await press('task-flow-confirm-cancel')
@@ -277,16 +280,17 @@ describe('任务状态主按钮', () => {
     expect((element('schedule-record') as HTMLButtonElement | null)?.disabled).toBe(true)
   })
 
-  it('命令失败显示人话回执，不露原始异常', async () => {
-    state.commandOutcome = { kind: 'error', text: 'T-06 还不能开始开发：前置 T-04 还没收口；等它们全部收口后再执行 /task_start T-06' }
-    await render({ ...TASK, state: 'contracted' })
+  it('前置未收口：开始开发置灰并给出阻塞提示，不发命令', async () => {
+    const blocked: TaskRow = { ...TASK, dependsOn: ['T-09'] }
+    const prerequisite: TaskRow = { ...TASK, id: 'T-09', title: '前置任务', state: 'implementing' }
+    await render(blocked, { projection: { ...emptyProjection, tasks: [blocked, prerequisite] } })
 
-    await press('task-start')
-    await press('task-flow-confirm-go')
-    const result = element('task-action-result-text')
-    expect(result?.textContent).toContain('前置 T-04 还没收口')
-    expect(result?.textContent).not.toContain('Error')
-    expect(result?.textContent).not.toContain('at ')
+    const button = element('task-start') as HTMLButtonElement | null
+    expect(button?.disabled).toBe(true)
+    expect(element('task-start-wrap')?.getAttribute('title')).toBe('前置 T-09 还没收口；它们完成后才能开始开发。')
+    expect(button?.getAttribute('aria-describedby')).toBe('task-start-blocked-hint')
+    expect(element('task-start-blocked')?.textContent).toContain('前置 T-09 还没收口')
+    expect(state.commandLines).toHaveLength(0)
   })
 })
 

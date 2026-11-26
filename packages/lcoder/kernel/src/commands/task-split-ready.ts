@@ -79,7 +79,7 @@ function advance(rootInput: RootInput, invocation: SplitReadyInvocation, now: ()
   if (task.state !== 'drafting') {
     return {
       kind: 'error',
-      text: `${taskId} 现在在「${task.state}」，只有起草态的拆分任务能直接进入待开发；更往后的状态仍由人手改 YAML`,
+      text: `${taskId} 现在在「${task.state}」，只有起草态的拆分任务能直接进入待开发；开始开发用 /task_start ${taskId}，提交验收用 /task_submit ${taskId}，退回开发用 /task_reopen ${taskId}`,
     }
   }
   const source = splitSource(root, task)

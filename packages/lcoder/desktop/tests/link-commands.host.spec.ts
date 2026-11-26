@@ -46,6 +46,19 @@ describe('commands/execute 白名单', () => {
     ])
   })
 
+  it('开发流转三条命令都透传给宿主', async () => {
+    const { link, fetched } = linked()
+    const start = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_start T-06', submittedAttachments: [] })
+    const submit = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_submit T-06', submittedAttachments: [] })
+    const reopen = await link.call('commands', 'execute', { agentId: 's-1', line: '/task_reopen T-06 证据对不上', submittedAttachments: [] })
+    expect([start.ok, submit.ok, reopen.ok]).toEqual([true, true, true])
+    expect(fetched).toEqual([
+      'http://127.0.0.1:9/api/commands/execute',
+      'http://127.0.0.1:9/api/commands/execute',
+      'http://127.0.0.1:9/api/commands/execute',
+    ])
+  })
+
   it('未列出的命令在转发前被拒，不碰宿主', async () => {
     const { link, fetched } = linked()
     const answer = await link.call('commands', 'execute', { agentId: 's-1', line: '/deploy T-01', submittedAttachments: [] })

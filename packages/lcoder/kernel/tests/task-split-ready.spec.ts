@@ -168,6 +168,8 @@ describe('task_split_ready', () => {
     expect(result.kind).toBe('error')
     expect(result.text).toContain('contracted')
     expect(result.text).toContain('只有起草态')
+    expect(result.text).toContain('/task_start T-02')
+    expect(result.text).not.toContain('YAML')
     expect(stateOf(root)).toBe('contracted')
   })
 

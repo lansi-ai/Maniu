@@ -1004,6 +1004,9 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const showContractSection = contract !== undefined || task.state !== 'drafting'
   const missingEvidence = evidenceState !== null && evidenceState.readable ? evidenceState.missing : []
   const submitDisabled = busy !== null || bgOp !== null || missingEvidence.length > 0
+  const startBlockedHint = blockingDeps.length === 0
+    ? undefined
+    : t('task.start.blocked', { deps: blockingDeps.join('、') })
   const flowCopy = flowConfirm === null
     ? null
     : flowConfirm === 'start'
@@ -1373,21 +1376,24 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
               ? (
                 <div className="task-detail-action-row">
                   <div className="task-detail-action-buttons">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      data-testid="task-start"
-                      isDisabled={busy !== null || bgOp !== null}
-                      onPress={() => { setFlowConfirm('start') }}
-                    >
-                      {busy === 'start' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
-                      <span>{busy === 'start' ? t('task.start.running') : t('task.start')}</span>
-                    </Button>
+                    <span title={startBlockedHint} data-testid="task-start-wrap">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        data-testid="task-start"
+                        isDisabled={busy !== null || bgOp !== null || blockingDeps.length > 0}
+                        {...(startBlockedHint === undefined ? {} : { 'aria-describedby': 'task-start-blocked-hint' })}
+                        onPress={() => { setFlowConfirm('start') }}
+                      >
+                        {busy === 'start' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                        <span>{busy === 'start' ? t('task.start.running') : t('task.start')}</span>
+                      </Button>
+                    </span>
                     <Button variant="secondary" size="sm" data-testid="task-bind" isDisabled={busy !== null} onPress={() => { void execute('bind', `/task_bind ${task.id}`) }}>{t('task.claimSession')}</Button>
                   </div>
-                  {blockingDeps.length > 0 && (
-                    <p className="detail-note" data-testid="task-start-blocked">
-                      {t('task.start.blocked', { deps: blockingDeps.join('、') })}
+                  {startBlockedHint !== undefined && (
+                    <p className="detail-note" id="task-start-blocked-hint" data-testid="task-start-blocked">
+                      {startBlockedHint}
                     </p>
                   )}
                 </div>
@@ -1718,8 +1724,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                 <X size={18} aria-hidden="true" />
               </button>
             </header>
-            <p data-testid="task-advance-confirm-hint">{t('task.advanceConfirmHint', { role: displayRole })}</p>
-            <div className="pending-actions">
+            <div className="pending-dialog-body">
+              <p data-testid="task-advance-confirm-hint">{t('task.advanceConfirmHint', { role: displayRole })}</p>
+            </div>
+            <div className="pending-dialog-actions">
               <Button size="sm" variant="secondary" data-testid="task-advance-confirm-cancel" onPress={() => { setAdvanceConfirmOpen(false) }}>
                 {t('task.cancel')}
               </Button>
@@ -1763,17 +1771,19 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                 <X size={18} aria-hidden="true" />
               </button>
             </header>
-            <p data-testid="task-flow-confirm-hint">{flowCopy.hint}</p>
-            {flowConfirm === 'reopen' && (
-              <textarea
-                className="prototype-regen-textarea"
-                data-testid="task-flow-confirm-reason"
-                value={reopenReason}
-                placeholder={t('task.reopen.reasonPlaceholder')}
-                onChange={(event) => { setReopenReason(event.target.value) }}
-              />
-            )}
-            <div className="pending-actions">
+            <div className="pending-dialog-body">
+              <p data-testid="task-flow-confirm-hint">{flowCopy.hint}</p>
+              {flowConfirm === 'reopen' && (
+                <textarea
+                  className="prototype-regen-textarea"
+                  data-testid="task-flow-confirm-reason"
+                  value={reopenReason}
+                  placeholder={t('task.reopen.reasonPlaceholder')}
+                  onChange={(event) => { setReopenReason(event.target.value) }}
+                />
+              )}
+            </div>
+            <div className="pending-dialog-actions">
               <Button size="sm" variant="secondary" data-testid="task-flow-confirm-cancel" onPress={() => { setFlowConfirm(null) }}>
                 {t('task.cancel')}
               </Button>
