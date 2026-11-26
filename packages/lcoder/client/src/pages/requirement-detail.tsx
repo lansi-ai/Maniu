@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import { createPortal } from 'react-dom'
 import { Button, Chip, Separator } from '@heroui/react'
 import { ChevronDown, ChevronRight, ChevronUp, FileCode2, History, Sparkles, Table2, X } from 'lucide-react'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
@@ -50,6 +51,9 @@ function formatReviewDay(value: string): string {
 
 /** 详情页的操作口径按四态加未知态分流；未知态只留次级动作。 */
 type DetailState = 'draft' | 'confirmed' | 'released' | 'closed' | 'unknown'
+
+/** 走二次确认的终态动作；定稿与上线都不可撤销地改变需求状态。 */
+type ConfirmAction = 'approve' | 'release'
 
 /** 一轮评审的人工处置；旧数据没有 decision 字段时按待处理看待。 */
 type ReviewDecision = 'pending' | 'accepted' | 'rejected'
@@ -287,6 +291,8 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
   const todoNoteRef = useRef<HTMLTextAreaElement>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<CommandOutcome | null>(null)
+  /** 已点下、等待二次确认的终态动作；取消只关闭弹窗，不发命令。 */
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null)
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(() => new Set())
   const [assigns, setAssigns] = useState<Readonly<Record<string, CommandOutcome>>>({})
   /** 历史抽屉的打开态；列表版本徽标直达时置开。 */
@@ -519,12 +525,13 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     if (modify.open) noteRef.current?.focus()
   }, [modify.open])
 
-  // Esc 分层退出：批量菜单 → 版本对照 → 差异 → 说明栏 → 详情；阅读层与分流弹窗打开时不抢 Esc。
+  // Esc 分层退出：二次确认 → 批量菜单 → 版本对照 → 差异 → 说明栏 → 详情；阅读层与分流弹窗打开时不抢 Esc。
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || props.readerOpen === true || props.triageOpen === true) return
       event.stopPropagation()
-      if (batchMenuOpen) setBatchMenuOpen(false)
+      if (confirmAction !== null) setConfirmAction(null)
+      else if (batchMenuOpen) setBatchMenuOpen(false)
       else if (annotationsOpen) setAnnotationsOpen(false)
       else if (historyOpen) setHistoryOpen(false)
       else if (compareVersion !== null) setCompareVersion(null)
@@ -535,6 +542,7 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     window.addEventListener('keydown', onKey, true)
     return () => { window.removeEventListener('keydown', onKey, true) }
   }, [
+    confirmAction,
     batchMenuOpen,
     annotationsOpen,
     historyOpen,
@@ -743,6 +751,21 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     ...row.reviews.map(review => ({ kind: 'review' as const, key: `r${String(review.round)}`, at: review.at, review })),
   ].sort((left, right) => right.at.localeCompare(left.at))
 
+  /** 二次确认弹窗的文案与命令；空态表示没有待确认动作。 */
+  const confirmCopy = confirmAction === null
+    ? null
+    : confirmAction === 'approve'
+      ? {
+        title: t('requirement.approveConfirmTitle'),
+        hint: t('requirement.approveConfirmBody', { id: row.id }),
+        submit: t('requirement.approveConfirmSubmit'),
+      }
+      : {
+        title: t('requirement.releaseConfirmTitle'),
+        hint: t('requirement.releaseConfirmBody', { id: row.id }),
+        submit: t('requirement.releaseConfirmSubmit'),
+      }
+
   return (
     <>
       <DetailDrawer
@@ -843,7 +866,7 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
                       data-variant={phase === 'pending' || !canApprove ? 'secondary' : 'primary'}
                       isDisabled={!canApprove || locked}
                       ref={(node) => { if (node !== null) node.title = lockedHint ?? approveReason ?? '' }}
-                      onPress={() => { void execute('approve', `/requirement_approve ${row.id}`) }}
+                      onPress={() => { setConfirmAction('approve') }}
                     >
                       {t('requirement.opApprove')}
                     </Button>
@@ -858,7 +881,7 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
                     size="sm"
                     data-testid="requirement-release"
                     isDisabled={locked}
-                    onPress={() => { void execute('release', `/requirement_release ${row.id}`) }}
+                    onPress={() => { setConfirmAction('release') }}
                   >
                     {t('requirement.opRelease')}
                   </Button>
@@ -1933,6 +1956,64 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
             </div>
           </div>
         </div>
+      )}
+      {confirmCopy !== null && confirmAction !== null && createPortal(
+        <div
+          className="pending-dialog-backdrop"
+          data-testid={`requirement-${confirmAction}-confirm-backdrop`}
+          onClick={(event) => { if (event.target === event.currentTarget) setConfirmAction(null) }}
+        >
+          <div
+            className="pending-dialog"
+            style={{ width: 'min(440px, calc(100vw - 32px))' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={confirmCopy.title}
+            data-testid={`requirement-${confirmAction}-confirm-dialog`}
+          >
+            <header className="pending-dialog-head">
+              <h2>{confirmCopy.title}</h2>
+              <button
+                type="button"
+                className="pending-dialog-close"
+                data-testid={`requirement-${confirmAction}-confirm-dismiss`}
+                aria-label={t('drawer.close')}
+                onClick={() => { setConfirmAction(null) }}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="pending-dialog-body">
+              <p data-testid={`requirement-${confirmAction}-confirm-hint`}>{confirmCopy.hint}</p>
+            </div>
+            <div className="pending-dialog-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid={`requirement-${confirmAction}-confirm-cancel`}
+                onPress={() => { setConfirmAction(null) }}
+              >
+                {t('requirement.confirmCancel')}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid={`requirement-${confirmAction}-confirm`}
+                isDisabled={busy !== null}
+                onPress={() => {
+                  const line = confirmAction === 'approve'
+                    ? `/requirement_approve ${row.id}`
+                    : `/requirement_release ${row.id}`
+                  setConfirmAction(null)
+                  void execute(confirmAction, line)
+                }}
+              >
+                {confirmCopy.submit}
+              </Button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
     </>
   )

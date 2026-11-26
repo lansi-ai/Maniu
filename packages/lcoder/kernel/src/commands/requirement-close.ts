@@ -11,6 +11,7 @@
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
 import { assertRequirementId, loadRequirement, requirementPath, saveRequirement } from '../kernel/requirement-store.js'
+import { listTasks } from '../kernel/task-store.js'
 
 /** 一次人机命令调用里 kernel 用到的部分：会话事实加命令名后的原文。 */
 export interface RequirementCloseInvocation extends SpecRootContext {
@@ -85,6 +86,16 @@ function close(
     return {
       kind: 'error',
       text: `${id} 已上线，是终态，不再关闭；要记录后续变更请另开一条需求`,
+    }
+  }
+
+  // 有在途任务时关闭会让任务失去需求依据：先让人处理或作废这些任务。
+  const inFlight = listTasks(root).filter(task => task.requirement === id && task.state !== 'closed')
+  if (inFlight.length > 0) {
+    const tasks = inFlight.map(task => `${task.id}（${task.state}）`).join('、')
+    return {
+      kind: 'error',
+      text: `${id} 还有在途任务：${tasks}；请先处理或作废这些任务后再关闭需求`,
     }
   }
 

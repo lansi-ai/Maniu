@@ -253,6 +253,16 @@ async function pressSelector(selector: string): Promise<void> {
   })
 }
 
+/** 二次确认弹窗挂在 document.body 的 portal 上，不能用只查容器内节点的 `element`。 */
+async function pressDialog(testId: string): Promise<void> {
+  const node = document.body.querySelector(`[data-testid="${testId}"]`)
+  expect(node).not.toBeNull()
+  await act(async () => {
+    ;(node as HTMLElement).click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+}
+
 /** 走原生 setter 触发 React 的受控输入更新。 */
 async function typeTextarea(selector: string, value: string): Promise<void> {
   const node = container.querySelector<HTMLTextAreaElement>(selector)
@@ -326,7 +336,7 @@ describe('内联评审报告', () => {
 })
 
 describe('文档操作栏的确认与改稿', () => {
-  it('确认需求仍走人机命令，成功后展示回执', async () => {
+  it('确认需求先弹二次确认：取消不执行，确认后才走人机命令', async () => {
     const resolved: RequirementDocRow = {
       ...REVIEWED,
       reviews: REVIEWED.reviews.map(review => ({ ...review, decision: 'accepted' as const })),
@@ -334,7 +344,21 @@ describe('文档操作栏的确认与改稿', () => {
     await renderDetail(resolved, callsOf())
     const approve = element('requirement-approve') as HTMLButtonElement
     expect(approve.disabled).toBe(false)
+
     await press('requirement-approve')
+    expect(commands).toEqual([])
+    const dialog = document.body.querySelector('[data-testid="requirement-approve-confirm-dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.textContent).toContain('定稿后需求正文将锁定')
+    expect(dialog?.textContent).toContain('无法退回草稿')
+
+    await pressDialog('requirement-approve-confirm-cancel')
+    expect(document.body.querySelector('[data-testid="requirement-approve-confirm-dialog"]')).toBeNull()
+    expect(commands).toEqual([])
+
+    await press('requirement-approve')
+    await pressDialog('requirement-approve-confirm')
+    expect(document.body.querySelector('[data-testid="requirement-approve-confirm-dialog"]')).toBeNull()
     expect(commands).toEqual(['/requirement_approve REQ-01'])
     expect(element('requirement-action-result')).toBeNull()
   })
