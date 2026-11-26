@@ -143,6 +143,8 @@ kind: "package-reference"
 
 工具的名称、描述与 `parameters` JSON Schema，先按当前任务状态经 `when` 过滤，再按配置的角色天花板收窄；读不到任务状态或会话没有认领任务时给未归属面。人机命令永不出现在其中。
 
+`file_edit` 拒绝落在会话规格根内的任何目标，按真实路径解析，`..`、大小写变体与链接都绕不过去；`file_read` 拒绝规格根下的 `local.yaml` 与仓库根下的 `.env` / `.env.*`。两者都是内核里的闸，不是提示词规则。
+
 #### Token 影响
 
 每个可见工具的描述与参数 schema 都在每一步占用请求 token；`when` 隐藏一个工具时，该步的声明也随之消失。
@@ -159,7 +161,7 @@ kind: "package-reference"
 - `flow_status` 每次调用重读整份 `.spec`，不订阅文件变化；外壳在投影重读或一批开工结束后再问一次。
 - `.spec/automation.yaml` 在 kernel 每次判定时读取，没有写入口，由人直接编辑。策略不能承载 push、部署这类外部不可逆动作。
 - `task_transition` 没有工具入口；推进任务需要编辑其 YAML。
-- `when` 只管本包注册的工具。bundle 全局注册的工具（`read`、`write`、`edit`、`glob`、`grep`、`bash`、`pwsh`）对该 profile 的每个 Agent 都可见，所以未立项仓库并不会因此失去改代码能力；要收住它们需要 Agent 作用域的 `restrict`。
+- `when` 只管本包注册的工具。若某个 bundle 把 `read`、`write`、`edit`、`glob`、`grep`、`bash`、`pwsh` 全局注册，它们对该 profile 的每个 Agent 都可见，要收住需要 Agent 作用域的 `restrict`。出厂的桌面 profile 不走这种组合：`dsh-web-app` bundle 在宿主机面关掉这些行，每个 LCoder preset 都不挂上游工具插件，`tests/desktop-profile-tools.spec.ts` 钉住这条事实。
 - P1 使用文本索引，注释或字符串里的同名标识符会造成误报。
 - 人才的 `tools` 白名单与 `model` 默认模型在 Agent 以该人才 preset 创建时生效；通过 `agent-presets` 把运行中的会话改绑到别的 preset 不会重新施加。直接注册在某个 Agent 自身作用域里的工具不会被 restriction 隐藏，因为 restriction 豁免查看作用域的注册。
 - 动态人才 preset 只存在进程内：宿主每次重启后要由客户端重新提交；记录过某条人才的会话在重新提交前无法恢复。

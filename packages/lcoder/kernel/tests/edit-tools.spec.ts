@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
-import { createEditTools, safeEvidenceName } from '../src/tools/edit-tools.js'
+import { createEditTools, SENSITIVE_READ_FILES, safeEvidenceName } from '../src/tools/edit-tools.js'
 
 const dirs: string[] = []
 afterAll(() => {
@@ -33,6 +33,27 @@ function makeRoot(): string {
   writeFileSync(join(root, 'env.yaml'), ENV, 'utf8')
   return root
 }
+
+/** 一个真实的「仓库 + 规格根」布局；文件工具以 repo 为根，规格根是 repo/.spec。 */
+function makeRepo(): { repo: string; spec: string } {
+  const repo = mkdtempSync(join(tmpdir(), 'lcoder-spec-'))
+  dirs.push(repo)
+  const spec = join(repo, '.spec')
+  mkdirSync(spec, { recursive: true })
+  writeFileSync(join(spec, 'env.yaml'), ENV, 'utf8')
+  return { repo, spec }
+}
+
+/** 在临时仓库里按仓库相对路径落一个文件，返回绝对路径。 */
+function seed(repo: string, relPath: string, content: string): string {
+  const abs = join(repo, ...relPath.split('/'))
+  mkdirSync(dirname(abs), { recursive: true })
+  writeFileSync(abs, content, 'utf8')
+  return abs
+}
+
+/** 大小写不敏感的平台（Windows / macOS 默认）；Linux 上 `.SPEC` 是另一个目录。 */
+const CASE_INSENSITIVE_FS = process.platform === 'win32' || process.platform === 'darwin'
 
 type Runner = (c: unknown) => Promise<{ code: number; stdout: string; stderr: string }>
 
@@ -135,11 +156,11 @@ describe('签约态工具集', () => {
   })
 
   it('file_edit 写入文件，自动建父目录', async () => {
-    const root = makeRoot()
-    const r = await call('file_edit', root, { path: 'src/deep/order.ts', content: 'export {};' })
+    const { repo, spec } = makeRepo()
+    const r = await call('file_edit', spec, { path: 'src/deep/order.ts', content: 'export {};' }, undefined, repo)
 
     expect(r.written).toBe(true)
-    expect(readFileSync(join(root, 'src/deep/order.ts'), 'utf8')).toBe('export {};')
+    expect(readFileSync(join(repo, 'src/deep/order.ts'), 'utf8')).toBe('export {};')
   })
 
   it('repoRoot 与规格根分离：文件落仓库根，证据落规格根', async () => {
@@ -170,26 +191,26 @@ describe('签约态工具集', () => {
   })
 
   it('任务声明了 allowed_paths 就是硬闸：范围外拒绝，范围内放行', async () => {
-    const root = makeRoot()
+    const { repo, spec } = makeRepo()
     const scope = () => ['src/', 'deploy']
 
-    const inside = await call('file_edit', root, { path: 'src/order.ts', content: 'export {};' }, undefined, undefined, scope)
+    const inside = await call('file_edit', spec, { path: 'src/order.ts', content: 'export {};' }, undefined, repo, scope)
     expect(inside).toMatchObject({ written: true })
     // 前缀不带斜杠也认，且反斜杠路径按同一口径比。
-    const deploy = await call('file_edit', root, { path: 'deploy\\run.cmd', content: 'echo x' }, undefined, undefined, scope)
+    const deploy = await call('file_edit', spec, { path: 'deploy\\run.cmd', content: 'echo x' }, undefined, repo, scope)
     expect(deploy).toMatchObject({ written: true })
 
-    await expect(call('file_edit', root, { path: 'notes/a.md', content: 'x' }, undefined, undefined, scope))
+    await expect(call('file_edit', spec, { path: 'notes/a.md', content: 'x' }, undefined, repo, scope))
       .rejects.toThrow(/这条任务的范围只允许改：src\/、deploy。要改 notes\/a\.md/)
-    expect(existsSync(join(root, 'notes', 'a.md'))).toBe(false)
+    expect(existsSync(join(repo, 'notes', 'a.md'))).toBe(false)
   })
 
   it('没声明范围就不设限：null 与空数组都放行（现状语义）', async () => {
-    const root = makeRoot()
+    const { repo, spec } = makeRepo()
 
-    await expect(call('file_edit', root, { path: 'anywhere.ts', content: 'x' }, undefined, undefined, () => null))
+    await expect(call('file_edit', spec, { path: 'anywhere.ts', content: 'x' }, undefined, repo, () => null))
       .resolves.toMatchObject({ written: true })
-    await expect(call('file_edit', root, { path: 'anywhere2.ts', content: 'x' }, undefined, undefined, () => []))
+    await expect(call('file_edit', spec, { path: 'anywhere2.ts', content: 'x' }, undefined, repo, () => []))
       .resolves.toMatchObject({ written: true })
   })
 
@@ -265,5 +286,176 @@ describe('签约态工具集', () => {
     mkdirSync(join(root, 'evidence'), { recursive: true })
     const r = await call('evidence_attach', root, { task_id: 'T-01', kind: 'test', content: 'x' })
     expect(r.bytes).toBe(1)
+  })
+})
+
+describe('规格根写入闸', () => {
+  const SPEC_FILES: readonly string[] = [
+    '.spec/tasks/T-01.yaml',
+    '.spec/requirements/REQ-01.md',
+    '.spec/contracts/T-01.contract.yaml',
+    '.spec/automation.yaml',
+    '.spec/roles.yaml',
+    '.spec/flow.yaml',
+  ]
+
+  it.each(SPEC_FILES)('file_edit 拒绝写 %s', async (relPath) => {
+    const { repo, spec } = makeRepo()
+    const abs = seed(repo, relPath, 'original')
+
+    await expect(call('file_edit', spec, { path: relPath, content: 'rewritten' }, undefined, repo))
+      .rejects.toThrow(/规格库只能通过专用工具修改/)
+    expect(readFileSync(abs, 'utf8')).toBe('original')
+  })
+
+  it('拒绝 ./ 与 .. 绕行', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.spec/tasks/T-01.yaml', 'original')
+
+    for (const path of [
+      './.spec/tasks/T-01.yaml',
+      'src/../.spec/tasks/T-01.yaml',
+      '.spec/./tasks/./T-01.yaml',
+    ]) {
+      await expect(call('file_edit', spec, { path, content: 'x' }, undefined, repo))
+        .rejects.toThrow(/规格库只能通过专用工具修改/)
+    }
+    expect(readFileSync(join(repo, '.spec/tasks/T-01.yaml'), 'utf8')).toBe('original')
+  })
+
+  it.runIf(process.platform === 'win32')('Windows 反斜杠路径同样拒绝', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.spec/tasks/T-01.yaml', 'original')
+
+    await expect(call('file_edit', spec, { path: '.spec\\tasks\\T-01.yaml', content: 'x' }, undefined, repo))
+      .rejects.toThrow(/规格库只能通过专用工具修改/)
+    expect(readFileSync(join(repo, '.spec/tasks/T-01.yaml'), 'utf8')).toBe('original')
+  })
+
+  it.runIf(CASE_INSENSITIVE_FS)('大小写变体 .SPEC 同样拒绝', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.spec/tasks/T-01.yaml', 'original')
+
+    await expect(call('file_edit', spec, { path: '.SPEC/tasks/T-01.yaml', content: 'x' }, undefined, repo))
+      .rejects.toThrow(/规格库只能通过专用工具修改/)
+  })
+
+  it.runIf(!CASE_INSENSITIVE_FS)('大小写敏感的平台把 .SPEC 当成另一个目录', async () => {
+    const { repo, spec } = makeRepo()
+
+    await expect(call('file_edit', spec, { path: '.SPEC/tasks/T-01.yaml', content: 'x' }, undefined, repo))
+      .resolves.toMatchObject({ written: true })
+  })
+
+  it('符号链接或目录联接指回规格根同样拒绝', async (ctx) => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.spec/tasks/T-01.yaml', 'original')
+    try {
+      symlinkSync(spec, join(repo, 'speclink'), process.platform === 'win32' ? 'junction' : 'dir')
+    } catch {
+      ctx.skip()
+      return
+    }
+
+    await expect(call('file_edit', spec, { path: 'speclink/tasks/T-01.yaml', content: 'x' }, undefined, repo))
+      .rejects.toThrow(/规格库只能通过专用工具修改/)
+    expect(readFileSync(join(repo, '.spec/tasks/T-01.yaml'), 'utf8')).toBe('original')
+  })
+
+  it('新文件按最近的已存在父目录判定：规格根下新建目录也拒绝', async () => {
+    const { repo, spec } = makeRepo()
+
+    await expect(call('file_edit', spec, { path: '.spec/tasks/new/T-09.yaml', content: 'x' }, undefined, repo))
+      .rejects.toThrow(/规格库只能通过专用工具修改/)
+    expect(existsSync(join(repo, '.spec/tasks/new'))).toBe(false)
+  })
+
+  it('仓库内其他路径仍可写，规格根内容不动', async () => {
+    const { repo, spec } = makeRepo()
+    const before = readFileSync(join(spec, 'env.yaml'), 'utf8')
+
+    await call('file_edit', spec, { path: 'src/order.ts', content: 'ok' }, undefined, repo)
+    await call('file_edit', spec, { path: '.specx/tasks/T-01.yaml', content: 'ok' }, undefined, repo)
+
+    expect(readFileSync(join(repo, 'src/order.ts'), 'utf8')).toBe('ok')
+    expect(existsSync(join(repo, '.specx/tasks/T-01.yaml'))).toBe(true)
+    expect(readFileSync(join(spec, 'env.yaml'), 'utf8')).toBe(before)
+  })
+
+  it('allowed_paths 放行规格根也不解锁：写入闸先于范围判定', async () => {
+    const { repo, spec } = makeRepo()
+
+    await expect(
+      call('file_edit', spec, { path: '.spec/tasks/T-01.yaml', content: 'x' }, undefined, repo, () => ['.spec']),
+    ).rejects.toThrow(/规格库只能通过专用工具修改/)
+  })
+
+  it('没有 repoRoot 时 file_edit 不写规格根自身', async () => {
+    const root = makeRoot()
+
+    await expect(call('file_edit', root, { path: 'src/a.ts', content: 'x' }))
+      .rejects.toThrow(/规格库只能通过专用工具修改/)
+  })
+})
+
+describe('file_read 敏感文件', () => {
+  it('敏感清单是常量且覆盖规格根凭据与仓库根环境变量', () => {
+    expect(SENSITIVE_READ_FILES.spec).toContain('local.yaml')
+    expect(SENSITIVE_READ_FILES.repo).toEqual(['.env', '.env.*'])
+  })
+
+  it('拒绝规格根 local.yaml 与仓库根 .env / .env.*', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.spec/local.yaml', 'token: secret')
+    seed(repo, '.env', 'KEY=1')
+    seed(repo, '.env.local', 'KEY=2')
+    seed(repo, '.env.production', 'KEY=3')
+
+    for (const path of ['.spec/local.yaml', '.env', '.env.local', '.env.production']) {
+      await expect(call('file_read', spec, { path }, undefined, repo)).rejects.toThrow(/一律拒绝/)
+    }
+  })
+
+  it('普通文件与 .spec/env.yaml 照常可读', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, 'src/a.ts', 'export {}')
+
+    const source = await call('file_read', spec, { path: 'src/a.ts' }, undefined, repo)
+    expect(source.content).toBe('export {}')
+
+    const env = await call('file_read', spec, { path: '.spec/env.yaml' }, undefined, repo)
+    expect(String(env.content)).toContain('commands:')
+  })
+
+  it('只拦仓库根：子目录里的 .env 仍可读', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, 'src/.env', 'LOCAL=1')
+
+    const r = await call('file_read', spec, { path: 'src/.env' }, undefined, repo)
+    expect(r.content).toBe('LOCAL=1')
+  })
+
+  it('大小写变体同样拒绝', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.ENV', 'KEY=1')
+    seed(repo, '.spec/LOCAL.YAML', 'token: secret')
+
+    await expect(call('file_read', spec, { path: '.ENV' }, undefined, repo)).rejects.toThrow(/一律拒绝/)
+    await expect(call('file_read', spec, { path: '.spec/LOCAL.YAML' }, undefined, repo))
+      .rejects.toThrow(/一律拒绝/)
+  })
+
+  it('指向 .env 的链接同样拒绝', async (ctx) => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.env', 'KEY=1')
+    mkdirSync(join(repo, 'src'), { recursive: true })
+    try {
+      symlinkSync(join(repo, '.env'), join(repo, 'src', 'leak.txt'), 'file')
+    } catch {
+      ctx.skip()
+      return
+    }
+
+    await expect(call('file_read', spec, { path: 'src/leak.txt' }, undefined, repo)).rejects.toThrow(/一律拒绝/)
   })
 })

@@ -2,19 +2,21 @@
  * 文件与签约态工具集：读文件、列目录、改文件、跑登记过的命令、回填证据。
  *
  * 三个写入工具各带一道硬约束，不是提示词，是代码：
- *   1. `file_edit` 只能写仓库内部路径。`../` 与绝对路径直接拒绝。
+ *   1. `file_edit` 只能写仓库内部路径，且不能写规格根：`.spec` 只能经
+ *      `project_draft` / `task_draft` / `requirement_*` 等专用工具落盘。
  *   2. `cmd_run` **只接受环境档案里登记过的命令 id**，且只有 `exec: ai-auto`
  *      的才允许模型调用。其余一律拒绝并说明该谁跑。
  *   3. `evidence_attach` 只写入 `.spec/evidence/<task>/`，文件名做白名单清洗。
  *
  * `file_read` 与 `file_list` 只读；没有 `file_list` 时模型只能猜路径，
- * 空仓库立项会连续吃 ENOENT（T-32）。
+ * 空仓库立项会连续吃 ENOENT（T-32）。`file_read` 另拒本机凭据与环境变量文件，
+ * 其余 `.spec` 文件（含 `env.yaml`）照常可读。
  *
  * 执行器可从外部注入：测试不需要真的 spawn 进程，生产才用 child_process。
  */
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -114,6 +116,7 @@ export interface EditToolDeps {
   /**
    * `file_read` / `file_edit` 的根。规格根（`rootInput`）保存 `env.yaml` 与
    * `evidence/`；文件工具必须读仓库根，默认仍是规格根以兼容独立使用。
+   * 不给时 `file_edit` 连规格根自身也不能写——规格根只能经专用工具落盘。
    */
   repoRoot?: RootInput
   /**
@@ -121,6 +124,105 @@ export interface EditToolDeps {
    * 此时 `file_edit` 不额外拦；返回非空列表就是硬闸，不在前缀下的写入一律拒绝。
    */
   scope?: (context: SpecRootContext | undefined) => readonly string[] | null
+}
+
+/**
+ * `file_read` 拒绝的敏感文件。
+ *
+ * `local.yaml` 只出现在规格根，是本机凭据；`.env` / `.env.*` 只拦仓库根，
+ * 其余 `.spec` 文件（含 `env.yaml`）照常可读。名字按小写比较，链接按真实目标比较。
+ */
+export const SENSITIVE_READ_FILES = {
+  spec: ['local.yaml'],
+  repo: ['.env', '.env.*'],
+} as const
+
+/** 文件系统是否大小写不敏感；Linux 上 `.SPEC` 与 `.spec` 是两个目录。 */
+const CASE_INSENSITIVE_FS = process.platform === 'win32' || process.platform === 'darwin'
+
+/** 比较路径用的折叠；只在大小写不敏感的平台折叠。 */
+function foldedPath(value: string): string {
+  return CASE_INSENSITIVE_FS ? value.toLowerCase() : value
+}
+
+/**
+ * child 是否在 parent 内（含 parent 自身）。
+ * @param parent - 已解析的父目录绝对路径。
+ * @param child - 已解析的目标绝对路径。
+ * @returns 目标落在父目录内部或就是父目录。
+ */
+function isInside(parent: string, child: string): boolean {
+  const rel = relative(foldedPath(parent), foldedPath(child))
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+}
+
+/**
+ * 磁盘上的真实路径。目标还不存在时先解析最近存在的父目录，再拼回剩余段，
+ * 所以 `./`、`..`、符号链接与目录联接都按落盘时的实际目标判定。
+ * @param target - 绝对路径，文件可以尚不存在。
+ * @returns 真实路径；整个路径都不存在时退回原值。
+ * @throws 目标存在但无法解析（权限、链接环等）——不静默放行。
+ */
+function realPathOf(target: string): string {
+  const missing: string[] = []
+  let current = target
+  for (;;) {
+    try {
+      const real = realpathSync.native(current)
+      return missing.length === 0 ? real : join(real, ...missing.reverse())
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
+      const parent = dirname(current)
+      if (parent === current) return target
+      missing.push(basename(current))
+      current = parent
+    }
+  }
+}
+
+/**
+ * 规格根是专用工具的写入域，`file_edit` 一律不碰。
+ * @param specRoot - 会话解析出的规格根。
+ * @param target - 仓库根下解析后的目标绝对路径。
+ * @param relPath - 模型给出的路径，用于错误信息。
+ * @throws 目标的真实路径落在规格根内。
+ */
+function assertOutsideSpecRoot(specRoot: string, target: string, relPath: string): void {
+  if (!isInside(realPathOf(specRoot), realPathOf(target))) return
+  throw new Error(
+    `规格库只能通过专用工具修改：file_edit 不能写 ${relPath}（该路径落在规格根 ${specRoot} 内）。改用 project_draft / spec_draft / task_draft / requirement_* / proposal_* / prototype_* 等登记工具；这是代码里的闸，不是提示词。`,
+  )
+}
+
+/**
+ * 拒读本机凭据与环境变量文件。
+ * @param repoRoot - 文件工具的根（仓库根）。
+ * @param specRoot - 会话解析出的规格根。
+ * @param target - 仓库根下解析后的目标绝对路径。
+ * @param relPath - 模型给出的路径，用于错误信息。
+ * @throws 目标的真实路径是规格根 `local.yaml`，或仓库根 `.env` / `.env.*`。
+ */
+function assertReadable(repoRoot: string, specRoot: string, target: string, relPath: string): void {
+  const real = realPathOf(target)
+  const name = basename(real).toLowerCase()
+  if (
+    (SENSITIVE_READ_FILES.spec as readonly string[]).includes(name)
+    && isInside(realPathOf(specRoot), real)
+  ) {
+    throw new Error(
+      `不让读本机凭据：${relPath} 是规格根下的 local.yaml，file_read 一律拒绝。需要凭据值就让用户在界面里维护，命令在运行时自行解析。`,
+    )
+  }
+  const envName = SENSITIVE_READ_FILES.repo
+  // `.env.*` 清单里的 `*` 是前缀通配；前缀从清单取，匹配与清单同源。
+  const envPrefix = envName[1].slice(0, -1)
+  const isEnvFile = name === envName[0] || name.startsWith(envPrefix)
+  if (isEnvFile && foldedPath(dirname(real)) === foldedPath(realPathOf(repoRoot))) {
+    throw new Error(
+      `不让读环境变量文件：${relPath} 是仓库根下的 ${name}，file_read 一律拒绝。需要变量值就让用户在 .spec/env.yaml 里登记引用名，由命令在运行时解析。`,
+    )
+  }
 }
 
 /** 路径分隔符归一：Windows 上 `relative` 的结果带反斜杠，前缀比较按正斜杠做。 */
@@ -154,7 +256,7 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
     defineTool({
       name: 'file_read',
       description:
-        '读取仓库内的文本文件。支持按行偏移与上限分段读取。只读，不改变任何文件。',
+        '读取仓库内的文本文件。支持按行偏移与上限分段读取。只读，不改变任何文件；不读规格根的本机凭据 local.yaml 与仓库根的环境变量文件 .env / .env.*。',
       parameters: {
         path: { type: 'string', required: true, description: '仓库内相对路径' },
         offset: { type: 'integer', description: '起始行号，从 1 开始' },
@@ -165,6 +267,7 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
       async execute(args, exec) {
         const root = resolveRoot(fileRootInput, exec)
         const abs = resolveInsideRoot(root, args.path)
+        assertReadable(root, resolveRoot(rootInput, exec), abs, args.path)
         const raw = readFileSync(abs, 'utf8')
         // Windows 桌面端的文件多半是 CRLF，先归一化再分行，行号与内容才稳定。
         const lines = raw.replace(/\r\n/g, '\n').split('\n')
@@ -253,7 +356,7 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
     defineTool({
       name: 'file_edit',
       description:
-        '把文件内容整体替换为给定文本（仓库内相对路径）。父目录不存在会自动创建。不接受绝对路径与 ../ 越界。',
+        '把文件内容整体替换为给定文本（仓库内相对路径）。父目录不存在会自动创建。不接受绝对路径与 ../ 越界，也不能写规格库（.spec）：规格、任务、需求、方案与原型一律改用对应的专用工具登记。',
       parameters: {
         path: { type: 'string', required: true, description: '仓库内相对路径，如 src/order.ts' },
         content: { type: 'string', required: true, description: '文件的完整新内容' },
@@ -263,6 +366,7 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
       async execute(args, exec) {
         const root = resolveRoot(fileRootInput, exec)
         const abs = resolveInsideRoot(root, args.path)
+        assertOutsideSpecRoot(resolveRoot(rootInput, exec), abs, args.path)
         assertInScope(deps.scope?.(exec) ?? null, relative(root, abs))
         mkdirSync(dirname(abs), { recursive: true })
         writeFileSync(abs, args.content, 'utf8')

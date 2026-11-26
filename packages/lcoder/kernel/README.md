@@ -142,6 +142,8 @@ Every tool factory accepts either a fixed root or a resolver. The resolver reads
 
 The tool names, descriptions, and `parameters` JSON Schemas, filtered by the current task state through `when` and then narrowed by the configured role ceiling; a repository without a readable task state, or a session without a claimed task, sees the unscoped surface. Human commands are never present.
 
+`file_edit` refuses every target inside the session's specification root, resolved through real paths so `..`, case variants, and links cannot bypass it; `file_read` refuses the specification root's `local.yaml` and the repository root's `.env` / `.env.*`. Both are kernel gates, not prompt rules.
+
 #### Token effect
 
 Every visible tool description and parameter schema occupies request tokens on each step; hiding a tool through `when` removes its declaration from that step.
@@ -159,7 +161,7 @@ The visible tool set changes only on a task-state transition. Re-applying the sa
 - `.spec/automation.yaml` is read whenever the kernel evaluates a decision; it has no writer, so a human edits it directly. The policy cannot carry external irreversible actions such as push or deployment.
 - `task_transition` has no tool entry; advancing a task requires editing its YAML.
 - Talent tool whitelists and default models apply when an Agent is created with the talent preset. Rebinding a live session to another preset through `agent-presets` does not reapply them, and tools registered directly in an Agent's own scope stay visible because restrictions exempt the viewing scope's registrations.
-- `when` gates only the tools this package registers. Tools registered globally by a shipped bundle (`read`, `write`, `edit`, `glob`, `grep`, `bash`, `pwsh`) stay visible to every Agent in the profile, so an un-onboarded repository does not lose code-editing capability from this package alone; covering them takes an Agent-scope `restrict`.
+- `when` gates only the tools this package registers. A bundle that registers `read`, `write`, `edit`, `glob`, `grep`, `bash`, or `pwsh` globally would keep them visible to every Agent in the profile, and covering them takes an Agent-scope `restrict`. The shipped desktop profile avoids that composition: the `dsh-web-app` bundle disables those host-plane rows and every LCoder preset mounts no upstream tool plugin, pinned by `tests/desktop-profile-tools.spec.ts`.
 - P1 uses a text index, so a symbol name in a comment or string can produce a false positive.
 - Dynamic talent presets are process-local: the client must submit them again after every host restart, and a session that recorded a talent cannot resume until it does.
 - Removal protection covers this machine only, as decided: sessions on another device do not block a cloud-side deletion.
