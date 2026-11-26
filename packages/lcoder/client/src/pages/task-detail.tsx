@@ -482,6 +482,13 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 宽限期到点后递增，强制重新读一次当前 sessions 再决定是否收口。 */
   const [graceTick, setGraceTick] = useState(0)
+  /** 认领会话仍在运行：运行态从会话列表派生，抽屉关掉再打开也不会退回空闲。 */
+  const taskRunningSession = task.session === undefined
+    ? undefined
+    : props.sessions.find(item => item.sessionId === task.session && item.running)
+  /** 后台有活：本抽屉发起的后台会话，或认领会话仍在跑。 */
+  const runningWork = bgOp !== null || taskRunningSession !== undefined
+  const runningSessionId = bgOp?.sessionId ?? taskRunningSession?.sessionId
   const descriptionParts = useMemo(() => splitTaskDescription(task.description), [task.description])
 
   const officeEntries = useMemo(() => {
@@ -775,7 +782,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }, [props.project.path, props.projection.rules, props.projection.tasks, props.sessions, task])
 
   const execute = async (kind: string, line: string): Promise<void> => {
-    if (busy !== null || bgOp !== null) return
+    if (busy !== null || runningWork) return
     setBusy(kind)
     setResult(null)
     try {
@@ -792,7 +799,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
 
   /** 执行一条改派命令，返回结果供连续动作判断是否继续。 */
   const runAssigneeCommand = async (kind: string, line: string): Promise<boolean> => {
-    if (busy !== null || bgOp !== null) return false
+    if (busy !== null || runningWork) return false
     setBusy(kind)
     setResult(null)
     try {
@@ -912,7 +919,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   )
 
   const confirmAndAdvance = async (): Promise<void> => {
-    if (busy !== null || bgOp !== null) return
+    if (busy !== null || runningWork) return
     const targetRole = task.role?.trim() ?? ''
     if (targetRole === '' && suggestedRole === undefined) {
       setResult({ ok: false, text: t('task.roleMissingForReady') })
@@ -962,7 +969,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
 
   /** 执行一条状态推进命令；成功即刷新投影，失败保留命令回执。 */
   const runFlowCommand = async (kind: 'start' | 'submit' | 'reopen', line: string): Promise<void> => {
-    if (busy !== null || bgOp !== null) return
+    if (busy !== null || runningWork) return
     setBusy(kind)
     setResult(null)
     try {
@@ -999,7 +1006,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
 
   /** 发起验收收口：先认领任务，再让评审 preset 在后台复核、挂证据并调用 task_close。 */
   const startAcceptanceCloseout = async (): Promise<void> => {
-    if (busy !== null || bgOp !== null) return
+    if (busy !== null || runningWork) return
     if (props.onStartSession === undefined) {
       setResult({ ok: false, text: t('task.close.unavailable') })
       return
@@ -1022,7 +1029,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
 
   const submitModify = async (): Promise<void> => {
     const note = modifyNote.trim()
-    if (note === '' || busy !== null || bgOp !== null || props.onStartSession === undefined) return
+    if (note === '' || busy !== null || runningWork || props.onStartSession === undefined) return
     setBusy('modify')
     setResult(null)
     try {
@@ -1041,7 +1048,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }
   /** 待确认任务缺详细设计时，让研发经理原地补写；完成后刷新任务说明。 */
   const generateDesign = async (): Promise<void> => {
-    if (busy !== null || bgOp !== null || props.onStartSession === undefined) return
+    if (busy !== null || runningWork || props.onStartSession === undefined) return
     setBusy('design')
     setResult(null)
     setDesignFailed(false)
@@ -1076,7 +1083,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }, [props.projection.tasks, task.dependsOn])
   const showContractSection = contract !== undefined || task.state !== 'drafting'
   const missingEvidence = evidenceState !== null && evidenceState.readable ? evidenceState.missing : []
-  const submitDisabled = busy !== null || bgOp !== null || missingEvidence.length > 0
+  const submitDisabled = busy !== null || runningWork || missingEvidence.length > 0
   /** 失败回执对应后台会话且页面能打开它时，错误条右侧给出「查看对话」。 */
   const openFailedSession = result !== null && !result.ok && result.sessionId !== undefined
     && props.onOpenSession !== undefined
@@ -1364,7 +1371,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                       variant="primary"
                       size="sm"
                       data-testid="task-confirm-advance"
-                      isDisabled={busy !== null || bgOp !== null}
+                      isDisabled={busy !== null || runningWork}
                       onPress={requestAdvance}
                     >
                       {bgOp?.kind === 'advance' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
@@ -1378,7 +1385,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                         data-testid="task-modify-toggle"
                         aria-label={t('task.modify')}
                         ref={(node) => { if (node !== null) node.title = t('task.modify') }}
-                        isDisabled={busy !== null || bgOp !== null}
+                        isDisabled={busy !== null || runningWork}
                         onPress={() => { setDiscardConfirm(false); setModifyOpen(current => !current) }}
                       >
                         <Pencil size={14} aria-hidden="true" />
@@ -1391,7 +1398,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                       data-testid="task-discard-toggle"
                       aria-label={t('task.discard')}
                       ref={(node) => { if (node !== null) node.title = t('task.discard') }}
-                      isDisabled={busy !== null || bgOp !== null}
+                      isDisabled={busy !== null || runningWork}
                       onPress={() => { setModifyOpen(false); setDiscardConfirm(current => !current) }}
                     >
                       <Trash2 size={14} aria-hidden="true" />
@@ -1412,7 +1419,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                         size="sm"
                         variant="primary"
                         data-testid="task-modify-submit"
-                        isDisabled={busy !== null || bgOp !== null || modifyNote.trim() === ''}
+                        isDisabled={busy !== null || runningWork || modifyNote.trim() === ''}
                         onPress={() => { void submitModify() }}
                       >
                         {t('task.modifySubmit')}
@@ -1430,7 +1437,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                       size="sm"
                       variant="danger"
                       data-testid="task-discard-confirm"
-                      isDisabled={busy !== null || bgOp !== null}
+                      isDisabled={busy !== null || runningWork}
                       onPress={() => { void execute('discard', `/task_discard ${task.id}`) }}
                     >
                       {t('task.discardConfirmAction')}
@@ -1459,7 +1466,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                         variant="primary"
                         size="sm"
                         data-testid="task-start"
-                        isDisabled={busy !== null || bgOp !== null || blockingDeps.length > 0}
+                        isDisabled={busy !== null || runningWork || blockingDeps.length > 0}
                         {...(startBlockedHint === undefined ? {} : { 'aria-describedby': 'task-start-blocked-hint' })}
                         onPress={() => { setFlowConfirm('start') }}
                       >
@@ -1537,17 +1544,19 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                           variant="primary"
                           size="sm"
                           data-testid="task-close-start"
-                          isDisabled={busy !== null || bgOp !== null}
+                          isDisabled={busy !== null || runningWork}
                           onPress={() => { void startAcceptanceCloseout() }}
                         >
-                          {(busy === 'close' || bgOp?.kind === 'close') && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
-                          <span>{busy === 'close' || bgOp?.kind === 'close' ? t('task.close.running') : t('task.close.start')}</span>
+                          {(busy === 'close' || bgOp?.kind === 'close' || taskRunningSession !== undefined) && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                          <span>{busy === 'close' || bgOp?.kind === 'close'
+                            ? t('task.close.running')
+                            : taskRunningSession !== undefined ? t('task.runningCloseout') : t('task.close.start')}</span>
                         </Button>
                         <Button
                           variant="secondary"
                           size="sm"
                           data-testid="task-reopen"
-                          isDisabled={busy !== null || bgOp !== null}
+                          isDisabled={busy !== null || runningWork}
                           onPress={() => { setFlowConfirm('reopen') }}
                         >
                           {busy === 'reopen' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
@@ -1569,22 +1578,29 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                         </div>
                       </div>
                     )}
-          {bgOp !== null && props.onOpenSession !== undefined && (
-            <div className="prototype-generating-bar" data-testid="task-bg-running">
+          {runningWork && props.onOpenSession !== undefined && runningSessionId !== undefined && (
+            <div className="prototype-generating-bar" data-testid={bgOp === null ? 'task-running' : 'task-bg-running'}>
               <span className="prototype-generating-bar-main">
                 <Loader2 className="prototype-spin" size={14} aria-hidden="true" />
-                <span>
-                  {bgOp.kind === 'advance'
-                    ? t('task.confirmAdvancing')
-                    : bgOp.kind === 'design'
-                      ? t('task.design.running')
-                      : bgOp.kind === 'close'
-                        ? t('task.close.running')
-                        : t('task.modifyRunning')}
+                <span data-testid="task-running-label">
+                  {bgOp === null
+                    ? task.state === 'verifying' ? t('task.runningCloseout') : t('task.runningBusy')
+                    : bgOp.kind === 'advance'
+                      ? t('task.confirmAdvancing')
+                      : bgOp.kind === 'design'
+                        ? t('task.design.running')
+                        : bgOp.kind === 'close'
+                          ? t('task.close.running')
+                          : t('task.modifyRunning')}
                 </span>
               </span>
-              <Button size="sm" variant="ghost" data-testid="task-bg-view-session" onPress={() => { props.onOpenSession?.(bgOp.sessionId) }}>
-                {t('task.viewSession')}
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid={bgOp === null ? 'task-running-open-session' : 'task-bg-view-session'}
+                onPress={() => { props.onOpenSession?.(runningSessionId) }}
+              >
+                {bgOp === null ? t('task.viewRunningSession') : t('task.viewSession')}
               </Button>
             </div>
           )}
@@ -1640,7 +1656,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                   taskId={task.id}
                   generating={bgOp?.kind === 'design'}
                   failed={designFailed}
-                  canGenerate={props.onStartSession !== undefined && task.state === 'drafting' && bgOp === null && busy === null}
+                  canGenerate={props.onStartSession !== undefined && task.state === 'drafting' && !runningWork && busy === null}
                   onGenerate={() => { void generateDesign() }}
                   t={t}
                 />

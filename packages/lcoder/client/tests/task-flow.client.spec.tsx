@@ -313,6 +313,46 @@ describe('任务状态主按钮', () => {
   })
 })
 
+describe('运行态跨抽屉保持', () => {
+  const BOUND: TaskRow = { ...TASK, state: 'verifying', session: 'session-bound' }
+  const RUNNING_SESSIONS = [{ sessionId: 'session-bound', running: true, updatedAt: 1, blank: false }]
+
+  it('抽屉重开后认领会话仍在跑：收口按钮保持禁用，并给查看对话入口', async () => {
+    const onOpenSession = vi.fn()
+    await render(BOUND, { sessions: RUNNING_SESSIONS, onOpenSession })
+    // 关闭抽屉会卸载组件，抽屉内的后台会话记录随之丢失；重开后只能靠认领会话判断运行态。
+    await act(async () => { root.unmount() })
+    root = createRoot(container)
+    await render(BOUND, { sessions: RUNNING_SESSIONS, onOpenSession })
+
+    const close = element('task-close-start') as HTMLButtonElement | null
+    expect(close?.disabled).toBe(true)
+    expect(close?.textContent).toContain('验收收口中…')
+    expect(element('task-running-label')?.textContent).toBe('验收收口中…')
+    expect(element('task-bg-running')).toBeNull()
+
+    await press('task-running-open-session')
+    expect(onOpenSession).toHaveBeenCalledWith('session-bound')
+  })
+
+  it('开发中认领会话仍在跑：提交验收禁用并显示处理中，不退回可操作态', async () => {
+    await render({ ...TASK, state: 'implementing', session: 'session-bound' }, { sessions: RUNNING_SESSIONS })
+
+    expect((element('task-submit') as HTMLButtonElement | null)?.disabled).toBe(true)
+    expect(element('task-running-label')?.textContent).toBe('处理中…')
+    expect(element('task-running-open-session')).not.toBeNull()
+  })
+
+  it('认领会话结束后恢复主动作', async () => {
+    await render({ ...TASK, state: 'verifying', session: 'session-bound' }, {
+      sessions: [{ sessionId: 'session-bound', running: false, updatedAt: 2, blank: false }],
+    })
+
+    expect((element('task-close-start') as HTMLButtonElement | null)?.disabled).toBe(false)
+    expect(element('task-running')).toBeNull()
+  })
+})
+
 describe('验收收口结果', () => {
   // 只伪造系统时钟：后台会话的 3 秒启动宽限期按 Date.now() 计算，超时复查仍走真实 timer。
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
