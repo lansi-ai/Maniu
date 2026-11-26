@@ -25,6 +25,8 @@ export interface TransitionRecord {
   /** 命令名或工具名，如 `task_submit`、`task_close`。 */
   readonly trigger: string
   readonly actor: TransitionActor
+  /** 发起这次转移的会话号；人机命令或取不到会话时省略。 */
+  readonly session_id?: string
   /** 退回开发等动作的可选原因。 */
   readonly reason?: string
 }

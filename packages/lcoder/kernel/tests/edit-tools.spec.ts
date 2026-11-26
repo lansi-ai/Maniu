@@ -64,6 +64,7 @@ function call(
   run?: Runner,
   repoRoot?: string,
   scope?: () => readonly string[] | null,
+  exec: unknown = {},
 ) {
   const tools = createEditTools(root, {
     ...(run === undefined ? {} : { run }),
@@ -72,9 +73,9 @@ function call(
   })
   const tool = tools.find(t => t.name === toolName)
   if (!tool) throw new Error(`没有这个工具：${toolName}`)
-  const exec = (tool as unknown as { execute: (a: unknown, e: unknown) => Promise<unknown> })
+  const execute = (tool as unknown as { execute: (a: unknown, e: unknown) => Promise<unknown> })
     .execute
-  return exec(args, {}) as Promise<Record<string, unknown>>
+  return execute(args, exec) as Promise<Record<string, unknown>>
 }
 
 describe('签约态工具集', () => {
@@ -176,7 +177,9 @@ describe('签约态工具集', () => {
     expect(existsSync(join(spec, 'src/order.ts'))).toBe(false)
 
     await call('evidence_attach', spec, { task_id: 'T-01', kind: 'test', content: 'ok' }, undefined, repo)
-    expect(readFileSync(join(spec, 'evidence/T-01/test.log'), 'utf8')).toBe('ok')
+    const evidence = readFileSync(join(spec, 'evidence/T-01/test.log'), 'utf8')
+    expect(evidence.startsWith('# attached_at: ')).toBe(true)
+    expect(evidence.endsWith('\n\nok')).toBe(true)
   })
 
   it('file_edit 拒绝越界路径与绝对路径', async () => {
@@ -263,7 +266,10 @@ describe('签约态工具集', () => {
     })
 
     expect(r.path).toBe('evidence/T-014/build-output.log')
-    expect(readFileSync(join(root, 'evidence/T-014/build-output.log'), 'utf8')).toBe('ok')
+    const log = readFileSync(join(root, 'evidence/T-014/build-output.log'), 'utf8')
+    expect(log.startsWith('# attached_at: ')).toBe(true)
+    expect(log.endsWith('\n\nok')).toBe(true)
+    expect(Buffer.byteLength(log, 'utf8')).toBe(r.bytes)
     expect(safeEvidenceName('../../etc/passwd')).toBe('------etc-passwd')
   })
 
@@ -285,7 +291,80 @@ describe('签约态工具集', () => {
     const root = makeRoot()
     mkdirSync(join(root, 'evidence'), { recursive: true })
     const r = await call('evidence_attach', root, { task_id: 'T-01', kind: 'test', content: 'x' })
-    expect(r.bytes).toBe(1)
+    const log = readFileSync(join(root, 'evidence/T-01/test.log'), 'utf8')
+    expect(r.bytes).toBe(Buffer.byteLength(log, 'utf8'))
+    expect(log.endsWith('\n\nx')).toBe(true)
+  })
+
+  it('evidence_attach 写入可溯源元数据：挂载时间、会话、命令、退出码与提交短哈希', async () => {
+    const root = makeRoot()
+    const exec = { agent: { session: { header: { id: 'session-evidence-1' } } } }
+
+    const r = await call('evidence_attach', root, {
+      task_id: 'T-01',
+      kind: 'build',
+      content: 'BUILD OK',
+      command_id: 'build',
+      exit_code: 0,
+      commit: 'abc1234',
+    }, undefined, undefined, undefined, exec)
+
+    expect(r.path).toBe('evidence/T-01/build.log')
+    expect(r.metadata).toMatchObject({
+      session: 'session-evidence-1',
+      command_id: 'build',
+      exit_code: 0,
+      commit: 'abc1234',
+    })
+
+    const log = readFileSync(join(root, 'evidence/T-01/build.log'), 'utf8')
+    const [header, body] = log.split('\n\n')
+    const lines = String(header).split('\n')
+    expect(lines[0]).toMatch(/^# attached_at: \d{4}-\d{2}-\d{2}T/)
+    expect(lines).toContain('# session: session-evidence-1')
+    expect(lines).toContain('# command_id: build')
+    expect(lines).toContain('# exit_code: 0')
+    expect(lines).toContain('# commit: abc1234')
+    expect(body).toBe('BUILD OK')
+    expect(r.bytes).toBe(Buffer.byteLength(log, 'utf8'))
+  })
+
+  it('evidence_attach 省略可选参数时只写挂载时间，正文仍在原路径', async () => {
+    const root = makeRoot()
+    const r = await call('evidence_attach', root, { task_id: 'T-01', kind: 'test', content: 'ok' })
+
+    expect(r.path).toBe('evidence/T-01/test.log')
+    const metadata = r.metadata as Record<string, unknown>
+    expect(Object.keys(metadata)).toEqual(['attached_at'])
+    expect(typeof metadata.attached_at).toBe('string')
+    const log = readFileSync(join(root, 'evidence/T-01/test.log'), 'utf8')
+    expect(log.split('\n\n')[0]).toMatch(/^# attached_at: /)
+    expect(log).not.toContain('# exit_code:')
+    expect(log).not.toContain('# commit:')
+    expect(log).not.toContain('# session:')
+  })
+
+  it('evidence_attach 拒绝非零退出码：不写文件，也不覆盖已有证据', async () => {
+    const root = makeRoot()
+    const target = join(root, 'evidence/T-01/test.log')
+
+    await expect(call('evidence_attach', root, {
+      task_id: 'T-01',
+      kind: 'test',
+      content: 'FAILED',
+      exit_code: 1,
+    })).rejects.toThrow(/先修绿再挂证据/)
+    expect(existsSync(target)).toBe(false)
+
+    await call('evidence_attach', root, { task_id: 'T-01', kind: 'test', content: 'GREEN' })
+    const before = readFileSync(target, 'utf8')
+    await expect(call('evidence_attach', root, {
+      task_id: 'T-01',
+      kind: 'test',
+      content: 'FAILED',
+      exit_code: 2,
+    })).rejects.toThrow(/先修绿再挂证据/)
+    expect(readFileSync(target, 'utf8')).toBe(before)
   })
 })
 

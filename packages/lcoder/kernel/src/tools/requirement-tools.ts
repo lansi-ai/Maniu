@@ -14,6 +14,8 @@
  *
  * 输出统一用 `{ type: 'json' }` + JSON 渲染，理由见 docs/cookbook/adding-a-tool.md。
  */
+import { resolve } from 'node:path'
+
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
@@ -38,6 +40,7 @@ import { resolveRole, rolesPath } from '../kernel/role-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
 import { listTasks } from '../kernel/task-store.js'
+import { collectWorkspaceChangedFiles } from '../kernel/workspace-changes.js'
 
 const renderJson = (_args: unknown, value: unknown): { type: 'text'; text: string }[] => [
   { type: 'text', text: JSON.stringify(value, null, 2) },
@@ -773,14 +776,14 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'requirement_amend',
       description:
-        '对已确认（confirmed）需求执行 S 级轻量修补：保持 state 为 confirmed 不变、不重走评审、不新建 REQ-xx，直接更新 `.spec/requirements/<编号>.md` 正文并在文末 `## 变更记录` 区追加一行 `[S级微调]`（带日期与摘要），同时累加补丁计数。非 confirmed 状态或缺少正文一律拒绝。运行前校验 S 级升级护栏：涉及不可逆变更（irreversible 非空）、影响文件超过 3 个、核心权限/数据 schema 破坏性变更（schema_or_permission_change）、引入新轨（new_track）或跨端架构变更（architecture_change）时，拒绝写盘并返回结构化拒绝原因与 escalateTo（M 或 L）升级建议。累计补丁达到 5 次时返回一致性核对提醒（needsConsistencyCheck: true）。',
+        '对已确认（confirmed）需求执行 S 级轻量修补：保持 state 为 confirmed 不变、不重走评审、不新建 REQ-xx，直接更新 `.spec/requirements/<编号>.md` 正文并在文末 `## 变更记录` 区追加一行 `[S级微调]`（带日期与摘要），同时累加补丁计数。非 confirmed 状态或缺少正文一律拒绝。运行前校验 S 级升级护栏：涉及不可逆变更（irreversible 非空）、影响文件超过 3 个、核心权限/数据 schema 破坏性变更（schema_or_permission_change）、引入新轨（new_track）或跨端架构变更（architecture_change）时，拒绝写盘并返回结构化拒绝原因与 escalateTo（M 或 L）升级建议。判断影响文件数时，affected_files 会与工作区实际改动（git status，排除 `.spec/`）取并集；读不到工作区时只看自报。累计补丁达到 5 次时返回一致性核对提醒（needsConsistencyCheck: true）。',
       parameters: {
         id: { type: 'string', required: true, description: '需求编号，如 REQ-01；必须处于 confirmed 状态' },
         summary: { type: 'string', required: true, description: '一句话摘要，说明本次 S 级微调改了什么（如：报销表单新增发票号字段）' },
         content: { type: 'string', required: true, description: '更新后的完整需求正文，Markdown；去空白后必须非空' },
         affected_files: {
           type: 'array',
-          description: '本次微调预计触及的文件路径列表；S 级上限 3 个文件，超出将触发升级 M 级护栏',
+          description: '本次微调预计触及的文件路径列表；与工作区实际改动（排除 `.spec/`）合并后按 S 级上限 3 个文件判定，超出将触发升级 M 级护栏',
           items: { type: 'string' },
         },
         irreversible: {
@@ -827,8 +830,15 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
           throw new Error(`${id} 还没有正文（${requirementDocPath(root, id)} 不存在或为空）；先补正文再修补`)
         }
 
+        const declaredFiles = [...new Set(
+          (args.affected_files ?? []).map(item => item.trim()).filter(item => item !== ''),
+        )]
+        // 模型自报只是声明；实际改了多少文件以工作区为准，读不到工作区就退回只认自报。
+        const workspaceFiles = collectWorkspaceChangedFiles(resolve(root, '..'))
+        const affectedFiles = [...new Set([...declaredFiles, ...workspaceFiles])]
+
         const escalation = evaluateAmendEscalation({
-          ...(args.affected_files === undefined ? {} : { affectedFiles: args.affected_files }),
+          ...(affectedFiles.length === 0 ? {} : { affectedFiles }),
           ...(args.irreversible === undefined ? {} : { irreversible: args.irreversible }),
           ...(args.new_track === undefined ? {} : { newTrack: args.new_track }),
           ...(args.architecture_change === undefined ? {} : { architectureChange: args.architecture_change }),
@@ -837,30 +847,39 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
             : { schemaOrPermissionChange: args.schema_or_permission_change }),
         })
         if (!escalation.allowed) {
+          const tooManyFiles = escalation.violations.some(violation => violation.code === 'too_many_files')
+          // 只有在工作区确实有改动时才补来源行：自报超限时个数已足够，不必重复列。
+          const fileSources = tooManyFiles && workspaceFiles.length > 0
+            ? [`模型自报：${describeFiles(declaredFiles)}；工作区实际改动：${describeFiles(workspaceFiles)}`]
+            : []
+          const reasons = [...escalation.reasons, ...fileSources]
           return {
             ok: false,
             rejected: true,
             requirement_id: id,
             state: requirement.state,
             escalateTo: escalation.escalateTo,
-            reasons: [...escalation.reasons],
+            reasons,
             violations: escalation.violations.map(violation => ({
               code: violation.code,
               level: violation.level,
               message: violation.message,
             })),
-            reason: escalation.reasons.join('；'),
-            note: `触发 S 级运行时升级护栏，已拒绝按 S 级写入磁盘；请升级为 ${escalation.escalateTo} 级流程处理。`,
+            affected_files: affectedFiles,
+            workspace_files: workspaceFiles,
+            reason: reasons.join('；'),
+            note: `触发 S 级运行时升级护栏，已拒绝按 S 级写入磁盘；请升级为 ${escalation.escalateTo} 级流程处理。${
+              fileSources.length > 0 ? ` 文件来源：模型自报 ${describeFiles(declaredFiles)}；工作区实际改动 ${describeFiles(workspaceFiles)}。` : ''
+            }`,
           }
         }
 
-        const files = [...new Set((args.affected_files ?? []).map(item => item.trim()).filter(item => item !== ''))]
         const actor = exec.agent?.session.header.agentPreset
         const result = amendRequirement(root, id, {
           content: args.content,
           summary,
           at: new Date().toISOString(),
-          ...(files.length > 0 ? { files } : {}),
+          ...(affectedFiles.length > 0 ? { files: affectedFiles } : {}),
           ...(actor === undefined ? {} : { actor }),
         })
 
@@ -886,4 +905,9 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
 /** 把抛出物说成人话：只取消息，不带栈。 */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** 拼一段可读的文件来源摘要：个数加路径，空列表明确写「无」。 */
+function describeFiles(files: readonly string[]): string {
+  return files.length === 0 ? '无' : `${String(files.length)} 个（${files.join('、')}）`
 }

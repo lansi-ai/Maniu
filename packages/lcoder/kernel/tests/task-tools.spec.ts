@@ -38,12 +38,12 @@ function makeRepo(): { spec: string; repo: string } {
   return { repo, spec: join(repo, '.spec') }
 }
 
-function call(specRoot: string, toolName: string, args: Record<string, unknown>) {
+function call(specRoot: string, toolName: string, args: Record<string, unknown>, exec: unknown = {}) {
   const tool = createTaskTools(specRoot).find(t => t.name === toolName)
   if (!tool) throw new Error(`没有这个工具：${toolName}`)
-  const exec = (tool as unknown as { execute: (a: unknown, e: unknown) => Promise<unknown> })
+  const execute = (tool as unknown as { execute: (a: unknown, e: unknown) => Promise<unknown> })
     .execute
-  return exec(args, {}) as Promise<Record<string, unknown>>
+  return execute(args, exec) as Promise<Record<string, unknown>>
 }
 
 function setState(repo: string, state: string) {
@@ -247,6 +247,54 @@ describe('任务工具', () => {
 
     const onDisk = readFileSync(join(spec, 'tasks', 'T-01.yaml'), 'utf8')
     expect(onDisk).toContain('state: closed')
+  })
+
+  it('收口留痕记录发起会话；旧记录没有 session_id 仍可读', async () => {
+    const { repo, spec } = makeRepo()
+    setState(repo, 'verifying')
+    mkdirSync(join(spec, 'evidence', 'T-01'), { recursive: true })
+    writeFileSync(join(spec, 'evidence', 'T-01', 'build.log'), 'ok', 'utf8')
+    writeFileSync(join(spec, 'evidence', 'T-01', 'test.log'), 'ok', 'utf8')
+    writeHumanContract(spec, {
+      id: 'T-01',
+      change: ['R-02 下限改为可配置'],
+      not_change: [],
+      acceptance: ['费率为 0 时不生成结算记录'],
+      affected_tests: [],
+      fail_if: [],
+    })
+    // 旧版留痕：没有 session_id 字段；新写入不应让它变得不可读。
+    const logPath = join(spec, 'evidence', 'T-01', 'transitions', 'transitions.jsonl')
+    mkdirSync(dirname(logPath), { recursive: true })
+    writeFileSync(logPath, `${JSON.stringify({
+      task_id: 'T-01',
+      from: 'contracted',
+      to: 'verifying',
+      at: '2026-11-20T09:00:00+08:00',
+      trigger: 'task_submit',
+      actor: 'human',
+    })}\n`, 'utf8')
+
+    const r = await call(
+      spec,
+      'task_close',
+      { task_id: 'T-01' },
+      { agent: { session: { header: { id: 'session-close-1' } } } },
+    )
+    expect(r).toMatchObject({ ok: true, state: 'closed', transition_log: { written: true } })
+
+    const records = readFileSync(logPath, 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as Record<string, unknown>)
+    expect(records).toHaveLength(2)
+    expect(records[0]).toMatchObject({ trigger: 'task_submit', actor: 'human' })
+    expect(records[0]).not.toHaveProperty('session_id')
+    expect(records[1]).toMatchObject({
+      trigger: 'task_close',
+      actor: 'model',
+      session_id: 'session-close-1',
+    })
   })
 
   it('触及不可逆项但没有契约 → P3 拦下', async () => {
