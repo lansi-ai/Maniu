@@ -98,6 +98,8 @@ describe('task_contract', () => {
     const r = run(root, 'T-01')
     expect(r.kind).toBe('error')
     expect(r.text).toContain('contracted')
+    expect(r.text).toContain('/task_start T-01')
+    expect(r.text).not.toContain('YAML')
     expect(stateOf(root)).toBe('contracted')
   })
 

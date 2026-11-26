@@ -1342,7 +1342,7 @@ export const ZH = {
   'task.start': '开始开发',
   'task.start.running': '正在开始开发…',
   'task.start.confirmTitle': '开始开发',
-  'task.start.confirmHint': '开始后任务进入「开发中」，模型可以修改允许路径内的文件并运行登记过的命令。',
+  'task.start.confirmHint': '开始后任务进入「开发中」，可以按约定范围修改代码并运行验证。',
   'task.start.confirm': '确认开始',
   'task.start.blocked': '前置 {deps} 还没收口；它们完成后才能开始开发。',
   'task.submit': '提交验收',

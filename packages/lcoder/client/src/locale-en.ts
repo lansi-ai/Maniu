@@ -1344,7 +1344,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'task.start': 'Start development',
   'task.start.running': 'Starting development…',
   'task.start.confirmTitle': 'Start development',
-  'task.start.confirmHint': 'Starting moves the task into implementation, where the model may edit files inside the allowed paths and run registered commands.',
+  'task.start.confirmHint': 'This moves the task to In progress so implementation and verification can begin.',
   'task.start.confirm': 'Start',
   'task.start.blocked': 'Waiting for prerequisites to close: {deps}.',
   'task.submit': 'Submit for acceptance',

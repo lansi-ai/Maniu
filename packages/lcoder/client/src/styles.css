@@ -939,6 +939,19 @@ html body {
   color: var(--muted);
   cursor: pointer;
 }
+.pending-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+}
+.pending-dialog-body p { margin: 0; }
+.pending-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px 16px;
+}
 .pending-dialog-history {
   flex: 0 1 auto;
   max-height: 30vh;

@@ -7,8 +7,8 @@
  * 为什么单独一条命令、不让签署顺带推：签名与状态是两件事——签了不等于开工，中间隔着
  * 人的决定。两条命令各写一件事，失败也分得清：签名写坏了状态没动，状态推不动签名还在。
  *
- * 只做这一条边。更往后的状态推进仍按人手写 YAML 的口径，这里不做通用 advance——
- * 通用转移会把状态机判断从「图的合法边」扩成「一张命令表」，收不回来。
+ * 只做这一条边。更往后的状态推进由 `/task_start`、`/task_submit`、`/task_reopen` 各自负责，
+ * 这里不做通用 advance——通用转移会把状态机判断从「图的合法边」扩成「一张命令表」，收不回来。
  *
  * 与 `contract_sign` 同档：人机命令，不进任何角色或状态的工具面。
  */
@@ -81,7 +81,10 @@ function advance(rootInput: RootInput, invocation: ContractAdvanceInvocation, no
     return { kind: 'error', text: `读不到任务 ${taskId}（${taskPath(root, taskId)}）：${errorMessage(error)}` }
   }
   if (task.state !== 'drafting') {
-    return { kind: 'error', text: `${taskId} 现在在「${task.state}」，只有起草态才需要这一步；更往后的状态仍由人手改 YAML` }
+    return {
+      kind: 'error',
+      text: `${taskId} 现在在「${task.state}」，只有起草态才需要这一步；已签约之后用 /task_start ${taskId} 开始开发，提交验收与退回开发分别用 /task_submit ${taskId}、/task_reopen ${taskId}`,
+    }
   }
 
   let fact
