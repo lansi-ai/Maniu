@@ -3802,6 +3802,18 @@ tracks:
       dep: [T-340]
       inferred: false
       note: "B 级 client 工单，来源用户 2026-11-26 反馈：workspace 模型设置面板的慢牛云模型列表没有自动刷新也没有手动刷新，只显示挂载时取到的一次结果（截图为 lcoder-cloud 默认 deepseek-flash 一个模型）。只改 packages/lcoder/workspace/src/client 下模型设置面板与词条及测试，不碰上游核心包与 AGENTS CLAUDE docs。要求一在模型设置面板顶部提供手动刷新按钮，调用现有 reload()，刷新中禁用并显示进行中状态，失败沿用现有加载错误展示；二增加自动刷新，面板可见期间窗口重新聚焦时刷新，并按合理周期（如六十秒）轮询，组件卸载清理定时器与监听；三刷新只重新拉取 provider 目录与云端模型列表，不清空用户正在编辑的草稿，不重置当前选择；四文案走 locales 中英同步并通过 verify-client-ui-i18n，保留已有 testid 并给刷新按钮稳定 testid。测试覆盖手动刷新触发 load、刷新中禁用、聚焦触发与卸载清理、失败展示。门禁 fast-check client 与 verify-client-ui-i18n 与 rebuild client，另跑 workspace 包测试。2026-11-26 监督窗口收口。实现线九文件净增三百七十八行：桌面模型面板新增 REFRESH_INTERVAL_MS 六万与 refreshing 与 inFlight 与 mounted 状态，头部默认模型 Chip 与展开按钮之间加 settings-models-refresh 图标按钮走 RefreshCw 十四像素刷新中禁用并旋转且 reduced-motion 关闭动画，自动刷新接 window focus 与 document visibilitychange 仅 visible 与六十秒定时器且卸载统一清理并用 inFlight 跳过重叠刷新，reload 只写 snapshot 与 loadError 不清 expanded 与草稿与默认选择且失败保留旧快照；workspace 模型设置面板加同款 model-settings-refresh 与显示同源与定时器与清理与失败保留旧快照；文案中英同步新增刷新模型列表与刷新中；测试各新增六条覆盖手动加一与刷新中禁用与聚焦与可见性切换与定时器与卸载后不触发与失败保留列表。监督复核刷新按钮与 focus 与 visibilitychange 与 setInterval 与 workspace 面板到位。门禁实现线与监督复跑 fast-check client 0 与 i18n 0 与 rebuild client 0 与 workspace vitest 六百九十三用例 0 与 diff check 0；合入主线无冲突 HEAD 6d5c4f37f4 且主检出 rebuild client 0。未验：未做桌面 GUI 实机手测与真实云端模型变更端到端观察，仅单测模拟三种触发源与失败路径；workspace 内联 SVG 与桌面 lucide 图标未逐像素比对。未 push。AOCI 物理卸载后无 AOCI 收尾。"
+    - id: T-342
+      title: 模型芯片完整显示与设置面板接入云端模型列表
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-11-26'
+      date: '2026-11-26'
+      dep: [T-340, T-341]
+      inferred: false
+      note: "B 级 client 工单，来源用户 2026-11-26 实机反馈：一模型芯片慢牛云加 HY4-Flash-Free 显示不全被截断且箭头压字，二设置面板仍显示本地静态 deepseek-flash 要求接上云端列表。只改 packages/lcoder/client 下 composer 芯片样式与 settings 加载器及测试，不碰上游核心包与 AGENTS CLAUDE docs。背景：云端 /v1/models 已修好返回 hy4-flash-free 显示名 HY4-Flash-Free，聊天芯片刷新后已显示但被 max-width 二百六十与 select value 未省略导致截断重叠；设置面板 loadModelSettings 只读 llm.listProviders 与 session.modelCatalog，而 desktop-profile 静态写死 lcoder-cloud 的 deepseek-flash，故刷新无效。要求一芯片：放宽 model-chip-select 最大宽度并加 min-width 零与 flex 收缩，select value 单行省略且箭头不重叠，触发器 title 或 aria 展示完整模型名，窄窗下仍可读；要求二设置加载器：loadModelSettings 增加调用 lcoderCloud.models，对 provider 以 lcoder-cloud 开头的行用云端返回的 id 与 displayName 覆盖 models，默认模型若不在云端列表则取第一条，云端不可用时回退现有 catalog 并在面板给出轻量提示说明显示本地配置；刷新按钮与自动刷新沿用 T-341 会因此重新拉取云端列表；默认模型 Chip 与展开列表都应显示 HY4-Flash-Free；要求三测试：加载器覆盖云端成功覆盖与失败回退与默认模型映射，面板测试 mock lcoderCloud.models 并断言云端行模型与默认 Chip，芯片测试或 DOM 断言 title 与文本完整且窄宽下省略不压箭头；门禁 fast-check client 与 verify-client-ui-i18n 与 rebuild client。"
+
 
 
 
