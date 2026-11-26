@@ -970,6 +970,44 @@ function buildSeedFiles() {
     ],
   }
 
+  const contractT08 = {
+    id: 'T-08',
+    change: [
+      'src/expense.mjs：补充费用类型下拉的键盘选择支持',
+      'tests/expense.test.mjs：覆盖方向键与回车选择',
+    ],
+    not_change: [
+      '不改费用类型枚举值与汇总口径',
+    ],
+    acceptance: [
+      '方向键可以在费用类型下拉里移动高亮项',
+      '回车选中当前高亮项并关闭下拉',
+      'build 与 test 证据日志均全绿',
+    ],
+    affected_tests: ['node tests/expense.test.mjs'],
+    fail_if: [
+      '键盘选择后回填了错误的费用类型',
+    ],
+  }
+
+  const contractT09 = {
+    id: 'T-09',
+    change: [
+      'src/expense.mjs：附件校验失败时返回带字段名的错误码',
+    ],
+    not_change: [
+      '不改附件上传接口与文件大小限制',
+    ],
+    acceptance: [
+      '缺少凭证时提示指向凭证字段',
+      'node tests/expense.test.mjs 全绿',
+    ],
+    affected_tests: ['node tests/expense.test.mjs'],
+    fail_if: [
+      '附件缺失只给笼统提示、不指出字段',
+    ],
+  }
+
   return {
     'README.md': `# 轻报销 LiteExpense（LCoder 测试种子仓）
 
@@ -981,7 +1019,7 @@ function buildSeedFiles() {
 - \`REQ-03\`（\`confirmed\` 已确认态，已微调 4 次）：→ 再做 1 次 S 级微调立刻触发「累计 5 次一致性核对提醒」
 - \`REQ-04\`（\`released\` 已上线态）：→ 测终态需求禁打 S 级（走 M/L）与基于此版本新建
 - \`T-01\`（\`drafting\` 待确认）：AI 已分配给接口工程师、尚无契约 → 点「确认」测二次确认弹窗（提示将生成方案并由接口工程师开发）
-- \`T-02\` ~ \`T-05\`：覆盖 \`contracted / implementing / verifying / closed\`，契约与证据按状态齐备，无超前产物
+- \`T-02\` ~ \`T-09\`：覆盖 \`contracted / implementing / verifying / closed\`；T-03 只有构建证据、T-08 证据齐全、T-04 验收中，T-09 依赖未收口的 T-04 → 测「开始开发」被拒
 - 办公室岗位：\`fe-dev\`（林夕）、\`fe-dev-2\`（周澄）、\`api-engineer\`（陈默）、\`qa-engineer\`（苏晴）→ 测同岗位多人与岗位分配
 - \`.spec/prototypes/__project__/\`：项目级统一活原型（正式版 + 待打磨 \`staged.json\` + 历史快照）→ 测暂存预览与历史恢复
 - \`P-01\`：待审批提案（\`draft\`），可测提案对比与批准/拒绝
@@ -1567,6 +1605,7 @@ opened_at: '2026-11-20T14:00:00+08:00'
 closed_at: null
 `,
     '.spec/contracts/T-03.contract.yaml': renderContractYaml(contractT03, '2026-11-20T14:30:00+08:00'),
+    '.spec/evidence/T-03/build.log': `[2026-11-21T10:10:00+08:00] $ node --check src/expense.mjs\nexit 0\n`,
 
     '.spec/tasks/T-04.yaml': `id: T-04
 title: 月度汇总补充待审批笔数统计
@@ -1655,6 +1694,94 @@ closed_at: '2026-11-14T17:00:00+08:00'
     '.spec/contracts/T-05.contract.yaml': renderContractYaml(contractT05, '2026-11-11T11:30:00+08:00'),
     '.spec/evidence/T-05/build.log': `[2026-11-14T16:50:00+08:00] $ node --check src/expense.mjs\nexit 0\n`,
     '.spec/evidence/T-05/test.log': `[2026-11-14T16:50:02+08:00] $ node tests/expense.test.mjs\nseed expense tests ok (3/3 passed)\nexit 0\n`,
+
+    '.spec/tasks/T-08.yaml': `id: T-08
+title: 费用类型下拉框支持键盘选择
+description: |-
+  填写报销单时，费用类型下拉只能点鼠标选，键盘用户没法快速切换。
+
+  ## 详细设计
+
+  ### 业务流程
+  1. 员工聚焦费用类型下拉后按方向键。
+  2. 系统移动高亮项，不立即改变已选值。
+  3. 员工按回车后选中高亮项并关闭下拉。
+
+  ### 系统规则
+  - 当按下向下方向键时，系统应把高亮移到下一项。
+  - 当按下回车时，系统应选中高亮项并关闭下拉。
+  - 当高亮已经到最后一项时，再按方向键保持不动。
+
+  ### 空态与异常
+  - 下拉没有选项时，方向键不改变任何值。
+
+  ### 本任务不做
+  - 不做搜索过滤。
+
+  ### 技术实施细节
+  - 费用类型下拉补充 keydown 处理，方向键只改高亮，回车才提交。
+  - tests/expense.test.mjs 覆盖方向键与回车选择，构建与测试证据已挂齐。
+category: page
+change_type: improvement
+grade: B
+state: implementing
+rules: []
+requirement: REQ-02
+track: h5
+role: fe-dev
+scope:
+  irreversible: []
+  allowed_paths: [src/, tests/]
+evidence_required: [build, test]
+opened_at: '2026-11-22T09:00:00+08:00'
+closed_at: null
+`,
+    '.spec/contracts/T-08.contract.yaml': renderContractYaml(contractT08, '2026-11-22T09:20:00+08:00'),
+    '.spec/evidence/T-08/build.log': `[2026-11-23T15:20:00+08:00] $ node --check src/expense.mjs\nexit 0\n`,
+    '.spec/evidence/T-08/test.log': `[2026-11-23T15:20:02+08:00] $ node tests/expense.test.mjs\nseed expense tests ok (3/3 passed)\nexit 0\n`,
+
+    '.spec/tasks/T-09.yaml': `id: T-09
+title: 附件校验失败时指出具体字段
+description: |-
+  凭证缺失时页面只提示「请检查附件」，员工不知道到底缺哪一项。
+
+  ## 详细设计
+
+  ### 业务流程
+  1. 员工提交报销单。
+  2. 系统校验凭证附件。
+  3. 校验失败时，提示直接指向凭证字段。
+
+  ### 系统规则
+  - 当没有上传凭证且未勾选无票说明时，系统应提示「请上传凭证或勾选无票说明」。
+  - 当附件类型不支持时，系统应提示支持的格式。
+
+  ### 空态与异常
+  - 附件列表为空：提示与缺少凭证一致。
+
+  ### 本任务不做
+  - 不改附件上传接口。
+
+  ### 技术实施细节
+  - validateExpense 对附件缺失返回带字段名的错误码，页面按错误码定位。
+  - 依赖 T-04 的待审批统计收口后再开始开发。
+category: api
+change_type: improvement
+grade: B
+state: contracted
+rules: []
+requirement: REQ-02
+track: api
+role: api-engineer
+depends_on: [T-04]
+scope:
+  irreversible: []
+  allowed_paths: [src/, tests/]
+evidence_required: [build, test]
+opened_at: '2026-11-22T09:10:00+08:00'
+closed_at: null
+`,
+    '.spec/contracts/T-09.contract.yaml': renderContractYaml(contractT09, '2026-11-22T09:30:00+08:00'),
 
     '.spec/tasks/T-06.yaml': `id: T-06
 title: 报销单驳回原因快捷短语
@@ -1838,7 +1965,7 @@ async function resetSandbox(targetDir) {
   console.log('  - REQ-04（已上线 v1）        ：已上线终态 → 测终态禁打 S 级（走 M/L）与基于此版本新建')
   console.log('  - REQ-05（草稿 v1 · 未送审）  ：无未决评审 → 测自由草稿原地修改与提变更草稿通道')
   console.log('  - T-01（待确认）    ：已分配接口工程师、无契约 → 测「确认」二次弹窗')
-  console.log('  - T-02 ~ T-05       ：覆盖 contracted / implementing / verifying / closed，产物与状态严格对齐')
+  console.log('  - T-02 ~ T-09       ：覆盖 contracted / implementing / verifying / closed；T-03 缺测试证据、T-08 证据齐全、T-09 依赖 T-04 未收口')
   console.log('  - 办公室岗位        ：fe-dev / fe-dev-2 / api-engineer / qa-engineer（同岗位可多人）')
   console.log('  - __project__ 活原型：正式版 + staged.json + 历史快照 → 测暂存预览与历史恢复')
   console.log('  - P-01              ：待审提案（draft）→ 测提案对比与批准/拒绝')

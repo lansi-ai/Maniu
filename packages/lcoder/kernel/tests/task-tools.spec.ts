@@ -170,6 +170,19 @@ describe('任务工具', () => {
     const r = await call(spec, 'task_close', { task_id: 'T-01' })
     expect(r.ok).toBe(true)
     expect(r.state).toBe('closed')
+    expect(r.transition_log).toMatchObject({ written: true })
+
+    const logged = readFileSync(join(spec, 'evidence', 'T-01', 'transitions', 'transitions.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as Record<string, unknown>)
+    expect(logged).toEqual([expect.objectContaining({
+      task_id: 'T-01',
+      from: 'verifying',
+      to: 'closed',
+      trigger: 'task_close',
+      actor: 'model',
+    })])
 
     const back = await call(spec, 'task_read', { task_id: 'T-01' })
     expect(back.state).toBe('closed')

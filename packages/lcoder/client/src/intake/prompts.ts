@@ -426,6 +426,38 @@ ${task.description.trim()}
 3. 只更新任务描述与范围，不要修改业务代码、不要跑命令、不要新建其他任务。`
 }
 
+/**
+ * 构造「发起验收收口」的提示词，发给评审岗位后台会话。
+ *
+ * 评审只读复核、挂证据、调用 `task_close`；被拒时把检查器违规清单逐条写进最终回复，
+ * 界面直接展示这段回复，因此要求它用「下一步」收尾，而不是只给一句失败。
+ * @param task - 待收口任务。
+ * @returns 发给 maniu-review 的提示词。
+ */
+export function buildTaskClosePrompt(task: {
+  readonly id: string
+  readonly title: string
+  readonly evidence: readonly string[]
+}): string {
+  const evidenceBlock = task.evidence.length === 0
+    ? '（任务没有声明必需证据）'
+    : task.evidence.map(name => `- ${name}`).join('\n')
+
+  return `发起验收收口：任务 ${task.id}（${task.title}）已经进入验收中，请按下面的顺序复核并收口。
+
+【任务声明的验收证据】
+${evidenceBlock}
+
+【执行要求】
+1. 先用 task_read 读任务与契约，再用 file_read 核对实现是否覆盖任务目标、契约变更与验收标准。
+2. 证据缺失时用 evidence_attach 补齐：只挂真实执行过的构建/测试输出，空内容不算证据；不要改代码、不要跑与证据无关的命令。
+3. 调用 task_close 申请收口。若它返回违规清单，不要绕过、不要改任务状态。
+4. 最终回复必须让人直接看懂结论：
+   - 收口通过：用一句话说明已收口，并列出实际挂上的证据。
+   - 收口被拒：逐条列出每条违规的检查器（P1/P3/P4/D1）、具体问题与修复动作，最后单独一行以「下一步：」开头写清楚人接下来要做什么。
+5. 你没有编辑与命令能力；缺工具就如实说，不要假称已完成。`
+}
+
 /** 发起需求评审时的上下文：用于区分初评与复评回归，并注入历史已排除项。 */
 export interface ReviewPromptContext {
   readonly completedRounds?: number | undefined

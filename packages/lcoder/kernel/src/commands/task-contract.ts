@@ -19,6 +19,7 @@ import { loadContractFact } from '../kernel/contract.js'
 import { hasReviewEvidence, loadEvidence } from '../kernel/evidence-store.js'
 import { describeSelfSignFailure, evaluateSelfSignGate } from '../kernel/sign-gate.js'
 import type { SelfSignGateResult } from '../kernel/sign-gate.js'
+import { appendTransition, transitionLogPath } from '../kernel/transition-log.js'
 import { assertTaskId, loadTask, saveTask, taskPath, transition } from '../kernel/task-store.js'
 
 /** 一次人机命令调用里 kernel 用到的部分：会话事实加命令名后的原文。 */
@@ -121,12 +122,28 @@ function advance(rootInput: RootInput, invocation: ContractAdvanceInvocation, no
   const { task: advanced } = transition(task, 'contracted', at)
   saveTask(root, advanced)
 
+  const logPath = transitionLogPath(root, taskId)
+  let logNote: string
+  try {
+    appendTransition(root, {
+      task_id: taskId,
+      from: task.state,
+      to: 'contracted',
+      at,
+      trigger: 'task_contract',
+      actor: 'human',
+    })
+    logNote = `状态留痕已记入 ${logPath}`
+  } catch (error: unknown) {
+    logNote = `状态已变更，但留痕写不进去（${logPath}）：${errorMessage(error)}；状态不回滚，请检查证据目录权限`
+  }
+
   const signedHow = fact.contract.sig.by === 'agent'
     ? `AI 自签（${fact.contract.sig.actor ?? '未记 actor'}）`
     : '人签'
   return {
     kind: 'success',
-    text: `${taskId} 已进入「已签约」（${at}）。契约签名（${signedHow}）覆盖当前正文，实施需要的工具面从下一次求值起放开。`,
+    text: `${taskId} 已进入「已签约」（${at}）。契约签名（${signedHow}）覆盖当前正文，实施需要的工具面从下一次求值起放开。${logNote}`,
   }
 }
 

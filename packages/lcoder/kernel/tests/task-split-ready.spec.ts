@@ -14,6 +14,7 @@ import { parse as parseYaml } from 'yaml'
 
 import { createTaskSplitReadyCommand } from '../src/commands/task-split-ready.js'
 import { openTask, saveTask, taskPath } from '../src/kernel/task-store.js'
+import { transitionLogPath } from '../src/kernel/transition-log.js'
 import { Task } from '../src/schema/spec.js'
 
 const dirs: string[] = []
@@ -76,6 +77,15 @@ describe('task_split_ready', () => {
     expect(onDisk.role).toBe('architect')
     expect(onDisk.proposal).toBe('P-01')
     expect(onDisk.closed_at).toBeNull()
+
+    const log = readFileSync(transitionLogPath(root, 'T-02'), 'utf8').trim().split('\n')
+    expect(log).toHaveLength(1)
+    expect(JSON.parse(log[0] ?? '{}')).toMatchObject({
+      from: 'drafting',
+      to: 'contracted',
+      trigger: 'task_split_ready',
+      actor: 'human',
+    })
   })
 
   it('没有岗位 → 拒绝并指向 /task_assign，状态不动', () => {

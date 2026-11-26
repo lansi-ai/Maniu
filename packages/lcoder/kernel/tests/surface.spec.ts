@@ -307,6 +307,20 @@ describe('角色天花板', () => {
     expect(allowedTools('closed', 'requirement-editor')).toEqual(['file_read', 'file_list', 'spec_query', 'task_read'])
   })
 
+  it('开始开发、提交验收、退回开发永远不在模型工具面：任何状态任何角色都拿不到', () => {
+    const commandNames = ['task_start', 'task_submit', 'task_reopen']
+    for (const state of [...STATES, null] as const) {
+      for (const name of commandNames) expect(allowedTools(state, null)).not.toContain(name)
+      for (const role of ROLES) {
+        for (const name of commandNames) expect(allowedTools(state, role)).not.toContain(name)
+      }
+    }
+    for (const tools of Object.values(ROLE_TOOLS)) {
+      for (const name of commandNames) expect(tools).not.toContain(name)
+    }
+    for (const name of commandNames) expect(allToolNames()).not.toContain(name)
+  })
+
   it('方案批准与驳回永远不在模型工具面：任何状态任何角色都拿不到', () => {
     for (const state of [...STATES, null] as const) {
       expect(allowedTools(state, null)).not.toContain('proposal_approve')

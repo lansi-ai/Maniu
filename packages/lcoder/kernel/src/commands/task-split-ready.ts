@@ -11,6 +11,7 @@
  */
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
+import { appendTransition, transitionLogPath } from '../kernel/transition-log.js'
 import { assertTaskId, loadTask, saveTask, taskPath, transition } from '../kernel/task-store.js'
 
 /** 一次人机命令调用里 kernel 用到的部分：会话事实加命令名后的原文。 */
@@ -91,12 +92,29 @@ function advance(rootInput: RootInput, invocation: SplitReadyInvocation, now: ()
   const { task: advanced } = transition(task, 'contracted', at)
   saveTask(root, advanced)
 
+  const logPath = transitionLogPath(root, taskId)
+  let logNote: string
+  try {
+    appendTransition(root, {
+      task_id: taskId,
+      from: task.state,
+      to: 'contracted',
+      at,
+      trigger: 'task_split_ready',
+      actor: 'human',
+    })
+    logNote = `状态留痕已记入 ${logPath}`
+  } catch (error: unknown) {
+    logNote = `状态已变更，但留痕写不进去（${logPath}）：${errorMessage(error)}；状态不回滚，请检查证据目录权限`
+  }
+
   return {
     kind: 'success',
     text: [
       `${taskId} 已进入「待开发」（contracted，${at}）`,
       `由需求 ${task.proposal} 拆分直接进入待开发，需求文档为契约依据`,
       `写入 ${taskPath(root, taskId)}`,
+      logNote,
     ].join('。'),
   }
 }

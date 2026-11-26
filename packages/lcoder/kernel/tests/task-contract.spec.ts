@@ -14,6 +14,7 @@ import { parse as parseYaml } from 'yaml'
 import { createTaskContractCommand } from '../src/commands/task-contract.js'
 import { contractHash, contractPath, saveContract } from '../src/kernel/contract.js'
 import { openTask, saveTask, taskPath } from '../src/kernel/task-store.js'
+import { transitionLogPath } from '../src/kernel/transition-log.js'
 import { Contract, Task } from '../src/schema/spec.js'
 
 const dirs: string[] = []
@@ -146,6 +147,15 @@ describe('task_contract', () => {
 
     const onDisk = Task.parse(parseYaml(readFileSync(taskPath(root, 'T-01'), 'utf8')))
     expect(onDisk.closed_at).toBeNull()
+
+    const log = readFileSync(transitionLogPath(root, 'T-01'), 'utf8').trim().split('\n')
+    expect(log).toHaveLength(1)
+    expect(JSON.parse(log[0] ?? '{}')).toMatchObject({
+      from: 'drafting',
+      to: 'contracted',
+      trigger: 'task_contract',
+      actor: 'human',
+    })
   })
 
   it('只推这一条边：已签约之后不再接受', () => {
