@@ -6,7 +6,7 @@
  * 之间流动，保存后立刻清空，页面上没有回显路径。
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { LcoderWorkspaceKey } from '../locales.ts'
@@ -30,6 +30,9 @@ export interface ModelSettingsProps {
 
 /** 一次行内编辑的提交状态。 */
 type Busy = 'key' | 'profile' | 'delete' | 'discover' | 'default' | undefined
+
+/** 面板挂载期间的自动重读间隔；云端模型目录可能在面板打开后变化。 */
+const REFRESH_INTERVAL_MS = 60_000
 
 /** 把宿主或本地代码翻成一句可显示的话。 */
 function failureText(code: string, t: ModelSettingsProps['t']): string {
@@ -169,18 +172,55 @@ export function ModelSettings({ face, sessionId, t, onChanged }: ModelSettingsPr
   const [snapshot, setSnapshot] = useState<ModelSettingsSnapshot | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const inFlight = useRef(false)
+  const mounted = useRef(true)
 
-  const reload = async (): Promise<void> => {
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  // 只替换快照与错误；搜索词与行内草稿留在组件里不受影响。
+  const reload = useCallback(async (): Promise<void> => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setRefreshing(true)
     try {
       const next = await face.load()
+      if (!mounted.current) return
+      // 刷新失败只报错并保留上一次可用快照，列表不因一次瞬时失败被清空。
+      if (next.status === 'error') {
+        setLoadError(next.error)
+        return
+      }
       setSnapshot(next)
-      setLoadError(next.status === 'error' ? next.error : null)
+      setLoadError(null)
     } catch (error: unknown) {
-      setLoadError(String(error))
+      if (mounted.current) setLoadError(String(error))
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setRefreshing(false)
     }
-  }
+  }, [face])
 
-  useEffect(() => { void reload() }, [face])
+  useEffect(() => { void reload() }, [reload])
+
+  // 回到前台或页面重新可见时重读；挂载期间每 60 秒轮询一次。
+  useEffect(() => {
+    const refresh = (): void => { void reload() }
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    const timer = window.setInterval(refresh, REFRESH_INTERVAL_MS)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.clearInterval(timer)
+    }
+  }, [reload])
 
   // 云端路由由登录令牌托管，地址与凭据都不交给用户改。
   const rows = (snapshot?.rows ?? []).filter(row => !row.provider.startsWith('lcoder-cloud'))
@@ -207,6 +247,33 @@ export function ModelSettings({ face, sessionId, t, onChanged }: ModelSettingsPr
           <h4>{t('shell.modelServices')}</h4>
           <p>{t('shell.modelServicesHint')}</p>
         </div>
+        <button
+          type="button"
+          className={css.modelRefreshBtn}
+          data-testid="model-settings-refresh"
+          aria-label={refreshing ? t('shell.modelRefreshing') : t('shell.modelRefresh')}
+          title={refreshing ? t('shell.modelRefreshing') : t('shell.modelRefresh')}
+          disabled={refreshing}
+          onClick={() => { void reload() }}
+        >
+          <svg
+            className={refreshing ? `${css.modelRefreshIcon} ${css.modelRefreshSpin}` : css.modelRefreshIcon}
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
+          </svg>
+        </button>
       </div>
       {loadError !== null ? <p className={css.modelError}>{fill(t('shell.modelLoadError'), { detail: loadError })}</p> : null}
       {snapshot === null && loadError === null ? <p className={css.modelHint}>{t('shell.loading')}</p> : null}

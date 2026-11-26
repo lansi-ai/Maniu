@@ -918,6 +918,8 @@ export const ZH = {
   'settings.modelsHintShort': '当前可路由的服务与默认模型，首版只读。',
   'settings.modelsExpand': '展开服务列表（{count}）',
   'settings.modelsCollapse': '收起',
+  'settings.modelsRefresh': '刷新模型列表',
+  'settings.modelsRefreshing': '刷新中…',
   'settings.loading': '正在读取…',
   'settings.loadError': '读取设置失败：{detail}',
   'settings.credentialsError': '读取密钥状态失败：{detail}',

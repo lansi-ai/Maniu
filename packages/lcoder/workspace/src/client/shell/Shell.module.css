@@ -1392,6 +1392,17 @@
 /* 设置页的模型服务区：分组行表 + 行内编辑卡。 */
 .modelSection { display: grid; gap: var(--lc-space-3); padding: 16px; border: 1px solid var(--lc-line); border-radius: var(--lc-radius-lg); background: var(--lc-surface-2); }
 .modelSectionHead { display: flex; align-items: flex-start; gap: var(--lc-space-3); }
+.modelRefreshBtn {
+  width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center;
+  border: 1px solid var(--lc-line); border-radius: var(--lc-radius-md);
+  background: var(--lc-surface); color: var(--lc-muted);
+}
+.modelRefreshBtn:hover { color: var(--lc-ink); background: var(--lc-hover); }
+.modelRefreshBtn:disabled { opacity: .55; cursor: default; }
+.modelRefreshIcon { display: block; }
+.modelRefreshSpin { animation: lc-model-refresh-spin 900ms linear infinite; }
+@keyframes lc-model-refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .modelRefreshSpin { animation: none; } }
 .modelSectionHead h4 { margin: 0 0 3px; font: 600 16px / var(--lc-leading-tight) var(--lc-font-display); letter-spacing: var(--lc-tracking-tight); }
 .modelSectionHead p { margin: 0; font-size: 12.5px; color: var(--lc-muted); }
 .modelGroup { display: grid; gap: var(--lc-space-2); }
