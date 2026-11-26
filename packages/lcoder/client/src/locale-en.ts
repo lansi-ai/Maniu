@@ -446,6 +446,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'task.advanceConfirmStart': 'Confirm and start',
   'task.scopeDetails': 'Scope and constraints',
   'task.viewSession': 'View progress',
+  'task.resultViewSession': 'View conversation',
   'task.modify': 'Modify task',
   'task.modifyPlaceholder': 'Describe what to change, such as narrowing scope or adjusting dependencies…',
   'task.modifySubmit': 'Apply changes',

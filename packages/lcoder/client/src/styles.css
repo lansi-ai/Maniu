@@ -1369,3 +1369,12 @@ html body {
   font-size: 13px;
   padding: 10px 12px;
 }
+
+/* 任务失败回执：正文可伸缩，右侧「查看对话」按钮不被长文案挤压。 */
+.task-action-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.task-action-result [data-testid='task-action-result-text'] { flex: 1 1 auto; min-width: 0; }
+.task-action-result [data-testid='task-action-result-open-session'] { flex: 0 0 auto; }

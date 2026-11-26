@@ -444,6 +444,7 @@ export const ZH = {
   'task.advanceConfirmStart': '确认开始',
   'task.scopeDetails': '改动范围与约束',
   'task.viewSession': '查看过程',
+  'task.resultViewSession': '查看对话',
   'task.modify': '修改任务',
   'task.modifyPlaceholder': '输入修改意见，例如：把范围拆小一点，或调整前置依赖…',
   'task.modifySubmit': '提交修改',
