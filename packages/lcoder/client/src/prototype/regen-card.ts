@@ -5,6 +5,13 @@ import type { OperationCardView, OperationStatus, OperationStep, OperationStepSt
 import { BUILTIN_PERSON_INFO } from '../shell/session-groups.ts'
 import type { Translate } from '../locale.ts'
 
+/** 双端拆分生成时的一端进度：第几段、共几段。 */
+export interface PrototypeRegenPortalStep {
+  readonly portal: 'user' | 'admin'
+  readonly index: number
+  readonly total: number
+}
+
 /** 构造一张原型生成浮卡所需的事实。 */
 export interface PrototypeRegenCardInput {
   readonly sessionId: string
@@ -14,6 +21,8 @@ export interface PrototypeRegenCardInput {
   readonly liveFeed?: OpLiveFeed | undefined
   /** 本次生成是否覆盖用户端与管理端两端；双端产出更长，进度估算按双端目标字符数收敛。 */
   readonly isDual?: boolean | undefined
+  /** 拆分生成时的当前端；双端顺序生成时卡片显示「生成用户端 (1/2)」。 */
+  readonly portalStep?: PrototypeRegenPortalStep | undefined
 }
 
 /** 只读工具：说明还在了解需求与设计系统，原型尚未开始绘制。 */
@@ -122,9 +131,18 @@ function statusTextOf(
   step: 0 | 1 | 2,
   percent: number,
   t: Translate,
+  portalStep: PrototypeRegenPortalStep | undefined,
 ): string {
   if (status === 'done') return t('prototype.opCardDone')
   if (status === 'failed') return t('prototype.opCardFailed')
+  if (portalStep !== undefined) {
+    return t('prototype.opCardPortalStep', {
+      portal: t(portalStep.portal === 'admin' ? 'prototype.opCardPortalAdmin' : 'prototype.opCardPortalUser'),
+      index: portalStep.index,
+      total: portalStep.total,
+      percent,
+    })
+  }
   if (step === 0) return t('prototype.opCardStepUnderstand')
   if (step === 1) return t('prototype.opCardStepDraw', { percent })
   return t('prototype.opCardStepPreview')
@@ -132,7 +150,7 @@ function statusTextOf(
 
 /**
  * 把生成会话的进度映射成统一浮卡：标题、岗位、三步清单、实时过程与对话入口。
- * @param input - 会话标识、运行状态、最小化态、取词函数、实时过程快照与端数。
+ * @param input - 会话标识、运行状态、最小化态、取词函数、实时过程快照、端数与拆分端序号。
  * @returns 可直接交给 OperationCards 的卡片事实。
  */
 export function prototypeRegenCardView(input: PrototypeRegenCardInput): OperationCardView {
@@ -158,7 +176,7 @@ export function prototypeRegenCardView(input: PrototypeRegenCardInput): Operatio
     ...(personName === undefined ? {} : { personName }),
     sourceLabel: t('prototype.opCardSource'),
     status,
-    statusText: statusTextOf(status, step, progressPercent, t),
+    statusText: statusTextOf(status, step, progressPercent, t, input.portalStep),
     steps,
     progressPercent,
     sessionId,

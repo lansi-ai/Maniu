@@ -1,0 +1,390 @@
+/**
+ * 原型运行时外壳与双端装配。
+ *
+ * 外壳是宿主统一注入的一段样式与一段脚本：`[hidden]` 强制隐藏、横向不溢出、
+ * 4px 细滚动条、嵌入态隐藏 `data-lcoder-standalone-only` 元素，并处理
+ * `set-theme`、`switch-portal` 两条固定消息与 `window.__lcoderToast` 提示。
+ * 生成单端或双端原型时都由这里注入，界面不再依赖模型手写消息监听与悬浮切换条。
+ *
+ * 双端装配把两份独立生成的单端 HTML 合成一份自包含文件：CSS 逐条加
+ * `.portal-user` / `.portal-admin` 作用域，body 节点包进对应端容器，
+ * 每端脚本各包一层 IIFE。整个过程只做文本改写，不执行、不联网，
+ * 产物仍是可过离线 CSP 与 `validatePrototypeHtml` 的单文件。
+ */
+/** 注入标记；HTML 里出现它即视为已注入。 */
+const SHELL_MARKER = 'data-lcoder-runtime-shell'
+
+/** 端容器选择器；装配与作用域前缀共用。 */
+const PORTAL_SCOPES = { user: '.portal-user', admin: '.portal-admin' } as const
+
+/** 一段端产物参与装配的三部分内容。 */
+interface PortalParts {
+  readonly styles: string
+  readonly body: string
+  readonly scripts: readonly string[]
+  readonly title: string | undefined
+}
+
+const RUNTIME_SHELL_STYLE = `<style ${SHELL_MARKER}="true">
+[hidden] { display: none !important; }
+html, body { overflow-x: hidden; }
+html { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+html:hover::-webkit-scrollbar-thumb, body:hover::-webkit-scrollbar-thumb,
+body:focus-within::-webkit-scrollbar-thumb, html.lcoder-scrolling::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.38); }
+body.lcoder-embedded [data-lcoder-standalone-only] { display: none !important; }
+.lcoder-toast {
+  position: fixed; left: 50%; bottom: 32px; z-index: 2147483000;
+  max-width: min(360px, calc(100vw - 32px)); padding: 10px 16px;
+  border-radius: 999px; background: rgba(17, 24, 39, 0.92); color: #ffffff;
+  font: 500 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  opacity: 0; pointer-events: none; transform: translate(-50%, 8px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.lcoder-toast.lcoder-toast-visible { opacity: 1; transform: translate(-50%, 0); }
+</style>`
+
+const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
+(function () {
+  var root = document.documentElement
+  function portalNode(name) {
+    return document.getElementById('portal-' + name)
+  }
+  function togglePortal(element, visible) {
+    if (element === null) return
+    element.hidden = !visible
+    if (element.style.display === 'none') element.style.removeProperty('display')
+  }
+  if (window.self !== window.top) {
+    if (document.body !== null) document.body.classList.add('lcoder-embedded')
+  }
+  window.addEventListener('message', function (event) {
+    var data = event.data
+    if (data === null || typeof data !== 'object') return
+    if (data.type === 'set-theme') {
+      root.setAttribute('data-theme', data.theme === 'dark' ? 'dark' : 'light')
+      return
+    }
+    if (data.type === 'switch-portal') {
+      var wanted = data.portal === 'admin' ? 'admin' : 'user'
+      togglePortal(portalNode('user'), wanted === 'user')
+      togglePortal(portalNode('admin'), wanted === 'admin')
+    }
+  })
+  var toastNode = null
+  var toastTimer = 0
+  window.__lcoderToast = function (text) {
+    if (document.body === null || typeof text !== 'string' || text.trim() === '') return
+    if (toastNode === null) {
+      toastNode = document.createElement('div')
+      toastNode.className = 'lcoder-toast'
+      document.body.appendChild(toastNode)
+    }
+    toastNode.textContent = text
+    toastNode.classList.add('lcoder-toast-visible')
+    window.clearTimeout(toastTimer)
+    toastTimer = window.setTimeout(function () {
+      toastNode.classList.remove('lcoder-toast-visible')
+    }, 2400)
+  }
+  var scrollTimer = 0
+  window.addEventListener('scroll', function () {
+    root.classList.add('lcoder-scrolling')
+    window.clearTimeout(scrollTimer)
+    scrollTimer = window.setTimeout(function () {
+      root.classList.remove('lcoder-scrolling')
+    }, 700)
+  }, { passive: true })
+})()
+</script>`
+
+/**
+ * 在闭合标签前插入一段内容。
+ * @param html - 目标 HTML。
+ * @param tag - 闭合标签名。
+ * @param block - 待插入内容。
+ * @returns 插入后的 HTML；没有该闭合标签时返回 undefined。
+ */
+function insertBeforeClosingTag(html: string, tag: string, block: string): string | undefined {
+  const match = new RegExp(`</${tag}\\s*>`, 'i').exec(html)
+  if (match === null) return undefined
+  return html.slice(0, match.index) + block + html.slice(match.index)
+}
+
+/**
+ * 在开标签后插入一段内容。
+ * @param html - 目标 HTML。
+ * @param tag - 开标签名。
+ * @param block - 待插入内容。
+ * @returns 插入后的 HTML；没有该开标签时返回 undefined。
+ */
+function insertAfterOpeningTag(html: string, tag: string, block: string): string | undefined {
+  const match = new RegExp(`<${tag}\\b[^>]*>`, 'i').exec(html)
+  if (match === null) return undefined
+  const at = match.index + match[0].length
+  return html.slice(0, at) + block + html.slice(at)
+}
+
+/**
+ * 注入统一的运行时外壳；已注入过的 HTML 原样返回。
+ *
+ * 样式优先落在 `</head>` 前，脚本落在 `</body>` 前；缺少这两个闭合标签时
+ * 退到 `<body>` 开标签后与 `</html>` 前，HTML 片段仍保持结构完整。
+ * @param html - 完整单文件 HTML。
+ * @returns 带外壳的 HTML；已含注入标记时与入参相同。
+ */
+export function injectPrototypeRuntimeShell(html: string): string {
+  if (html.includes(SHELL_MARKER)) return html
+
+  const withStyle = insertBeforeClosingTag(html, 'head', `\n${RUNTIME_SHELL_STYLE}\n`)
+    ?? insertAfterOpeningTag(html, 'body', `\n${RUNTIME_SHELL_STYLE}\n`)
+    ?? insertAfterOpeningTag(html, 'html', `\n${RUNTIME_SHELL_STYLE}\n`)
+    ?? `${RUNTIME_SHELL_STYLE}\n${html}`
+
+  return insertBeforeClosingTag(withStyle, 'body', `\n${RUNTIME_SHELL_SCRIPT}\n`)
+    ?? insertBeforeClosingTag(withStyle, 'html', `\n${RUNTIME_SHELL_SCRIPT}\n`)
+    ?? `${withStyle}\n${RUNTIME_SHELL_SCRIPT}`
+}
+
+/**
+ * 去掉 CSS 注释，避免注释正文被当作选择器。
+ * @param css - 原始 CSS。
+ * @returns 不含注释的 CSS。
+ */
+function withoutCssComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '')
+}
+
+/**
+ * 找到与左花括号配对的右花括号。
+ * @param css - CSS 文本。
+ * @param open - 左花括号下标。
+ * @returns 右花括号下标；不配对时返回末尾。
+ */
+function matchingBrace(css: string, open: number): number {
+  let depth = 0
+  for (let index = open; index < css.length; index += 1) {
+    if (css[index] === '{') depth += 1
+    if (css[index] === '}') {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return css.length - 1
+}
+
+/**
+ * 把一条选择器限定到端容器内：根选择器映射到容器本身，暗夜祖先限定保留在容器外。
+ * @param selector - 单条选择器。
+ * @param scope - 端容器选择器，如 `.portal-user`。
+ * @returns 已限定的选择器。
+ */
+function scopedSelector(selector: string, scope: string): string {
+  const compact = selector.replace(/\s+/g, ' ').trim()
+  if (compact === '') return scope
+  if (compact === '*') return `${scope}, ${scope} *`
+
+  if (/^\[data-theme\b/i.test(compact)) {
+    const match = /^(\[[^\]]*\])\s*([\s\S]*)$/.exec(compact)
+    if (match !== null) {
+      const [, attribute = '', rest = ''] = match
+      return rest.trim() === '' ? `${attribute} ${scope}` : `${attribute} ${scope} ${rest.trim()}`
+    }
+  }
+
+  let rest = compact
+  let hadRoot = false
+  let compound: string | undefined
+  for (;;) {
+    const match = /^(?::root|html|body)(?=$|\s|[>+~.#:\[])/.exec(rest)
+    if (match === null) break
+    hadRoot = true
+    const after = rest.slice(match[0].length)
+    if (after === '') {
+      rest = ''
+      break
+    }
+    if (after.startsWith(' ')) {
+      rest = after.slice(1)
+      continue
+    }
+    if (/^[>+~]/.test(after)) {
+      rest = after
+      break
+    }
+    compound = `${scope}${after}`
+    break
+  }
+  if (compound !== undefined) return compound
+  if (!hadRoot) return `${scope} ${compact}`
+  return rest === '' ? scope : `${scope} ${rest}`
+}
+
+/**
+ * 把逗号分隔的选择器列表逐条限定到端容器。
+ * @param prelude - 规则前导，可能含多个选择器。
+ * @param scope - 端容器选择器。
+ * @returns 已限定的选择器列表。
+ */
+function scopedSelectorList(prelude: string, scope: string): string {
+  return prelude
+    .split(',')
+    .map(part => part.trim())
+    .filter(part => part !== '')
+    .map(part => scopedSelector(part, scope))
+    .join(', ')
+}
+
+/**
+ * 给一套端 CSS 的每个选择器加端容器前缀。
+ *
+ * `@media`、`@supports`、`@layer` 递归处理；`@keyframes`、`@font-face`
+ * 等自带作用域的规则原样保留。
+ * @param css - 一份端 HTML 的全部内联样式。
+ * @param scope - 端容器选择器。
+ * @returns 已限定的 CSS。
+ */
+function scopePortalCss(css: string, scope: string): string {
+  const source = withoutCssComments(css)
+  const output: string[] = []
+  let index = 0
+  while (index < source.length) {
+    const open = source.indexOf('{', index)
+    if (open === -1) {
+      const tail = source.slice(index).trim()
+      if (tail !== '') output.push(tail)
+      break
+    }
+    const prelude = source.slice(index, open).trim()
+    const close = matchingBrace(source, open)
+    const body = source.slice(open + 1, close)
+    if (prelude.startsWith('@media') || prelude.startsWith('@supports') || prelude.startsWith('@layer')) {
+      output.push(`${prelude} {${scopePortalCss(body, scope)}}`)
+    } else if (prelude.startsWith('@')) {
+      output.push(`${prelude} {${body}}`)
+    } else if (prelude !== '') {
+      output.push(`${scopedSelectorList(prelude, scope)} {${body}}`)
+    }
+    index = close + 1
+  }
+  return output.join('\n')
+}
+
+/**
+ * 取全部内联 `<style>` 的正文。
+ * @param html - 一份端 HTML。
+ * @returns 拼接后的样式正文。
+ */
+function inlineStyles(html: string): string {
+  return [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
+    .map(match => match[1] ?? '')
+    .join('\n')
+}
+
+/**
+ * 取全部非空内联 `<script>` 的正文。
+ * @param html - 一份端 HTML。
+ * @returns 脚本正文，按文档顺序。
+ */
+function inlineScripts(html: string): string[] {
+  return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)]
+    .map(match => match[1] ?? '')
+    .filter(body => body.trim() !== '')
+}
+
+/**
+ * 取一份端 HTML 的 body 内部节点，去掉已提取的样式与脚本块。
+ * @param html - 一份端 HTML。
+ * @returns 可直接放进端容器的节点 HTML。
+ */
+function bodyInner(html: string): string {
+  const match = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i.exec(html)
+  if (match !== null) return match[1] ?? ''
+  return html
+    .replace(/<!doctype[^>]*>/gi, '')
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, '')
+    .replace(/<\/?html\b[^>]*>/gi, '')
+    .replace(/<\/?body\b[^>]*>/gi, '')
+}
+
+/**
+ * 取页面标题文本。
+ * @param html - 一份端 HTML。
+ * @returns 标题文本；没有 `<title>` 时返回 undefined。
+ */
+function pageTitle(html: string): string | undefined {
+  const match = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)
+  const title = match?.[1]?.replace(/<[^>]*>/g, ' ').trim() ?? ''
+  if (title === '') return undefined
+  return title
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+}
+
+/**
+ * 抽出装配需要的三部分内容，并去掉 body 里已单独处理的样式与脚本。
+ * @param html - 一份端 HTML。
+ * @returns 样式、body 节点、脚本与标题。
+ */
+function portalParts(html: string): PortalParts {
+  return {
+    styles: inlineStyles(html),
+    body: bodyInner(html)
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ''),
+    scripts: inlineScripts(html),
+    title: pageTitle(html),
+  }
+}
+
+/**
+ * 把一段端的脚本收进一个 IIFE，避免两端同名变量或函数相互覆盖。
+ * @param scripts - 该端全部脚本正文。
+ * @returns 包好的 `<script>` 标签；没有脚本时返回 undefined。
+ */
+function wrappedScripts(scripts: readonly string[]): string | undefined {
+  const body = scripts
+    .map(script => script.trim())
+    .filter(script => script !== '')
+    .join('\n\n')
+  if (body === '') return undefined
+  return `<script>\n(function () {\n${body}\n})()\n</script>`
+}
+
+/**
+ * 把两份独立生成的单端 HTML 装配成一份自包含双端文件。
+ *
+ * 用户端容器在前且默认可见，管理端带 `hidden`；指示器由 `switch-portal`
+ * 消息切换。装配完成后统一注入运行时外壳，因此结果本身即可直接预览。
+ * @param userHtml - 用户端 HTML。
+ * @param adminHtml - 管理端 HTML。
+ * @returns 自包含双端 HTML。
+ */
+export function assembleDualPortalHtml(userHtml: string, adminHtml: string): string {
+  const user = portalParts(userHtml)
+  const admin = portalParts(adminHtml)
+  const title = user.title ?? admin.title ?? '原型'
+  const blocks: string[] = [
+    '<!doctype html>',
+    '<html lang="zh-CN" data-theme="light">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${title}</title>`,
+  ]
+  if (user.styles.trim() !== '') blocks.push(`<style>\n${scopePortalCss(user.styles, PORTAL_SCOPES.user)}\n</style>`)
+  if (admin.styles.trim() !== '') blocks.push(`<style>\n${scopePortalCss(admin.styles, PORTAL_SCOPES.admin)}\n</style>`)
+  blocks.push('</head>', '<body>')
+  blocks.push(`<div id="portal-user" class="portal-user">${user.body}</div>`)
+  blocks.push(`<div id="portal-admin" class="portal-admin" hidden>${admin.body}</div>`)
+  const userScript = wrappedScripts(user.scripts)
+  if (userScript !== undefined) blocks.push(userScript)
+  const adminScript = wrappedScripts(admin.scripts)
+  if (adminScript !== undefined) blocks.push(adminScript)
+  blocks.push('</body>', '</html>')
+  return injectPrototypeRuntimeShell(blocks.join('\n'))
+}
