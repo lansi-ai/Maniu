@@ -2,6 +2,7 @@
 
 import type { OpLiveFeed } from '../shell/op-live-feed.ts'
 import type { OperationCardView, OperationStatus, OperationStep, OperationStepState } from '../shell/operation-cards.tsx'
+import { BUILTIN_PERSON_INFO } from '../shell/session-groups.ts'
 import type { Translate } from '../locale.ts'
 
 /** 构造一张原型生成浮卡所需的事实。 */
@@ -46,10 +47,12 @@ export function prototypeRegenCardView(input: PrototypeRegenCardInput): Operatio
     label,
     state: states[index] ?? 'pending',
   }))
+  const personName = BUILTIN_PERSON_INFO['maniu-prototype']?.person
   return {
     key: prototypeRegenCardKey(sessionId),
     title: t('prototype.opCardTitle'),
     roleLabel: t('op.roleName.prototype'),
+    ...(personName === undefined ? {} : { personName }),
     sourceLabel: t('prototype.opCardSource'),
     status,
     statusText: status === 'running'

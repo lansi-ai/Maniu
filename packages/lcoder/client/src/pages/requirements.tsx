@@ -332,7 +332,10 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
   // 重启后恢复的后台会话没有本地浮卡：按会话补一张运行卡，保证「查看对话」入口不丢。
   const orphanSessionIds = useMemo(
     () => props.sessions
-      .filter(session => session.running && !watches.some(watch => watch.sessionId === session.sessionId))
+      .filter(session =>
+        session.running
+        && session.agentPreset !== 'maniu-prototype'
+        && !watches.some(watch => watch.sessionId === session.sessionId))
       .map(session => session.sessionId),
     [props.sessions, watches],
   )
