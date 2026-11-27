@@ -219,7 +219,7 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
   return (
     <Modal.Root state={overlayState}>
       <Modal.Backdrop isDismissable variant="transparent" className="glass-modal-backdrop">
-        <Modal.Container placement="center" size="lg" className="glass-modal">
+        <Modal.Container placement="center" size="md" className="glass-modal intake-modal-container">
           <Modal.Dialog className="glass-modal-panel" data-testid="intake-wizard">
             <Modal.Header>
               <div className="intake-head-row">
@@ -297,11 +297,11 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
                         >
                           <Tabs.ListContainer>
                             <Tabs.List aria-label={t('intake.modeFreshTitle')}>
-                              <Tabs.Tab id="idea" data-testid="intake-source-idea">
+                              <Tabs.Tab id="idea" data-testid="intake-source-idea" className="relative z-10 whitespace-nowrap shrink-0">
                                 <Tabs.Indicator />
                                 {t('intake.sourceIdea')}
                               </Tabs.Tab>
-                              <Tabs.Tab id="document" data-testid="intake-source-document">
+                              <Tabs.Tab id="document" data-testid="intake-source-document" className="relative z-10 whitespace-nowrap shrink-0">
                                 <Tabs.Indicator />
                                 {t('intake.sourceDocument')}
                               </Tabs.Tab>
@@ -404,9 +404,9 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
                         onPress={() => { void (isDocMode ? importDoc() : start()) }}
                       >
                         <Sparkles size={15} aria-hidden="true" />
-                        {isDocMode
-                          ? (busy ? t('intake.importing') : t('intake.importStart'))
-                          : (busy ? t('intake.sending') : t('intake.start'))}
+                        {busy
+                          ? (isDocMode ? t('intake.importing') : t('intake.sending'))
+                          : t('intake.start')}
                       </Button>
                     </div>
                   </>
