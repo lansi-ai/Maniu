@@ -151,6 +151,14 @@ async function confirmGenerate(testId: string): Promise<void> {
   await clickInBody('prototype-generate-confirm')
 }
 
+/** 浮卡步骤清单：悬浮 popover 里每步的完成态与步骤名。 */
+function popoverSteps(card: Element | null): { readonly state: string; readonly label: string }[] {
+  return [...(card?.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step') ?? [])].map(node => ({
+    state: ['done', 'active', 'pending', 'failed'].find(state => node.classList.contains(`op-popover-${state}`)) ?? '',
+    label: node.lastElementChild?.textContent ?? '',
+  }))
+}
+
 describe('PrototypePanel', () => {
   it('生成按钮把需求正文、样式摘要与参考图拼进提示词，并用原型人才后台发起', async () => {
     const h = harness()
@@ -405,8 +413,13 @@ describe('PrototypePanel', () => {
     expect(card).not.toBeNull()
     expect(card?.querySelector('h3')?.textContent).toBe('重新生成原型')
     const progress = card?.querySelector('[data-testid="op-step-progress"]')?.textContent ?? ''
-    expect(progress).toContain('第 2 步 / 共 3 步')
-    expect(progress).toContain('AI 编写原型')
+    expect(progress).toBe('AI 编写原型')
+    expect(card?.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(3)
+    expect(popoverSteps(card)).toEqual([
+      { state: 'done', label: '发起生成' },
+      { state: 'active', label: 'AI 编写原型' },
+      { state: 'pending', label: '写入暂存完成' },
+    ])
     expect(card?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-valuemax')).toBe('3')
 
     await clickInBody('op-view-session')

@@ -407,6 +407,8 @@ function OpCardItem({
               data-testid="op-step-progress"
               data-status={card.status}
               data-pending={card.pendingCount !== undefined && card.pendingCount > 0 ? 'true' : 'false'}
+              data-role={card.roleLabel}
+              data-source={card.sourceLabel}
             >
               <span className="op-state-dot" aria-hidden="true" />
               <span>{stateLabel}</span>

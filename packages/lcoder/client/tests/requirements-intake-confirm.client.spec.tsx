@@ -76,6 +76,14 @@ function element(testId: string): Element | null {
   return document.querySelector(`[data-testid="${testId}"]`)
 }
 
+/** 浮卡步骤清单：悬浮 popover 里每步的完成态与步骤名。 */
+function popoverSteps(): { readonly state: string; readonly label: string }[] {
+  return [...document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')].map(node => ({
+    state: ['done', 'active', 'pending', 'failed'].find(state => node.classList.contains(`op-popover-${state}`)) ?? '',
+    label: node.lastElementChild?.textContent ?? '',
+  }))
+}
+
 async function press(testId: string): Promise<void> {
   const node = element(testId)
   expect(node).not.toBeNull()
@@ -189,7 +197,14 @@ describe('等待确认态判定', () => {
     expect(card?.className).toContain('op-running')
     expect(element('op-confirm-intake')?.textContent).toBe('确认需求')
     expect(element('op-view-session')?.textContent).toBe('查看概要')
-    expect(element('op-step-progress')?.textContent).toBe('第 2 步 / 共 4 步 · 岗位工作中')
+    expect(element('op-step-progress')?.textContent).toBe('岗位工作中')
+    expect(document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(4)
+    expect(popoverSteps()).toEqual([
+      { state: 'done', label: '会话已发起' },
+      { state: 'done', label: '岗位工作中' },
+      { state: 'pending', label: '产物落盘' },
+      { state: 'pending', label: '完成' },
+    ])
     expect(element('op-progress-bar')?.getAttribute('aria-valuenow')).toBe('2')
     expect(element('op-progress-bar')?.getAttribute('aria-valuemax')).toBe('4')
   })
@@ -231,7 +246,14 @@ describe('确认入口与恢复轮询', () => {
     await press('op-confirm-intake')
     expect(h.confirmed).toEqual(['session-intake-1'])
     expect(element('op-confirm-intake')).toBeNull()
-    expect(element('op-step-progress')?.textContent).toBe('第 2 步 / 共 4 步 · 岗位工作中')
+    expect(element('op-step-progress')?.textContent).toBe('岗位工作中')
+    expect(document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(4)
+    expect(popoverSteps()).toEqual([
+      { state: 'done', label: '会话已发起' },
+      { state: 'active', label: '岗位工作中' },
+      { state: 'pending', label: '产物落盘' },
+      { state: 'pending', label: '完成' },
+    ])
 
     const before = h.reload.mock.calls.length
     await tick(4000)
@@ -251,11 +273,24 @@ describe('确认入口与恢复轮询', () => {
 
     h.render(projectionOf([]), [sessionOf({ running: false })])
     expect(element('op-confirm-intake')).toBeNull()
-    expect(element('op-step-progress')?.textContent).toBe('第 2 步 / 共 4 步 · 岗位工作中')
+    expect(element('op-step-progress')?.textContent).toBe('岗位工作中')
+    expect(document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(4)
+    expect(popoverSteps()).toEqual([
+      { state: 'done', label: '会话已发起' },
+      { state: 'active', label: '岗位工作中' },
+      { state: 'pending', label: '产物落盘' },
+      { state: 'pending', label: '完成' },
+    ])
 
     h.render(projectionOf([]), [sessionOf({ running: true })])
     h.render(projectionOf([]), [sessionOf({ running: false })])
     expect(element('op-confirm-intake')).not.toBeNull()
+    expect(popoverSteps()).toEqual([
+      { state: 'done', label: '会话已发起' },
+      { state: 'done', label: '岗位工作中' },
+      { state: 'pending', label: '产物落盘' },
+      { state: 'pending', label: '完成' },
+    ])
     await press('op-confirm-intake')
     expect(h.confirmed).toEqual(['session-intake-1', 'session-intake-1'])
   })
