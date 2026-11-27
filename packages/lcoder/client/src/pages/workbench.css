@@ -3030,6 +3030,20 @@
   font-size: 13px;
   line-height: 1.6;
 }
+.prototype-page-generating {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.prototype-page-generating p {
+  margin: 0;
+}
+.prototype-page-generating .prototype-spin {
+  color: var(--accent);
+}
 .prototype-page-workspace {
   flex: 1;
   min-height: 0;

@@ -13,7 +13,7 @@ import { prototypeSnapshotPath } from '../src/prototype/paths.js'
 import { PrototypeController } from '../src/prototype/controller.js'
 import {
   commitStagedPrototype, discardStagedPrototype, listSnapshots, readPrototypeHtml,
-  readStagedPrototype, restoreSnapshot, saveSnapshot, writeStagedPrototype,
+  readStagedPrototype, restoreSnapshot, saveSnapshot, writeDesignSystemPack, writeStagedPrototype,
 } from '../src/prototype/store.js'
 import type { StagedPrototype } from '../src/prototype/types.js'
 import { createPrototypeTools } from '../src/tools/prototype-tools.js'
@@ -532,19 +532,21 @@ const DESIGN_HTML = `<!doctype html><html data-theme="light"><head><meta charset
 <script>window.addEventListener('message',function(e){if(e.data&&e.data.type==='set-theme'){document.documentElement.setAttribute('data-theme',e.data.theme)}})</script>
 </body></html>`
 
+/** 设计系统令牌；单端与双端共用同一份内容。 */
+const DESIGN_TOKENS = ':root{--bg-canvas:#f5f6f8;--bg-surface:#fff;--accent:#006fee;--radius-card:16px}\n[data-theme="dark"]{--bg-canvas:#090b10}\n'
+
 /** 写一份设计系统令牌；`dual` 为真时用户端与管理端各自一份，触发双端门禁。 */
 function seedDesignSystem(spec: string, dual: boolean): void {
-  const tokens = ':root{--bg-canvas:#f5f6f8;--bg-surface:#fff;--accent:#006fee;--radius-card:16px}\n[data-theme="dark"]{--bg-canvas:#090b10}\n'
   const portals = dual ? (['user', 'admin'] as const) : ([] as const)
   for (const portal of portals) {
     const dir = join(spec, 'design-system', portal)
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'tokens.css'), tokens, 'utf8')
+    writeFileSync(join(dir, 'tokens.css'), DESIGN_TOKENS, 'utf8')
   }
   if (!dual) {
     const dir = join(spec, 'design-system')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'tokens.css'), tokens, 'utf8')
+    writeFileSync(join(dir, 'tokens.css'), DESIGN_TOKENS, 'utf8')
   }
 }
 
@@ -590,6 +592,30 @@ describe('prototype_stage 按落盘的设计系统包追加质量门禁', () => 
     seedDesignSystem(spec, false)
     const singlePortal = DESIGN_HTML.replace('<div id="portal-admin" hidden><aside>管理导航</aside><table><tr><th>条目</th></tr></table></div>', '')
 
+    const result = await callStage(spec, {
+      requirementId: id,
+      html: singlePortal,
+      changeKind: 'visual',
+      summary: ['单端界面'],
+    })
+
+    expect(result.ok).toBe(true)
+  })
+
+  it('双端切回单端后旧端目录被清理，单端 HTML 不再被要求补管理端视图', async () => {
+    const { spec, id } = makeSpec()
+    seedDesignSystem(spec, true)
+    writeDesignSystemPack(spec, 'default', {
+      'tokens.css': DESIGN_TOKENS,
+      'base.css': '* { box-sizing: border-box; }\n',
+      'DESIGN.md': '# 单端设计系统\n',
+      'manifest.json': '{ "id": "single", "version": 1 }\n',
+    })
+
+    expect(existsSync(join(spec, 'design-system', 'user'))).toBe(false)
+    expect(existsSync(join(spec, 'design-system', 'admin'))).toBe(false)
+
+    const singlePortal = DESIGN_HTML.replace('<div id="portal-admin" hidden><aside>管理导航</aside><table><tr><th>条目</th></tr></table></div>', '')
     const result = await callStage(spec, {
       requirementId: id,
       html: singlePortal,

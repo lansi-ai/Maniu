@@ -62,6 +62,21 @@ describe('writeDesignSystemPack', () => {
     }
     expect(readdirSync(dir).some(name => name.includes('.tmp-'))).toBe(false)
   })
+
+  it('写默认门户后移除历史的 user 与 admin 子目录，只留单端四文件', () => {
+    const spec = join(makeRepo(), '.spec')
+    writeDesignSystemPack(spec, 'user', FILES)
+    writeDesignSystemPack(spec, 'admin', FILES)
+    expect(existsSync(designSystemDir(spec, 'user'))).toBe(true)
+    expect(existsSync(designSystemDir(spec, 'admin'))).toBe(true)
+
+    writeDesignSystemPack(spec, 'default', FILES)
+
+    expect(existsSync(designSystemDir(spec, 'user'))).toBe(false)
+    expect(existsSync(designSystemDir(spec, 'admin'))).toBe(false)
+    expect(readdirSync(designSystemDir(spec, 'default')).sort())
+      .toEqual(['DESIGN.md', 'base.css', 'manifest.json', 'tokens.css'])
+  })
 })
 
 describe('prototype/syncDesignSystem', () => {

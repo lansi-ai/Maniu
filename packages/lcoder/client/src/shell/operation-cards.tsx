@@ -29,6 +29,8 @@ export interface OperationCardView {
   readonly status: OperationStatus
   readonly statusText: string
   readonly steps: readonly OperationStep[]
+  /** 覆盖进度条宽度的百分比；缺省时按已完成步骤占比计算，`aria-valuenow` 仍用步骤数。 */
+  readonly progressPercent?: number
   readonly waiting?: boolean
   readonly sessionId: string | null
   readonly minimized: boolean
@@ -330,7 +332,8 @@ function OpCardItem({
   )
   const currentStep = card.steps[currentIndex]
   const doneSteps = card.waiting === true ? 0 : card.steps.filter(step => step.state === 'done').length
-  const progressPercent = totalSteps === 0 || card.waiting === true ? 0 : Math.round((doneSteps / totalSteps) * 100)
+  const stepPercent = totalSteps === 0 || card.waiting === true ? 0 : Math.round((doneSteps / totalSteps) * 100)
+  const progressPercent = card.progressPercent ?? stepPercent
   const assigneeLabel = card.personName !== undefined && card.personName !== '' && !card.roleLabel.includes(card.personName)
     ? `${card.personName} · ${card.roleLabel}`
     : card.roleLabel

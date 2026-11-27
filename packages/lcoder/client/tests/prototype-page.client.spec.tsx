@@ -551,11 +551,11 @@ describe('原型页重新生成与增量补充', () => {
 
     const card = document.body.querySelector('[data-testid="operation-cards"]')
     expect(card).not.toBeNull()
-    expect(card?.querySelector('h3')?.textContent).toBe('重新生成原型')
+    expect(card?.querySelector('h3')?.textContent).toBe('生成原型')
     expect(popoverSteps(card)).toEqual([
-      { state: 'done', label: '发起生成' },
-      { state: 'active', label: 'AI 编写原型' },
-      { state: 'pending', label: '写入暂存完成' },
+      { state: 'active', label: '理解需求与风格' },
+      { state: 'pending', label: '绘制交互原型' },
+      { state: 'pending', label: '检查并准备预览' },
     ])
     await pressElement(card?.querySelector('[data-testid="op-view-session"]') ?? null)
     expect(onOpenSession).toHaveBeenCalledWith('gen-1')
@@ -580,6 +580,32 @@ describe('原型页重新生成与增量补充', () => {
     expect(prompt).toContain('REQ-01')
     expect(prompt).toContain('REQ-02')
     expect(prompt).not.toContain('REQ-03')
+  })
+
+  it('首次生成没有原型时不画顶部横幅与空态卡，只显示居中等待占位', async () => {
+    const call = pageCall({ staged: null, committedHtml: null }, [])
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-wait' }))
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
+    })
+    await flush()
+
+    // 空态文案直接引导点「生成原型」，不再指向需求详情或工作室。
+    const empty = container.querySelector('[data-testid="prototype-page-empty"]')
+    expect(empty?.textContent).toContain('生成原型')
+    expect(empty?.textContent).not.toContain('交互原型')
+    expect(empty?.textContent).not.toContain('原型工作室')
+
+    await pressElement(container.querySelector('[data-testid="prototype-page-empty-generate"]'))
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await flush()
+
+    expect(container.querySelector('[data-testid="prototype-generating-bar"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-page-empty"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-page-empty-action"]')).toBeNull()
+    const placeholder = container.querySelector('[data-testid="prototype-page-generating"]')
+    expect(placeholder).not.toBeNull()
+    expect(placeholder?.textContent).toContain('正在生成原型，请稍候')
   })
 
   it('范围切到仅用户端后隐藏端 Tab，提交只落盘一份 default 设计系统', async () => {
@@ -844,7 +870,9 @@ describe('原型页重新生成与增量补充', () => {
     })
     await flush()
     expect(container.querySelector('[data-testid="prototype-action-regenerate"] .prototype-spin')).not.toBeNull()
-    expect(container.querySelector('[data-testid="prototype-generating-bar"]')).not.toBeNull()
+    // 顶部不再画生成横幅；已有正式版时画布保持可见，进度只在悬浮卡里。
+    expect(container.querySelector('[data-testid="prototype-generating-bar"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-page-iframe"]')).not.toBeNull()
 
     // 模拟后台产出暂存原型，会话结束时应自动从「当前正式版」切换到「待确认修改」。
     view.staged = STAGED

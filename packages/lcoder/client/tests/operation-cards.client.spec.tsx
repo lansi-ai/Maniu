@@ -93,6 +93,13 @@ describe('操作进度浮卡', () => {
     expect(card?.querySelector('.op-status')).toBeNull()
   })
 
+  it('自定义进度百分比覆盖进度条宽度，aria-valuenow 仍用已完成步骤数', () => {
+    render([cardOf({ progressPercent: 95 })])
+    const bar = element('op-progress-bar')
+    expect(bar?.getAttribute('aria-valuenow')).toBe('1')
+    expect(bar?.querySelector('.op-progress-fill')?.getAttribute('style')).toContain('95%')
+  })
+
   it('进行中卡只能最小化与查看对话，不能关闭', () => {
     render([cardOf()])
     expect(element('op-minimize')).not.toBeNull()

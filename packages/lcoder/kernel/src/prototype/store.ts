@@ -200,11 +200,14 @@ function listSnapshotsAt(specRoot: string, scopeDir: string): PrototypeSnapshotM
 
 /**
  * 把一份设计系统包原子写入 `.spec/design-system/[<门户>/]`。
+ *
+ * 默认门户是单端产品的唯一真相源：写成功后移除历史的 `user/`、`admin/` 子目录，
+ * 避免旧的端目录让质量门禁继续按双端产品要求同屏两个视图。
  * @param specRoot - 规格根。
  * @param portal - 落盘门户。
  * @param files - 四个固定文件的文本内容。
  * @returns 规格根相对目录与已写入文件名。
- * @throws 门户不合法；写盘失败时抛出底层错误并清理临时文件。
+ * @throws 门户不合法；写盘或清理旧端目录失败时抛出底层错误并清理临时文件。
  */
 export function writeDesignSystemPack(
   specRoot: string,
@@ -214,6 +217,11 @@ export function writeDesignSystemPack(
   const dir = designSystemDir(specRoot, portal)
   for (const name of DESIGN_SYSTEM_FILE_NAMES) {
     writeAtomic(join(dir, name), files[name])
+  }
+  if (portal === 'default') {
+    for (const legacy of ['user', 'admin'] as const) {
+      rmSync(designSystemDir(specRoot, legacy), { recursive: true, force: true })
+    }
   }
   return {
     dir: relative(specRoot, dir).replaceAll('\\', '/'),
