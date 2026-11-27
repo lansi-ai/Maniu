@@ -101,24 +101,26 @@ function typeIdea(value: string): void {
 }
 
 describe('立项向导的角色名片', () => {
-  it('显示人才库名册里的显示名与创建者，不重复两次角色名', async () => {
+  it('显示具体人名与人才库名册里的显示名，去掉创建者小字', async () => {
     const call = stub({ ok: true, value: { presets: [{ id: 'maniu-intake', name: '产品需求分析', isDefault: false }] } })
     await render()
     expect(call).toHaveBeenCalledWith('agentPresets', 'list', {})
     const role = element('intake-role')
+    expect(role?.textContent).toContain('子墨')
     expect(role?.textContent).toContain('产品需求分析')
-    expect(role?.textContent).toContain('慢牛 Maniu')
+    expect(role?.textContent).not.toContain('慢牛 Maniu')
     expect(role?.textContent?.match(/产品需求分析/g)?.length).toBe(1)
     expect(element('intake-persona-section')).toBeNull()
     expect(element('intake-persona')).toBeNull()
     expect(document.body.textContent).not.toContain('角色人设')
   })
 
-  it('名册读不到时回退词典里的角色名，仍显示内置创建者', async () => {
+  it('名册读不到时回退词典里的角色名，仍显示具体人名', async () => {
     stub({ ok: false, error: { code: 'lcoder/host-not-ready', message: '宿主尚未就绪' } })
     await render()
+    expect(element('intake-role')?.textContent).toContain('子墨')
     expect(element('intake-role')?.textContent).toContain('需求分析师')
-    expect(element('intake-role')?.textContent).toContain('慢牛 Maniu')
+    expect(element('intake-role')?.textContent).not.toContain('慢牛 Maniu')
   })
 })
 

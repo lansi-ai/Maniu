@@ -1,13 +1,14 @@
-/** 立项向导与结果页：选择档位、想法或上传需求文档导入草稿，并在结果里查看新需求。 */
+/** 启动项目向导与结果页：选择档位、想法或上传需求文档导入草稿，并在结果里查看新需求。 */
 
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent, JSX } from 'react'
-import { Button, Card, Modal, Separator, useOverlayState } from '@heroui/react'
-import { Check, FileSearch, FileText, FolderGit2, Rocket, Sparkles, Upload, UserCheck } from 'lucide-react'
+import { Button, Card, Chip, Input, Modal, Separator, Tabs, useOverlayState } from '@heroui/react'
+import { Check, FileSearch, FileText, Rocket, Sparkles, Upload } from 'lucide-react'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import type { SpecProjection } from '../spec/load.ts'
 import { buildIntakePrompt, type IntakeMode } from '../intake/prompts.ts'
 import { hasIntakeWork } from '../intake/eligibility.ts'
+import { BUILTIN_PERSON_INFO } from '../shell/session-groups.ts'
 import { loadBuiltinPresets } from '../talents/api.ts'
 import { translate, type Translate } from '../locale.ts'
 
@@ -83,7 +84,7 @@ export interface IntakeWizardProps {
 }
 
 /**
- * 画立项向导。
+ * 画启动项目弹窗。
  * @param props - 开关、项目、投影、提升到 App 的结果与发送回调。
  * @returns 受 isOpen 控制的居中 Modal。
  */
@@ -203,6 +204,12 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
     setFailure(null)
   }
 
+  const person = BUILTIN_PERSON_INFO[INTAKE_PRESET]?.person
+  const roleLabel = rosterName ?? t('intake.roleName')
+  const roleDisplay = person !== undefined && !roleLabel.includes(person)
+    ? `${person} · ${roleLabel}`
+    : roleLabel
+
   const isDocMode = mode === 'fresh' && freshSource === 'document'
   const started = props.result
   const blocked = hasIntakeWork(props.projection)
@@ -215,26 +222,16 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
         <Modal.Container placement="center" size="lg" className="glass-modal">
           <Modal.Dialog className="glass-modal-panel" data-testid="intake-wizard">
             <Modal.Header>
-              <Modal.Heading>{t('intake.title')}</Modal.Heading>
+              <div className="intake-head-row">
+                <Modal.Heading>{t('intake.title')}</Modal.Heading>
+                <Chip size="sm" variant="soft" className="intake-role-chip" data-testid="intake-role">
+                  {roleDisplay}
+                </Chip>
+              </div>
               <Modal.CloseTrigger data-testid="intake-close" aria-label={t('intake.close')} />
             </Modal.Header>
             <Modal.Body>
               <div className="intake-container">
-                <div className="intake-meta-bar">
-                  <div className="intake-meta-project">
-                    <span className="intake-project-icon" aria-hidden="true"><FolderGit2 size={16} /></span>
-                    <div className="intake-project-meta">
-                      <span className="intake-project-name">{props.project.title}</span>
-                      <span className="intake-project-path mono" title={props.project.path}>{props.project.path}</span>
-                    </div>
-                  </div>
-                  <div className="intake-role-pill" data-testid="intake-role">
-                    <UserCheck size={14} aria-hidden="true" />
-                    <span className="intake-role-name">{rosterName ?? t('intake.roleName')}</span>
-                    <span className="intake-role-creator">{t('intake.creatorLabel', { creator: t('intake.creatorBuiltin') })}</span>
-                  </div>
-                </div>
-
                 {started === null && blocked && (
                   <Card className="intake-section" data-testid="intake-blocked">
                     <Card.Header><Card.Title>{t('intake.blockedTitle')}</Card.Title></Card.Header>
@@ -287,38 +284,38 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
 
                     {mode === 'fresh' && (
                       <div className="intake-fresh-panel">
-                        <div className="intake-source-tabs" role="tablist" aria-label={t('intake.modeFreshTitle')}>
-                          <button
-                            type="button"
-                            role="tab"
-                            aria-selected={freshSource === 'idea'}
-                            data-testid="intake-source-idea"
-                            className={freshSource === 'idea' ? 'intake-source-tab selected' : 'intake-source-tab'}
-                            onClick={() => { setFreshSource('idea'); setFailure(null) }}
-                          >
-                            {t('intake.sourceIdea')}
-                          </button>
-                          <button
-                            type="button"
-                            role="tab"
-                            aria-selected={freshSource === 'document'}
-                            data-testid="intake-source-document"
-                            className={freshSource === 'document' ? 'intake-source-tab selected' : 'intake-source-tab'}
-                            onClick={() => { setFreshSource('document'); setFailure(null) }}
-                          >
-                            {t('intake.sourceDocument')}
-                          </button>
-                        </div>
+                        <Tabs
+                          className="intake-source-tabs"
+                          selectedKey={freshSource}
+                          onSelectionChange={(key) => {
+                            if (key === 'idea' || key === 'document') {
+                              setFreshSource(key)
+                              setFailure(null)
+                            }
+                          }}
+                          aria-label={t('intake.modeFreshTitle')}
+                        >
+                          <Tabs.ListContainer>
+                            <Tabs.List aria-label={t('intake.modeFreshTitle')}>
+                              <Tabs.Tab id="idea" data-testid="intake-source-idea">
+                                <Tabs.Indicator />
+                                {t('intake.sourceIdea')}
+                              </Tabs.Tab>
+                              <Tabs.Tab id="document" data-testid="intake-source-document">
+                                <Tabs.Indicator />
+                                {t('intake.sourceDocument')}
+                              </Tabs.Tab>
+                            </Tabs.List>
+                          </Tabs.ListContainer>
+                        </Tabs>
 
                         {freshSource === 'idea' && (
                           <div className="intake-flat-block" data-testid="intake-idea-section">
-                            <label className="intake-field-label" htmlFor="intake-idea-input">
-                              {t('intake.ideaLabel')}
-                            </label>
                             <textarea
                               id="intake-idea-input"
                               className="intake-idea-input"
                               data-testid="intake-idea-input"
+                              aria-label={t('intake.ideaLabel')}
                               rows={3}
                               value={idea}
                               placeholder={t('intake.ideaPlaceholder')}
@@ -380,21 +377,14 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
                                     </Button>
                                   </div>
                                 </div>
-                                <div className="intake-doc-title-row">
-                                  <label className="intake-field-label" htmlFor="intake-doc-title">
-                                    {t('intake.docTitleLabel')}
-                                  </label>
-                                  <input
-                                    id="intake-doc-title"
-                                    type="text"
-                                    className="intake-doc-title-input"
-                                    data-testid="intake-doc-title"
-                                    value={docTitle}
-                                    placeholder={t('intake.docTitlePlaceholder')}
-                                    onChange={(event) => { setDocTitle(event.target.value) }}
-                                  />
-                                </div>
-                                <p className="intake-doc-preview">{previewText}</p>
+                                <Input
+                                  className="intake-doc-title-input"
+                                  data-testid="intake-doc-title"
+                                  aria-label={t('intake.docTitleLabel')}
+                                  value={docTitle}
+                                  placeholder={t('intake.docTitlePlaceholder')}
+                                  onChange={(event) => { setDocTitle(event.target.value) }}
+                                />
                               </div>
                             )}
                           </div>
@@ -405,9 +395,6 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
                     {failure !== null && <p className="problem" data-testid="intake-error">{failure}</p>}
 
                     <div className="intake-footer">
-                      <p className="intake-mode-hint">
-                        {isDocMode ? t('intake.docFlowHint') : t('intake.modeFlowHint')}
-                      </p>
                       <Button
                         variant="primary"
                         data-testid="intake-start"

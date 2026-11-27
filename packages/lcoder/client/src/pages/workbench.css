@@ -1823,50 +1823,13 @@
 .talent-divider { margin: 4px 0; }
 .talent-bento [data-slot='card-footer'] { padding: 12px 16px 16px; border-top: 1px solid var(--separator); }
 
-/* ── T-257 批次 2 / T-276：HeroUI v3 立项向导（精简扁平版） ──────────── */
-.intake-container { width: 100%; max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding-top: 4px; }
-.intake-meta-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--separator);
-  border-radius: 12px;
-  background: var(--surface-secondary);
-}
-.intake-meta-project { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-.intake-role-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  padding: 4px 10px;
-  border: 1px solid var(--separator);
-  border-radius: 999px;
-  background: var(--surface-tertiary);
-  color: var(--foreground);
-  font-size: 12px;
-}
-.intake-role-name { font-weight: 600; }
-.intake-role-creator { color: var(--muted); font-size: 11px; }
+/* ── T-257 批次 2 / T-276：HeroUI v3 启动项目向导（纯白精简版） ─────── */
+.intake-head-row { display: inline-flex; align-items: center; gap: 8px; }
+.intake-role-chip { font-weight: 500; }
+.intake-container { width: 100%; max-width: 580px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; padding-top: 2px; }
 .intake-section { border-color: var(--separator); border-radius: 14px; }
 .intake-section [data-slot='card-header'] { padding: 12px 16px 8px; }
 .intake-section [data-slot='card-content'] { padding: 10px 16px 16px; }
-.intake-project-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--surface-tertiary);
-  color: var(--accent);
-}
-.intake-project-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.intake-project-name { color: var(--foreground); font-size: 13px; font-weight: 600; }
-.intake-project-path { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .intake-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .intake-mode-card {
   position: relative;
@@ -1876,80 +1839,56 @@
   padding: 10px 12px;
   border: 1px solid var(--separator);
   border-radius: 12px;
-  background: var(--surface-secondary);
+  background: var(--background);
   color: var(--foreground);
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
-.intake-mode-card:hover { border-color: color-mix(in oklab, var(--accent) 45%, var(--separator)); }
+.intake-mode-card:hover { border-color: color-mix(in oklab, var(--foreground) 35%, var(--separator)); }
 .intake-mode-card:active { transform: scale(0.99); }
 .intake-mode-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .intake-mode-card.selected {
-  border-color: var(--glass-border);
-  background: var(--glass-slot-active-bg);
-  color: var(--glass-slot-active-fg);
-  box-shadow: var(--glass-slot-active-shadow);
+  border-color: var(--foreground);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.08);
 }
-.intake-mode-card.selected .intake-mode-title,
-.intake-mode-card.selected .intake-mode-desc { color: inherit; }
 .intake-mode-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 8px;
-  background: var(--surface-tertiary);
+  background: var(--accent-soft);
   color: var(--accent);
 }
-.intake-mode-card.selected .intake-mode-icon { background: color-mix(in oklab, var(--accent) 16%, transparent); }
 .intake-mode-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .intake-mode-title { color: var(--foreground); font-size: 13px; font-weight: 600; }
 .intake-mode-desc { color: var(--muted); font-size: 12px; line-height: 1.45; }
-.intake-mode-check { position: absolute; top: 10px; right: 10px; color: var(--accent); opacity: 0; transition: opacity 160ms ease; }
+.intake-mode-check { position: absolute; top: 10px; right: 10px; color: var(--foreground); opacity: 0; transition: opacity 160ms ease; }
 .intake-mode-card.selected .intake-mode-check { opacity: 1; }
 .intake-fresh-panel { display: flex; flex-direction: column; gap: 10px; }
-.intake-source-tabs {
-  display: inline-flex;
-  align-self: flex-start;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--separator);
-  border-radius: 10px;
-  background: var(--surface-secondary);
-}
-.intake-source-tab {
-  padding: 5px 12px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-.intake-source-tab:hover { color: var(--foreground); }
-.intake-source-tab.selected { background: var(--surface-tertiary); color: var(--foreground); font-weight: 600; }
-.intake-flat-block { display: flex; flex-direction: column; gap: 6px; }
-.intake-field-label { color: var(--foreground); font-size: 12px; font-weight: 600; }
+.intake-source-tabs { align-self: flex-start; }
+.intake-flat-block { display: flex; flex-direction: column; }
 .intake-idea-input {
   width: 100%;
   min-height: 80px;
   resize: vertical;
   padding: 10px 12px;
   border: 1px solid var(--separator);
-  border-radius: 10px;
-  background: var(--surface-secondary);
+  border-radius: 12px;
+  background: var(--background);
   color: var(--foreground);
   font: inherit;
   font-size: 13px;
   line-height: 1.5;
+  transition: border-color 160ms ease;
 }
 .intake-idea-input::placeholder { color: var(--muted); }
-.intake-idea-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.intake-idea-input:focus-visible { outline: none; border-color: var(--foreground); }
 .intake-doc-hidden-input { display: none; }
 .intake-doc-dropzone {
   display: flex;
@@ -1958,20 +1897,17 @@
   justify-content: center;
   gap: 4px;
   width: 100%;
-  min-height: 112px;
+  min-height: 104px;
   padding: 16px;
   border: 1px dashed var(--separator);
   border-radius: 12px;
-  background: var(--surface-secondary);
+  background: var(--background);
   color: var(--foreground);
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease;
+  transition: border-color 160ms ease;
 }
 .intake-doc-dropzone:hover,
-.intake-doc-dropzone.dragging {
-  border-color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 8%, var(--surface-secondary));
-}
+.intake-doc-dropzone.dragging { border-color: var(--foreground); }
 .intake-doc-drop-title { font-size: 13px; font-weight: 600; }
 .intake-doc-drop-hint { color: var(--muted); font-size: 12px; }
 .intake-doc-loaded {
@@ -1981,42 +1917,17 @@
   padding: 10px 12px;
   border: 1px solid var(--separator);
   border-radius: 12px;
-  background: var(--surface-secondary);
+  background: var(--background);
 }
 .intake-doc-file-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .intake-doc-file-meta { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--foreground); }
 .intake-doc-file-name { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .intake-doc-file-chars { color: var(--muted); font-size: 11px; flex: 0 0 auto; }
 .intake-doc-file-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
-.intake-doc-title-row { display: flex; align-items: center; gap: 8px; }
-.intake-doc-title-input {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--separator);
-  border-radius: 8px;
-  background: var(--surface-tertiary);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
-}
-.intake-doc-title-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.intake-doc-preview {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.intake-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 2px; }
-.intake-mode-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.intake-doc-title-input { width: 100%; }
+.intake-footer { display: flex; justify-content: flex-end; padding-top: 2px; }
 @media (max-width: 560px) {
-  .intake-meta-bar { flex-direction: column; align-items: flex-start; }
   .intake-mode-grid { grid-template-columns: 1fr; }
-  .intake-footer { flex-direction: column; align-items: stretch; }
 }
 
 /* ── T-257 批次 2：HeroUI v3 人才表单分组 ─────────────────────────── */
