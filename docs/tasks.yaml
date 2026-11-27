@@ -3901,6 +3901,18 @@ tracks:
 
 
 
+    - id: T-350
+      title: 全应用滚动条按需显示与设置页布局修复及极简去噪
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-11-27'
+      date: '2026-11-27'
+      dep: []
+      inferred: false
+      note: "A 级 client 工单，来源用户 2026-11-27 工单包。滚动条：index.css 与 styles.css 全局常驻滚动条改为默认隐藏，::-webkit-scrollbar 保持六像素细宽、轨道透明、滑块透明，标准属性 scrollbar-width thin 与 scrollbar-color transparent transparent；app.tsx 顶层 useEffect 注册捕获阶段全局 scroll 监听（capture true passive true），对 event.target 元素加 is-scrolling，用 WeakMap 维护每元素独立防抖定时器，停滚约九百毫秒后移除，卸载时清理监听与全部定时器；滚动或悬停时 .is-scrolling 与 hover 显示柔和半透明滑块（color-mix in oklab foreground 22% transparent，圆角 999px）并同步更新 scrollbar-color，显隐不得引起宽度抖动。设置页：对话阅读排版卡补类名 bento-chat-display 并设 grid-column 1 / -1，内部四项在宽屏 2x2 网格（repeat(2, minmax(0,1fr))，gap 14px 28px），max-width 820px 折单列；整页五行严格满 12 列（模型 12、外观 7 加字体 5、对话排版 12、语言 5 加更新 7、关于 12），bento-card.card 补 min-width 0，max-width 1000px 补 bento-chat-display。去噪：去掉 settings.subtitle 与各卡副标题 skinHint 与 fontHint 与 chatDisplayHint 与 languageHint 与 updateHint 与 modelsHintShort；去掉外观卡与三态分段完全重复的跟随系统 Switch 行；模型卡默认折叠态不再渲染默认模型灰框与只读说明，只留图标加服务名加当前模型胶囊加刷新加展开；更新卡精简为当前版本加一句短提示；关于卡去掉宿主 http 地址，只留软件名与版本；卡片内边距由 22px 24px 收紧为 16px 20px，卡片间距 12px，图标块 36px 收紧为 30px 且圆角 9px，去掉标题与内容间多余 Separator（模型展开列表保留顶部分隔），单行卡宽屏视觉高度对齐。文案走 t 中英同步并清理无引用键，同步更新 settings-appearance 与 settings-model-panel 单测。门禁 fast-check client 与 verify-client-ui-i18n 与 rebuild client，目视验收亮色与暗色下滚动条按需显隐且设置页五行对齐无黑话。"
+
     - id: T-333
       title: 需求详情评审处理只读视图优化
       status: done
