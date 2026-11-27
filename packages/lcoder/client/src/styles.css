@@ -1274,7 +1274,6 @@ html body {
   padding: 56px 24px 24px;
   background: rgba(15, 23, 42, 0.44);
   backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 .dark .pending-dialog-backdrop,
 [data-theme='dark'] .pending-dialog-backdrop {
