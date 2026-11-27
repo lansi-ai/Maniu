@@ -1,5 +1,6 @@
 /**
- * 原型产物的路径规则：所有写入都落在 `.spec/prototypes/<作用域目录>/` 之下。
+ * 原型产物与设计系统包的路径规则：原型写入 `.spec/prototypes/<作用域目录>/`，
+ * 设计系统包写入 `.spec/design-system/[<门户>/]`。
  *
  * 作用域目录是需求编号（`REQ-01`），或项目级统一活原型的固定目录
  * `__project__`。路径来自模型（工具入参）或界面（上传文件名），都不可信：
@@ -10,6 +11,15 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 
 /** 原型目录在规格根下的固定段。 */
 export const PROTOTYPES_DIR = 'prototypes'
+
+/** 设计系统包在规格根下的固定目录段。 */
+export const DESIGN_SYSTEM_DIR = 'design-system'
+
+/** 设计系统包可落盘的门户：项目默认，或按用户 / 管理员分层的覆盖。 */
+export type DesignSystemPortal = 'default' | 'user' | 'admin'
+
+/** 门户允许值；wire 校验之外再做一次运行时拦截，防止越界段进入路径。 */
+const DESIGN_SYSTEM_PORTALS: readonly DesignSystemPortal[] = ['default', 'user', 'admin']
 
 /** 项目级统一活原型的作用域目录名；它不是需求编号，也不参与需求编号分配。 */
 export const PROJECT_SCOPE_DIR = '__project__'
@@ -28,6 +38,22 @@ export const MAX_SNAPSHOTS = 10
 
 /** 快照编号：13 位毫秒时间戳 + 同毫秒内的 1~4 位序号，零填充保证字典序等于时间序。 */
 const SNAPSHOT_ID = /^\d{13}-\d{1,4}$/
+
+/**
+ * 设计系统包的落点目录：默认门户是 `.spec/design-system/`，用户与管理员门户各占一层子目录。
+ * @param specRoot - 规格根。
+ * @param portal - 落盘门户。
+ * @returns 设计系统目录的绝对路径。
+ * @throws portal 不在允许集合内。
+ */
+export function designSystemDir(specRoot: string, portal: DesignSystemPortal): string {
+  if (!DESIGN_SYSTEM_PORTALS.some(candidate => candidate === portal)) {
+    throw new Error('prototype: 设计系统门户不合法')
+  }
+  return portal === 'default'
+    ? resolve(specRoot, DESIGN_SYSTEM_DIR)
+    : resolve(specRoot, DESIGN_SYSTEM_DIR, portal)
+}
 
 /**
  * 把请求里的可选需求编号折成原型作用域目录：缺省或空白表示项目级统一活原型，

@@ -5,7 +5,7 @@ import { buildPrototypePrompt, buildStudioCoDesignPrompt, styleSummaryText } fro
 import {
   adoptPrototype, clearPrototype, commitStagedPrototype, discardStagedPrototype, getPrototypeSnapshot,
   getStagedPrototype, listPrototypeSnapshots, prefetchStyle, readPrototypeHtml, restorePrototypeSnapshot,
-  uploadPrototypeRef,
+  syncDesignSystem, uploadPrototypeRef,
 } from '../src/prototype/remote.ts'
 import { WORKSPACE_READ_LINES } from '../src/spec/files.ts'
 import { requirementTextToRow } from '../src/spec/rows.ts'
@@ -280,5 +280,45 @@ describe('getPrototypeSnapshot', () => {
       input: { sessionId: 'session-1', snapshotId: '1769000000000-0' },
     })
     expect(value).toEqual({ html: '<html>历史版本</html>' })
+  })
+})
+
+describe('design system sync', () => {
+  it('syncDesignSystem 把四份内容包在 input 里并解出目录与文件清单', async () => {
+    const call = vi.fn(async () => ({
+      ok: true as const,
+      value: { dir: 'design-system/user', files: ['tokens.css', 'base.css', 'DESIGN.md', 'manifest.json'] },
+    }))
+    const value = await syncDesignSystem({
+      sessionId: 'session-1',
+      portal: 'user',
+      tokensCss: ':root { --accent: #006fee; }',
+      baseCss: '.ui-card { backdrop-filter: blur(14px); }',
+      designSpec: '# Modern Glass\n',
+      manifestJson: '{ "id": "modern-glass" }',
+    }, call)
+    expect(call).toHaveBeenCalledWith('prototype', 'syncDesignSystem', {
+      input: {
+        sessionId: 'session-1',
+        portal: 'user',
+        tokensCss: ':root { --accent: #006fee; }',
+        baseCss: '.ui-card { backdrop-filter: blur(14px); }',
+        designSpec: '# Modern Glass\n',
+        manifestJson: '{ "id": "modern-glass" }',
+      },
+    })
+    expect(value).toEqual({ dir: 'design-system/user', files: ['tokens.css', 'base.css', 'DESIGN.md', 'manifest.json'] })
+  })
+
+  it('回执缺字段或宿主失败时抛错', async () => {
+    const missing = vi.fn(async () => ({ ok: true as const, value: { dir: 'design-system' } }))
+    await expect(syncDesignSystem({
+      sessionId: 's1', portal: 'default', tokensCss: ':root{}', baseCss: '', designSpec: '# x', manifestJson: '{}',
+    }, missing)).rejects.toThrow('设计系统落盘回执缺少 files')
+
+    const failed = vi.fn(async () => ({ ok: false as const, error: { code: 'PROTOTYPE/FAILED', message: '落盘失败' } }))
+    await expect(syncDesignSystem({
+      sessionId: 's1', portal: 'default', tokensCss: ':root{}', baseCss: '', designSpec: '# x', manifestJson: '{}',
+    }, failed)).rejects.toMatchObject({ name: 'PROTOTYPE/FAILED' })
   })
 })

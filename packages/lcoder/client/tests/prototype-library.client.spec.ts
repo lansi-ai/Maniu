@@ -1,24 +1,63 @@
 // @vitest-environment jsdom
-/** T-310：内置 4 套组件素材库完整性、localStorage 容错持久化、CRUD 复制与提示词注入单测。 */
+/** T-353：7 套内置设计系统、令牌契约、规范包往返、快速微调与旧标识解析。 */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { translate } from '../src/locale.ts'
 import {
   BUILTIN_PROTOTYPE_LIBRARIES,
+  buildDesignSystemFiles,
+  buildSpecimenPreviewHtml,
   createCustomLibrary,
+  DEFAULT_PROTOTYPE_LIBRARY,
   DEFAULT_PROTOTYPE_LIBRARY_ID,
+  DENSITY_LABEL_KEYS,
   deleteCustomLibrary,
   duplicatePrototypeLibrary,
   effectivePreviewHtml,
+  generateQuickTokensCss,
+  LEGACY_LIBRARY_ID_ALIASES,
   loadPrototypeLibraryState,
+  parseLibraryPackJson,
   PROTOTYPE_DEFAULT_LIBRARY_STORAGE_KEY,
   PROTOTYPE_LIBRARIES_STORAGE_KEY,
   resolvePrototypeLibrary,
   saveCustomLibraries,
+  serializeLibraryPack,
   setDefaultPrototypeLibraryId,
+  SHARED_SPECIMEN_BASE_CSS,
   updateCustomLibrary,
   type LibraryStorage,
 } from '../src/prototype/libraries.ts'
 import { buildPrototypePrompt } from '../src/prototype/prompt.ts'
+
+const REQUIRED_TOKENS = [
+  '--bg-canvas',
+  '--bg-surface',
+  '--fg',
+  '--fg-muted',
+  '--border',
+  '--accent',
+  '--accent-soft',
+  '--success',
+  '--success-soft',
+  '--warning',
+  '--warning-soft',
+  '--danger',
+  '--danger-soft',
+  '--radius-card',
+  '--radius-control',
+  '--control-h',
+  '--shadow-card',
+  '--font-ui',
+  '--font-mono',
+]
+
+/** 取 tokens.css 里的亮色与暗色两段。 */
+function themeBlocks(css: string): { readonly root: string; readonly dark: string } {
+  const root = /:root\s*\{([\s\S]*?)\}/.exec(css)?.[1] ?? ''
+  const dark = /\[data-theme="dark"\]\s*\{([\s\S]*?)\}/.exec(css)?.[1] ?? ''
+  return { root, dark }
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -28,60 +67,221 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('内置 4 套组件素材库', () => {
-  it('包含 4 套差异化内置库且默认库为 heroui-glass', () => {
-    expect(DEFAULT_PROTOTYPE_LIBRARY_ID).toBe('heroui-glass')
+describe('内置 7 套设计系统', () => {
+  it('默认库是 modern-glass，7 套顺序稳定且都是内置库', () => {
+    expect(DEFAULT_PROTOTYPE_LIBRARY_ID).toBe('modern-glass')
+    expect(DEFAULT_PROTOTYPE_LIBRARY.id).toBe('modern-glass')
     expect(BUILTIN_PROTOTYPE_LIBRARIES.map(lib => lib.id)).toEqual([
-      'heroui-glass',
-      'enterprise-admin',
+      'modern-glass',
+      'crisp-compact',
       'minimal-linear',
-      'mobile-card',
+      'soft-card',
+      'retro-winform',
+      'pixel-8bit',
+      'rpg-fantasy',
     ])
     for (const lib of BUILTIN_PROTOTYPE_LIBRARIES) {
       expect(lib.builtin).toBe(true)
       expect(lib.name.trim().length).toBeGreaterThan(0)
       expect(lib.summary.trim().length).toBeGreaterThan(0)
-      expect(lib.tags.length).toBeGreaterThanOrEqual(3)
       expect(lib.palette.length).toBeGreaterThanOrEqual(4)
-      expect(lib.designTokens.trim().length).toBeGreaterThan(20)
-      expect(lib.componentGuidelines.trim().length).toBeGreaterThan(20)
+      expect(lib.designTokens).toBe(lib.tokensCss)
+      expect(lib.componentGuidelines).toBe(lib.designSpec)
+      expect(lib.designTokens.trim().length).toBeGreaterThan(200)
+      expect(lib.componentGuidelines.trim().length).toBeGreaterThan(200)
     }
   })
 
-  it('每套内置库的 previewHtml 均为零 JS、零外链且可被 DOMParser 解析', () => {
+  it('每套库同时提供亮色与暗色令牌，并覆盖全部核心变量', () => {
+    for (const lib of BUILTIN_PROTOTYPE_LIBRARIES) {
+      expect(lib.tokensCss).toContain(':root')
+      expect(lib.tokensCss).toContain('[data-theme="dark"]')
+      const blocks = themeBlocks(lib.tokensCss)
+      expect(blocks.root.length).toBeGreaterThan(100)
+      expect(blocks.dark.length).toBeGreaterThan(100)
+      for (const token of REQUIRED_TOKENS) {
+        expect(lib.tokensCss, `${lib.id} 缺少 ${token}`).toContain(token)
+      }
+      for (const token of ['--bg-canvas', '--bg-surface', '--fg', '--fg-muted', '--border', '--accent', '--success', '--warning', '--danger']) {
+        expect(blocks.dark, `${lib.id} 的暗色块缺少 ${token}`).toContain(token)
+      }
+      expect(lib.designSpec).toContain('## 设计原则与定位')
+      expect(lib.designSpec).toContain('### 语义层级')
+      expect(lib.designSpec).toContain('### 尺寸')
+      expect(lib.designSpec).toContain('### 状态')
+      expect(lib.designSpec).toContain('### Do')
+      expect(lib.designSpec).toContain("### Don't")
+    }
+  })
+
+  it('每套库都有密度与适用场景词典键，且都能取到文案', () => {
+    for (const lib of BUILTIN_PROTOTYPE_LIBRARIES) {
+      expect(DENSITY_LABEL_KEYS).toContain(lib.densityLabel)
+      expect(translate('zh', lib.densityLabel).trim()).not.toBe('')
+      expect(translate('en', lib.densityLabel).trim()).not.toBe('')
+      expect(lib.suitability.bestFor).toHaveLength(3)
+      expect(lib.suitability.avoidFor).toHaveLength(2)
+      for (const key of [...lib.suitability.bestFor, ...lib.suitability.avoidFor]) {
+        expect(translate('zh', key)).not.toBe(key)
+        expect(translate('en', key)).not.toBe(key)
+      }
+    }
+  })
+
+  it('soft-card 不再锁定 390px 视口', () => {
+    const soft = BUILTIN_PROTOTYPE_LIBRARIES.find(lib => lib.id === 'soft-card')
+    expect(soft).toBeDefined()
+    expect(soft?.tokensCss).not.toContain('390px')
+    expect(soft?.baseCss).not.toContain('390px')
+    expect(buildSpecimenPreviewHtml(soft ?? DEFAULT_PROTOTYPE_LIBRARY, 'light')).not.toContain('390px')
+  })
+
+  it('previewHtml 是零脚本、零外链的统一展板', () => {
     for (const lib of BUILTIN_PROTOTYPE_LIBRARIES) {
       const html = lib.previewHtml
       expect(html.toLowerCase()).toContain('<!doctype html>')
+      expect(html).toContain('data-theme="light"')
       expect(html).not.toMatch(/<script\b/i)
       expect(html).not.toMatch(/\bon[a-z]+\s*=/i)
       expect(html).not.toMatch(/javascript:/i)
       expect(html).not.toMatch(/https?:\/\//i)
-      expect(html).not.toContain('//')
-
       const doc = new DOMParser().parseFromString(html, 'text/html')
-      expect(doc.querySelector('nav')).not.toBeNull()
-      expect(doc.querySelector('h1')).not.toBeNull()
-      expect(doc.querySelector('button')).not.toBeNull()
-      expect(doc.querySelector('input')).not.toBeNull()
-      expect(doc.querySelector('table')).not.toBeNull()
+      expect(doc.querySelectorAll('.ui-card').length).toBe(3)
+      expect(doc.querySelector('.ui-btn-primary')).not.toBeNull()
+      expect(doc.querySelector('.ui-chip-success')).not.toBeNull()
+      expect(doc.querySelector('input.ui-input')).not.toBeNull()
+      expect(doc.querySelector('.ui-switch')).not.toBeNull()
+      expect(doc.querySelector('.ui-progress')).not.toBeNull()
+      expect(doc.querySelector('.ui-alert')).not.toBeNull()
+      expect(doc.querySelector('table.ui-table')).not.toBeNull()
     }
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('white-space: nowrap;')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('flex-shrink: 0;')
   })
 })
 
-describe('localStorage 读写与脏数据容错', () => {
-  it('遇到损坏 JSON、非数组或残缺字段时不崩溃并过滤脏条目', () => {
+describe('统一组件展板与主题', () => {
+  it('按主题设置 data-theme 并注入 tokens + 基础层 + 风格增强', () => {
+    const liquid = BUILTIN_PROTOTYPE_LIBRARIES[0]
+    expect(liquid).toBeDefined()
+    if (liquid === undefined) return
+    const light = buildSpecimenPreviewHtml(liquid, 'light')
+    const dark = buildSpecimenPreviewHtml(liquid, 'dark')
+    expect(light).toContain('data-theme="light"')
+    expect(dark).toContain('data-theme="dark"')
+    expect(light).toContain(liquid.tokensCss)
+    expect(light).toContain(SHARED_SPECIMEN_BASE_CSS)
+    expect(light).toContain(liquid.baseCss)
+    expect(dark).toContain(liquid.tokensCss)
+    expect(dark).toContain('#090b10')
+    expect(light).toContain('linear-gradient(135deg, #f3f6fc')
+  })
+})
+
+describe('设计系统包四文件与规范包往返', () => {
+  it('输出 tokens.css、base.css、DESIGN.md、manifest.json', () => {
+    const crisp = BUILTIN_PROTOTYPE_LIBRARIES[1]
+    expect(crisp).toBeDefined()
+    if (crisp === undefined) return
+    const files = buildDesignSystemFiles(crisp)
+    expect(Object.keys(files).sort()).toEqual(['DESIGN.md', 'base.css', 'manifest.json', 'tokens.css'])
+    expect(files['tokens.css']).toBe(crisp.tokensCss)
+    expect(files['DESIGN.md']).toBe(crisp.designSpec)
+    expect(files['base.css']).toContain(SHARED_SPECIMEN_BASE_CSS)
+    expect(files['base.css']).toContain(crisp.baseCss)
+    const manifest: unknown = JSON.parse(files['manifest.json'])
+    expect(manifest).toMatchObject({
+      id: 'crisp-compact',
+      name: crisp.name,
+      version: 1,
+      density: crisp.densityLabel,
+      files: ['tokens.css', 'base.css', 'DESIGN.md', 'manifest.json'],
+    })
+  })
+
+  it('serializeLibraryPack 与 parseLibraryPackJson 可无损往返', () => {
+    const rpg = BUILTIN_PROTOTYPE_LIBRARIES[6]
+    expect(rpg).toBeDefined()
+    if (rpg === undefined) return
+    const raw = serializeLibraryPack(rpg)
+    const draft = parseLibraryPackJson(raw)
+    expect(draft.name).toBe(rpg.name)
+    expect(draft.summary).toBe(rpg.summary)
+    expect(draft.palette).toEqual([...rpg.palette])
+    expect(draft.tokensCss).toBe(rpg.tokensCss)
+    expect(draft.baseCss).toBe(rpg.baseCss)
+    expect(draft.designSpec).toBe(rpg.designSpec)
+    expect(draft.densityLabel).toBe(rpg.densityLabel)
+    expect(draft.suitability).toEqual({
+      bestFor: [...rpg.suitability.bestFor],
+      avoidFor: [...rpg.suitability.avoidFor],
+    })
+  })
+
+  it('非法规范包给出清晰错误', () => {
+    expect(() => parseLibraryPackJson('{broken')).toThrow(/不是合法的 JSON/)
+    expect(() => parseLibraryPackJson('[]')).toThrow(/JSON 对象/)
+    expect(() => parseLibraryPackJson(JSON.stringify({ format: 'other', library: {} }))).toThrow(/格式标识/)
+    expect(() => parseLibraryPackJson(JSON.stringify({ library: { tokensCss: ':root{}', designSpec: '# x' } }))).toThrow(/名称/)
+    expect(() => parseLibraryPackJson(JSON.stringify({ library: { name: '空令牌', tokensCss: '   ', designSpec: '# x' } }))).toThrow(/tokens\.css/)
+    expect(() => parseLibraryPackJson(JSON.stringify({ library: { name: '空契约', tokensCss: ':root{}', designSpec: ' ' } }))).toThrow(/DESIGN\.md/)
+    expect(() => parseLibraryPackJson(JSON.stringify({ library: { name: '类型错', tokensCss: ':root{}', designSpec: '# x', baseCss: 1 } }))).toThrow(/base\.css/)
+  })
+})
+
+describe('快速微调令牌', () => {
+  it('只替换主色、圆角与控件高度，两段主题同时生效', () => {
+    const base = BUILTIN_PROTOTYPE_LIBRARIES[0]
+    expect(base).toBeDefined()
+    if (base === undefined) return
+    const next = generateQuickTokensCss(base, {
+      accent: '#E1251B',
+      radius: '4px',
+      controlHeight: '44px',
+    })
+    expect(next).not.toBe(base.tokensCss)
+    expect(next).toContain('--accent: #E1251B;')
+    expect(next).not.toContain('--accent: #006fee;')
+    expect(next).not.toContain('--accent: #338ef7;')
+    expect(next).toContain('--radius-card: 4px;')
+    expect(next).toContain('--radius-control: 4px;')
+    expect(next).toContain('--control-h: 44px;')
+    // 其它令牌保持不变。
+    expect(next).toContain('--success: #17c964;')
+    expect(next).toContain('--success: #45d483;')
+    const blocks = themeBlocks(next)
+    expect(blocks.root).toContain('--accent: #E1251B;')
+    expect(blocks.dark).toContain('--accent: #E1251B;')
+  })
+})
+
+describe('localStorage 读写与旧标识解析', () => {
+  it('旧默认库标识经别名解析成当前标识', () => {
+    expect(LEGACY_LIBRARY_ID_ALIASES['heroui-glass']).toBe('modern-glass')
+    expect(LEGACY_LIBRARY_ID_ALIASES['enterprise-admin']).toBe('crisp-compact')
+    expect(LEGACY_LIBRARY_ID_ALIASES['mobile-card']).toBe('soft-card')
+
+    localStorage.setItem(PROTOTYPE_DEFAULT_LIBRARY_STORAGE_KEY, 'heroui-glass')
+    expect(loadPrototypeLibraryState().defaultLibraryId).toBe('modern-glass')
+    expect(resolvePrototypeLibrary('heroui-glass').id).toBe('modern-glass')
+
+    expect(setDefaultPrototypeLibraryId('enterprise-admin')).toBe('crisp-compact')
+    expect(resolvePrototypeLibrary('mobile-card').id).toBe('soft-card')
+  })
+
+  it('损坏 JSON、非数组或残缺字段时容错并过滤脏条目', () => {
     localStorage.setItem(PROTOTYPE_LIBRARIES_STORAGE_KEY, '{broken-json')
     localStorage.setItem(PROTOTYPE_DEFAULT_LIBRARY_STORAGE_KEY, 'unknown-id')
 
     const fromBroken = loadPrototypeLibraryState()
     expect(fromBroken.customLibraries).toEqual([])
-    expect(fromBroken.libraries).toHaveLength(4)
-    expect(fromBroken.defaultLibraryId).toBe('heroui-glass')
+    expect(fromBroken.libraries).toHaveLength(7)
+    expect(fromBroken.defaultLibraryId).toBe('modern-glass')
 
     localStorage.setItem(PROTOTYPE_LIBRARIES_STORAGE_KEY, JSON.stringify([
       null,
       123,
-      { id: 'heroui-glass', name: '冒充内置', designTokens: 'a', componentGuidelines: 'b' },
+      { id: 'modern-glass', name: '冒充内置', tokensCss: ':root{}', designSpec: '# x' },
       { id: 'missing-fields', name: '缺字段' },
       {
         id: 'custom-valid',
@@ -90,9 +290,11 @@ describe('localStorage 读写与脏数据容错', () => {
         tags: ['后台', 42, '  表格  '],
         builtin: true,
         palette: ['#1D4ED8', '#FFFFFF'],
-        designTokens: 'bg: #fff',
-        componentGuidelines: '1. 细边框',
-        previewHtml: '',
+        tokensCss: ':root { --accent: #1d4ed8; }\n[data-theme="dark"] { --accent: #3b82f6; }',
+        baseCss: '',
+        designSpec: '# 金融蓝白\n\n## 设计原则与定位\n稳健。',
+        densityLabel: 'library.density.compact',
+        suitability: { bestFor: ['protoLib.builtin.crisp-compact.best1'], avoidFor: [] },
       },
       {
         id: 'custom-valid',
@@ -101,9 +303,8 @@ describe('localStorage 读写与脏数据容错', () => {
         tags: [],
         builtin: false,
         palette: [],
-        designTokens: 'x',
-        componentGuidelines: 'y',
-        previewHtml: '',
+        tokensCss: ':root{}',
+        designSpec: '# x',
       },
     ]))
 
@@ -114,7 +315,32 @@ describe('localStorage 读写与脏数据容错', () => {
       name: '金融蓝白',
       builtin: false,
       tags: ['后台', '表格'],
+      densityLabel: 'library.density.compact',
     })
+    expect(filtered.customLibraries[0]?.designTokens).toBe(filtered.customLibraries[0]?.tokensCss)
+    expect(filtered.customLibraries[0]?.componentGuidelines).toBe(filtered.customLibraries[0]?.designSpec)
+  })
+
+  it('旧版自定义库只有文本 Token 时迁出可执行的 CSS 与 DESIGN.md', () => {
+    localStorage.setItem(PROTOTYPE_LIBRARIES_STORAGE_KEY, JSON.stringify([
+      {
+        id: 'legacy-custom',
+        name: '旧版医疗绿',
+        summary: '旧数据',
+        tags: ['医疗'],
+        palette: ['#059669'],
+        designTokens: 'primary: #059669; radius: 10px',
+        componentGuidelines: '1. 顶部使用浅绿状态条',
+        previewHtml: '',
+      },
+    ]))
+    const state = loadPrototypeLibraryState()
+    const migrated = state.customLibraries[0]
+    expect(migrated).toBeDefined()
+    expect(migrated?.tokensCss).toContain(':root')
+    expect(migrated?.tokensCss).toContain('[data-theme="dark"]')
+    expect(migrated?.designSpec).toContain('顶部使用浅绿状态条')
+    expect(migrated?.previewHtml).toContain('ui-btn-primary')
   })
 
   it('底层存储抛异常时安全回退到内置默认状态', () => {
@@ -123,43 +349,48 @@ describe('localStorage 读写与脏数据容错', () => {
       setItem: () => { throw new Error('QuotaExceededError') },
     }
     const state = loadPrototypeLibraryState(throwingStore)
-    expect(state.libraries).toHaveLength(4)
-    expect(state.defaultLibraryId).toBe('heroui-glass')
+    expect(state.libraries).toHaveLength(7)
+    expect(state.defaultLibraryId).toBe('modern-glass')
     expect(() => saveCustomLibraries([], throwingStore)).not.toThrow()
-    expect(setDefaultPrototypeLibraryId('enterprise-admin', throwingStore)).toBe('enterprise-admin')
+    expect(setDefaultPrototypeLibraryId('crisp-compact', throwingStore)).toBe('crisp-compact')
   })
 })
 
 describe('自定义库增删改复制与默认库切换', () => {
   it('支持新建、复制、编辑、切换默认与删除，并保护内置库不可删除', () => {
+    const source = BUILTIN_PROTOTYPE_LIBRARIES[1]
+    expect(source).toBeDefined()
+    if (source === undefined) return
     const { created } = createCustomLibrary({
       name: '医疗浅绿风',
       summary: '诊所工作站',
       tags: ['医疗', '表单'],
       palette: ['#059669', '#ECFDF5', '#064E3B'],
-      designTokens: 'primary: #059669',
-      componentGuidelines: '1. 圆角 10px',
-      previewHtml: '',
+      tokensCss: generateQuickTokensCss(source, { accent: '#059669', radius: '10px', controlHeight: '36px' }),
+      baseCss: source.baseCss,
+      designSpec: source.designSpec,
+      densityLabel: source.densityLabel,
+      suitability: source.suitability,
     })
     expect(created.builtin).toBe(false)
+    expect(created.tokensCss).toContain('--accent: #059669;')
     expect(effectivePreviewHtml(created)).not.toMatch(/<script\b/i)
-    expect(effectivePreviewHtml(created)).toContain('医疗浅绿风')
+    expect(effectivePreviewHtml(created)).toContain('ui-btn-primary')
 
-    const enterprise = BUILTIN_PROTOTYPE_LIBRARIES[1]
-    expect(enterprise).toBeDefined()
-    if (enterprise === undefined) return
-    const duplicated = duplicatePrototypeLibrary(enterprise, '企业中后台副本')
+    const duplicated = duplicatePrototypeLibrary(source, '企业中后台副本')
     expect(duplicated.created.builtin).toBe(false)
-    expect(duplicated.created.designTokens).toBe(enterprise.designTokens)
+    expect(duplicated.created.designTokens).toBe(source.designTokens)
 
     const updated = updateCustomLibrary(created.id, {
       name: '医疗浅绿 V2',
       summary: '升级版诊所工作站',
       tags: ['医疗'],
       palette: ['#10B981', '#FFFFFF'],
-      designTokens: 'primary: #10B981',
-      componentGuidelines: '1. 圆角 12px',
-      previewHtml: '<!doctype html><html><body><nav>n</nav><h1>v2</h1></body></html>',
+      tokensCss: generateQuickTokensCss(source, { accent: '#10B981', radius: '12px', controlHeight: '36px' }),
+      baseCss: source.baseCss,
+      designSpec: source.designSpec,
+      densityLabel: 'library.density.balanced',
+      suitability: source.suitability,
     })
     expect(resolvePrototypeLibrary(created.id, updated).name).toBe('医疗浅绿 V2')
 
@@ -168,18 +399,18 @@ describe('自定义库增删改复制与默认库切换', () => {
     expect(loadPrototypeLibraryState().defaultLibraryId).toBe(created.id)
 
     // 删除内置库无效
-    const afterDeleteBuiltin = deleteCustomLibrary('enterprise-admin')
-    expect(afterDeleteBuiltin.libraries.some(lib => lib.id === 'enterprise-admin')).toBe(true)
+    const afterDeleteBuiltin = deleteCustomLibrary('crisp-compact')
+    expect(afterDeleteBuiltin.libraries.some(lib => lib.id === 'crisp-compact')).toBe(true)
 
-    // 删除当前默认自定义库后自动回退到 heroui-glass
+    // 删除当前默认自定义库后自动回退到 modern-glass
     const afterDeleteCustom = deleteCustomLibrary(created.id)
     expect(afterDeleteCustom.libraries.some(lib => lib.id === created.id)).toBe(false)
-    expect(afterDeleteCustom.defaultLibraryId).toBe('heroui-glass')
+    expect(afterDeleteCustom.defaultLibraryId).toBe('modern-glass')
   })
 })
 
 describe('buildPrototypePrompt 素材库注入与向后兼容', () => {
-  it('未传 library 时向后兼容默认注入 heroui-glass 规范', () => {
+  it('未传 library 时向后兼容默认注入 modern-glass 规范', () => {
     const prompt = buildPrototypePrompt({
       requirementId: 'REQ-01',
       requirementTitle: '工作台首页',
@@ -187,7 +418,8 @@ describe('buildPrototypePrompt 素材库注入与向后兼容', () => {
       summary: undefined,
       refs: [],
     })
-    expect(prompt).toContain('HeroUI + Glass')
+    expect(prompt).toContain(DEFAULT_PROTOTYPE_LIBRARY.name)
+    expect(prompt).toContain(DEFAULT_PROTOTYPE_LIBRARY.designTokens)
     expect(prompt).toContain('prototype_draft')
     expect(prompt).toContain('自包含内联 `<script>`')
   })

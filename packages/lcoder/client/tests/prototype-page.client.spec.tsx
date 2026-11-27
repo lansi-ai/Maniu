@@ -436,7 +436,7 @@ describe('原型页重新生成与增量补充', () => {
 
     const libSelect = document.body.querySelector('[data-testid="prototype-regen-library-select"]') as HTMLSelectElement
     await act(async () => {
-      libSelect.value = 'enterprise-admin'
+      libSelect.value = 'crisp-compact'
       libSelect.dispatchEvent(new Event('change', { bubbles: true }))
       await new Promise(resolve => setTimeout(resolve, 0))
     })
@@ -455,7 +455,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(prompt).toContain('REQ-01')
     expect(prompt).not.toContain('REQ-02')
     expect(prompt).not.toContain('REQ-03')
-    expect(prompt).toContain('企业级中后台')
+    expect(prompt).toContain('经典规整')
     expect(prompt).toContain('prototype_stage')
 
     // 发起后悬浮任务卡挂到 body，切页也不会被页面宿主隐藏。
