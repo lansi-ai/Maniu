@@ -98,19 +98,6 @@ describe('原型提示词', () => {
     expect(styleSummaryText(undefined)).toContain('没有网页样式参考')
   })
 
-  it('区块重生成只改目标区块、复用同一路径', () => {
-    const prompt = buildPrototypePrompt({
-      requirementId: 'REQ-01',
-      requirementTitle: '登录改造',
-      requirementText: '正文',
-      summary: undefined,
-      refs: [],
-      section: '主视觉区',
-    })
-    expect(prompt).toContain('只重做「主视觉区」区块')
-    expect(prompt).toContain('其它区块的内容与结构保持不变')
-  })
-
   it('元素修改模式带 domPath、元素 HTML/CSS 与指令，要求调用 prototype_patch', () => {
     const prompt = buildPrototypePrompt({
       requirementId: 'REQ-01',

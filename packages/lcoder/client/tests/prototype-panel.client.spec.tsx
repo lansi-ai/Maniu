@@ -194,41 +194,6 @@ describe('PrototypePanel', () => {
     expect(frame?.getAttribute('srcdoc')).toBe(HTML)
   })
 
-  it('区块级重生成附加区块标识并覆盖同一路径', async () => {
-    const h = harness(REGISTERED)
-    await render(h.props)
-    const buttons = container.querySelectorAll('[data-testid="prototype-regenerate-section"]')
-    expect(buttons.length).toBe(5)
-    await click('prototype-regenerate-section')
-    await clickInBody('prototype-generate-confirm')
-    const prompt = String(h.generate.mock.calls[0]?.[0] ?? '')
-    expect(prompt).toContain('区块级重生成')
-    expect(prompt).toContain('顶部导航')
-    expect(prompt).toContain('prototype_draft')
-  })
-
-  it('区块重做在发起中显示进行中状态，完成后给出该区块的回执', async () => {
-    let resolveGenerate: ((answer: { readonly ok: boolean; readonly message: string }) => void) | undefined
-    const generate = vi.fn((_prompt: string) => new Promise<{ readonly ok: boolean; readonly message: string }>((resolve) => {
-      resolveGenerate = resolve
-    }))
-    const h = harness(REGISTERED)
-    await render({ ...h.props, onGenerate: generate })
-    const chip = container.querySelector<HTMLElement>('[data-testid="prototype-regenerate-section"][data-section="顶部导航"]')
-    if (chip === null) throw new Error('missing section chip')
-    await act(async () => { chip.click() })
-    await clickInBody('prototype-generate-confirm')
-
-    expect(generate).toHaveBeenCalledTimes(1)
-    expect(chip.getAttribute('data-state')).toBe('running')
-    expect(container.querySelector('[data-testid="prototype-section-status"]')?.textContent).toContain('顶部导航')
-    expect(generate.mock.calls[0]?.[0] ?? '').toContain('只重做「顶部导航」区块')
-
-    await act(async () => { resolveGenerate?.({ ok: true, message: '会话已发起' }) })
-    expect(container.querySelector('[data-testid="prototype-section-status"]')).toBeNull()
-    expect(container.querySelector('[data-testid="prototype-section-done"]')?.textContent).toContain('顶部导航')
-  })
-
   it('采纳写回执；清除需二次确认后才调用宿主接口', async () => {
     const h = harness(REGISTERED)
     await render(h.props)

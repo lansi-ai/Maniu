@@ -9,7 +9,7 @@
  */
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -17,8 +17,9 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { assertRequirementId, listRequirementIds, loadRequirement, readRequirementDocument, saveRequirement } from '../kernel/requirement-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
-import { assertPrototypeRelativePath, isProjectScopeDir, MAX_HTML_BYTES, prototypePath, prototypeScopeDir } from '../prototype/paths.js'
+import { assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, MAX_HTML_BYTES, prototypePath, prototypeScopeDir } from '../prototype/paths.js'
 import { describeFailures, validatePrototypeHtml } from '../prototype/quality.js'
+import type { PrototypeQualityOptions } from '../prototype/quality.js'
 import { readPrototypeHtml, readStagedPrototype, writeStagedPrototype } from '../prototype/store.js'
 import type { StagedPrototype } from '../prototype/types.js'
 import type { RequirementPrototype } from '../schema/spec.js'
@@ -371,6 +372,30 @@ function prototypeScopeText(root: string, scopeDir: string): string {
 }
 
 /**
+ * 从已落盘的设计系统包推导质量门禁的附加要求。
+ *
+ * 有 `tokens.css` 就要求原型复用核心变量；`user/` 与 `admin/` 同时存在说明是双端产品，
+ * 要求同屏两个视图；任一规范声明了 `[data-theme="dark"]` 就要求原型同样支持暗夜主题。
+ * 没有落盘规范时返回空要求，历史行为不变。
+ * @param root - 规格根。
+ * @returns 附加质量要求。
+ */
+function designSystemQualityOptions(root: string): PrototypeQualityOptions {
+  const portalTokens = (['user', 'admin'] as const)
+    .map(portal => join(designSystemDir(root, portal), 'tokens.css'))
+    .filter(path => existsSync(path))
+  const sharedTokens = join(designSystemDir(root, 'default'), 'tokens.css')
+  const tokenFiles = [...(existsSync(sharedTokens) ? [sharedTokens] : []), ...portalTokens]
+  if (tokenFiles.length === 0) return {}
+  const declaresDark = tokenFiles.some(path => /\[data-theme\s*=\s*["']dark["']\]/.test(readFileSync(path, 'utf8')))
+  return {
+    designSystemRequired: true,
+    ...(portalTokens.length === 2 ? { requireDualPortal: true } : {}),
+    ...(declaresDark ? { requireDarkTheme: true } : {}),
+  }
+}
+
+/**
  * 建原型工具；可见性由 `surface.ts` 白名单决定，新增默认不可见。
  * @param rootInput - 规格根解析（按会话工作区）。
  * @returns `prototype_draft`、`prototype_patch` 与 `prototype_stage` 工具定义。
@@ -627,7 +652,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
 
         // 正文基线只认磁盘当前值：模型既不能指定旧正文，也不能借暂存改写已确认需求。
         const baseContent = prototypeScopeText(root, scopeDir)
-        const quality = validatePrototypeHtml(html, baseContent)
+        const quality = validatePrototypeHtml(html, baseContent, designSystemQualityOptions(root))
         if (!quality.ok) {
           return {
             ok: false,

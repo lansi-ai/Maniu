@@ -28,7 +28,7 @@ import {
   updateCustomLibrary,
   type LibraryStorage,
 } from '../src/prototype/libraries.ts'
-import { buildPrototypePrompt } from '../src/prototype/prompt.ts'
+import { buildPrototypePrompt, buildProjectPrototypeRegeneratePrompt, scopeDesignSystemCss } from '../src/prototype/prompt.ts'
 
 const REQUIRED_TOKENS = [
   '--bg-canvas',
@@ -459,5 +459,107 @@ describe('buildPrototypePrompt 素材库注入与向后兼容', () => {
     expect(patchPrompt).toContain(enterprise.designTokens)
     expect(patchPrompt).toContain('prototype_patch')
     expect(patchPrompt).not.toContain('prototype_draft')
+  })
+})
+
+describe('单端与双端提示词的作用域 CSS 注入', () => {
+  const softCard = BUILTIN_PROTOTYPE_LIBRARIES.find(library => library.id === 'soft-card')
+  const crispCompact = BUILTIN_PROTOTYPE_LIBRARIES.find(library => library.id === 'crisp-compact')
+
+  it('单端把令牌、统一基础层与风格增强原样内联，并要求复用变量与 .ui-* 类', () => {
+    if (softCard === undefined) throw new Error('缺少 soft-card')
+    const prompt = buildPrototypePrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '商城首页',
+      requirementText: '商品列表与下单。',
+      summary: undefined,
+      refs: [],
+      portals: [{
+        portal: 'single',
+        library: softCard,
+        scene: '商城/零售',
+        device: 'mobile',
+        darkTheme: true,
+      }],
+    })
+    expect(prompt).toContain(softCard.tokensCss.trim())
+    expect(prompt).toContain(SHARED_SPECIMEN_BASE_CSS.trim())
+    expect(prompt).toContain(softCard.baseCss.trim())
+    expect(prompt).toContain('必用基础样式块')
+    expect(prompt).toContain('.ui-card')
+    expect(prompt).toContain('禁止覆盖主色')
+    expect(prompt).toContain('.spec/design-system/')
+    expect(prompt).not.toContain('#portal-user')
+    // 旧提示词里的固定行数限制不再存在。
+    expect(prompt).not.toContain('250–450')
+  })
+
+  it('双端各自包裹 .portal-user 与 .portal-admin，并要求双视图、切换消息与共享数据', () => {
+    if (softCard === undefined || crispCompact === undefined) throw new Error('缺少内置库')
+    const prompt = buildProjectPrototypeRegeneratePrompt({
+      mode: 'all',
+      requirements: [{ id: 'REQ-01', title: '商城', state: '已确认', text: '商品与订单。' }],
+      portals: [
+        {
+          portal: 'user',
+          library: softCard,
+          scene: '商城/零售',
+          device: 'mobile',
+          darkTheme: true,
+        },
+        {
+          portal: 'admin',
+          library: crispCompact,
+          scene: '管理后台',
+          device: 'desktop',
+          darkTheme: true,
+        },
+      ],
+    })
+    expect(prompt).toContain('必用基础样式块 · 用户端 · 柔和卡片（作用域 .portal-user）')
+    expect(prompt).toContain('必用基础样式块 · 管理端 · 经典规整（作用域 .portal-admin）')
+    expect(prompt).toContain('.portal-user .ui-card')
+    expect(prompt).toContain('.portal-admin .ui-card')
+    expect(prompt).toContain('.portal-user {')
+    expect(prompt).toContain('.portal-admin {')
+    expect(prompt).toContain('#portal-user')
+    expect(prompt).toContain('#portal-admin')
+    expect(prompt).toContain('switch-portal')
+    expect(prompt).toContain('同一份内存业务数据')
+    expect(prompt).toContain('[data-theme="dark"]')
+    expect(prompt).toContain('set-theme')
+    expect(prompt).toContain('内联 SVG')
+    expect(prompt).toContain('Toast')
+    expect(prompt).toContain('prototype_stage')
+    expect(prompt).toContain('.spec/design-system/user/')
+  })
+
+  it('scopeDesignSystemCss 把 :root / body 映射到作用域、暗夜选择器加祖先、@media 递归处理', () => {
+    const scoped = scopeDesignSystemCss(
+      ':root { --accent: #006fee; }\nbody { margin: 0; }\n.ui-card { color: var(--fg); }\n[data-theme="dark"] { --accent: #338ef7; }\n[data-theme="dark"] .ui-card { color: #fff; }\n@media (max-width: 768px) { .ui-card { padding: 8px; } }',
+      '.portal-user',
+    )
+    expect(scoped).toContain('.portal-user { --accent: #006fee; }')
+    expect(scoped).toContain('.portal-user { margin: 0; }')
+    expect(scoped).toContain('.portal-user .ui-card { color: var(--fg); }')
+    expect(scoped).toContain('[data-theme="dark"] .portal-user { --accent: #338ef7; }')
+    expect(scoped).toContain('[data-theme="dark"] .portal-user .ui-card { color: #fff; }')
+    expect(scoped).toContain('@media (max-width: 768px) {.portal-user .ui-card { padding: 8px; }}')
+  })
+
+  it('明确取消暗夜时不再要求暗夜主题', () => {
+    if (softCard === undefined) throw new Error('缺少 soft-card')
+    const prompt = buildProjectPrototypeRegeneratePrompt({
+      mode: 'single',
+      requirement: { id: 'REQ-01', title: '商城', state: '草稿', text: '商品列表。' },
+      portals: [{
+        portal: 'single',
+        library: softCard,
+        scene: '商城/零售',
+        device: 'mobile',
+        darkTheme: false,
+      }],
+    })
+    expect(prompt).not.toContain('set-theme')
   })
 })

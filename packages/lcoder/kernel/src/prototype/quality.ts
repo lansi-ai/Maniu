@@ -2,7 +2,8 @@
  * 原型 HTML 的质量门禁：落盘前自动校验，失败返回结构化原因而不写半成品。
  *
  * 校验项全部是机械可判定的：可解析、必需区块、零脚本零外链、体积与路径、
- * 需求关键词命中。模型按失败项修正后可重试 1 到 2 次。
+ * 需求关键词命中；传入可选要求时再校验设计系统令牌、暗夜主题与双端视图。
+ * 模型按失败项修正后可重试 1 到 2 次。
  */
 import { Script } from 'node:vm'
 import { MAX_HTML_BYTES } from './paths.js'
@@ -36,6 +37,21 @@ const REQUIRED_SECTIONS: readonly { readonly id: string; readonly label: string;
   { id: 'main-view', label: '主视图内容区', pattern: /<main\b|<section\b|\bdata-view\s*=|\bclass\s*=\s*["'][^"']*\b(view|page|workspace|feature|features)\b/i },
   { id: 'interactive-ui', label: '业务交互控件区', pattern: /<form\b|<table\b|<ul\b|<ol\b|<button\b|\bclass\s*=\s*["'][^"']*\b(list|grid|table|card)\b/i },
 ]
+
+/** 设计系统的基础样式块必须携带的核心变量；缺少任一即判定没有复用落盘的规范。 */
+export const DESIGN_SYSTEM_CORE_TOKENS = ['--bg-canvas', '--bg-surface', '--accent', '--radius-card'] as const
+
+/** 质量门禁的可选附加要求；缺省时不启用，与历史两参调用完全一致。 */
+export interface PrototypeQualityOptions {
+  /** 逐项要求出现的 CSS 变量名；与 `designSystemRequired` 合并去重。 */
+  readonly requiredTokens?: readonly string[]
+  /** 要求 HTML 复用设计系统核心变量；`true` 时校验 `DESIGN_SYSTEM_CORE_TOKENS`。 */
+  readonly designSystemRequired?: boolean
+  /** 要求同时支持亮色与 `[data-theme="dark"]`，并监听 `set-theme` 主题消息。 */
+  readonly requireDarkTheme?: boolean
+  /** 要求同屏包含 `portal-user` 与 `portal-admin` 两个视图。 */
+  readonly requireDualPortal?: boolean
+}
 
 /** 关键词命中率下限；低于它判定需求覆盖不足。 */
 export const MIN_KEYWORD_HIT_RATE = 0.4
@@ -131,7 +147,7 @@ export function isParseableHtml(html: string): boolean {
   if (!/<\/html\s*>/i.test(trimmed)) return false
   const stack: string[] = []
   for (const match of trimmed.matchAll(/<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g)) {
-    const raw = match[0] ?? ''
+    const raw = match[0]
     const tag = (match[1] ?? '').toLowerCase()
     if (VOID_TAGS.test(tag) || raw.startsWith('<!') || raw.endsWith('/>')) continue
     if (!STACK_TAGS.test(tag)) continue
@@ -153,8 +169,8 @@ export function extractKeywords(text: string): string[] {
   const body = text
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/<[^>]*>/g, ' ')
-  const cjk = [...body.matchAll(/[\u4e00-\u9fff]{2,8}/g)].map(match => match[0] ?? '')
-  const latin = [...body.matchAll(/\b[A-Za-z][A-Za-z0-9_-]{2,}\b/g)].map(match => match[0] ?? '')
+  const cjk = [...body.matchAll(/[\u4e00-\u9fff]{2,8}/g)].map(match => match[0])
+  const latin = [...body.matchAll(/\b[A-Za-z][A-Za-z0-9_-]{2,}\b/g)].map(match => match[0])
   const counts = new Map<string, number>()
   for (const word of [...cjk, ...latin]) {
     if (word.length < 2 || STOP_WORDS.has(word)) continue
@@ -185,12 +201,32 @@ export function keywordCoverage(html: string, keywords: readonly string[]): Keyw
 }
 
 /**
+ * 取全部内联 `<style>` 的正文；变量声明必须写在样式块里才算复用设计系统。
+ * @param html - 完整 HTML。
+ * @returns 拼接后的样式正文。
+ */
+function inlineStyles(html: string): string {
+  return [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
+    .map(match => match[1] ?? '')
+    .join('\n')
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
  * 运行全部质量校验；不修改 HTML。
  * @param html - 完整单文件 HTML。
  * @param requirementText - 需求正文，用于关键词命中。
+ * @param options - 可选的附加要求；缺省时只运行历史校验项。
  * @returns 通过项、失败项与关键词命中情况。
  */
-export function validatePrototypeHtml(html: string, requirementText: string): QualityReport {
+export function validatePrototypeHtml(
+  html: string,
+  requirementText: string,
+  options?: PrototypeQualityOptions,
+): QualityReport {
   const passed: string[] = []
   const failed: QualityIssue[] = []
   const bytes = Buffer.byteLength(html, 'utf8')
@@ -245,6 +281,41 @@ export function validatePrototypeHtml(html: string, requirementText: string): Qu
     code: 'LOW_KEYWORD_COVERAGE',
     message: `需求关键词命中率 ${String(Math.round(keywords.hitRate * 100))}% 低于 ${String(Math.round(MIN_KEYWORD_HIT_RATE * 100))}%：未命中 ${keywords.misses.slice(0, 8).join('、') || '无'}`,
   })
+
+  const requiredTokens = [...new Set([
+    ...(options?.designSystemRequired === true ? DESIGN_SYSTEM_CORE_TOKENS : []),
+    ...(options?.requiredTokens ?? []),
+  ])]
+  if (requiredTokens.length > 0) {
+    const styles = inlineStyles(html)
+    const missing = requiredTokens.filter(token => !new RegExp(`${escapeRegExp(token)}\\s*:`).test(styles))
+    add(missing.length === 0, 'design-system-tokens', {
+      code: 'DESIGN_SYSTEM_TOKENS_MISSING',
+      message: `原型样式缺少设计系统核心变量：${missing.join('、')}；必须原样内联并复用设计系统包里的 CSS 变量与 .ui-* 基础类`,
+    })
+  }
+
+  if (options?.requireDarkTheme === true) {
+    const hasDarkTheme = /\[data-theme\s*=\s*["']dark["']\]/.test(html)
+    const listensTheme = /['"]set-theme['"]/.test(html)
+    add(hasDarkTheme && listensTheme, 'dark-theme', {
+      code: 'DARK_THEME_MISSING',
+      message: `暗夜主题不完整：${hasDarkTheme ? '' : '缺少 [data-theme="dark"] 样式；'}${listensTheme ? '' : '缺少 set-theme 主题消息监听；'}需同时支持亮色与暗色`,
+    })
+  }
+
+  if (options?.requireDualPortal === true) {
+    const hasUserPortal = /\bid\s*=\s*["']portal-user["']/.test(html)
+    const hasAdminPortal = /\bid\s*=\s*["']portal-admin["']/.test(html)
+    const missingPortals = [
+      ...(hasUserPortal ? [] : ['portal-user']),
+      ...(hasAdminPortal ? [] : ['portal-admin']),
+    ]
+    add(missingPortals.length === 0, 'dual-portal', {
+      code: 'DUAL_PORTAL_MISSING',
+      message: `双端原型缺少视图标识：${missingPortals.join('、')}；HTML 必须同时包含 id 为 portal-user 与 portal-admin 的两个视图`,
+    })
+  }
 
   return { ok: failed.length === 0, passed, failed, keywords, bytes }
 }
