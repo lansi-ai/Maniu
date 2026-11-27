@@ -15,8 +15,8 @@ export type PrototypePortal = 'user' | 'admin'
 /** 一次生成覆盖的范围：双端或任一端。 */
 export type PrototypePortalScope = 'both' | 'user' | 'admin'
 
-/** 原型面向的设备形态。 */
-export type PrototypeDevice = 'desktop' | 'mobile'
+/** 原型面向的设备形态；`responsive` 要求桌面与手机都可用。 */
+export type PrototypeDevice = 'responsive' | 'desktop' | 'mobile'
 
 /** 场景风格标识；素材库与页面组装规则都按场景给出默认推荐。 */
 export type PrototypeSceneId = 'mall' | 'community' | 'tool' | 'dashboard' | 'admin' | 'game'
@@ -323,4 +323,248 @@ export function portalMismatch(input: {
  */
 export function sceneLabelKey(sceneId: PrototypeSceneId): MessageKey {
   return ruleOf(sceneId).labelKey
+}
+
+/** 业务偏向标识；两端各有自己的预设集合。 */
+export type PrototypeBiasId = 'mall' | 'community' | 'tool' | 'dashboard' | 'admin'
+
+/** 用户端的业务偏向；顺序即芯片展示顺序。 */
+export const USER_BIAS_PRESETS: readonly { readonly id: PrototypeBiasId; readonly labelKey: MessageKey }[] = [
+  { id: 'mall', labelKey: 'prototypePage.biasMall' },
+  { id: 'community', labelKey: 'prototypePage.biasCommunity' },
+  { id: 'tool', labelKey: 'prototypePage.biasTool' },
+  { id: 'dashboard', labelKey: 'prototypePage.biasDashboard' },
+]
+
+/** 管理端的业务偏向；「管理工具」与用户端的「效率工具」是两条独立文案。 */
+export const ADMIN_BIAS_PRESETS: readonly { readonly id: PrototypeBiasId; readonly labelKey: MessageKey }[] = [
+  { id: 'admin', labelKey: 'prototypePage.biasAdmin' },
+  { id: 'dashboard', labelKey: 'prototypePage.biasDashboard' },
+  { id: 'tool', labelKey: 'prototypePage.biasAdminTool' },
+]
+
+/** 一端的业务偏向选择：预设，或用户输入的自定义偏向。 */
+export type PrototypeBiasSelection =
+  | { readonly kind: 'preset'; readonly id: PrototypeBiasId }
+  | { readonly kind: 'custom'; readonly text: string }
+
+/** 一条业务偏向对应的素材库推荐与不推荐清单。 */
+export interface PrototypeBiasRule {
+  readonly portal: PrototypePortal
+  /** 预设标识；自定义偏向为 `custom`。 */
+  readonly id: PrototypeBiasId | 'custom'
+  /** 预设文案的词典键；自定义偏向为 null。 */
+  readonly labelKey: MessageKey | null
+  /** 自定义偏向原文；预设偏向为空串。 */
+  readonly customText: string
+  readonly recommendedLibraryId: string
+  readonly avoidLibraryIds: readonly string[]
+  /** 该偏向下的默认设备形态。 */
+  readonly device: PrototypeDevice
+}
+
+interface BiasRuleDefinition {
+  readonly recommendedLibraryId: string
+  readonly avoidLibraryIds: readonly string[]
+}
+
+/** 业务偏向到素材库的规则表；按原型确认的搭配口径维护。 */
+const BIAS_RULES: Readonly<Record<PrototypeBiasId, BiasRuleDefinition>> = {
+  mall: {
+    recommendedLibraryId: 'soft-card',
+    avoidLibraryIds: ['crisp-compact', 'retro-winform', 'rpg-fantasy'],
+  },
+  community: {
+    recommendedLibraryId: 'soft-card',
+    avoidLibraryIds: ['crisp-compact', 'retro-winform'],
+  },
+  tool: {
+    recommendedLibraryId: 'minimal-linear',
+    avoidLibraryIds: ['soft-card', 'rpg-fantasy', 'pixel-8bit'],
+  },
+  dashboard: {
+    recommendedLibraryId: 'modern-glass',
+    avoidLibraryIds: ['soft-card', 'retro-winform', 'rpg-fantasy'],
+  },
+  admin: {
+    recommendedLibraryId: 'crisp-compact',
+    avoidLibraryIds: ['soft-card', 'pixel-8bit', 'rpg-fantasy'],
+  },
+}
+
+/** 自定义偏向按端给出的兜底推荐；未列出的库都视为可接受。 */
+const CUSTOM_BIAS_RULES: Readonly<Record<PrototypePortal, BiasRuleDefinition>> = {
+  user: { recommendedLibraryId: 'modern-glass', avoidLibraryIds: [] },
+  admin: { recommendedLibraryId: 'crisp-compact', avoidLibraryIds: ['soft-card', 'rpg-fantasy'] },
+}
+
+function presetsOf(portal: PrototypePortal): readonly { readonly id: PrototypeBiasId; readonly labelKey: MessageKey }[] {
+  return portal === 'admin' ? ADMIN_BIAS_PRESETS : USER_BIAS_PRESETS
+}
+
+/**
+ * 取某一端的预设偏向列表。
+ * @param portal - 目标端。
+ * @returns 该端可选的预设偏向。
+ */
+export function biasPresets(portal: PrototypePortal): readonly { readonly id: PrototypeBiasId; readonly labelKey: MessageKey }[] {
+  return presetsOf(portal)
+}
+
+/**
+ * 取某一端预设偏向的展示词典键。
+ * @param portal - 目标端。
+ * @param id - 预设偏向标识。
+ * @returns 偏向名称的词典键；未知标识回落到该端第一个预设。
+ */
+export function biasLabelKey(portal: PrototypePortal, id: PrototypeBiasId): MessageKey {
+  const presets = presetsOf(portal)
+  return presets.find(preset => preset.id === id)?.labelKey ?? presets[0]?.labelKey ?? 'prototypePage.biasTool'
+}
+
+function defaultBiasId(portal: PrototypePortal): PrototypeBiasId {
+  return portal === 'admin' ? 'admin' : 'tool'
+}
+
+/**
+ * 把业务偏向解析成素材库规则；自定义文本为空时回落到该端默认预设。
+ * @param portal - 目标端。
+ * @param bias - 当前偏向选择。
+ * @returns 推荐库、不推荐库与默认设备。
+ */
+export function biasRuleFor(portal: PrototypePortal, bias: PrototypeBiasSelection): PrototypeBiasRule {
+  if (bias.kind === 'custom') {
+    const text = bias.text.trim()
+    if (text === '') {
+      const fallback = BIAS_RULES[defaultBiasId(portal)]
+      return {
+        portal,
+        id: defaultBiasId(portal),
+        labelKey: biasLabelKey(portal, defaultBiasId(portal)),
+        customText: '',
+        recommendedLibraryId: fallback.recommendedLibraryId,
+        avoidLibraryIds: fallback.avoidLibraryIds,
+        device: portal === 'admin' ? 'desktop' : 'responsive',
+      }
+    }
+    const custom = CUSTOM_BIAS_RULES[portal]
+    return {
+      portal,
+      id: 'custom',
+      labelKey: null,
+      customText: text,
+      recommendedLibraryId: custom.recommendedLibraryId,
+      avoidLibraryIds: custom.avoidLibraryIds,
+      device: portal === 'admin' ? 'desktop' : 'responsive',
+    }
+  }
+  const definition = BIAS_RULES[bias.id]
+  return {
+    portal,
+    id: bias.id,
+    labelKey: biasLabelKey(portal, bias.id),
+    customText: '',
+    recommendedLibraryId: definition.recommendedLibraryId,
+    avoidLibraryIds: definition.avoidLibraryIds,
+    device: portal === 'admin'
+      ? 'desktop'
+      : bias.id === 'tool' ? 'desktop' : 'responsive',
+  }
+}
+
+/** 稳定排序只依赖推荐与不推荐清单，不读取当前选中项。 */
+export interface PrototypeLibraryRanking {
+  readonly recommendedLibraryId: string
+  readonly avoidLibraryIds: readonly string[]
+}
+
+/**
+ * 按「推荐 → 其余 → 不推荐」稳定排序素材库。
+ *
+ * 同一档内保持输入顺序，因此点击选中任何库都不会让卡片位置跳动。
+ * @param libraries - 当前可用素材库。
+ * @param ranking - 推荐与不推荐清单。
+ * @returns 排好序的新数组。
+ */
+export function rankLibraries<L extends { readonly id: string }>(
+  libraries: readonly L[],
+  ranking: PrototypeLibraryRanking,
+): readonly L[] {
+  const rankOf = (id: string): number => {
+    if (id === ranking.recommendedLibraryId) return 0
+    if (ranking.avoidLibraryIds.includes(id)) return 2
+    return 1
+  }
+  return libraries
+    .map((library, index) => ({ library, index, rank: rankOf(library.id) }))
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map(entry => entry.library)
+}
+
+/** 选中不推荐素材库时的温和提示。 */
+export interface PrototypeBiasMismatch {
+  readonly messageKey: MessageKey
+  readonly libraryId: string
+  readonly recommendedLibraryId: string
+  /** 预设偏向的词典键；自定义偏向为 null。 */
+  readonly biasLabelKey: MessageKey | null
+  /** 自定义偏向原文；预设偏向为空串。 */
+  readonly biasLabelText: string
+}
+
+/**
+ * 判断当前素材库是否落在业务偏向的不推荐清单里。
+ * @param rule - 当前偏向规则。
+ * @param libraryId - 当前选中的素材库标识。
+ * @param libraries - 当前可用素材库；未知库不做判断。
+ * @returns 错配提示；能搭配时返回 null。
+ */
+export function biasMismatch(input: {
+  readonly rule: PrototypeBiasRule
+  readonly libraryId: string
+  readonly libraries: readonly { readonly id: string }[]
+}): PrototypeBiasMismatch | null {
+  const library = input.libraries.find(item => item.id === input.libraryId)
+  if (library === undefined) return null
+  if (!input.rule.avoidLibraryIds.includes(library.id)) return null
+  return {
+    messageKey: 'prototypePage.regenMismatch',
+    libraryId: library.id,
+    recommendedLibraryId: input.rule.recommendedLibraryId,
+    biasLabelKey: input.rule.labelKey,
+    biasLabelText: input.rule.customText,
+  }
+}
+
+/** 场景到业务偏向的初值映射：需求文本只在首次打开弹窗时参与一次。 */
+const SCENE_TO_USER_BIAS: Readonly<Record<PrototypeSceneId, PrototypeBiasId>> = {
+  mall: 'mall',
+  community: 'community',
+  tool: 'tool',
+  dashboard: 'dashboard',
+  admin: 'tool',
+  game: 'community',
+}
+
+const SCENE_TO_ADMIN_BIAS: Readonly<Record<PrototypeSceneId, PrototypeBiasId>> = {
+  mall: 'admin',
+  community: 'admin',
+  tool: 'tool',
+  dashboard: 'dashboard',
+  admin: 'admin',
+  game: 'tool',
+}
+
+/**
+ * 按需求正文推断某一端的初始业务偏向；之后完全由用户在弹窗里选择。
+ * @param portal - 目标端。
+ * @param requirements - 需求标题与正文。
+ * @returns 该端的初始偏向。
+ */
+export function inferBias(
+  portal: PrototypePortal,
+  requirements: readonly PrototypeRecommendationRequirement[],
+): PrototypeBiasId {
+  const scene = inferScene(requirementsText(requirements))
+  return portal === 'admin' ? SCENE_TO_ADMIN_BIAS[scene] : SCENE_TO_USER_BIAS[scene]
 }

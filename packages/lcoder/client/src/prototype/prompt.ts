@@ -2,18 +2,21 @@
 
 import type { StudioAnchorDraft } from '../prototype-studio/anchor-composer.tsx'
 import { DEFAULT_PROTOTYPE_LIBRARY, SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
+import type { PrototypeDevice } from './recommend.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
 
-/** 一端原型生成配置：素材库、场景风格、参考摘要、设备与主题。 */
+/** 一端原型生成配置：素材库、业务偏向、参考摘要、设备与主题。 */
 export interface PrototypePortalPromptConfig {
   /** 单端原型，或双端里的一端。 */
   readonly portal: 'single' | 'user' | 'admin'
   readonly library: PrototypeLibrary
-  /** 场景风格，例如「商城/零售」「管理后台」。 */
+  /** 业务偏向标签，例如「商城零售」「企业后台」。 */
   readonly scene: string
+  /** 自定义业务偏向原文；缺省时按 `scene` 注入。 */
+  readonly businessStyle?: string | undefined
   /** 网页样式摘要或用户给出的参考描述；可选。 */
   readonly referenceText?: string | undefined
-  readonly device: 'desktop' | 'mobile'
+  readonly device: PrototypeDevice
   /** 是否同时产出暗夜主题；用户明确取消时才为 false。 */
   readonly darkTheme: boolean
 }
@@ -189,6 +192,13 @@ function portalLabel(config: PrototypePortalPromptConfig): string {
   return '单端'
 }
 
+/** 设备约束的模型可读文案；自适应同时覆盖桌面与手机。 */
+function deviceRequirement(device: PrototypeDevice): string {
+  if (device === 'mobile') return '手机端'
+  if (device === 'desktop') return '桌面端'
+  return '自适应（桌面与手机都要可用）'
+}
+
 function designSystemPaths(resolved: ResolvedPortals): string {
   return resolved.dual
     ? '`.spec/design-system/user/` 与 `.spec/design-system/admin/`（各含 tokens.css、base.css、DESIGN.md、manifest.json）'
@@ -209,8 +219,8 @@ function styleBlocks(resolved: ResolvedPortals): string[] {
     blocks.push(
       '',
       `【必用基础样式块 · ${portalLabel(config)} · ${config.library.name}${scope === undefined ? '' : `（作用域 ${scope}）`}】`,
-      `场景风格：${config.scene}`,
-      `设备形态：${config.device === 'mobile' ? '手机端' : '桌面端'}`,
+      `业务偏向：${config.businessStyle?.trim() ?? config.scene}`,
+      `设备形态：${deviceRequirement(config.device)}`,
       '把下面这段 CSS 原样内联进 `<style>`；变量与 `.ui-*` 基础类必须保留原名并直接复用：',
       '```css',
       css,
@@ -345,6 +355,12 @@ export interface ProjectPrototypeRequirementInput {
   readonly text: string
 }
 
+/** 补充缺失端：已存在的一端保持原样，只新增另一端并打通共享数据。 */
+export interface ProjectPrototypeSupplement {
+  /** 本次要补齐的端。 */
+  readonly portal: 'user' | 'admin'
+}
+
 /** 项目级原型重新生成提示词的输入：支持全量有效需求、指定需求覆盖与增量补充三种模式。 */
 export type ProjectPrototypeRegenerateInput =
   | {
@@ -353,6 +369,7 @@ export type ProjectPrototypeRegenerateInput =
     readonly library?: PrototypeLibrary | undefined
     readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
+    readonly supplement?: ProjectPrototypeSupplement | undefined
   }
   | {
     readonly mode: 'single'
@@ -360,6 +377,7 @@ export type ProjectPrototypeRegenerateInput =
     readonly library?: PrototypeLibrary | undefined
     readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
+    readonly supplement?: ProjectPrototypeSupplement | undefined
   }
   | {
     readonly mode: 'incremental'
@@ -368,6 +386,7 @@ export type ProjectPrototypeRegenerateInput =
     readonly library?: PrototypeLibrary | undefined
     readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
+    readonly supplement?: ProjectPrototypeSupplement | undefined
   }
 
 function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string {
@@ -409,6 +428,18 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
   const resolved = resolvePortals(input.library, input.portals)
   const extra = input.extraInstruction?.trim() ?? ''
   const extraBlock = extra === '' ? [] : ['', '【用户补充要求】', extra]
+  const missingPortal = input.supplement?.portal === 'admin' ? '管理端' : '用户端'
+  const existingPortal = input.supplement?.portal === 'admin' ? '用户端' : '管理端'
+  const supplementBlock = input.supplement === undefined
+    ? []
+    : [
+      '',
+      '【补充缺失端硬约束】',
+      `- 现有原型只包含${existingPortal}；保留已存在端的页面、导航、交互与样式完全不变，不得重写、重排或更换风格。`,
+      `- 只新增缺失的${missingPortal}视图，复用上面注入的${missingPortal}设计系统。`,
+      '- 必须打通双端共享内存数据：任意一端的新增、编辑、删除或状态切换，切到另一端后都能看到同一份业务数据。',
+      '- HTML 仍须同时包含 `#portal-user` 与 `#portal-admin` 两个视图，按 `switch-portal` 消息切换。',
+    ]
 
   const headerAndScope: string[] = input.mode === 'all'
     ? [
@@ -453,6 +484,7 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
   return [
     ...headerAndScope,
     ...extraBlock,
+    ...supplementBlock,
     '',
     '【生成范围】',
     scopeLine,

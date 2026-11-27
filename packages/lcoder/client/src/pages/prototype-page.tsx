@@ -9,9 +9,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import {
-  Button, Chip, Input, ListBox, Modal, Select, Switch, TextArea, useOverlayState,
+  Button, Dropdown, Input, ListBox, Modal, Select, TextArea, useOverlayState,
 } from '@heroui/react'
-import { Loader2, Monitor, PencilLine, SlidersHorizontal, Smartphone } from 'lucide-react'
+import { ChevronDown, Loader2, Monitor, Moon, Smartphone, Sun } from 'lucide-react'
 
 import type { SessionSummary } from '../store.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
@@ -36,24 +36,25 @@ import {
 } from '../prototype/prompt.ts'
 import {
   buildDesignSystemFiles,
+  buildMiniSpecimenPreviewHtml,
+  librarySwatches,
   resolveLibraryCopy,
   resolvePrototypeLibrary,
   usePrototypeLibraryState,
-  type PrototypeLibrary,
 } from '../prototype/libraries.ts'
 import {
-  portalMismatch,
-  portalPlanForScene,
-  PROTOTYPE_SCENE_RULES,
-  recommendPrototype,
-  sceneLabelKey,
+  biasMismatch,
+  biasPresets,
+  biasRuleFor,
+  inferBias,
+  rankLibraries,
+  type PrototypeBiasId,
+  type PrototypeBiasSelection,
   type PrototypeDevice,
   type PrototypePortal,
-  type PrototypePortalPlan,
   type PrototypePortalScope,
-  type PrototypeRecommendation,
-  type PrototypeSceneId,
 } from '../prototype/recommend.ts'
+import { detectHtmlPortals } from '../prototype/portals.ts'
 import { causeText, openStudio as openStudioWindow } from '../prototype/open.ts'
 import { PROTOTYPE_INTERACTIVE_SANDBOX, withOfflineInteractiveCsp } from '../prototype/sandbox-html.ts'
 import type { RequirementDocRow } from '../spec/rows.ts'
@@ -90,14 +91,84 @@ export interface PrototypePageProps {
 
 type RegenMode = 'all' | 'single' | 'incremental'
 
-/** 重新生成弹窗里可展开的配置行。 */
-type RegenRow = 'mode' | 'user' | 'admin' | 'fit'
+/** 一端的业务偏向草稿；`custom` 非空时优先于预设。 */
+interface BiasDraft {
+  readonly biasId: PrototypeBiasId
+  readonly custom: string
+}
 
-/** 一端的可编辑配置；场景与素材库互相独立，参考网址只在提交时抓摘要。 */
-interface PortalDraft {
-  readonly libraryId: string
-  readonly sceneId: PrototypeSceneId
-  readonly referenceUrl: string
+function biasSelection(draft: BiasDraft): PrototypeBiasSelection {
+  const custom = draft.custom.trim()
+  return custom === '' ? { kind: 'preset', id: draft.biasId } : { kind: 'custom', text: custom }
+}
+
+function deviceLabel(device: PrototypeDevice, t: Translate): string {
+  if (device === 'mobile') return t('prototypePage.deviceMobile')
+  if (device === 'desktop') return t('prototypePage.deviceDesktop')
+  return t('prototypePage.regenDeviceResponsive')
+}
+
+function firstUrl(text: string): string | undefined {
+  return /https?:\/\/[^\s]+/.exec(text)?.[0]
+}
+
+function withoutFirstUrl(text: string): string {
+  const url = firstUrl(text)
+  return url === undefined ? text.trim() : text.replace(url, ' ').trim()
+}
+
+/**
+ * 弹窗顶栏的磨砂浮层下拉：无底色触发器 + 圆角菜单 + 选中项勾选。
+ * @param props - 选项、当前值与选择回调。
+ * @returns 下拉菜单。
+ */
+function RegenMenu<T extends string>(props: {
+  readonly testId: string
+  readonly ariaLabel: string
+  readonly label: string
+  readonly options: readonly { readonly id: T; readonly label: string }[]
+  readonly selected: T
+  readonly onSelect: (id: T) => void
+  readonly align?: 'start' | 'end'
+}): JSX.Element {
+  return (
+    <Dropdown>
+      <Dropdown.Trigger
+        className="prototype-regen-menu-trigger"
+        data-testid={`${props.testId}-trigger`}
+        aria-label={props.ariaLabel}
+      >
+        <span data-testid={`${props.testId}-label`}>{props.label}</span>
+        <ChevronDown size={12} aria-hidden="true" />
+      </Dropdown.Trigger>
+      <Dropdown.Popover
+        className="prototype-regen-menu-popover"
+        placement={props.align === 'end' ? 'bottom right' : 'bottom left'}
+      >
+        <Dropdown.Menu
+          aria-label={props.ariaLabel}
+          selectionMode="single"
+          selectedKeys={[props.selected]}
+          onAction={(key) => {
+            const next = props.options.find(option => option.id === key)
+            if (next !== undefined) props.onSelect(next.id)
+          }}
+        >
+          {props.options.map(option => (
+            <Dropdown.Item
+              key={option.id}
+              id={option.id}
+              textValue={option.label}
+              data-testid={`${props.testId}-item-${option.id}`}
+            >
+              <span>{option.label}</span>
+              <Dropdown.ItemIndicator />
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  )
 }
 
 /** 手机预览的四种常见比例。 */
@@ -188,15 +259,6 @@ function useDocumentTheme(): 'light' | 'dark' {
   return theme
 }
 
-function planFor(
-  recommendation: PrototypeRecommendation,
-  portal: PrototypePortal,
-  libraries: readonly PrototypeLibrary[],
-): PrototypePortalPlan {
-  return recommendation.portals.find(plan => plan.portal === portal)
-    ?? portalPlanForScene(recommendation.sceneId, portal, libraries)
-}
-
 /**
  * 画出项目级统一活原型页。
  * @param props - 作用域会话、需求上下文与宿主调用。
@@ -222,9 +284,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [warningNotice, setWarningNotice] = useState<string | undefined>(undefined)
   const [regenOpen, setRegenOpen] = useState(false)
   const [regenMode, setRegenMode] = useState<RegenMode>('all')
-  const [includeDraft, setIncludeDraft] = useState(true)
   const [targetRequirementId, setTargetRequirementId] = useState('')
-  const [extraInstruction, setExtraInstruction] = useState('')
+  const [mergedNote, setMergedNote] = useState('')
   const [submittingRegen, setSubmittingRegen] = useState(false)
   const [generatingSessionId, setGeneratingSessionId] = useState<string | null>(null)
   const [lastSessionId, setLastSessionId] = useState<string | null>(null)
@@ -237,18 +298,22 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [activePortal, setActivePortal] = useState<PrototypePortal>('user')
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
   const [phoneRatioId, setPhoneRatioId] = useState<PhoneRatioId>('standard')
-  const [lockedPortal, setLockedPortal] = useState<PrototypePortal | null>(null)
   const theme = useDocumentTheme()
   const frameRef = useRef<HTMLIFrameElement | null>(null)
 
-  // 重新生成弹窗的渐进披露配置。
-  const [expandedRow, setExpandedRow] = useState<RegenRow | null>(null)
-  const [expandAll, setExpandAll] = useState(false)
+  // 重新生成弹窗：宽度全展开，业务偏向驱动素材库推荐，两端各自保存设备。
   const [portalScope, setPortalScope] = useState<PrototypePortalScope>('both')
-  const [genDevice, setGenDevice] = useState<PrototypeDevice>('desktop')
-  const [darkTheme, setDarkTheme] = useState(true)
-  const [userDraft, setUserDraft] = useState<PortalDraft>({ libraryId: '', sceneId: 'tool', referenceUrl: '' })
-  const [adminDraft, setAdminDraft] = useState<PortalDraft>({ libraryId: '', sceneId: 'admin', referenceUrl: '' })
+  const [modalPortal, setModalPortal] = useState<PrototypePortal>('user')
+  const [supplementPortal, setSupplementPortal] = useState<PrototypePortal | null>(null)
+  const [userBias, setUserBias] = useState<BiasDraft>({ biasId: 'mall', custom: '' })
+  const [adminBias, setAdminBias] = useState<BiasDraft>({ biasId: 'admin', custom: '' })
+  const [userLibraryId, setUserLibraryId] = useState('')
+  const [adminLibraryId, setAdminLibraryId] = useState('')
+  const [userDevice, setUserDevice] = useState<PrototypeDevice>('responsive')
+  const [adminDevice, setAdminDevice] = useState<PrototypeDevice>('desktop')
+  const [librariesExpanded, setLibrariesExpanded] = useState(false)
+  const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
+  const biasInitializedRef = useRef(false)
 
   const liveSessionIds = useMemo(() => {
     const ids: string[] = []
@@ -428,25 +493,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     () => (props.requirements ?? []).filter(row => row.state !== 'closed'),
     [props.requirements],
   )
-  const allModeRequirements = useMemo(
-    () => (includeDraft
-      ? activeRequirements
-      : activeRequirements.filter(row => row.state === 'confirmed' || row.state === 'released')),
-    [activeRequirements, includeDraft],
-  )
   const selectedTargetRequirement = useMemo(
     () => activeRequirements.find(row => row.id === targetRequirementId) ?? activeRequirements[0],
     [activeRequirements, targetRequirementId],
   )
   const canStartGenerate = props.onStartSession !== undefined && activeRequirements.length > 0
   const isGenerating = generatingSessionId !== null
-  const recommendation = useMemo<PrototypeRecommendation>(
-    () => recommendPrototype({
-      requirements: activeRequirements.map(row => ({ title: row.title ?? row.id, text: row.text })),
-      libraries: libraryState.libraries,
-    }),
-    [activeRequirements, libraryState.libraries],
-  )
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     sawGeneratingRunningRef.current = false
@@ -514,84 +566,96 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
 
   useEffect(() => { syncFrame() }, [syncFrame])
 
-  const applyRecommendation = useCallback((next: PrototypeRecommendation): void => {
-    const user = planFor(next, 'user', libraryState.libraries)
-    const admin = planFor(next, 'admin', libraryState.libraries)
-    setUserDraft({ libraryId: user.libraryId, sceneId: user.sceneId, referenceUrl: '' })
-    setAdminDraft({ libraryId: admin.libraryId, sceneId: admin.sceneId, referenceUrl: '' })
-    setGenDevice(next.portals[0]?.device ?? 'desktop')
-    setDarkTheme(true)
-    setPortalScope(next.scope)
+  const availableLibraryId = useCallback((preferred: string): string => {
+    if (libraryState.libraries.some(library => library.id === preferred)) return preferred
+    return libraryState.libraries[0]?.id ?? preferred
   }, [libraryState.libraries])
 
-  const toggleRow = (row: RegenRow): void => {
-    setExpandAll(false)
-    setExpandedRow(current => (current === row ? null : row))
-  }
+  /** 需求文本只在首次打开弹窗时推断一次偏向，之后完全跟随用户选择。 */
+  const applyBiasDefaults = useCallback((): void => {
+    const requirements = activeRequirements.map(row => ({ title: row.title ?? row.id, text: row.text }))
+    for (const portal of ['user', 'admin'] as const) {
+      const id = inferBias(portal, requirements)
+      const rule = biasRuleFor(portal, { kind: 'preset', id })
+      if (portal === 'user') {
+        setUserBias({ biasId: id, custom: '' })
+        setUserLibraryId(availableLibraryId(rule.recommendedLibraryId))
+        setUserDevice(rule.device)
+      } else {
+        setAdminBias({ biasId: id, custom: '' })
+        setAdminLibraryId(availableLibraryId(rule.recommendedLibraryId))
+        setAdminDevice(rule.device)
+      }
+    }
+  }, [activeRequirements, availableLibraryId])
 
-  /** 行是否展开；顶部「自定义配置」一键展开全部行。 */
-  const rowOpen = (row: RegenRow): boolean => expandAll || expandedRow === row
-
-  const openRegenModal = (lockCurrent: boolean): void => {
+  const openRegenModal = (lockCurrent: boolean, supplement?: PrototypePortal): void => {
     if (isGenerating || busy || activeRequirements.length === 0) return
     const defaultTarget = (studioRequirementId !== undefined && activeRequirements.some(row => row.id === studioRequirementId))
       ? studioRequirementId
       : activeRequirements[0]?.id ?? ''
-    setRegenMode('all')
-    setIncludeDraft(true)
+    setRegenMode(supplement === undefined ? 'all' : 'incremental')
     setTargetRequirementId(defaultTarget)
-    setExtraInstruction('')
+    setMergedNote('')
     setWarningNotice(undefined)
-    applyRecommendation(recommendation)
-    if (lockCurrent) {
-      setLockedPortal(activePortal)
+    setLibrariesExpanded(false)
+    setSupplementPortal(supplement ?? null)
+    if (!biasInitializedRef.current) {
+      applyBiasDefaults()
+      biasInitializedRef.current = true
+    }
+    if (supplement !== undefined) {
+      setPortalScope('both')
+      setModalPortal(supplement)
+    } else if (lockCurrent) {
       setPortalScope(activePortal)
-      setExpandedRow(activePortal)
-      setExpandAll(false)
+      setModalPortal(activePortal)
     } else {
-      setLockedPortal(null)
-      setExpandedRow(null)
-      setExpandAll(false)
+      setPortalScope('both')
+      setModalPortal('user')
     }
     setRegenOpen(true)
   }
 
+  const configFor = useCallback((
+    portal: PrototypePortal,
+    references: Partial<Record<PrototypePortal, string>>,
+  ): PrototypePortalPromptConfig => {
+    const rule = biasRuleFor(portal, biasSelection(portal === 'user' ? userBias : adminBias))
+    const reference = references[portal]
+    return {
+      portal: portal === 'admin' ? 'admin' : portalScope === 'user' ? 'single' : 'user',
+      library: resolvePrototypeLibrary(portal === 'user' ? userLibraryId : adminLibraryId, libraryState),
+      scene: rule.labelKey === null ? rule.customText : t(rule.labelKey),
+      ...(rule.customText === '' ? {} : { businessStyle: rule.customText }),
+      ...(reference === undefined ? {} : { referenceText: reference }),
+      device: portal === 'user' ? userDevice : adminDevice,
+      darkTheme: true,
+    }
+  }, [adminBias, adminDevice, adminLibraryId, libraryState, portalScope, t, userBias, userDevice, userLibraryId])
+
   /** 弹窗当前生效的单端或双端配置；`single` 表示只生成一端。 */
-  const portalConfigs = useCallback((references: Partial<Record<PrototypePortal, string>>): readonly PrototypePortalPromptConfig[] => {
+  const portalConfigs = useCallback((
+    references: Partial<Record<PrototypePortal, string>>,
+  ): readonly PrototypePortalPromptConfig[] => {
     const configs: PrototypePortalPromptConfig[] = []
-    if (portalScope !== 'admin') {
-      const reference = references.user
-      configs.push({
-        portal: portalScope === 'user' ? 'single' : 'user',
-        library: resolvePrototypeLibrary(userDraft.libraryId, libraryState),
-        scene: t(sceneLabelKey(userDraft.sceneId)),
-        ...(reference === undefined ? {} : { referenceText: reference }),
-        device: genDevice,
-        darkTheme,
-      })
-    }
-    if (portalScope !== 'user') {
-      const reference = references.admin
-      configs.push({
-        portal: 'admin',
-        library: resolvePrototypeLibrary(adminDraft.libraryId, libraryState),
-        scene: t(sceneLabelKey(adminDraft.sceneId)),
-        ...(reference === undefined ? {} : { referenceText: reference }),
-        device: genDevice,
-        darkTheme,
-      })
-    }
+    if (portalScope !== 'admin') configs.push(configFor('user', references))
+    if (portalScope !== 'user') configs.push(configFor('admin', references))
     return configs
-  }, [adminDraft, darkTheme, genDevice, libraryState, portalScope, t, userDraft])
+  }, [configFor, portalScope])
 
   /** 按当前弹窗选项拼出重新生成提示词；条件不满足时返回 null，不发起任何会话。 */
-  const regenPrompt = (references: Partial<Record<PrototypePortal, string>>): string | null => {
+  const regenPrompt = (
+    references: Partial<Record<PrototypePortal, string>>,
+    extraInstruction: string,
+  ): string | null => {
     const portals = portalConfigs(references)
+    const supplement = supplementPortal === null ? {} : { supplement: { portal: supplementPortal } }
     if (regenMode === 'all') {
-      if (allModeRequirements.length === 0) return null
+      if (activeRequirements.length === 0) return null
       return buildProjectPrototypeRegeneratePrompt({
         mode: 'all',
-        requirements: allModeRequirements.map(row => ({
+        requirements: activeRequirements.map(row => ({
           id: row.id,
           title: row.title ?? row.id,
           state: requirementStateLabel(row.state, t),
@@ -599,46 +663,47 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         })),
         portals,
         extraInstruction,
+        ...supplement,
       })
+    }
+    if (selectedTargetRequirement === undefined) return null
+    const requirement = {
+      id: selectedTargetRequirement.id,
+      title: selectedTargetRequirement.title ?? selectedTargetRequirement.id,
+      state: requirementStateLabel(selectedTargetRequirement.state, t),
+      text: selectedTargetRequirement.text,
     }
     if (regenMode === 'single') {
-      if (selectedTargetRequirement === undefined) return null
       return buildProjectPrototypeRegeneratePrompt({
         mode: 'single',
-        requirement: {
-          id: selectedTargetRequirement.id,
-          title: selectedTargetRequirement.title ?? selectedTargetRequirement.id,
-          state: requirementStateLabel(selectedTargetRequirement.state, t),
-          text: selectedTargetRequirement.text,
-        },
+        requirement,
         portals,
         extraInstruction,
+        ...supplement,
       })
     }
-    if (selectedTargetRequirement === undefined || committedHtml === null) return null
+    const baseline = activeHtml ?? committedHtml
+    if (baseline === null) return null
     return buildProjectPrototypeRegeneratePrompt({
       mode: 'incremental',
-      requirement: {
-        id: selectedTargetRequirement.id,
-        title: selectedTargetRequirement.title ?? selectedTargetRequirement.id,
-        state: requirementStateLabel(selectedTargetRequirement.state, t),
-        text: selectedTargetRequirement.text,
-      },
-      currentHtml: committedHtml,
+      requirement,
+      currentHtml: baseline,
       portals,
       extraInstruction,
+      ...supplement,
     })
   }
 
   /** 把各端设计系统包落盘成研发阶段的单一真相源；双端按用户端、管理端顺序写。 */
   const syncDesignSystems = async (): Promise<void> => {
     if (scopeSessionId === null) return
+    const dual = supplementPortal !== null || portalScope === 'both'
     const targets: readonly { readonly portal: 'default' | PrototypePortal; readonly libraryId: string }[] =
-      portalScope === 'both'
-        ? [{ portal: 'user', libraryId: userDraft.libraryId }, { portal: 'admin', libraryId: adminDraft.libraryId }]
+      dual
+        ? [{ portal: 'user', libraryId: userLibraryId }, { portal: 'admin', libraryId: adminLibraryId }]
         : [{
           portal: 'default',
-          libraryId: portalScope === 'admin' ? adminDraft.libraryId : userDraft.libraryId,
+          libraryId: portalScope === 'admin' ? adminLibraryId : userLibraryId,
         }]
     for (const target of targets) {
       const files = buildDesignSystemFiles(resolvePrototypeLibrary(target.libraryId, libraryState))
@@ -653,29 +718,23 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     }
   }
 
-  /** 抓参考网址的样式摘要；失败只记温和提示，不阻塞生成。 */
-  const collectReferences = async (): Promise<{
+  /** 抓合并输入框里首个网址的样式摘要；失败只记温和提示，不阻塞生成。 */
+  const collectReferences = async (note: string): Promise<{
     readonly references: Partial<Record<PrototypePortal, string>>
     readonly warning: string | undefined
   }> => {
     const references: Partial<Record<PrototypePortal, string>> = {}
-    const warnings: string[] = []
-    const drafts: readonly { readonly portal: PrototypePortal; readonly url: string }[] = [
-      ...(portalScope !== 'admin' ? [{ portal: 'user' as const, url: userDraft.referenceUrl }] : []),
-      ...(portalScope !== 'user' ? [{ portal: 'admin' as const, url: adminDraft.referenceUrl }] : []),
-    ]
-    for (const draft of drafts) {
-      const url = draft.url.trim()
-      if (url === '') continue
-      try {
-        references[draft.portal] = styleSummaryText(await prefetchStyle(url, invoke))
-      } catch (cause: unknown) {
-        warnings.push(causeText(cause))
-      }
-    }
-    return {
-      references,
-      warning: warnings.length === 0 ? undefined : warnings.join('；'),
+    const url = firstUrl(note)
+    if (url === undefined) return { references, warning: undefined }
+    const targets: readonly PrototypePortal[] = supplementPortal !== null || portalScope === 'both'
+      ? ['user', 'admin']
+      : [portalScope === 'admin' ? 'admin' : 'user']
+    try {
+      const summary = styleSummaryText(await prefetchStyle(url, invoke))
+      for (const portal of targets) references[portal] = summary
+      return { references, warning: undefined }
+    } catch (cause: unknown) {
+      return { references, warning: causeText(cause) }
     }
   }
 
@@ -688,8 +747,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setWarningNotice(undefined)
     setNoticeHasSessionLink(false)
     try {
-      const { references, warning } = await collectReferences()
-      const prompt = regenPrompt(references)
+      const { references, warning } = await collectReferences(mergedNote)
+      const prompt = regenPrompt(references, withoutFirstUrl(mergedNote))
       if (prompt === null) return
       try {
         await syncDesignSystems()
@@ -765,169 +824,62 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     return () => { observer.disconnect() }
   }, [previewDevice, phoneRatio.width, phoneRatio.height])
   const canRegenerate = props.onStartSession !== undefined
-  const userMismatch = portalScope === 'user' || portalScope === 'both'
-    ? portalMismatch({
-      portal: 'user',
-      sceneId: userDraft.sceneId,
-      libraryId: userDraft.libraryId,
-      libraries: libraryState.libraries,
-      recommendation,
+  const portalPresence = useMemo(() => detectHtmlPortals(activeHtml ?? ''), [activeHtml])
+  const dualPortalTabs = portalPresence.user && portalPresence.admin
+
+  // 单端原型强制停留在唯一存在的一端；HTML 变化后重新收敛，不使用一次性状态。
+  useEffect(() => {
+    if (dualPortalTabs) return
+    if (portalPresence.user && activePortal !== 'user') setActivePortal('user')
+    if (!portalPresence.user && portalPresence.admin && activePortal !== 'admin') setActivePortal('admin')
+  }, [activePortal, dualPortalTabs, portalPresence.admin, portalPresence.user])
+
+  const modalBias = modalPortal === 'user' ? userBias : adminBias
+  const modalLibraryId = modalPortal === 'user' ? userLibraryId : adminLibraryId
+  const modalDevice = modalPortal === 'user' ? userDevice : adminDevice
+  const biasRule = biasRuleFor(modalPortal, biasSelection(modalBias))
+  const sortedLibraries = useMemo(
+    () => rankLibraries(libraryState.libraries, biasRule),
+    [biasRule, libraryState.libraries],
+  )
+  const selectedLibrary = resolvePrototypeLibrary(modalLibraryId, libraryState)
+  const selectedLibraryIndex = sortedLibraries.findIndex(library => library.id === modalLibraryId)
+  const showAllLibraries = librariesExpanded || selectedLibraryIndex >= 4
+  const visibleLibraries = showAllLibraries ? sortedLibraries : sortedLibraries.slice(0, 4)
+  const modalMismatch = biasMismatch({
+    rule: biasRule,
+    libraryId: modalLibraryId,
+    libraries: libraryState.libraries,
+  })
+  const mismatchText = modalMismatch === null
+    ? undefined
+    : t(modalMismatch.messageKey, {
+      bias: modalMismatch.biasLabelKey === null
+        ? modalMismatch.biasLabelText
+        : t(modalMismatch.biasLabelKey),
+      library: libraryName(modalMismatch.libraryId),
+      suggested: libraryName(modalMismatch.recommendedLibraryId),
     })
-    : null
-  const adminMismatch = portalScope === 'admin' || portalScope === 'both'
-    ? portalMismatch({
-      portal: 'admin',
-      sceneId: adminDraft.sceneId,
-      libraryId: adminDraft.libraryId,
-      libraries: libraryState.libraries,
-      recommendation,
-    })
-    : null
-  const scopeSummaryKey: MessageKey = portalScope === 'both'
+  const scopeLabel = t(portalScope === 'both'
     ? 'prototypePage.regenScopeBoth'
-    : portalScope === 'user' ? 'prototypePage.regenScopeUser' : 'prototypePage.regenScopeAdmin'
-  const modeSummary = regenMode === 'all'
-    ? t('prototypePage.regenModeAllTitle')
-    : regenMode === 'single'
-      ? `${t('prototypePage.regenModeSingleTitle')}${selectedTargetRequirement === undefined ? '' : ` · ${selectedTargetRequirement.id}`}`
-      : `${t('prototypePage.regenModeIncrementalTitle')}${selectedTargetRequirement === undefined ? '' : ` · ${selectedTargetRequirement.id}`}`
-
-  /** 一端的推荐摘要行；隐藏范围外的一端。 */
-  const portalRow = (
-    portal: PrototypePortal,
-    draft: PortalDraft,
-    mismatch: ReturnType<typeof portalMismatch>,
-  ): JSX.Element => {
-    const plan = planFor(recommendation, portal, libraryState.libraries)
-    const recommended = draft.libraryId === plan.libraryId && draft.sceneId === plan.sceneId
-    const fix = mismatch?.fix
-    const mismatchText = mismatch === null || fix === undefined
-      ? undefined
-      : t(mismatch.messageKey, {
-        portal: portal === 'user' ? t('prototypePage.portalUser') : t('prototypePage.portalAdmin'),
-        scene: t(sceneLabelKey(mismatch.params.scene)),
-        library: libraryName(mismatch.params.libraryId),
-        suggested: libraryName(mismatch.params.recommendedLibraryId),
-      })
-
-    return (
-      <>
-        <div className="prototype-regen-row" data-testid={`prototype-regen-row-${portal}`}>
-          <div className="prototype-regen-row-main">
-            <span className="prototype-regen-row-key">
-              <span className={`prototype-regen-dot prototype-regen-dot-${portal}`} aria-hidden="true" />
-              {portal === 'user' ? t('prototypePage.regenRowUser') : t('prototypePage.regenRowAdmin')}
-              {recommended && <span className="prototype-regen-rec">{t('prototypePage.regenRecommended')}</span>}
-            </span>
-            <span className="prototype-regen-row-value" data-testid={`prototype-regen-value-${portal}`}>
-              {t('prototypePage.regenLibraryRowValue', {
-                scene: t(sceneLabelKey(draft.sceneId)),
-                library: libraryName(draft.libraryId),
-              })}
-            </span>
-          </div>
-          <Button
-            isIconOnly
-            size="sm"
-            variant={rowOpen(portal) ? 'secondary' : 'ghost'}
-            data-testid={`prototype-regen-edit-${portal}`}
-            aria-label={t('prototypePage.regenEditRow', {
-              row: portal === 'user' ? t('prototypePage.regenRowUser') : t('prototypePage.regenRowAdmin'),
-            })}
-            aria-expanded={rowOpen(portal)}
-            onPress={() => { toggleRow(portal) }}
-          >
-            <PencilLine size={15} aria-hidden="true" />
-          </Button>
-        </div>
-        {rowOpen(portal) && (
-          <div className="prototype-regen-editor" data-testid={`prototype-regen-editor-${portal}`}>
-            <div className="prototype-regen-field">
-              <span className="prototype-regen-label">{t('prototypePage.regenLibraryLabel')}</span>
-              <Select
-                className="prototype-regen-select"
-                data-testid={`prototype-regen-library-${portal}`}
-                value={draft.libraryId}
-                aria-label={t('prototypePage.regenLibraryLabel')}
-                onChange={(key) => {
-                  if (typeof key !== 'string') return
-                  const patch = { ...draft, libraryId: key }
-                  if (portal === 'user') setUserDraft(patch)
-                  else setAdminDraft(patch)
-                }}
-              >
-                <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
-                <Select.Popover>
-                  <ListBox>
-                    {libraryState.libraries.map(library => (
-                      <ListBox.Item key={library.id} id={library.id} textValue={resolveLibraryCopy(library, t).name}>
-                        {resolveLibraryCopy(library, t).name}
-                      </ListBox.Item>
-                    ))}
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-            </div>
-            <div className="prototype-regen-field">
-              <span className="prototype-regen-label">{t('prototypePage.regenSceneLabel')}</span>
-              <div className="prototype-regen-chips" role="group" aria-label={t('prototypePage.regenSceneLabel')}>
-                {PROTOTYPE_SCENE_RULES.map((rule) => {
-                  const active = draft.sceneId === rule.id
-                  return (
-                    <button
-                      key={rule.id}
-                      type="button"
-                      className="prototype-regen-chip"
-                      data-testid={`prototype-regen-scene-${portal}-${rule.id}`}
-                      data-selected={active ? 'true' : 'false'}
-                      aria-pressed={active}
-                      onClick={() => {
-                        const patch = { ...draft, sceneId: rule.id }
-                        if (portal === 'user') setUserDraft(patch)
-                        else setAdminDraft(patch)
-                      }}
-                    >
-                      <Chip size="sm" variant="soft" {...(active ? { color: 'accent' as const } : {})}>
-                        {t(rule.labelKey)}
-                      </Chip>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-            <Input
-              variant="secondary"
-              data-testid={`prototype-regen-reference-${portal}`}
-              value={draft.referenceUrl}
-              aria-label={t('prototypePage.regenReferenceLabel')}
-              placeholder={t('prototypePage.regenReferencePlaceholder')}
-              onChange={(event) => {
-                const patch = { ...draft, referenceUrl: event.target.value }
-                if (portal === 'user') setUserDraft(patch)
-                else setAdminDraft(patch)
-              }}
-            />
-            {mismatchText !== undefined && fix !== undefined && (
-              <div className="prototype-regen-mismatch" data-testid={`prototype-regen-mismatch-${portal}`}>
-                <span>{mismatchText}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid={`prototype-regen-adopt-${portal}`}
-                  onPress={() => {
-                    const patch = { ...draft, libraryId: fix.libraryId, sceneId: fix.sceneId }
-                    if (portal === 'user') setUserDraft(patch)
-                    else setAdminDraft(patch)
-                  }}
-                >
-                  {t('prototypePage.regenAdoptRecommendation')}
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-      </>
-    )
+    : portalScope === 'user' ? 'prototypePage.regenScopeUser' : 'prototypePage.regenScopeAdmin')
+  const modeLabel = t(regenMode === 'all'
+    ? 'prototypePage.regenModeAll'
+    : regenMode === 'single' ? 'prototypePage.regenModeSingle' : 'prototypePage.regenModeIncremental')
+  const summaryParts: string[] = []
+  if (portalScope !== 'admin') {
+    summaryParts.push(t('prototypePage.regenSummaryPortal', {
+      portal: t('prototypePage.portalUser'),
+      library: libraryName(userLibraryId),
+      device: deviceLabel(userDevice, t),
+    }))
+  }
+  if (portalScope !== 'user') {
+    summaryParts.push(t('prototypePage.regenSummaryPortal', {
+      portal: t('prototypePage.portalAdmin'),
+      library: libraryName(adminLibraryId),
+      device: deviceLabel(adminDevice, t),
+    }))
   }
 
   return (
@@ -1089,26 +1041,28 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
               <div className="prototype-canvas-bar" data-testid="prototype-canvas-bar">
                 <strong className="prototype-canvas-title" data-testid="prototype-canvas-title">{activeBarTitle}</strong>
                 <div className="prototype-canvas-center">
-                  <div className="prototype-seg" role="group" aria-label={t('prototypePage.portalSwitchAria')}>
-                    <Button
-                      size="sm"
-                      variant={activePortal === 'user' ? 'primary' : 'ghost'}
-                      data-testid="prototype-portal-user"
-                      aria-pressed={activePortal === 'user'}
-                      onPress={() => { setActivePortal('user') }}
-                    >
-                      {t('prototypePage.portalUser')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={activePortal === 'admin' ? 'primary' : 'ghost'}
-                      data-testid="prototype-portal-admin"
-                      aria-pressed={activePortal === 'admin'}
-                      onPress={() => { setActivePortal('admin') }}
-                    >
-                      {t('prototypePage.portalAdmin')}
-                    </Button>
-                  </div>
+                  {dualPortalTabs && (
+                    <div className="prototype-seg" role="group" aria-label={t('prototypePage.portalSwitchAria')}>
+                      <Button
+                        size="sm"
+                        variant={activePortal === 'user' ? 'primary' : 'ghost'}
+                        data-testid="prototype-portal-user"
+                        aria-pressed={activePortal === 'user'}
+                        onPress={() => { setActivePortal('user') }}
+                      >
+                        {t('prototypePage.portalUser')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={activePortal === 'admin' ? 'primary' : 'ghost'}
+                        data-testid="prototype-portal-admin"
+                        aria-pressed={activePortal === 'admin'}
+                        onPress={() => { setActivePortal('admin') }}
+                      >
+                        {t('prototypePage.portalAdmin')}
+                      </Button>
+                    </div>
+                  )}
                   <div className="prototype-seg" role="group" aria-label={t('prototypePage.deviceSwitchAria')}>
                     <Button
                       size="sm"
@@ -1208,15 +1162,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                     <>
                       {canRegenerate && (
                         <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            data-testid="prototype-action-regenerate-current"
-                            isDisabled={busy || isGenerating || activeRequirements.length === 0}
-                            onPress={() => { openRegenModal(true) }}
-                          >
-                            {t('prototypePage.actionRegenerateCurrent')}
-                          </Button>
+                          {dualPortalTabs && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              data-testid="prototype-action-regenerate-current"
+                              isDisabled={busy || isGenerating || activeRequirements.length === 0}
+                              onPress={() => { openRegenModal(true) }}
+                            >
+                              {t('prototypePage.actionRegenerateCurrent')}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="secondary"
@@ -1250,6 +1206,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                       onPress={() => { void restore(activeSnapshot.snapshotId) }}
                     >
                       {t('prototypePage.actionRestore')}
+                    </Button>
+                  )}
+                  {canRegenerate && portalPresence.user !== portalPresence.admin && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid={portalPresence.user ? 'prototype-add-admin-portal' : 'prototype-add-user-portal'}
+                      isDisabled={busy || isGenerating || activeRequirements.length === 0}
+                      onPress={() => { openRegenModal(false, portalPresence.user ? 'admin' : 'user') }}
+                    >
+                      {portalPresence.user ? t('prototypePage.addAdminPortal') : t('prototypePage.addUserPortal')}
                     </Button>
                   )}
                 </div>
@@ -1321,281 +1288,319 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       <Modal.Root state={regenOverlay}>
         <Modal.Backdrop isDismissable={!submittingRegen} variant="transparent" className="glass-modal-backdrop">
           <Modal.Container placement="center" size="md" className="glass-modal">
-            <Modal.Dialog className="glass-modal-panel prototype-regen-modal-panel" data-testid="prototype-regen-modal">
-              <Modal.Header>
-                <Modal.Heading>
-                  {lockedPortal !== null
-                    ? t('prototypePage.regenModalTitleCurrent', {
-                      portal: lockedPortal === 'user' ? t('prototypePage.portalUser') : t('prototypePage.portalAdmin'),
-                    })
-                    : committedHtml === null
-                      ? t('prototypePage.regenModalTitleCreate')
-                      : t('prototypePage.regenModalTitle')}
-                </Modal.Heading>
+            <Modal.Dialog
+              className="glass-modal-panel prototype-regen-modal-panel"
+              data-testid="prototype-regen-modal"
+              {...(supplementPortal === null ? {} : { 'data-supplement-portal': supplementPortal })}
+            >
+              <Modal.Header className="prototype-regen-head">
+                <div className="prototype-regen-head-main">
+                  <Modal.Heading className="prototype-regen-title">{t('prototypePage.regenTitle')}</Modal.Heading>
+                  {supplementPortal === null
+                    ? (
+                      <RegenMenu
+                        testId="prototype-regen-scope"
+                        ariaLabel={t('prototypePage.regenScopeAria')}
+                        label={scopeLabel}
+                        options={[
+                          { id: 'both' as const, label: t('prototypePage.regenScopeBoth') },
+                          { id: 'user' as const, label: t('prototypePage.regenScopeUser') },
+                          { id: 'admin' as const, label: t('prototypePage.regenScopeAdmin') },
+                        ]}
+                        selected={portalScope}
+                        onSelect={(id) => {
+                          setPortalScope(id)
+                          if (id !== 'both' && modalPortal !== id) setModalPortal(id)
+                        }}
+                      />
+                    )
+                    : <span className="prototype-regen-scope-static" data-testid="prototype-regen-scope-label">{scopeLabel}</span>}
+                  {hasPrototype && (
+                    <>
+                      <span className="prototype-regen-head-divider" aria-hidden="true" />
+                      <RegenMenu
+                        testId="prototype-regen-mode"
+                        ariaLabel={t('prototypePage.regenModeAria')}
+                        label={modeLabel}
+                        options={supplementPortal === null
+                          ? [
+                            { id: 'all' as const, label: t('prototypePage.regenModeAll') },
+                            { id: 'incremental' as const, label: t('prototypePage.regenModeIncremental') },
+                            ...(activeRequirements.length === 0
+                              ? []
+                              : [{ id: 'single' as const, label: t('prototypePage.regenModeSingle') }]),
+                          ]
+                          : [{ id: 'incremental' as const, label: t('prototypePage.regenModeIncremental') }]}
+                        selected={regenMode}
+                        onSelect={(id) => {
+                          if (supplementPortal === null) setRegenMode(id)
+                        }}
+                      />
+                    </>
+                  )}
+                </div>
                 <div className="prototype-regen-head-actions">
                   <Button
                     isIconOnly
                     size="sm"
-                    variant={expandAll || expandedRow !== null ? 'secondary' : 'ghost'}
-                    data-testid="prototype-regen-expand"
-                    aria-label={t('prototypePage.regenExpandAll')}
-                    aria-expanded={expandAll}
-                    onPress={() => {
-                      setExpandAll(current => !current)
-                      setExpandedRow(null)
-                    }}
+                    variant="ghost"
+                    data-testid="prototype-regen-preview-theme"
+                    aria-label={t('prototypePage.regenPreviewThemeAria')}
+                    onPress={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
                   >
-                    <SlidersHorizontal size={15} aria-hidden="true" />
+                    {previewTheme === 'light'
+                      ? <Moon size={15} aria-hidden="true" />
+                      : <Sun size={15} aria-hidden="true" />}
                   </Button>
                   <Modal.CloseTrigger data-testid="prototype-regen-close" aria-label={t('prototypePage.regenCloseAria')} />
                 </div>
               </Modal.Header>
-              <Modal.Body>
-                <div className="prototype-regen-form">
-                  <div className="prototype-regen-summary" data-testid="prototype-regen-summary">
-                    <div className="prototype-regen-row" data-testid="prototype-regen-row-mode">
-                      <div className="prototype-regen-row-main">
-                        <span className="prototype-regen-row-key">{t('prototypePage.regenModeLabel')}</span>
-                        <span className="prototype-regen-row-value" data-testid="prototype-regen-value-mode">{modeSummary}</span>
-                      </div>
-                      <Button
-                        isIconOnly
-                        size="sm"
-                        variant={rowOpen('mode') ? 'secondary' : 'ghost'}
-                        data-testid="prototype-regen-edit-mode"
-                        aria-label={t('prototypePage.regenEditRow', { row: t('prototypePage.regenModeLabel') })}
-                        aria-expanded={rowOpen('mode')}
-                        onPress={() => { toggleRow('mode') }}
-                      >
-                        <PencilLine size={15} aria-hidden="true" />
-                      </Button>
+              <Modal.Body className="prototype-regen-body">
+                <div className="prototype-regen-columns">
+                  <div className="prototype-regen-left">
+                    <div className="prototype-regen-portal-bar">
+                      {portalScope === 'both'
+                        ? (
+                          <div className="prototype-regen-tabs" role="tablist" aria-label={t('prototypePage.regenPortalTabAria')}>
+                            <button
+                              type="button"
+                              role="tab"
+                              className="prototype-regen-tab"
+                              data-selected={modalPortal === 'user' ? 'true' : 'false'}
+                              aria-selected={modalPortal === 'user'}
+                              data-testid="prototype-regen-portal-user"
+                              onClick={() => { setModalPortal('user') }}
+                            >
+                              <span className="prototype-regen-dot prototype-regen-dot-user" aria-hidden="true" />
+                              {t('prototypePage.portalUser')}
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              className="prototype-regen-tab"
+                              data-selected={modalPortal === 'admin' ? 'true' : 'false'}
+                              aria-selected={modalPortal === 'admin'}
+                              data-testid="prototype-regen-portal-admin"
+                              onClick={() => { setModalPortal('admin') }}
+                            >
+                              <span className="prototype-regen-dot prototype-regen-dot-admin" aria-hidden="true" />
+                              {t('prototypePage.portalAdmin')}
+                            </button>
+                          </div>
+                        )
+                        : <span className="prototype-regen-portal-single" />}
+                      <RegenMenu
+                        testId="prototype-regen-device"
+                        ariaLabel={t('prototypePage.regenDeviceAria')}
+                        label={deviceLabel(modalDevice, t)}
+                        options={[
+                          { id: 'responsive' as const, label: t('prototypePage.regenDeviceResponsive') },
+                          { id: 'desktop' as const, label: t('prototypePage.deviceDesktop') },
+                          { id: 'mobile' as const, label: t('prototypePage.deviceMobile') },
+                        ]}
+                        selected={modalDevice}
+                        align="end"
+                        onSelect={(id) => {
+                          if (modalPortal === 'user') setUserDevice(id)
+                          else setAdminDevice(id)
+                        }}
+                      />
                     </div>
-                    {rowOpen('mode') && (
-                      <div className="prototype-regen-editor" data-testid="prototype-regen-editor-mode">
-                        <div className="prototype-regen-modes" role="radiogroup" aria-label={t('prototypePage.regenModeLabel')}>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={regenMode === 'all'}
-                            data-selected={regenMode === 'all' ? 'true' : 'false'}
-                            data-testid="prototype-regen-mode-all"
-                            className="prototype-regen-mode"
-                            onClick={() => { setRegenMode('all') }}
-                          >
-                            <span className="prototype-regen-mode-title">{t('prototypePage.regenModeAllTitle')}</span>
-                            <span className="prototype-regen-mode-desc">{t('prototypePage.regenModeAllDesc')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={regenMode === 'single'}
-                            data-selected={regenMode === 'single' ? 'true' : 'false'}
-                            data-testid="prototype-regen-mode-single"
-                            className="prototype-regen-mode"
-                            onClick={() => { setRegenMode('single') }}
-                          >
-                            <span className="prototype-regen-mode-title">{t('prototypePage.regenModeSingleTitle')}</span>
-                            <span className="prototype-regen-mode-desc">{t('prototypePage.regenModeSingleDesc')}</span>
-                          </button>
-                          {committedHtml !== null && (
-                            <button
-                              type="button"
-                              role="radio"
-                              aria-checked={regenMode === 'incremental'}
-                              data-selected={regenMode === 'incremental' ? 'true' : 'false'}
-                              data-testid="prototype-regen-mode-incremental"
-                              className="prototype-regen-mode"
-                              onClick={() => { setRegenMode('incremental') }}
-                            >
-                              <span className="prototype-regen-mode-title">{t('prototypePage.regenModeIncrementalTitle')}</span>
-                              <span className="prototype-regen-mode-desc">{t('prototypePage.regenModeIncrementalDesc')}</span>
-                            </button>
-                          )}
-                        </div>
-                        {regenMode === 'all' && (
-                          <div className="prototype-regen-field" data-testid="prototype-regen-all-options">
-                            <label className="prototype-regen-check">
-                              <input
-                                type="checkbox"
-                                data-testid="prototype-regen-include-draft"
-                                checked={includeDraft}
-                                onChange={(event) => { setIncludeDraft(event.target.checked) }}
-                              />
-                              <span>{t('prototypePage.regenIncludeDraft')}</span>
-                            </label>
-                            {allModeRequirements.length > 0
-                              ? (
-                                <p className="detail-note" data-testid="prototype-regen-matched">
-                                  {t('prototypePage.regenAllMatched', {
-                                    count: allModeRequirements.length,
-                                    ids: allModeRequirements.map(row => row.id).join(', '),
-                                  })}
-                                </p>
-                              )
-                              : (
-                                <p className="problem" data-testid="prototype-regen-all-empty">
-                                  {t('prototypePage.regenAllEmpty')}
-                                </p>
-                              )}
-                          </div>
-                        )}
-                        {(regenMode === 'single' || regenMode === 'incremental') && (
-                          <div className="prototype-regen-field">
-                            <span className="prototype-regen-label">{t('prototypePage.regenTargetLabel')}</span>
-                            <Select
-                              className="prototype-regen-select"
-                              data-testid="prototype-regen-target-select"
-                              value={selectedTargetRequirement?.id ?? ''}
-                              aria-label={t('prototypePage.regenTargetLabel')}
-                              onChange={(key) => { if (typeof key === 'string') setTargetRequirementId(key) }}
-                            >
-                              <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
-                              <Select.Popover>
-                                <ListBox>
-                                  {activeRequirements.map(row => (
-                                    <ListBox.Item key={row.id} id={row.id} textValue={`${row.id} ${row.title ?? ''}`}>
-                                      {row.id}{row.title !== undefined && row.title !== '' ? ` · ${row.title}` : ''} ({requirementStateLabel(row.state, t)})
-                                    </ListBox.Item>
-                                  ))}
-                                </ListBox>
-                              </Select.Popover>
-                            </Select>
-                          </div>
-                        )}
-                      </div>
-                    )}
 
-                    {portalScope !== 'admin' && portalRow('user', userDraft, userMismatch)}
-                    {portalScope !== 'user' && portalRow('admin', adminDraft, adminMismatch)}
-
-                    <div className="prototype-regen-row" data-testid="prototype-regen-row-fit">
-                      <div className="prototype-regen-row-main">
-                        <span className="prototype-regen-row-key">{t('prototypePage.regenRowFit')}</span>
-                        <span className="prototype-regen-row-value" data-testid="prototype-regen-value-fit">
-                          {t('prototypePage.regenFitSummary', {
-                            scope: t(scopeSummaryKey),
-                            device: genDevice === 'mobile' ? t('prototypePage.deviceMobile') : t('prototypePage.deviceDesktop'),
-                            theme: darkTheme ? t('prototypePage.regenDarkThemeOn') : t('prototypePage.regenDarkThemeOff'),
-                          })}
-                        </span>
+                    <section className="prototype-regen-section">
+                      <div className="prototype-regen-section-head">
+                        <span className="prototype-regen-section-title">{t('prototypePage.regenBiasLabel')}</span>
                       </div>
-                      <Button
-                        isIconOnly
-                        size="sm"
-                        variant={rowOpen('fit') ? 'secondary' : 'ghost'}
-                        data-testid="prototype-regen-edit-fit"
-                        aria-label={t('prototypePage.regenEditRow', { row: t('prototypePage.regenRowFit') })}
-                        aria-expanded={rowOpen('fit')}
-                        onPress={() => { toggleRow('fit') }}
-                      >
-                        <PencilLine size={15} aria-hidden="true" />
-                      </Button>
-                    </div>
-                    {rowOpen('fit') && (
-                      <div className="prototype-regen-editor" data-testid="prototype-regen-editor-fit">
-                        <div className="prototype-regen-field">
-                          <span className="prototype-regen-label">{t('prototypePage.regenScopeLabel')}</span>
-                          <Select
-                            className="prototype-regen-select"
-                            data-testid="prototype-regen-scope-select"
-                            value={portalScope}
-                            isDisabled={lockedPortal !== null}
-                            aria-label={t('prototypePage.regenScopeLabel')}
-                            onChange={(key) => {
-                              if (key === 'both' || key === 'user' || key === 'admin') setPortalScope(key)
-                            }}
-                          >
-                            <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
-                            <Select.Popover>
-                              <ListBox>
-                                <ListBox.Item id="both" textValue={t('prototypePage.regenScopeBoth')}>{t('prototypePage.regenScopeBoth')}</ListBox.Item>
-                                <ListBox.Item id="user" textValue={t('prototypePage.regenScopeUser')}>{t('prototypePage.regenScopeUser')}</ListBox.Item>
-                                <ListBox.Item id="admin" textValue={t('prototypePage.regenScopeAdmin')}>{t('prototypePage.regenScopeAdmin')}</ListBox.Item>
-                              </ListBox>
-                            </Select.Popover>
-                          </Select>
-                        </div>
-                        <div className="prototype-regen-field">
-                          <span className="prototype-regen-label">{t('prototypePage.regenDeviceLabel')}</span>
-                          <div className="prototype-regen-chips" role="group" aria-label={t('prototypePage.regenDeviceLabel')}>
+                      <div className="prototype-regen-bias-row">
+                        {biasPresets(modalPortal).map((preset) => {
+                          const selected = modalBias.custom.trim() === '' && modalBias.biasId === preset.id
+                          const recommendLibrary = biasRuleFor(modalPortal, { kind: 'preset', id: preset.id }).recommendedLibraryId
+                          const starred = selected && modalLibraryId === recommendLibrary
+                          return (
                             <button
+                              key={preset.id}
                               type="button"
-                              className="prototype-regen-chip"
-                              data-testid="prototype-regen-device-desktop"
-                              data-selected={genDevice === 'desktop' ? 'true' : 'false'}
-                              aria-pressed={genDevice === 'desktop'}
-                              onClick={() => { setGenDevice('desktop') }}
+                              className="prototype-regen-bias-chip"
+                              data-selected={selected ? 'true' : 'false'}
+                              aria-pressed={selected}
+                              data-testid={`prototype-regen-bias-${preset.id}`}
+                              onClick={() => {
+                                if (modalPortal === 'user') setUserBias({ biasId: preset.id, custom: '' })
+                                else setAdminBias({ biasId: preset.id, custom: '' })
+                              }}
                             >
-                              <Chip size="sm" variant="soft" {...(genDevice === 'desktop' ? { color: 'accent' as const } : {})}>
-                                {t('prototypePage.deviceDesktop')}
-                              </Chip>
+                              {t(preset.labelKey)}{starred ? ' ★' : ''}
                             </button>
-                            <button
-                              type="button"
-                              className="prototype-regen-chip"
-                              data-testid="prototype-regen-device-mobile"
-                              data-selected={genDevice === 'mobile' ? 'true' : 'false'}
-                              aria-pressed={genDevice === 'mobile'}
-                              onClick={() => { setGenDevice('mobile') }}
-                            >
-                              <Chip size="sm" variant="soft" {...(genDevice === 'mobile' ? { color: 'accent' as const } : {})}>
-                                {t('prototypePage.deviceMobile')}
-                              </Chip>
-                            </button>
-                          </div>
+                          )
+                        })}
+                        <Input
+                          variant="secondary"
+                          className="prototype-regen-bias-custom"
+                          data-testid="prototype-regen-bias-custom"
+                          value={modalBias.custom}
+                          aria-label={t('prototypePage.regenBiasCustomAria')}
+                          placeholder={t('prototypePage.regenBiasCustomPlaceholder')}
+                          onChange={(event) => {
+                            if (modalPortal === 'user') setUserBias({ biasId: userBias.biasId, custom: event.target.value })
+                            else setAdminBias({ biasId: adminBias.biasId, custom: event.target.value })
+                          }}
+                        />
+                      </div>
+                    </section>
+
+                    {regenMode !== 'all' && (
+                      <section className="prototype-regen-section">
+                        <div className="prototype-regen-section-head">
+                          <span className="prototype-regen-section-title">{t('prototypePage.regenTargetLabel')}</span>
                         </div>
-                        <Switch
-                          data-testid="prototype-regen-dark-theme"
-                          isSelected={darkTheme}
-                          onChange={setDarkTheme}
+                        <Select
+                          className="prototype-regen-select"
+                          data-testid="prototype-regen-target-select"
+                          value={selectedTargetRequirement?.id ?? ''}
+                          aria-label={t('prototypePage.regenTargetLabel')}
+                          onChange={(key) => { if (typeof key === 'string') setTargetRequirementId(key) }}
                         >
-                          <Switch.Control><Switch.Thumb /></Switch.Control>
-                          <Switch.Content>{t('prototypePage.regenDarkTheme')}</Switch.Content>
-                        </Switch>
+                          <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
+                          <Select.Popover>
+                            <ListBox>
+                              {activeRequirements.map(row => (
+                                <ListBox.Item key={row.id} id={row.id} textValue={`${row.id} ${row.title ?? ''}`}>
+                                  {row.id}{row.title !== undefined && row.title !== '' ? ` · ${row.title}` : ''} ({requirementStateLabel(row.state, t)})
+                                </ListBox.Item>
+                              ))}
+                            </ListBox>
+                          </Select.Popover>
+                        </Select>
+                      </section>
+                    )}
+
+                    <section className="prototype-regen-section">
+                      <div className="prototype-regen-section-head">
+                        <span className="prototype-regen-section-title">{t('prototypePage.regenLibrariesLabel')}</span>
+                        <button
+                          type="button"
+                          className="prototype-regen-expand"
+                          data-testid="prototype-regen-library-expand"
+                          onClick={() => { setLibrariesExpanded(current => !current) }}
+                        >
+                          {showAllLibraries
+                            ? t('prototypePage.regenLibraryCollapse')
+                            : t('prototypePage.regenLibraryExpand', { count: libraryState.libraries.length })}
+                        </button>
                       </div>
+                      <div className="prototype-regen-lib-grid">
+                        {visibleLibraries.map((library) => {
+                          const isRecommended = library.id === biasRule.recommendedLibraryId
+                          const isAvoid = biasRule.avoidLibraryIds.includes(library.id)
+                          const selected = library.id === modalLibraryId
+                          return (
+                            <button
+                              key={library.id}
+                              type="button"
+                              className="prototype-regen-lib-card"
+                              data-selected={selected ? 'true' : 'false'}
+                              data-avoid={isAvoid ? 'true' : 'false'}
+                              aria-pressed={selected}
+                              data-testid={`prototype-regen-library-card-${library.id}`}
+                              onClick={() => {
+                                if (modalPortal === 'user') setUserLibraryId(library.id)
+                                else setAdminLibraryId(library.id)
+                              }}
+                            >
+                              <span className="prototype-regen-lib-name">{resolveLibraryCopy(library, t).name}</span>
+                              {isRecommended && (
+                                <span className="prototype-regen-lib-badge prototype-regen-lib-badge-rec">
+                                  {t('prototypePage.regenLibraryRecommended')}
+                                </span>
+                              )}
+                              {isAvoid && (
+                                <span className="prototype-regen-lib-badge prototype-regen-lib-badge-avoid">
+                                  {t('prototypePage.regenLibraryAvoid')}
+                                </span>
+                              )}
+                              <span className="prototype-regen-lib-dots" aria-hidden="true">
+                                {librarySwatches(library).map((color, index) => (
+                                  <span key={index} className="prototype-regen-lib-dot" style={{ background: color }} />
+                                ))}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </section>
+
+                    {modalMismatch !== null && (
+                      <div className="prototype-regen-mismatch" data-testid="prototype-regen-mismatch">
+                        <span>{mismatchText}</span>
+                        <button
+                          type="button"
+                          className="prototype-regen-mismatch-fix"
+                          data-testid="prototype-regen-mismatch-fix"
+                          onClick={() => {
+                            if (modalPortal === 'user') setUserLibraryId(modalMismatch.recommendedLibraryId)
+                            else setAdminLibraryId(modalMismatch.recommendedLibraryId)
+                          }}
+                        >
+                          {t('prototypePage.regenUseRecommended')}
+                        </button>
+                      </div>
+                    )}
+
+                    <TextArea
+                      className="prototype-regen-note"
+                      data-testid="prototype-regen-extra"
+                      value={mergedNote}
+                      aria-label={t('prototypePage.regenExtraLabel')}
+                      placeholder={t('prototypePage.regenNotePlaceholder')}
+                      onChange={(event) => { setMergedNote(event.target.value) }}
+                    />
+
+                    {activeRequirements.length === 0 && (
+                      <p className="problem" data-testid="prototype-regen-no-requirements">{t('prototypePage.regenNoRequirements')}</p>
                     )}
                   </div>
 
-                  <TextArea
-                    rows={2}
-                    className="prototype-regen-textarea"
-                    data-testid="prototype-regen-extra"
-                    value={extraInstruction}
-                    aria-label={t('prototypePage.regenExtraLabel')}
-                    placeholder={t('prototypePage.regenExtraPlaceholder')}
-                    onChange={(event) => { setExtraInstruction(event.target.value) }}
-                  />
-
-                  {activeRequirements.length === 0 && (
-                    <p className="problem" data-testid="prototype-regen-no-requirements">{t('prototypePage.regenNoRequirements')}</p>
-                  )}
-
-                  <div className="prototype-regen-actions">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      data-testid="prototype-regen-cancel"
-                      isDisabled={submittingRegen}
-                      onPress={() => { setRegenOpen(false) }}
-                    >
-                      {t('prototypePage.regenCancel')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      data-testid="prototype-regen-submit"
-                      isDisabled={
-                        submittingRegen
-                        || isGenerating
-                        || (regenMode === 'all' ? allModeRequirements.length === 0 : selectedTargetRequirement === undefined)
-                      }
-                      onPress={() => { void confirmRegenerate() }}
-                    >
-                      {submittingRegen ? t('prototypePage.regenSubmitting') : t('prototypePage.regenSubmit')}
-                    </Button>
-                  </div>
+                  <aside className="prototype-regen-right">
+                    <iframe
+                      title={t('prototypePage.regenPreviewAria')}
+                      className="prototype-regen-preview-frame"
+                      data-testid="prototype-regen-preview"
+                      data-library={selectedLibrary.id}
+                      data-preview-theme={previewTheme}
+                      srcDoc={buildMiniSpecimenPreviewHtml(selectedLibrary, previewTheme)}
+                    />
+                  </aside>
                 </div>
               </Modal.Body>
+              <Modal.Footer className="prototype-regen-foot">
+                <p className="prototype-regen-summary" data-testid="prototype-regen-summary">
+                  {t('prototypePage.regenSummaryPrefix')}{summaryParts.join(' + ')}
+                </p>
+                <div className="prototype-regen-actions">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-testid="prototype-regen-cancel"
+                    isDisabled={submittingRegen}
+                    onPress={() => { setRegenOpen(false) }}
+                  >
+                    {t('prototypePage.regenCancel')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    data-testid="prototype-regen-submit"
+                    isDisabled={
+                      submittingRegen
+                      || isGenerating
+                      || (regenMode === 'all' ? activeRequirements.length === 0 : selectedTargetRequirement === undefined)
+                    }
+                    onPress={() => { void confirmRegenerate() }}
+                  >
+                    {submittingRegen ? t('prototypePage.regenSubmitting') : t('prototypePage.regenSubmit')}
+                  </Button>
+                </div>
+              </Modal.Footer>
             </Modal.Dialog>
           </Modal.Container>
         </Modal.Backdrop>
