@@ -1,4 +1,4 @@
-/** 原型质量门禁：可解析、区块、安全内联脚本放行与外链/网络请求拦截、体积、关键词命中与结构化失败项。 */
+/** 原型质量门禁：可解析、区块、可见正文占位、安全内联脚本放行与外链/网络请求拦截、体积、关键词命中与结构化失败项。 */
 import { describe, expect, it } from 'vitest'
 
 import { extractKeywords, isParseableHtml, keywordCoverage, MIN_KEYWORD_HIT_RATE, validatePrototypeHtml } from '../src/prototype/quality.js'
@@ -189,5 +189,40 @@ describe('validatePrototypeHtml 设计系统附加门禁', () => {
     const pass = validatePrototypeHtml(DESIGN_SYSTEM_HTML, REQ, { requireDualPortal: true })
     expect(pass.failed.map(item => item.code)).not.toContain('DUAL_PORTAL_MISSING')
     expect(pass.passed).toContain('dual-portal')
+  })
+})
+
+describe('RENDERED_UNDEFINED 可见正文占位', () => {
+  it('正文出现裸 undefined 或 NaN 时拦截并提示补齐真实数据', () => {
+    const withUndefined = GOOD.replace('<li>记住登录状态</li>', '<li>undefined</li>')
+    const undefinedIssue = validatePrototypeHtml(withUndefined, REQ)
+      .failed.find(issue => issue.code === 'RENDERED_UNDEFINED')
+    expect(undefinedIssue).toBeDefined()
+    expect(undefinedIssue?.message).toContain('undefined')
+    expect(undefinedIssue?.message).toContain('真实数据')
+
+    const withNaN = GOOD.replace('<li>记住登录状态</li>', '<li>NaN</li>')
+    expect(validatePrototypeHtml(withNaN, REQ).failed.map(issue => issue.code)).toContain('RENDERED_UNDEFINED')
+  })
+
+  it('脚本与样式里的 undefined 不计入可见正文', () => {
+    const scripted = GOOD.replace(
+      '</body>',
+      '<script>const rows = undefined; if (rows === undefined) { console.log(Number.NaN) }</script></body>',
+    )
+    expect(validatePrototypeHtml(scripted, REQ).failed.map(issue => issue.code)).not.toContain('RENDERED_UNDEFINED')
+
+    const styled = GOOD.replace('</style>', '.ghost { color: undefined; width: NaN; }</style>')
+    expect(validatePrototypeHtml(styled, REQ).failed.map(issue => issue.code)).not.toContain('RENDERED_UNDEFINED')
+  })
+
+  it('未渲染占位的正常原型通过，标识符 undefinedValue 不误伤', () => {
+    const report = validatePrototypeHtml(GOOD, REQ)
+    expect(report.failed.map(issue => issue.code)).not.toContain('RENDERED_UNDEFINED')
+    expect(report.passed).toContain('rendered-text')
+
+    const identifierLike = GOOD.replace('<li>记住登录状态</li>', '<li>undefinedValue</li>')
+    expect(validatePrototypeHtml(identifierLike, REQ).failed.map(issue => issue.code))
+      .not.toContain('RENDERED_UNDEFINED')
   })
 })

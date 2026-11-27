@@ -160,6 +160,11 @@ describe('内置 7 套设计系统', () => {
     }
     expect(SHARED_SPECIMEN_BASE_CSS).toContain('white-space: nowrap;')
     expect(SHARED_SPECIMEN_BASE_CSS).toContain('flex-shrink: 0;')
+    // 原型内滚动条：横向不溢出，4px 细条默认透明，悬停或滚动时才轻显。
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('html, body { overflow-x: hidden; }')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('::-webkit-scrollbar { width: 4px; height: 4px; }')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('::-webkit-scrollbar-thumb { background: transparent;')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('scrollbar-width: thin; scrollbar-color: transparent transparent;')
   })
 })
 
@@ -531,6 +536,14 @@ describe('单端与双端提示词的作用域 CSS 注入', () => {
     expect(prompt).toContain('同一份内存业务数据')
     expect(prompt).toContain('[data-theme="dark"]')
     expect(prompt).toContain('set-theme')
+    expect(prompt).toContain('[hidden] { display: none !important; }')
+    expect(prompt).toContain('window.self !== window.top')
+    expect(prompt).toContain('data-lcoder-standalone-only')
+    expect(prompt).toContain('position: fixed')
+    expect(prompt).toContain('grid-template-columns: repeat(N, 1fr)')
+    expect(prompt).toContain('4 到 5 个等分 Tab')
+    expect(prompt).toContain('登录页')
+    expect(prompt).toContain('退出登录 / 查看登录页')
     expect(prompt).toContain('内联 SVG')
     expect(prompt).toContain('Toast')
     expect(prompt).toContain('prototype_stage')

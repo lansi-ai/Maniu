@@ -11,13 +11,13 @@ import type { JSX } from 'react'
 import {
   Button, Dropdown, Input, ListBox, Modal, Select, TextArea, useOverlayState,
 } from '@heroui/react'
-import { ChevronDown, Loader2, Monitor, Moon, Smartphone, Sun } from 'lucide-react'
+import { ChevronDown, Loader2, Monitor, Moon, RotateCcw, Smartphone, Sun, Tablet } from 'lucide-react'
 
 import type { SessionSummary } from '../store.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import { prototypeRegenCardKey, prototypeRegenCardView } from '../prototype/regen-card.ts'
-import type { MessageKey, Translate } from '../locale.ts'
+import type { Translate } from '../locale.ts'
 import type { PrototypeSnapshotMeta, PrototypeStagedView, UnaryCall } from '../prototype/remote.ts'
 import {
   commitStagedPrototype,
@@ -55,6 +55,19 @@ import {
   type PrototypePortalScope,
 } from '../prototype/recommend.ts'
 import { detectHtmlPortals } from '../prototype/portals.ts'
+import {
+  CUSTOM_SIZE_ID,
+  CUSTOM_SIZE_MAX,
+  CUSTOM_SIZE_MIN,
+  clampCustomSize,
+  computePreviewScale,
+  defaultPresetId,
+  deviceFrameSize,
+  presetsForDevice,
+  resolveDeviceViewport,
+  type PreviewDevice,
+  type SizedPreviewDevice,
+} from '../prototype/device-preview.ts'
 import { causeText, openStudio as openStudioWindow } from '../prototype/open.ts'
 import { PROTOTYPE_INTERACTIVE_SANDBOX, withOfflineInteractiveCsp } from '../prototype/sandbox-html.ts'
 import type { RequirementDocRow } from '../spec/rows.ts'
@@ -106,6 +119,18 @@ function deviceLabel(device: PrototypeDevice, t: Translate): string {
   if (device === 'mobile') return t('prototypePage.deviceMobile')
   if (device === 'desktop') return t('prototypePage.deviceDesktop')
   return t('prototypePage.regenDeviceResponsive')
+}
+
+/** 自定义尺寸的两个输入框草稿；保留原始文本便于连续输入。 */
+interface CustomSizeDraft {
+  readonly width: string
+  readonly height: string
+}
+
+/** 手机与平板的自定义尺寸初始值，来源于各自默认预设。 */
+const DEFAULT_CUSTOM_DRAFTS: Readonly<Record<SizedPreviewDevice, CustomSizeDraft>> = {
+  mobile: { width: '390', height: '844' },
+  tablet: { width: '820', height: '1180' },
 }
 
 function firstUrl(text: string): string | undefined {
@@ -170,16 +195,6 @@ function RegenMenu<T extends string>(props: {
     </Dropdown>
   )
 }
-
-/** 手机预览的四种常见比例。 */
-const PHONE_RATIOS = [
-  { id: 'small', width: 375, height: 667, labelKey: 'prototypePage.ratioSmall' },
-  { id: 'standard', width: 390, height: 844, labelKey: 'prototypePage.ratioStandard' },
-  { id: 'large', width: 430, height: 932, labelKey: 'prototypePage.ratioLarge' },
-  { id: 'tall', width: 360, height: 800, labelKey: 'prototypePage.ratioTall' },
-] as const satisfies readonly { readonly id: string; readonly width: number; readonly height: number; readonly labelKey: MessageKey }[]
-
-type PhoneRatioId = (typeof PHONE_RATIOS)[number]['id']
 
 function requirementStateLabel(state: RequirementDocRow['state'], t: Translate): string {
   if (state === 'confirmed') return t('prototypePage.regenStateConfirmed')
@@ -267,7 +282,6 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | undefined>(undefined)
   const [warningNotice, setWarningNotice] = useState<string | undefined>(undefined)
   const [regenOpen, setRegenOpen] = useState(false)
   const [regenMode, setRegenMode] = useState<RegenMode>('all')
@@ -275,16 +289,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [mergedNote, setMergedNote] = useState('')
   const [submittingRegen, setSubmittingRegen] = useState(false)
   const [generatingSessionId, setGeneratingSessionId] = useState<string | null>(null)
-  const [lastSessionId, setLastSessionId] = useState<string | null>(null)
-  const [noticeHasSessionLink, setNoticeHasSessionLink] = useState(false)
   const [opCard, setOpCard] = useState<PrototypeRegenCard | null>(null)
   const sawGeneratingRunningRef = useRef(false)
   const baselineStagedAtRef = useRef<string | null>(null)
 
-  // 画布交互：业务端、预览设备、手机比例与锁定端。
+  // 画布交互：业务端、预览设备、设备尺寸与锁定端。
   const [activePortal, setActivePortal] = useState<PrototypePortal>('user')
-  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
-  const [phoneRatioId, setPhoneRatioId] = useState<PhoneRatioId>('standard')
+  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('desktop')
+  const [deviceSizeId, setDeviceSizeId] = useState(() => defaultPresetId('mobile'))
+  const [deviceFlipped, setDeviceFlipped] = useState(false)
+  const [customDrafts, setCustomDrafts] = useState<Readonly<Record<SizedPreviewDevice, CustomSizeDraft>>>(DEFAULT_CUSTOM_DRAFTS)
   const theme = useDocumentTheme()
   const frameRef = useRef<HTMLIFrameElement | null>(null)
 
@@ -394,7 +408,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const openStudio = async (): Promise<void> => {
     const html = staged?.html ?? committedHtml
     if (html === null || studioRequirementId === undefined) return
-    setNotice(undefined)
+    setWarningNotice(undefined)
     try {
       await openStudioWindow({
         requirementId: studioRequirementId,
@@ -403,13 +417,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         beforeHtml: committedHtml ?? html,
       })
     } catch (cause: unknown) {
-      setNotice(t('prototypePage.openFailed', { detail: causeText(cause) }))
+      setWarningNotice(t('prototypePage.openFailed', { detail: causeText(cause) }))
     }
   }
 
   const selectVersion = async (next: VersionSelection): Promise<void> => {
     setSelection(next)
-    setNotice(undefined)
     if (next.kind !== 'snapshot' || scopeSessionId === null) return
     if (snapshotCache[next.snapshotId] !== undefined) return
     setSnapshotLoading(true)
@@ -428,11 +441,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     if (scopeSessionId === null || busy) return
     setBusy(true)
     setError(null)
-    setNotice(undefined)
+    setWarningNotice(undefined)
     try {
       await commitStagedPrototype({ sessionId: scopeSessionId }, invoke)
       setSelection({ kind: 'committed' })
-      setNotice(t('prototypePage.committed'))
       await load()
     } catch (cause: unknown) {
       setError(causeText(cause))
@@ -445,11 +457,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     if (scopeSessionId === null || busy) return
     setBusy(true)
     setError(null)
-    setNotice(undefined)
+    setWarningNotice(undefined)
     try {
       await discardStagedPrototype(scopeSessionId, undefined, invoke)
       setSelection({ kind: 'committed' })
-      setNotice(t('prototypePage.discarded'))
       await load()
     } catch (cause: unknown) {
       setError(causeText(cause))
@@ -462,12 +473,11 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     if (scopeSessionId === null || busy) return
     setBusy(true)
     setError(null)
-    setNotice(undefined)
+    setWarningNotice(undefined)
     try {
       const restored = await restorePrototypeSnapshot(scopeSessionId, undefined, snapshotId, invoke)
       setView(current => current === null ? current : { ...current, committedHtml: restored.html })
       setSelection({ kind: 'committed' })
-      setNotice(t('prototypePage.restored', { at: formatLocalTimestamp(restored.restoredAt) }))
       await load()
     } catch (cause: unknown) {
       setError(causeText(cause))
@@ -494,21 +504,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     const hasNewStaged = nextView?.staged !== null && nextView?.staged !== undefined
       && nextView.staged.createdAt !== baselineStagedAtRef.current
     setOpCard(current => current === null ? current : { ...current, status: hasNewStaged ? 'done' : 'failed' })
-    if (hasNewStaged) {
-      setNoticeHasSessionLink(false)
-      setNotice(t('prototypePage.regenFinished'))
-      return
-    }
-    setNoticeHasSessionLink(true)
+    if (hasNewStaged) return
     if (turnEnd?.kind === 'error') {
-      setNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
+      setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
       return
     }
     if (turnEnd?.kind === 'max-tokens') {
-      setNotice(t('prototypePage.regenTruncated'))
+      setWarningNotice(t('prototypePage.regenTruncated'))
       return
     }
-    setNotice(t('prototypePage.regenNoResult'))
+    setWarningNotice(t('prototypePage.regenNoResult'))
   }, [load, t])
 
   useEffect(() => {
@@ -730,9 +735,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     if (props.onStartSession === undefined || submittingRegen || isGenerating) return
     setSubmittingRegen(true)
     setError(null)
-    setNotice(undefined)
     setWarningNotice(undefined)
-    setNoticeHasSessionLink(false)
     try {
       const { references, warning } = await collectReferences(mergedNote)
       const prompt = regenPrompt(references, withoutFirstUrl(mergedNote))
@@ -740,23 +743,21 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       try {
         await syncDesignSystems()
       } catch (cause: unknown) {
-        setNotice(t('prototypePage.regenSyncFailed', { detail: causeText(cause) }))
+        setWarningNotice(t('prototypePage.regenSyncFailed', { detail: causeText(cause) }))
         return
       }
       baselineStagedAtRef.current = staged?.createdAt ?? null
       const result = await props.onStartSession(prompt, PROTOTYPE_PRESET_ID)
       if (!result.ok) {
-        setNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
+        setWarningNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
         return
       }
       setRegenOpen(false)
-      setNotice(t('prototypePage.regenStarted'))
       if (warning !== undefined) {
         setWarningNotice(t('prototypePage.regenPrefetchFailed', { detail: warning }))
       }
       if (result.sessionId !== undefined) {
         sawGeneratingRunningRef.current = false
-        setLastSessionId(result.sessionId)
         setGeneratingSessionId(result.sessionId)
         setOpCard({
           sessionId: result.sessionId,
@@ -766,7 +767,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         })
       }
     } catch (cause: unknown) {
-      setNotice(t('prototypePage.regenStartFailed', { detail: causeText(cause) }))
+      setWarningNotice(t('prototypePage.regenStartFailed', { detail: causeText(cause) }))
     } finally {
       setSubmittingRegen(false)
     }
@@ -793,28 +794,110 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       : activeSnapshot !== undefined
         ? formatLocalTimestamp(activeSnapshot.createdAt)
         : t('prototypePage.title')
-  const phoneRatio = PHONE_RATIOS.find(ratio => ratio.id === phoneRatioId) ?? PHONE_RATIOS[1]
+  const sizedDevice: SizedPreviewDevice = previewDevice === 'tablet' ? 'tablet' : 'mobile'
+  const devicePresets = presetsForDevice(sizedDevice)
+  const defaultDeviceViewport = devicePresets.find(preset => preset.id === defaultPresetId(sizedDevice))
+    ?? devicePresets[0]
+    ?? { width: 390, height: 844 }
+  const customDraft = customDrafts[sizedDevice]
+  const customWidth = clampCustomSize(customDraft.width, defaultDeviceViewport.width)
+  const customHeight = clampCustomSize(customDraft.height, defaultDeviceViewport.height)
+  const deviceViewport = resolveDeviceViewport(
+    sizedDevice,
+    deviceSizeId,
+    { width: customWidth.value, height: customHeight.value },
+    deviceFlipped,
+  )
+  const deviceFrame = deviceFrameSize(deviceViewport)
+  const activeDevicePreset = deviceSizeId === CUSTOM_SIZE_ID
+    ? undefined
+    : devicePresets.find(preset => preset.id === deviceSizeId)
+      ?? devicePresets.find(preset => preset.id === defaultPresetId(sizedDevice))
+  const customSizeClamped = deviceSizeId === CUSTOM_SIZE_ID && (customWidth.clamped || customHeight.clamped)
   const stageRef = useRef<HTMLDivElement | null>(null)
-  const [phoneScale, setPhoneScale] = useState(1)
-  // 手机预览保持所选比例的宽高，按画布可用空间等比缩放，避免在固定高度画布里被裁切。
+  const [previewScale, setPreviewScale] = useState(1)
+  // 设备框保持真实像素，按舞台可用空间等比缩小；桌面端铺满不缩放。
   useEffect(() => {
-    if (previewDevice !== 'mobile') {
-      setPhoneScale(1)
+    if (previewDevice === 'desktop') {
+      setPreviewScale(1)
       return
     }
     const node = stageRef.current
     if (node === null) return
     const fit = (): void => {
-      const availableWidth = node.clientWidth - 48
-      const availableHeight = node.clientHeight - 64
-      const scale = Math.min(1, availableWidth / phoneRatio.width, availableHeight / phoneRatio.height)
-      setPhoneScale(Number.isFinite(scale) && scale > 0 ? scale : 1)
+      const next = computePreviewScale(
+        node.clientWidth,
+        node.clientHeight,
+        deviceFrame.width,
+        deviceFrame.height,
+      )
+      setPreviewScale(next ?? 1)
     }
     fit()
     const observer = new ResizeObserver(fit)
     observer.observe(node)
     return () => { observer.disconnect() }
-  }, [previewDevice, phoneRatio.width, phoneRatio.height])
+  }, [deviceFrame.height, deviceFrame.width, previewDevice])
+  const deviceCaptionLabel = activeDevicePreset === undefined
+    ? t('prototypePage.sizeCustom')
+    : t(activeDevicePreset.labelKey)
+  const deviceCaption = previewScale < 1
+    ? t('prototypePage.deviceCaptionZoom', {
+      label: deviceCaptionLabel,
+      width: deviceViewport.width,
+      height: deviceViewport.height,
+      percent: Math.round(previewScale * 100),
+    })
+    : t('prototypePage.deviceCaption', {
+      label: deviceCaptionLabel,
+      width: deviceViewport.width,
+      height: deviceViewport.height,
+    })
+
+  const selectPreviewDevice = (next: PreviewDevice): void => {
+    setPreviewDevice(next)
+    if (next === 'desktop') return
+    setDeviceSizeId(defaultPresetId(next))
+    setDeviceFlipped(false)
+  }
+
+  const selectDeviceSize = (sizeId: string): void => {
+    setDeviceSizeId(sizeId)
+    setDeviceFlipped(false)
+    if (sizeId === CUSTOM_SIZE_ID) {
+      setCustomDrafts(current => ({
+        ...current,
+        [sizedDevice]: {
+          width: String(deviceViewport.width),
+          height: String(deviceViewport.height),
+        },
+      }))
+    }
+  }
+
+  const flipDevice = (): void => {
+    if (deviceSizeId === CUSTOM_SIZE_ID) {
+      setCustomDrafts((current) => {
+        const draft = current[sizedDevice]
+        return { ...current, [sizedDevice]: { width: draft.height, height: draft.width } }
+      })
+      return
+    }
+    setDeviceFlipped(current => !current)
+  }
+
+  const updateCustomDraft = (
+    axis: 'width' | 'height',
+    raw: string,
+    fallback: number,
+    normalize: boolean,
+  ): void => {
+    const text = normalize ? String(clampCustomSize(raw, fallback).value) : raw
+    setCustomDrafts(current => ({
+      ...current,
+      [sizedDevice]: { ...current[sizedDevice], [axis]: text },
+    }))
+  }
   const canRegenerate = props.onStartSession !== undefined
   const portalPresence = useMemo(() => detectHtmlPortals(activeHtml ?? ''), [activeHtml])
   const dualPortalTabs = portalPresence.user && portalPresence.admin
@@ -882,21 +965,6 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
 
       {error !== null && (
         <p className="problem" data-testid="prototype-page-error">{t('prototypePage.error', { detail: error })}</p>
-      )}
-      {!isGenerating && notice !== undefined && (
-        <div className="prototype-generating-bar" data-testid="prototype-page-notice-row">
-          <p className="detail-note" data-testid="prototype-page-notice">{notice}</p>
-          {noticeHasSessionLink && props.onOpenSession !== undefined && lastSessionId !== null && (
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid="prototype-no-result-view-session"
-              onPress={() => { props.onOpenSession?.(lastSessionId) }}
-            >
-              {t('prototypePage.regenViewSession')}
-            </Button>
-          )}
-        </div>
       )}
       {warningNotice !== undefined && (
         <div className="prototype-generating-bar" data-testid="prototype-page-warning" role="status">
@@ -1041,45 +1109,113 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                       variant={previewDevice === 'desktop' ? 'secondary' : 'ghost'}
                       data-testid="prototype-device-desktop"
                       aria-pressed={previewDevice === 'desktop'}
-                      onPress={() => { setPreviewDevice('desktop') }}
+                      onPress={() => { selectPreviewDevice('desktop') }}
                     >
                       <Monitor size={14} aria-hidden="true" />
                       {t('prototypePage.deviceDesktop')}
                     </Button>
                     <Button
                       size="sm"
+                      variant={previewDevice === 'tablet' ? 'secondary' : 'ghost'}
+                      data-testid="prototype-device-tablet"
+                      aria-pressed={previewDevice === 'tablet'}
+                      onPress={() => { selectPreviewDevice('tablet') }}
+                    >
+                      <Tablet size={14} aria-hidden="true" />
+                      {t('prototypePage.deviceTablet')}
+                    </Button>
+                    <Button
+                      size="sm"
                       variant={previewDevice === 'mobile' ? 'secondary' : 'ghost'}
                       data-testid="prototype-device-mobile"
                       aria-pressed={previewDevice === 'mobile'}
-                      onPress={() => { setPreviewDevice('mobile') }}
+                      onPress={() => { selectPreviewDevice('mobile') }}
                     >
                       <Smartphone size={14} aria-hidden="true" />
                       {t('prototypePage.deviceMobile')}
                     </Button>
                   </div>
-                  {previewDevice === 'mobile' && (
-                    <Select
-                      className="prototype-ratio-select"
-                      data-testid="prototype-phone-ratio"
-                      value={phoneRatioId}
-                      aria-label={t('prototypePage.ratioLabel')}
-                      onChange={(key) => {
-                        if (typeof key !== 'string') return
-                        const next = PHONE_RATIOS.find(ratio => ratio.id === key)
-                        if (next !== undefined) setPhoneRatioId(next.id)
-                      }}
-                    >
-                      <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
-                      <Select.Popover>
-                        <ListBox>
-                          {PHONE_RATIOS.map(ratio => (
-                            <ListBox.Item key={ratio.id} id={ratio.id} textValue={t(ratio.labelKey)}>
-                              {t(ratio.labelKey)}
+                  {previewDevice !== 'desktop' && (
+                    <>
+                      <Select
+                        className="prototype-size-select"
+                        data-testid="prototype-device-size"
+                        value={deviceSizeId}
+                        aria-label={t('prototypePage.sizeLabel')}
+                        onChange={(key) => {
+                          if (typeof key === 'string') selectDeviceSize(key)
+                        }}
+                      >
+                        <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
+                        <Select.Popover>
+                          <ListBox>
+                            {devicePresets.map(preset => (
+                              <ListBox.Item
+                                key={preset.id}
+                                id={preset.id}
+                                textValue={`${t(preset.labelKey)} · ${String(preset.width)} × ${String(preset.height)}`}
+                              >
+                                {t(preset.labelKey)} · {preset.width} × {preset.height}
+                              </ListBox.Item>
+                            ))}
+                            <ListBox.Item id={CUSTOM_SIZE_ID} textValue={t('prototypePage.sizeCustom')}>
+                              {t('prototypePage.sizeCustom')}
                             </ListBox.Item>
-                          ))}
-                        </ListBox>
-                      </Select.Popover>
-                    </Select>
+                          </ListBox>
+                        </Select.Popover>
+                      </Select>
+                      <Button
+                        isIconOnly
+                        size="sm"
+                        variant="ghost"
+                        className="prototype-device-flip"
+                        data-testid="prototype-device-flip"
+                        aria-label={t('prototypePage.deviceFlipAria')}
+                        onPress={flipDevice}
+                      >
+                        <RotateCcw size={14} aria-hidden="true" />
+                      </Button>
+                      {deviceSizeId === CUSTOM_SIZE_ID && (
+                        <div className="prototype-device-custom">
+                          <Input
+                            type="number"
+                            className="prototype-device-custom-input"
+                            data-testid="prototype-device-custom-width"
+                            aria-label={t('prototypePage.customWidthAria')}
+                            min={CUSTOM_SIZE_MIN}
+                            max={CUSTOM_SIZE_MAX}
+                            value={customDraft.width}
+                            onChange={(event) => {
+                              updateCustomDraft('width', event.target.value, defaultDeviceViewport.width, false)
+                            }}
+                            onBlur={() => {
+                              updateCustomDraft('width', customDraft.width, defaultDeviceViewport.width, true)
+                            }}
+                          />
+                          <span className="prototype-device-custom-times" aria-hidden="true">×</span>
+                          <Input
+                            type="number"
+                            className="prototype-device-custom-input"
+                            data-testid="prototype-device-custom-height"
+                            aria-label={t('prototypePage.customHeightAria')}
+                            min={CUSTOM_SIZE_MIN}
+                            max={CUSTOM_SIZE_MAX}
+                            value={customDraft.height}
+                            onChange={(event) => {
+                              updateCustomDraft('height', event.target.value, defaultDeviceViewport.height, false)
+                            }}
+                            onBlur={() => {
+                              updateCustomDraft('height', customDraft.height, defaultDeviceViewport.height, true)
+                            }}
+                          />
+                          {customSizeClamped && (
+                            <span className="prototype-device-custom-hint" data-testid="prototype-device-custom-hint" role="status">
+                              {t('prototypePage.customSizeHint', { min: CUSTOM_SIZE_MIN, max: CUSTOM_SIZE_MAX })}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
                 <div className="prototype-canvas-actions">
@@ -1194,62 +1330,77 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                 </div>
               </div>
 
-              <div ref={stageRef} className={`prototype-canvas-stage${previewDevice === 'mobile' ? ' prototype-canvas-stage-mobile' : ''}`}>
+              <div
+                ref={stageRef}
+                className={`prototype-canvas-stage${previewDevice === 'desktop' ? '' : ' prototype-canvas-stage-device'}`}
+              >
                 {snapshotLoading && activeHtml === null
                   ? <p className="empty prototype-canvas-loading" data-testid="prototype-snapshot-loading">{t('prototypePage.snapshotLoading')}</p>
                   : interactiveHtml !== null
-                    ? (
-                      <div
-                        className="prototype-phone-scale"
-                        style={previewDevice === 'mobile'
-                          ? {
-                            flex: '0 0 auto',
-                            width: `${String(phoneRatio.width * phoneScale)}px`,
-                            height: `${String(phoneRatio.height * phoneScale)}px`,
-                          }
-                          : undefined}
-                      >
+                    ? (previewDevice === 'desktop'
+                      ? (
+                        <iframe
+                          ref={frameRef}
+                          title={t('prototypePage.title')}
+                          className="prototype-frame prototype-page-frame"
+                          data-testid="prototype-page-iframe"
+                          sandbox={PROTOTYPE_INTERACTIVE_SANDBOX}
+                          srcDoc={interactiveHtml}
+                          onLoad={syncFrame}
+                        />
+                      )
+                      : (
                         <div
-                          className={`prototype-phone-frame${previewDevice === 'mobile' ? ' prototype-phone-frame-mobile' : ''}`}
-                          data-testid="prototype-phone-frame"
-                          style={previewDevice === 'mobile'
-                            ? {
-                              flex: '0 0 auto',
-                              width: `${String(phoneRatio.width)}px`,
-                              height: `${String(phoneRatio.height)}px`,
-                              transform: `scale(${String(phoneScale)})`,
-                              transformOrigin: 'top left',
-                            }
-                            : undefined}
+                          className="prototype-device-scale"
+                          style={{
+                            width: `${String(deviceFrame.width * previewScale)}px`,
+                            height: `${String(deviceFrame.height * previewScale)}px`,
+                          }}
                         >
-                          {previewDevice === 'mobile' && (
-                            <div className="prototype-phone-chrome" aria-hidden="true">
-                              <span>9:41</span>
-                              <span className="prototype-phone-notch" />
-                              <span>{t('prototypePage.phoneStatus')}</span>
+                          <div
+                            className={`prototype-device-frame prototype-device-frame-${sizedDevice}`}
+                            data-testid="prototype-device-frame"
+                            data-device={previewDevice}
+                            style={{
+                              width: `${String(deviceFrame.width)}px`,
+                              height: `${String(deviceFrame.height)}px`,
+                              transform: `scale(${String(previewScale)})`,
+                              transformOrigin: 'top left',
+                            }}
+                          >
+                            <div
+                              className="prototype-device-screen"
+                              data-testid="prototype-device-screen"
+                              style={{
+                                width: `${String(deviceViewport.width)}px`,
+                                height: `${String(deviceViewport.height)}px`,
+                              }}
+                            >
+                              <iframe
+                                ref={frameRef}
+                                title={t('prototypePage.title')}
+                                className="prototype-frame prototype-page-frame prototype-device-iframe"
+                                data-testid="prototype-page-iframe"
+                                sandbox={PROTOTYPE_INTERACTIVE_SANDBOX}
+                                srcDoc={interactiveHtml}
+                                onLoad={syncFrame}
+                              />
+                              <div className="prototype-device-status" aria-hidden="true">
+                                <span>9:41</span>
+                                <span className="prototype-device-notch" />
+                                <span>{t('prototypePage.phoneStatus')}</span>
+                              </div>
+                              <div className="prototype-device-home" aria-hidden="true">
+                                <span />
+                              </div>
                             </div>
-                          )}
-                          <iframe
-                            ref={frameRef}
-                            title={t('prototypePage.title')}
-                            className="prototype-frame prototype-page-frame"
-                            data-testid="prototype-page-iframe"
-                            sandbox={PROTOTYPE_INTERACTIVE_SANDBOX}
-                            srcDoc={interactiveHtml}
-                            onLoad={syncFrame}
-                          />
-                          {previewDevice === 'mobile' && (
-                            <div className="prototype-phone-home" aria-hidden="true">
-                              <span />
-                            </div>
-                          )}
+                          </div>
                         </div>
-                      </div>
-                    )
+                      ))
                     : null}
-                {previewDevice === 'mobile' && (
-                  <span className="prototype-phone-caption" data-testid="prototype-phone-caption">
-                    {t(phoneRatio.labelKey)}
+                {previewDevice !== 'desktop' && (
+                  <span className="prototype-device-caption" data-testid="prototype-device-caption">
+                    {deviceCaption}
                   </span>
                 )}
               </div>

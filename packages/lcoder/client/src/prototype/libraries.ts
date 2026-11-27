@@ -205,7 +205,14 @@ const BUILTIN_COPY_KEYS: Readonly<Record<string, BuiltinCopyKeys>> = {
  * 统一组件展板的基础组件层：所有设计系统共用这一份 DOM 与语义类名，
  * 换肤只靠 `tokensCss + baseCss`，不改展板结构。
  */
-export const SHARED_SPECIMEN_BASE_CSS = `* { box-sizing: border-box; }
+export const SHARED_SPECIMEN_BASE_CSS = `* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+html, body { overflow-x: hidden; }
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover,
+:hover::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.32); }
+.is-scrolling::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.32); }
 body {
   margin: 0;
   padding: 22px 24px 32px;
