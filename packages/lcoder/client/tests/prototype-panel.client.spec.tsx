@@ -376,14 +376,14 @@ describe('PrototypePanel', () => {
 
     const card = document.body.querySelector('[data-testid="operation-cards"]')
     expect(card).not.toBeNull()
-    expect(card?.querySelector('h3')?.textContent).toBe('重新生成原型')
+    expect(card?.querySelector('h3')?.textContent).toBe('生成原型')
     const progress = card?.querySelector('[data-testid="op-step-progress"]')?.textContent ?? ''
-    expect(progress).toBe('AI 编写原型')
+    expect(progress).toBe('理解需求与风格')
     expect(card?.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(3)
     expect(popoverSteps(card)).toEqual([
-      { state: 'done', label: '发起生成' },
-      { state: 'active', label: 'AI 编写原型' },
-      { state: 'pending', label: '写入暂存完成' },
+      { state: 'active', label: '理解需求与风格' },
+      { state: 'pending', label: '绘制交互原型' },
+      { state: 'pending', label: '检查并准备预览' },
     ])
     expect(card?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-valuemax')).toBe('3')
 

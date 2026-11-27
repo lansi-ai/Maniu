@@ -187,21 +187,6 @@ function requirementStateLabel(state: RequirementDocRow['state'], t: Translate):
   return t('prototypePage.regenStateDraft')
 }
 
-function livePhaseText(feed: OpLiveFeed | undefined, t: Translate): string {
-  if (feed === undefined || feed.phase === 'connecting') return t('prototypePage.regenPhaseConnecting')
-  if (feed.phase === 'thinking') return t('prototypePage.regenPhaseThinking')
-  if (feed.phase === 'streaming') return t('prototypePage.regenPhaseStreaming')
-  if (feed.phase === 'retrying') return t('prototypePage.regenPhaseRetrying', { attempt: feed.retryAttempt ?? 1 })
-  if (feed.phase === 'tool-streaming' || feed.phase === 'tool-running') {
-    const tool = feed.toolName ?? 'prototype_stage'
-    if (feed.toolChars !== undefined && feed.toolChars > 0) {
-      return t('prototypePage.regenPhaseToolChars', { tool, chars: feed.toolChars })
-    }
-    return t('prototypePage.regenPhaseTool', { tool })
-  }
-  return t('prototypePage.regenBanner')
-}
-
 type VersionSelection =
   | { readonly kind: 'staged' }
   | { readonly kind: 'committed' }
@@ -212,6 +197,8 @@ interface PrototypeRegenCard {
   readonly sessionId: string
   readonly status: 'running' | 'done' | 'failed'
   readonly minimized: boolean
+  /** 本次生成是否覆盖双端，供进度估算选择对应的目标字符数。 */
+  readonly isDual: boolean
 }
 
 function formatLocalTimestamp(iso: string): string {
@@ -771,7 +758,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         sawGeneratingRunningRef.current = false
         setLastSessionId(result.sessionId)
         setGeneratingSessionId(result.sessionId)
-        setOpCard({ sessionId: result.sessionId, status: 'running', minimized: false })
+        setOpCard({
+          sessionId: result.sessionId,
+          status: 'running',
+          minimized: false,
+          isDual: supplementPortal !== null || portalScope === 'both',
+        })
       }
     } catch (cause: unknown) {
       setNotice(t('prototypePage.regenStartFailed', { detail: causeText(cause) }))
@@ -891,31 +883,6 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       {error !== null && (
         <p className="problem" data-testid="prototype-page-error">{t('prototypePage.error', { detail: error })}</p>
       )}
-      {generatingSessionId !== null && (
-        <div className="prototype-generating-bar" data-testid="prototype-generating-bar" role="status">
-          <span className="prototype-generating-bar-main">
-            <Loader2 className="prototype-spin" size={15} aria-hidden="true" />
-            <span className="prototype-generating-text">
-              <span>{livePhaseText(activeFeed, t)}</span>
-              {activeFeed !== undefined && activeFeed.snippet.trim() !== '' && (
-                <span className="prototype-generating-snippet" data-testid="prototype-generating-snippet">
-                  {activeFeed.snippet}
-                </span>
-              )}
-            </span>
-          </span>
-          {props.onOpenSession !== undefined && (
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid="prototype-generating-view-session"
-              onPress={() => { props.onOpenSession?.(generatingSessionId) }}
-            >
-              {t('prototypePage.regenViewSession')}
-            </Button>
-          )}
-        </div>
-      )}
       {!isGenerating && notice !== undefined && (
         <div className="prototype-generating-bar" data-testid="prototype-page-notice-row">
           <p className="detail-note" data-testid="prototype-page-notice">{notice}</p>
@@ -948,36 +915,41 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       {!hasPrototype
         ? (
           <div className="prototype-page-empty-wrap">
-            {loading
-              ? <p className="empty" data-testid="prototype-page-loading">{t('prototypePage.loading')}</p>
-              : (
-                <div className="info-card prototype-page-empty" data-testid="prototype-page-empty">
-                  <p>{t('prototypePage.empty')}</p>
-                  <div className="prototype-page-empty-actions">
-                    {canStartGenerate && (
+            {isGenerating && activeHtml === null
+              ? (
+                <div className="prototype-page-generating" data-testid="prototype-page-generating" role="status">
+                  <Loader2 className="prototype-spin" size={20} aria-hidden="true" />
+                  <p>{t('prototypePage.generatingPlaceholder')}</p>
+                </div>
+              )
+              : loading
+                ? <p className="empty" data-testid="prototype-page-loading">{t('prototypePage.loading')}</p>
+                : (
+                  <div className="info-card prototype-page-empty" data-testid="prototype-page-empty">
+                    <p>{t('prototypePage.empty')}</p>
+                    <div className="prototype-page-empty-actions">
+                      {canStartGenerate && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          data-testid="prototype-page-empty-generate"
+                          isDisabled={busy}
+                          onPress={() => { openRegenModal(false) }}
+                        >
+                          <span>{t('prototypePage.emptyGenerate')}</span>
+                        </Button>
+                      )}
                       <Button
                         size="sm"
-                        variant="primary"
-                        {...(isGenerating ? { className: 'prototype-regen-btn-loading' } : {})}
-                        data-testid="prototype-page-empty-generate"
-                        isDisabled={isGenerating || busy}
-                        onPress={() => { openRegenModal(false) }}
+                        variant={canStartGenerate ? 'secondary' : 'primary'}
+                        data-testid="prototype-page-empty-action"
+                        onPress={props.onOpenRequirements}
                       >
-                        {isGenerating && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
-                        <span>{isGenerating ? t('prototypePage.actionRegenerateRunning') : t('prototypePage.emptyGenerate')}</span>
+                        {t('prototypePage.emptyAction')}
                       </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant={canStartGenerate ? 'secondary' : 'primary'}
-                      data-testid="prototype-page-empty-action"
-                      onPress={props.onOpenRequirements}
-                    >
-                      {t('prototypePage.emptyAction')}
-                    </Button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
           </div>
         )
         : (
@@ -1613,6 +1585,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             sessionId: opCard.sessionId,
             status: opCard.status,
             minimized: opCard.minimized,
+            isDual: opCard.isDual,
             t,
             ...(liveFeeds[opCard.sessionId] === undefined ? {} : { liveFeed: liveFeeds[opCard.sessionId] }),
           })]}

@@ -1,0 +1,129 @@
+/**
+ * T-356：原型生成浮卡按实时阶段真实推进、进度百分比单调有界，且所有文案都是人话。
+ */
+import { describe, expect, it } from 'vitest'
+
+import { estimatePrototypeProgress, prototypeRegenCardView } from '../src/prototype/regen-card.ts'
+import type { OpLiveFeed } from '../src/shell/op-live-feed.ts'
+import type { OperationCardView, OperationStatus } from '../src/shell/operation-cards.tsx'
+import { translate, type Translate } from '../src/locale.ts'
+
+const t: Translate = (key, params) => translate('zh', key, params)
+
+function feed(overrides: Partial<OpLiveFeed> = {}): OpLiveFeed {
+  return { phase: 'connecting', step: 1, snippet: '', lastActivityAt: 1000, ...overrides }
+}
+
+function cardView(
+  status: OperationStatus,
+  liveFeed: OpLiveFeed | undefined,
+  isDual = false,
+): OperationCardView {
+  return prototypeRegenCardView({
+    sessionId: 'gen-1',
+    status,
+    minimized: false,
+    t,
+    isDual,
+    ...(liveFeed === undefined ? {} : { liveFeed }),
+  })
+}
+
+function stepStates(view: OperationCardView): string[] {
+  return view.steps.map(step => step.state)
+}
+
+describe('原型生成浮卡步骤推进', () => {
+  it('标题与三步都是人话，不含工具名', () => {
+    const view = cardView('running', undefined)
+    expect(view.title).toBe('生成原型')
+    expect(view.steps.map(step => step.label)).toEqual([
+      '理解需求与风格',
+      '绘制交互原型',
+      '检查并准备预览',
+    ])
+    expect(JSON.stringify(view.steps)).not.toContain('prototype_')
+  })
+
+  it('刚发起或只读工具阶段停在第一步', () => {
+    expect(stepStates(cardView('running', undefined))).toEqual(['active', 'pending', 'pending'])
+    expect(stepStates(cardView('running', feed({ phase: 'connecting' })))).toEqual(['active', 'pending', 'pending'])
+    expect(stepStates(cardView('running', feed({ phase: 'thinking' })))).toEqual(['active', 'pending', 'pending'])
+    expect(stepStates(cardView('running', feed({ phase: 'retrying', retryAttempt: 2 })))).toEqual(['active', 'pending', 'pending'])
+    expect(stepStates(cardView('running', feed({ phase: 'tool-running', toolName: 'file_read' })))).toEqual(['active', 'pending', 'pending'])
+  })
+
+  it('流式输出进入第二步，状态文本只写人话', () => {
+    const view = cardView('running', feed({ phase: 'tool-streaming', toolName: 'prototype_stage', toolChars: 4200 }))
+    expect(stepStates(view)).toEqual(['done', 'active', 'pending'])
+    expect(view.statusText).toBe(`绘制原型中 · ${String(view.progressPercent)}%`)
+    expect(JSON.stringify({ steps: view.steps, statusText: view.statusText })).not.toContain('prototype_stage')
+    expect(view.statusText).not.toContain('KB')
+  })
+
+  it('写原型/暂存工具执行中进入第三步并给 95%', () => {
+    const view = cardView('running', feed({ phase: 'tool-running', toolName: 'prototype_stage' }))
+    expect(stepStates(view)).toEqual(['done', 'done', 'active'])
+    expect(view.progressPercent).toBe(95)
+    expect(view.statusText).toBe('准备预览中 · 95%')
+  })
+
+  it('未知的写工具执行中保守停在第一步，不越过已确定进度', () => {
+    expect(stepStates(cardView('running', feed({ phase: 'tool-running', toolName: 'shell_run' })))).toEqual(['active', 'pending', 'pending'])
+  })
+
+  it('完成时三步全完成、进度 100、状态文本已生成待确认', () => {
+    const view = cardView('done', feed({ phase: 'idle' }))
+    expect(stepStates(view)).toEqual(['done', 'done', 'done'])
+    expect(view.progressPercent).toBe(100)
+    expect(view.statusText).toBe('已生成，待确认')
+  })
+
+  it('失败时当前步标失败、之前保持完成、之后待开始', () => {
+    const first = cardView('failed', undefined)
+    expect(stepStates(first)).toEqual(['failed', 'pending', 'pending'])
+    expect(first.statusText).toBe('生成未完成')
+
+    const third = cardView('failed', feed({ phase: 'tool-running', toolName: 'prototype_stage' }))
+    expect(stepStates(third)).toEqual(['done', 'done', 'failed'])
+  })
+})
+
+describe('estimatePrototypeProgress 曲线', () => {
+  const charsSteps = [0, 100, 500, 2000, 6000, 12_000, 18_000, 32_000, 100_000, 1_000_000]
+
+  it('单端从 18 单调逼近 92，不越界也不出现 NaN', () => {
+    const values = charsSteps.map(chars => estimatePrototypeProgress(
+      'running',
+      feed({ phase: 'tool-streaming', toolChars: chars }),
+      false,
+    ))
+    expect(values[0]).toBe(18)
+    expect(values[values.length - 1]).toBe(92)
+    for (const value of values) {
+      expect(Number.isFinite(value)).toBe(true)
+      expect(value).toBeGreaterThanOrEqual(18)
+      expect(value).toBeLessThanOrEqual(92)
+    }
+    for (let index = 1; index < values.length; index += 1) {
+      expect(values[index]).toBeGreaterThanOrEqual(values[index - 1] ?? 0)
+    }
+  })
+
+  it('双端同样单调有界，且同一字符数下推进更慢', () => {
+    const single = estimatePrototypeProgress('running', feed({ phase: 'streaming', toolChars: 18_000 }), false)
+    const dual = estimatePrototypeProgress('running', feed({ phase: 'streaming', toolChars: 18_000 }), true)
+    expect(dual).toBeGreaterThanOrEqual(18)
+    expect(dual).toBeLessThanOrEqual(92)
+    expect(dual).toBeLessThanOrEqual(single)
+  })
+
+  it('读需求与完成/失败的边界值', () => {
+    expect(estimatePrototypeProgress('running', undefined)).toBe(8)
+    expect(estimatePrototypeProgress('running', feed({ phase: 'thinking' }))).toBe(8)
+    expect(estimatePrototypeProgress('running', feed({ phase: 'tool-running', toolName: 'spec_query' }))).toBe(15)
+    expect(estimatePrototypeProgress('done', undefined)).toBe(100)
+    // 失败保留当前阶段估计值，不跳回零。
+    expect(estimatePrototypeProgress('failed', feed({ phase: 'tool-streaming', toolChars: 18_000 }))).toBeGreaterThan(18)
+  })
+})
