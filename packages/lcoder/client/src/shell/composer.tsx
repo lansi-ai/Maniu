@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
 import { Button, ListBox, Select } from '@heroui/react'
-import { Plus } from 'lucide-react'
+import { ArrowUp, Plus } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import {
   attachmentsReady, checkImageCandidate, formatBytes, formatTokens, promptIsEmpty, uploadedFile,
@@ -254,30 +254,7 @@ export function Composer({
         </div>
       )}
       {problem === null ? null : <p className="notice" data-testid="composer-problem">{problem}</p>}
-      <div className="composer-row">
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          className="attach-input"
-          data-testid="attach-input"
-          onChange={(event) => {
-            const files = event.target.files === null ? [] : [...event.target.files]
-            event.target.value = ''
-            void addFiles(files)
-          }}
-        />
-        <Button
-          isIconOnly
-          className="attach-trigger"
-          data-testid="attach"
-          variant="outline"
-          size="sm"
-          aria-label={t('chat.attach')}
-          onPress={() => { inputRef.current?.click() }}
-        >
-          <Plus aria-hidden="true" />
-        </Button>
+      <div className="composer-input-wrap">
         <textarea
           ref={composerRef}
           data-testid="composer"
@@ -290,64 +267,94 @@ export function Composer({
             }
           }}
         />
-        {running ? (
-          <Button
-            className="composer-stop"
-            variant="danger-soft"
-            size="sm"
-            data-testid="stop"
-            onPress={onStop}
-          >
-            {t('chat.stop')}
-          </Button>
-        ) : null}
-        <Button
-          className="composer-send"
-          variant="primary"
-          size="sm"
-          data-testid="send"
-          isDisabled={!canSend}
-          onPress={() => { void submit() }}
-        >
-          {sending ? t('chat.sending') : t('chat.send')}
-        </Button>
       </div>
-      <div className="composer-meta">
-        <div
-          className="model-chip"
-          data-testid="model-chip"
-          data-source={selection?.source ?? 'none'}
-          title={selectionLabel}
-        >
-          <span className="model-chip-label">{t('chat.modelLabel')}</span>
-          <Select
-            className="model-chip-select"
-            data-testid="model-chip-select"
-            value={selectValue}
-            onChange={selectModel}
-            isDisabled={models.length === 0 || modelBusy || modelBlocked}
-            aria-label={t('chat.modelLabel')}
-            variant="secondary"
+      <div className="composer-toolbar">
+        <div className="composer-toolbar-left">
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            className="attach-input"
+            data-testid="attach-input"
+            onChange={(event) => {
+              const files = event.target.files === null ? [] : [...event.target.files]
+              event.target.value = ''
+              void addFiles(files)
+            }}
+          />
+          <Button
+            isIconOnly
+            className="attach-trigger"
+            data-testid="attach"
+            variant="ghost"
+            size="sm"
+            aria-label={t('chat.attach')}
+            onPress={() => { inputRef.current?.click() }}
           >
-            <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
-            <Select.Popover>
-              <ListBox>
-                {selection !== undefined && !knownSelection
-                  ? <ListBox.Item key={selectionKey} id={selectionKey}>{selectionLabel}</ListBox.Item>
-                  : null}
-                {models.map(option => (
-                  <ListBox.Item key={`${option.provider}\u0000${option.model}`} id={`${option.provider}\u0000${option.model}`}>
-                    {option.providerName} · {option.modelName}
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            </Select.Popover>
-          </Select>
+            <Plus size={16} aria-hidden="true" />
+          </Button>
+          <div
+            className="model-chip"
+            data-testid="model-chip"
+            data-source={selection?.source ?? 'none'}
+            title={selectionLabel}
+          >
+            <Select
+              className="model-chip-select"
+              data-testid="model-chip-select"
+              value={selectValue}
+              onChange={selectModel}
+              isDisabled={models.length === 0 || modelBusy || modelBlocked}
+              aria-label={t('chat.modelLabel')}
+              variant="secondary"
+            >
+              <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  {selection !== undefined && !knownSelection
+                    ? <ListBox.Item key={selectionKey} id={selectionKey}>{selectionLabel}</ListBox.Item>
+                    : null}
+                  {models.map(option => (
+                    <ListBox.Item key={`${option.provider}\u0000${option.model}`} id={`${option.provider}\u0000${option.model}`}>
+                      {option.providerName} · {option.modelName}
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+          </div>
         </div>
-        <span className="context-usage" data-testid="context-usage" data-known={usage.used === undefined ? 'false' : 'true'}>
-          {usageText}
-        </span>
-        {availability.kind !== 'ready' ? (
+        <div className="composer-toolbar-right">
+          <span className="context-usage" data-testid="context-usage" data-known={usage.used === undefined ? 'false' : 'true'}>
+            {usageText}
+          </span>
+          {running ? (
+            <Button
+              className="composer-stop"
+              variant="danger-soft"
+              size="sm"
+              data-testid="stop"
+              onPress={onStop}
+            >
+              {t('chat.stop')}
+            </Button>
+          ) : null}
+          <Button
+            isIconOnly
+            className="composer-send"
+            variant="primary"
+            size="sm"
+            data-testid="send"
+            aria-label={sending ? t('chat.sending') : t('chat.send')}
+            isDisabled={!canSend}
+            onPress={() => { void submit() }}
+          >
+            <ArrowUp size={15} aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+      {availability.kind !== 'ready' ? (
+        <div className="composer-meta">
           <span className="model-warning" data-testid="model-blocked" data-reason={availability.kind}>
             {availability.kind === 'empty'
               ? t('chat.modelBlocked')
@@ -357,8 +364,8 @@ export function Composer({
                   ? t('chat.rateLimited', { seconds: availability.seconds })
                   : t('chat.modelUnknown', { detail: availability.detail })}
           </span>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   )
 }

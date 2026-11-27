@@ -489,6 +489,58 @@ ${errorDetail}
 3. 完成后用人话汇报：已处理哪些项、还需人确认或手动执行哪一步，最后单独一行以「下一步：」给出明确操作。`
 }
 
+/**
+ * 构造「让 AI 开始开发」的提示词，发给 `maniu` 实施岗位后台会话。
+ * @param task - 待开发任务。
+ * @param contract - 关联开发契约（可选）。
+ * @returns 发给 `maniu` 的提示词。
+ */
+export function buildTaskDevPrompt(
+  task: {
+    readonly id: string
+    readonly title: string
+    readonly description: string
+    readonly evidence: readonly string[]
+    readonly paths: readonly string[]
+  },
+  contract?: {
+    readonly change: readonly string[]
+    readonly acceptance: readonly string[]
+  },
+): string {
+  const scopeLines = contract !== undefined && contract.change.length > 0
+    ? contract.change.map(item => `- ${item}`).join('\n')
+    : task.paths.length > 0
+      ? task.paths.map(item => `- ${item}`).join('\n')
+      : '（见任务说明）'
+  const acceptanceLines = contract !== undefined && contract.acceptance.length > 0
+    ? contract.acceptance.map(item => `- ${item}`).join('\n')
+    : '（见任务说明中的验收标准）'
+  const evidenceLines = task.evidence.length > 0
+    ? task.evidence.map(item => `- ${item}`).join('\n')
+    : '（无额外必跑命令，按最小范围自测）'
+
+  return `开始开发任务 ${task.id}（${task.title}）。
+
+【任务说明】
+${task.description.trim() || '（无额外说明）'}
+
+【允许修改范围】
+${scopeLines}
+
+【验收标准】
+${acceptanceLines}
+
+【必跑检查项】
+${evidenceLines}
+
+【执行要求】
+1. 先用 task_read 与 file_read 查看现有代码结构，严格在允许范围内完成实现，并遵循项目已有编码与样式规范。
+2. 完成开发后运行上述必跑检查项，并用 evidence_attach 挂载真实执行结果。
+3. 全部通过后用 2 到 3 句人话总结改动内容与检查结果，不要假称已通过未跑的检查。
+4. 全程必须使用简体中文进行思考、进度汇报与最终总结。`
+}
+
 /** 发起需求评审时的上下文：用于区分初评与复评回归，并注入历史已排除项。 */
 export interface ReviewPromptContext {
   readonly completedRounds?: number | undefined

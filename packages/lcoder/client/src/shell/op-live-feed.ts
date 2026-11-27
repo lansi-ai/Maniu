@@ -20,6 +20,13 @@ export type OpTurnEnd =
   | { readonly kind: 'max-tokens' }
   | { readonly kind: 'error'; readonly message: string }
 
+/** 单条后台会话的实时步骤轨迹节点。 */
+export interface OpLiveTrailItem {
+  readonly toolName?: string | undefined
+  readonly detail?: string | undefined
+  readonly done: boolean
+}
+
 /** 单条后台会话的实时进度快照。 */
 export interface OpLiveFeed {
   readonly phase: OpLivePhase
@@ -41,6 +48,8 @@ export interface OpLiveFeed {
   readonly reasoning?: string | undefined
   /** 最近一次工具返回结果的简短摘要。 */
   readonly lastToolNote?: string | undefined
+  /** 已执行与进行中的工具步骤轨迹（最多保留最近 6 步）。 */
+  readonly trail?: readonly OpLiveTrailItem[] | undefined
   /** 最近一次收到任意有效帧或事件的本机时间戳（毫秒）。 */
   readonly lastActivityAt: number
   /** 最近一次回合结束原因；新回合或新步骤开始时清空。 */
@@ -178,6 +187,26 @@ export function emptyOpLiveFeed(now = Date.now()): OpLiveFeed {
   }
 }
 
+const TRAIL_LIMIT = 6
+
+function appendTrailItem(
+  trail: readonly OpLiveTrailItem[] | undefined,
+  toolName: string | undefined,
+  detail: string | undefined,
+): readonly OpLiveTrailItem[] {
+  const settled = (trail ?? []).map(item => (item.done ? item : { ...item, done: true }))
+  const last = settled[settled.length - 1]
+  if (last !== undefined && last.toolName === toolName && last.detail === detail) {
+    return settled.map((item, idx) => (idx === settled.length - 1 ? { ...item, done: false } : item))
+  }
+  return [...settled, { toolName, detail, done: false }].slice(-TRAIL_LIMIT)
+}
+
+function settleTrail(trail: readonly OpLiveTrailItem[] | undefined): readonly OpLiveTrailItem[] | undefined {
+  if (trail === undefined || trail.length === 0) return trail
+  return trail.map(item => (item.done ? item : { ...item, done: true }))
+}
+
 function applyDurableEvent(state: OpLiveFeed, event: Record<string, unknown>, now: number): OpLiveFeed {
   const type = typeof event.type === 'string' ? event.type : ''
   const data = isRecord(event.data) ? event.data : undefined
@@ -226,6 +255,7 @@ function applyDurableEvent(state: OpLiveFeed, event: Record<string, unknown>, no
         ...(name === undefined ? {} : { toolName: name }),
         ...(detail === undefined ? { toolDetail: undefined } : { toolDetail: detail }),
         toolChars: undefined,
+        trail: appendTrailItem(state.trail, name, detail),
         turnEnd: undefined,
         lastActivityAt: now,
       }
@@ -238,9 +268,11 @@ function applyDurableEvent(state: OpLiveFeed, event: Record<string, unknown>, no
       // 探测路径导致的 ENOENT 属于正常试探，不向用户浮卡暴露系统绝对路径报错。
       const transientMiss = isError && /\bENOENT\b|no such file or directory/iu.test(summary)
       const note = summary === '' || transientMiss ? state.lastToolNote : (isError ? `⚠ ${summary}` : summary)
+      const nextTrail = settleTrail(state.trail)
       return {
         ...state,
         ...(note === undefined ? {} : { lastToolNote: note }),
+        ...(nextTrail === undefined ? {} : { trail: nextTrail }),
         lastActivityAt: now,
       }
     }

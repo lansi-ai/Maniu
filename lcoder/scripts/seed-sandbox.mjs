@@ -19,9 +19,10 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { zstdCompressSync } from 'node:zlib'
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..')
 const DEFAULT_TARGET = join(REPO_ROOT, 'lcoder', 'seed-sandbox')
@@ -1925,14 +1926,176 @@ function showStatus(targetDir) {
 }
 
 /**
+ * 清空已有种子仓目录，兼容 Windows 下根目录被预览服务/终端 cwd 占用时的 EPERM/EBUSY。
+ * @param {string} targetDir - 种子仓根目录。
+ */
+function clearSandboxDir(targetDir) {
+  if (!existsSync(targetDir)) return
+  try {
+    rmSync(targetDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? err.code : ''
+    if (code !== 'EPERM' && code !== 'EBUSY') throw err
+    // 根目录句柄被占用时保留根目录本身，逐项清理其下子文件/子目录
+    for (const entry of readdirSync(targetDir)) {
+      const childPath = join(targetDir, entry)
+      try {
+        rmSync(childPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      } catch (childErr) {
+        const childCode = childErr && typeof childErr === 'object' && 'code' in childErr ? childErr.code : ''
+        if (childCode === 'EPERM' || childCode === 'EBUSY') {
+          console.error(`[error] 无法删除 ${childPath}：有进程（如运行中的预览服务或终端）正在占用该文件，请先停止相关进程后重试。`)
+        }
+        throw childErr
+      }
+    }
+  }
+}
+
+/**
+ * 为种子仓写入 5 条可重放的 v4 示例会话，并同步清理或更新 workspace.json 与投影缓存。
+ * @param {string} targetDir - 种子仓根目录。
+ */
+function resetSeedSessions(targetDir) {
+  const dshHome = process.env.DSH_HOME || join(REPO_ROOT, '.dsh-home')
+  if (!existsSync(dshHome)) return
+
+  const bucketSlug = targetDir.replace(/[^a-zA-Z0-9]/gu, '-').replace(/-+/gu, '-').replace(/^-|-$/gu, '')
+  const bucketDir = join(dshHome, 'sessions', `--${bucketSlug}--`)
+  clearSandboxDir(bucketDir)
+  mkdirSync(bucketDir, { recursive: true })
+
+  const now = Date.now()
+  const seedSessions = [
+    {
+      id: 'seed-session-req01',
+      preset: 'maniu-intake',
+      title: 'REQ-01 员工报销单填写与提交需求梳理',
+      userText: '请梳理 REQ-01（员工报销单填写与提交）的核心业务规则与验收标准。',
+      assistantText: '已完成 REQ-01 需求梳理：\n\n1. **金额与凭证校验**：单笔上限 5000 元，需上传至少 1 份 PDF/图片凭证。\n2. **状态流转**：草稿支持原地编辑，送审后锁定变更。\n3. **后续动作**：已拆出前端填写页与审批流接口两项任务。',
+      offsetMs: 45 * 60 * 1000,
+    },
+    {
+      id: 'seed-session-t02',
+      preset: 'fe-dev',
+      title: 'T-02 报销单填写页与金额校验开发',
+      userText: '开始实施 T-02：实现报销单填写表单与金额实时校验提示。',
+      assistantText: 'T-02 前端开发已完成自测：\n\n- 新增金额上限校验与实时错误提示。\n- 补齐表单提交禁用态与凭证预览。\n- 本地单测全部通过，可进入验收阶段。',
+      offsetMs: 32 * 60 * 1000,
+    },
+    {
+      id: 'seed-session-t04',
+      preset: 'api-engineer',
+      title: 'T-04 报销单审批流接口与状态流转',
+      userText: '实现 T-04 审批流接口，确认驳回后是否允许员工重新编辑提交？',
+      assistantText: '审批流核心接口已实现，当前 **待你确认一条规则**：\n\n- 审批驳回后，是直接退回 `draft` 原单编辑，还是强制复制生成新报销单？\n- 确认后我立刻补全对应接口单测。',
+      offsetMs: 18 * 60 * 1000,
+    },
+    {
+      id: 'seed-session-t08',
+      preset: 'qa-engineer',
+      title: 'T-08 报销列表筛选与导出回归验收',
+      userText: '对 T-08 报销列表筛选与导出功能执行回归验证。',
+      assistantText: 'T-08 回归验收通过：\n\n- 按状态、月份、费用类型组合筛选结果准确。\n- 导出 CSV 中文编码与金额小数位校验无误。\n- 证据已归档，可以收口关闭。',
+      offsetMs: 8 * 60 * 1000,
+    },
+    {
+      id: 'seed-session-ops',
+      preset: 'maniu-ops',
+      title: '本地预览服务与端口 4173 启动排查',
+      userText: '检查本地静态原型预览服务 4173 端口配置是否正常。',
+      assistantText: '已完成预览环境检查：\n\n- `http://127.0.0.1:4173` 指向 `.spec/prototypes/__project__/index.html`。\n- 端口监听正常，刷新原型页即可查看最新效果。',
+      offsetMs: 4 * 60 * 1000,
+    },
+  ]
+
+  const normTarget = targetDir.replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase()
+  const staleIds = new Set()
+  const wsPath = join(dshHome, 'storages', 'workspace.json')
+  if (existsSync(wsPath)) {
+    try {
+      const wsDoc = JSON.parse(readFileSync(wsPath, 'utf8'))
+      const tables = wsDoc?.tables?.workspaces
+      if (tables && typeof tables === 'object') {
+        for (const entry of Object.values(tables)) {
+          if (!entry || typeof entry.path !== 'string') continue
+          const normEntry = entry.path.replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase()
+          if (normEntry !== normTarget) continue
+          if (Array.isArray(entry.sessionIds)) {
+            for (const oldId of entry.sessionIds) staleIds.add(oldId)
+          }
+          entry.sessionIds = seedSessions.map(item => item.id)
+          entry.updatedAt = new Date(now).toISOString()
+        }
+        writeFileSync(wsPath, `${JSON.stringify(wsDoc, null, 2)}\n`, 'utf8')
+      }
+    } catch {
+      // workspace.json 解析失败时不阻断种子仓脚本
+    }
+  }
+
+  const cacheDir = join(dshHome, 'storages', 'session_projcache', 'sessions')
+  if (existsSync(cacheDir)) {
+    for (const oldId of staleIds) {
+      const cacheFile = join(cacheDir, `${oldId}.json`)
+      if (existsSync(cacheFile)) rmSync(cacheFile, { force: true })
+    }
+  }
+
+  for (const item of seedSessions) {
+    const t0 = now - item.offsetMs
+    const records = [
+      {
+        type: 'session',
+        version: 4,
+        id: item.id,
+        createdAt: t0,
+        cwd: targetDir,
+        isSeeded: false,
+        delegationDepth: 0,
+        agentPreset: item.preset,
+      },
+      { type: 'turn/start', seq: 0, time: t0 + 10, data: { turn: 1 } },
+      {
+        type: 'user/message',
+        seq: 1,
+        time: t0 + 20,
+        data: { content: [{ type: 'text', text: item.userText }] },
+      },
+      {
+        type: 'session/title',
+        seq: 2,
+        time: t0 + 30,
+        data: { title: item.title, messageSeqs: [1], source: { kind: 'manual' } },
+      },
+      {
+        type: 'assistant/message',
+        seq: 3,
+        time: t0 + 1200,
+        data: {
+          turn: 1,
+          step: 1,
+          message: { role: 'assistant', content: [{ type: 'text', text: item.assistantText }] },
+        },
+      },
+      { type: 'turn/end', seq: 4, time: t0 + 1250, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]
+    const sessionDir = join(bucketDir, item.id)
+    mkdirSync(sessionDir, { recursive: true })
+    const compressed = zstdCompressSync(Buffer.from(`${records.map(r => JSON.stringify(r)).join('\n')}\n`, 'utf8'))
+    writeFileSync(join(sessionDir, 'session.v4.jsonl.zstd'), compressed)
+  }
+
+  console.log(`[check] 已重置种子仓示例会话（${seedSessions.length} 条）`)
+}
+
+/**
  * 彻底重建并重置种子仓到初始基线。
  * @param {string} targetDir - 种子仓根目录。
  */
 async function resetSandbox(targetDir) {
   const start = Date.now()
-  if (existsSync(targetDir)) {
-    rmSync(targetDir, { recursive: true, force: true })
-  }
+  clearSandboxDir(targetDir)
   mkdirSync(targetDir, { recursive: true })
 
   const files = buildSeedFiles()
@@ -1951,6 +2114,8 @@ async function resetSandbox(targetDir) {
   run('git', ['add', '-A'], targetDir)
   run('git', ['commit', '-m', 'seed: initial LiteExpense baseline'], targetDir)
   run('git', ['tag', 'seed-v1'], targetDir)
+
+  resetSeedSessions(targetDir)
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(2)
   console.log('')

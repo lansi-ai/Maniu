@@ -7,14 +7,50 @@
  *
  * 输出统一用 `{ type: 'json' }` + JSON 渲染，理由见 docs/cookbook/adding-a-tool.md。
  */
+import { execFile, spawn } from 'node:child_process'
+import { resolve } from 'node:path'
+
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
-import { ProjectInfo, ProjectKind } from '../schema/spec.js'
+import { ExecPolicy, ProjectInfo, ProjectKind } from '../schema/spec.js'
 import type { ProjectKind as ProjectKindName } from '../schema/spec.js'
+import { upsertEnvCommand } from '../kernel/env-store.js'
 import { hasProject, loadProject, newProjectId, projectPath, saveProject } from '../kernel/project-store.js'
 import { resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
+import { resolveInsideDir } from './edit-tools.js'
+
+const OPS_SHELL_DEFAULT_TIMEOUT_S = 15
+const OPS_SHELL_MAX_TIMEOUT_S = 60
+const OPS_SHELL_OUTPUT_MAX = 8192
+
+function decodeShellChunk(chunk: Buffer | string): string {
+  if (typeof chunk === 'string') return chunk
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(chunk)
+  } catch {
+    return new TextDecoder('gb18030').decode(chunk)
+  }
+}
+
+function clampOpsOutput(text: string): string {
+  if (text.length <= OPS_SHELL_OUTPUT_MAX) return text
+  return `${text.slice(0, OPS_SHELL_OUTPUT_MAX)}\n…(已截断)`
+}
+
+function killOpsTree(pid: number | undefined): void {
+  if (pid === undefined) return
+  if (process.platform === 'win32') {
+    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 3000 }, () => {})
+    return
+  }
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+    // 进程已退出时忽略。
+  }
+}
 
 const renderJson = (_args: unknown, value: unknown): { type: 'text'; text: string }[] => [
   { type: 'text', text: JSON.stringify(value, null, 2) },
@@ -128,6 +164,131 @@ export function createProjectTools(rootInput: RootInput): ToolDefinition[] {
           tracks: info.tracks,
           note: '项目信息已登记（projectId 随仓提交，云端项目人才库按它隔离）。规格条目用 spec_draft 逐条落，第一条任务用 task_draft；本工具不采集部署环境，需要 env 就人手补 .spec/project.yaml 的 environments。',
         }
+      },
+    }),
+    defineTool({
+      name: 'env_command_upsert',
+      description:
+        '登记或更新 `.spec/env.yaml` 的 `commands` 条目（如 dev、start、preview、build、test），保留既有命令与仓库配置。',
+      parameters: {
+        id: { type: 'string', required: true, description: '命令标识，如 dev、start、preview、build、test' },
+        cmd: { type: 'string', required: true, description: '要执行的命令文本，如 pnpm dev' },
+        name: { type: 'string', description: '给人看的中文名称，如「本地预览」' },
+        cwd: { type: 'string', description: '相对仓库根目录的工作目录，默认 .' },
+        exec: { type: 'string', description: '执行权限档：human / ai-confirm / ai-auto，默认 ai-confirm' },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      // oxlint-disable-next-line typescript/require-await -- ToolDefinition.execute 要求返回 Promise。
+      async execute(args, exec) {
+        const root = resolveRoot(rootInput, exec)
+        const id = args.id.trim()
+        if (!/^[a-z0-9][a-z0-9_-]*$/u.test(id)) {
+          throw new Error(`env_command_upsert 的 id 只能由小写字母、数字、下划线或连字符组成：${args.id}`)
+        }
+        const cmd = args.cmd.trim()
+        if (cmd === '') {
+          throw new Error('env_command_upsert 的 cmd 不能为空')
+        }
+        let execPolicy: 'human' | 'ai-confirm' | 'ai-auto' | undefined
+        if (args.exec !== undefined && args.exec.trim() !== '') {
+          const parsedExec = ExecPolicy.safeParse(args.exec.trim())
+          if (!parsedExec.success) {
+            throw new Error(`env_command_upsert 的 exec 只能是 ${ExecPolicy.options.join('、')}，收到：${args.exec}`)
+          }
+          execPolicy = parsedExec.data
+        }
+        const result = upsertEnvCommand(root, {
+          id,
+          name: args.name,
+          cmd,
+          cwd: args.cwd,
+          exec: execPolicy,
+        })
+        return {
+          created: result.created,
+          path: result.path,
+          command: {
+            id: result.command.id,
+            cmd: result.command.cmd,
+            cwd: result.command.cwd,
+            exec: result.command.exec,
+            ...(result.command.name === undefined ? {} : { name: result.command.name }),
+          },
+          note: result.created
+            ? `已在 .spec/env.yaml 新增命令 ${result.command.id}。`
+            : `已更新 .spec/env.yaml 中的命令 ${result.command.id}。`,
+        }
+      },
+    }),
+    defineTool({
+      name: 'ops_shell',
+      description:
+        '仅限运维（maniu-ops）使用：在仓库目录内执行只读环境探测或短时启动试跑命令（如检查 node/pnpm/python 版本、试跑启动命令看是否报错），支持 1–60 秒超时自动收尾并返回输出。',
+      parameters: {
+        cmd: { type: 'string', required: true, description: '要执行的 shell 命令' },
+        cwd: { type: 'string', description: '相对仓库根目录的工作目录，默认 .' },
+        timeout_seconds: { type: 'number', description: '超时秒数（1–60，默认 15；试跑常驻服务建议 3–5 秒）' },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      async execute(args, exec) {
+        const root = resolveRoot(rootInput, exec)
+        const repoRoot = resolve(root, '..')
+        const cmd = args.cmd.trim()
+        if (cmd === '') {
+          throw new Error('ops_shell 的 cmd 不能为空')
+        }
+        const relCwd = args.cwd?.trim() || '.'
+        const resolvedCwd = resolveInsideDir(repoRoot, relCwd)
+        const rawTimeout = args.timeout_seconds ?? OPS_SHELL_DEFAULT_TIMEOUT_S
+        const timeoutSeconds = Math.min(
+          OPS_SHELL_MAX_TIMEOUT_S,
+          Math.max(1, Number.isFinite(rawTimeout) ? Math.round(rawTimeout) : OPS_SHELL_DEFAULT_TIMEOUT_S),
+        )
+        return await new Promise((resolvePromise) => {
+          const child = spawn(cmd, {
+            cwd: resolvedCwd,
+            shell: true,
+            windowsHide: true,
+            stdio: ['ignore', 'pipe', 'pipe'],
+          })
+          let stdout = ''
+          let stderr = ''
+          let timedOut = false
+          let settled = false
+          const finish = (code: number | null): void => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            resolvePromise({
+              code: code ?? (timedOut ? 0 : -1),
+              timed_out: timedOut,
+              cwd: relCwd,
+              stdout: clampOpsOutput(stdout),
+              stderr: clampOpsOutput(stderr),
+            })
+          }
+          const timer = setTimeout(() => {
+            timedOut = true
+            killOpsTree(child.pid)
+            setTimeout(() => { finish(null) }, 300)
+          }, timeoutSeconds * 1000)
+
+          // oxlint-disable-next-line typescript/no-unnecessary-condition -- shell 模式下必然存在管道。
+          child.stdout?.on('data', (chunk: Buffer | string) => {
+            if (stdout.length < OPS_SHELL_OUTPUT_MAX * 2) stdout += decodeShellChunk(chunk)
+          })
+          // oxlint-disable-next-line typescript/no-unnecessary-condition -- 同上。
+          child.stderr?.on('data', (chunk: Buffer | string) => {
+            if (stderr.length < OPS_SHELL_OUTPUT_MAX * 2) stderr += decodeShellChunk(chunk)
+          })
+          child.on('error', (error) => {
+            stderr += `\n${error.message}`
+            finish(-1)
+          })
+          child.on('close', (code) => {
+            finish(code)
+          })
+        })
       },
     }),
   ]

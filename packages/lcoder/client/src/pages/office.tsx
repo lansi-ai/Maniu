@@ -1,7 +1,7 @@
 /** 办公室页：展示参与本项目的所有成员（姓名与岗位分离、按职能分类与搜索筛选、折叠查看提示词与工作记录）。 */
 import { useMemo, useState } from 'react'
 import type { JSX } from 'react'
-import { Briefcase, Building2, FileText, Plus, Search } from 'lucide-react'
+import { AlertCircle, Briefcase, Building2, CheckCircle2, Clock, FileText, MessageSquare, Plus, Search, Sparkles } from 'lucide-react'
 import { Button, Chip } from '@heroui/react'
 
 import { runCommand, type CommandOutcome } from '../commands/run.ts'
@@ -23,6 +23,12 @@ export interface OfficePageProps {
   readonly talents: TalentsHandle
   readonly onReload: () => void
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
+  readonly onStartSession?: ((
+    prompt: string,
+    agentPreset?: string,
+    taskId?: string,
+    label?: string,
+  ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
 }
 
 interface InheritOption {
@@ -185,6 +191,7 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
   const [search, setSearch] = useState('')
   const [expandedPrompt, setExpandedPrompt] = useState<ReadonlySet<string>>(() => new Set())
   const [expandedWork, setExpandedWork] = useState<ReadonlySet<string>>(() => new Set())
+  const [statusFilter, setStatusFilter] = useState<'all' | 'waiting' | 'done' | 'working' | 'resting'>('all')
 
   const deriveSources = useMemo(() => {
     const builtins = talents.builtins.map((b: BuiltinPresetView) => ({
@@ -329,15 +336,81 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
     return counts
   }, [allMembers])
 
+  type MemberWorkState = 'waiting' | 'done' | 'working' | 'resting'
+
+  interface MemberStatusInfo {
+    readonly state: MemberWorkState
+    readonly priority: number
+    readonly summary: string
+  }
+
+  const memberStatusMap = useMemo(() => {
+    const now = Date.now()
+    const map = new Map<string, MemberStatusInfo>()
+    for (const member of allMembers) {
+      const waitingTask = member.tasks.find(
+        item => item.state === 'verifying' || item.state === 'blocked' || item.state === 'need-info',
+      )
+      if (waitingTask !== undefined) {
+        map.set(member.id, { state: 'waiting', priority: 0, summary: `${waitingTask.id} ${waitingTask.title}` })
+        continue
+      }
+
+      const doneTask = member.tasks.find(item => item.state === 'done')
+      const recentDoneSession = member.sessions.find(s => !s.running && now - s.updatedAt < 30 * 60 * 1000)
+      if (doneTask !== undefined || recentDoneSession !== undefined) {
+        const summary = doneTask !== undefined
+          ? (doneTask.deliverable?.summary ?? `${doneTask.id} ${doneTask.title}`)
+          : (recentDoneSession?.title ?? t('office.state.done'))
+        map.set(member.id, { state: 'done', priority: 1, summary })
+        continue
+      }
+
+      const runningSession = member.sessions.find(s => s.running)
+      const implementingTask = member.tasks.find(item => item.state === 'implementing')
+      if (runningSession !== undefined || implementingTask !== undefined) {
+        const summary = implementingTask !== undefined
+          ? `${implementingTask.id} ${implementingTask.title}`
+          : (runningSession?.title ?? t('office.state.working'))
+        map.set(member.id, { state: 'working', priority: 2, summary })
+        continue
+      }
+
+      map.set(member.id, { state: 'resting', priority: 3, summary: t('office.idleHint') })
+    }
+    return map
+  }, [allMembers, t])
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<MemberWorkState, number> = { waiting: 0, done: 0, working: 0, resting: 0 }
+    for (const member of allMembers) {
+      const info = memberStatusMap.get(member.id)
+      if (info !== undefined) counts[info.state] += 1
+    }
+    return counts
+  }, [allMembers, memberStatusMap])
+
+  const attentionMembers = useMemo(() => {
+    return allMembers
+      .filter((member) => {
+        const st = memberStatusMap.get(member.id)?.state
+        return st === 'waiting' || st === 'done'
+      })
+      .sort((a, b) => (memberStatusMap.get(a.id)?.priority ?? 9) - (memberStatusMap.get(b.id)?.priority ?? 9))
+  }, [allMembers, memberStatusMap])
+
   const filteredMembers = useMemo(() => {
     const needle = search.trim().toLowerCase()
-    return allMembers.filter((member) => {
-      if (category !== 'all' && member.category !== category) return false
-      if (needle === '') return true
-      const haystack = `${member.personName} ${member.roleTitle ?? ''} ${member.originLabel} ${member.id}`.toLowerCase()
-      return haystack.includes(needle)
-    })
-  }, [allMembers, category, search])
+    return allMembers
+      .filter((member) => {
+        if (statusFilter !== 'all' && memberStatusMap.get(member.id)?.state !== statusFilter) return false
+        if (category !== 'all' && member.category !== category) return false
+        if (needle === '') return true
+        const haystack = `${member.personName} ${member.roleTitle ?? ''} ${member.originLabel} ${member.id}`.toLowerCase()
+        return haystack.includes(needle)
+      })
+      .sort((a, b) => (memberStatusMap.get(a.id)?.priority ?? 9) - (memberStatusMap.get(b.id)?.priority ?? 9))
+  }, [allMembers, category, memberStatusMap, search, statusFilter])
 
   const groupedMembers = useMemo(() => {
     const groups: { readonly category: Exclude<OfficeCategory, 'all'>; readonly members: readonly UnifiedMember[] }[] = []
@@ -347,6 +420,28 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
     }
     return groups
   }, [filteredMembers])
+
+  const enterMemberChat = (memberId: string): void => {
+    const member = allMembers.find(m => m.id === memberId)
+    if (member === undefined) return
+    const latest = member.sessions[0]
+    if (latest !== undefined && props.onOpenSession !== undefined) {
+      props.onOpenSession(latest.sessionId)
+      return
+    }
+    if (props.onStartSession !== undefined) {
+      void props.onStartSession(
+        `你好，${member.personName}（${member.roleTitle ?? member.originLabel}），我想和你沟通项目进展。`,
+        member.id,
+        undefined,
+        `与 ${member.personName} 对话`,
+      ).then((res) => {
+        if (res.ok && res.sessionId !== undefined) {
+          props.onOpenSession?.(res.sessionId)
+        }
+      })
+    }
+  }
 
   const submitMember = async (): Promise<void> => {
     if (project === null || busy) return
@@ -398,24 +493,46 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
     }
   }
 
+  const statusLabelText = (state: MemberWorkState): string => {
+    switch (state) {
+      case 'waiting': return t('office.state.waiting')
+      case 'done': return t('office.state.done')
+      case 'working': return t('office.state.working')
+      case 'resting': return t('office.state.resting')
+    }
+  }
+
+  const statusActionText = (state: MemberWorkState): string => {
+    if (state === 'waiting') return t('office.actionReply')
+    if (state === 'done') return t('office.actionReview')
+    return t('office.enterChat')
+  }
+
   const renderCard = (member: UnifiedMember): JSX.Element => {
     const promptOpen = expandedPrompt.has(member.id)
     const workOpen = expandedWork.has(member.id)
     const isSystem = member.kind === 'system'
+    const status = memberStatusMap.get(member.id) ?? { state: 'resting' as const, priority: 3, summary: t('office.idleHint') }
     return (
       <article
-        className={isSystem ? 'office-card office-card-system' : 'office-card'}
+        className={`${isSystem ? 'office-card office-card-system' : 'office-card'} office-card-is-${status.state}`}
         key={member.id}
         data-testid={isSystem ? 'office-system-card' : 'office-member-card'}
         data-member-id={member.id}
       >
         <div className="office-card-head">
-          <span className={isSystem ? 'office-avatar office-avatar-system' : 'office-avatar'} aria-hidden="true">
-            {avatarInitial(member.personName)}
-          </span>
+          <div className="office-avatar-wrap">
+            <span className={isSystem ? 'office-avatar office-avatar-system' : 'office-avatar'} aria-hidden="true">
+              {avatarInitial(member.personName)}
+            </span>
+            <span className={`office-status-dot is-${status.state}`} aria-hidden="true" />
+          </div>
           <div className="office-identity">
             <div className="office-name-row">
               <strong className="office-name" data-testid={`office-member-name-${member.id}`}>{member.personName}</strong>
+              <span className={`office-status-pill is-${status.state}`} data-testid={`office-member-status-${member.id}`}>
+                {statusLabelText(status.state)}
+              </span>
             </div>
             <div className="office-tags-row">
               {member.roleTitle !== undefined && (
@@ -497,6 +614,19 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
                 ))}
           </div>
         )}
+        <p className={`office-card-callout is-${status.state}`}>{status.summary}</p>
+
+        <div className="office-card-footer">
+          <Button
+            size="sm"
+            variant={status.state === 'waiting' || status.state === 'done' ? 'primary' : 'secondary'}
+            data-testid={`office-enter-chat-${member.id}`}
+            onPress={() => { enterMemberChat(member.id) }}
+          >
+            <MessageSquare size={13} aria-hidden="true" />
+            <span>{statusActionText(status.state)}</span>
+          </Button>
+        </div>
       </article>
     )
   }
@@ -509,18 +639,20 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
           <p className="subtitle">{t('office.subtitle')}</p>
         </div>
         {project !== null && (
-          <Button
-            variant="primary"
-            size="sm"
-            data-testid="office-recruit-toggle"
-            onPress={() => {
-              setNotice(null)
-              setRecruitOpen(current => !current)
-            }}
-          >
-            <Plus size={14} aria-hidden="true" />
-            <span>{t('office.recruit')}</span>
-          </Button>
+          <div className="office-head-actions">
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="office-recruit-toggle"
+              onPress={() => {
+                setNotice(null)
+                setRecruitOpen(current => !current)
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>{t('office.recruit')}</span>
+            </Button>
+          </div>
         )}
       </header>
 
@@ -647,6 +779,92 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
         <p className={notice.ok ? 'detail-line' : 'problem'} data-testid="office-notice">
           {notice.text}
         </p>
+      )}
+
+      {project !== null && allMembers.length > 0 && (
+        <div className="office-status-bar" data-testid="office-status-bar">
+          {(
+            [
+              { state: 'waiting' as const, icon: AlertCircle },
+              { state: 'done' as const, icon: CheckCircle2 },
+              { state: 'working' as const, icon: Sparkles },
+              { state: 'resting' as const, icon: Clock },
+            ] as const
+          ).map(({ state, icon: Icon }) => {
+            const count = statusCounts[state]
+            const active = statusFilter === state
+            return (
+              <button
+                key={state}
+                type="button"
+                data-testid={`office-status-filter-${state}`}
+                aria-pressed={active}
+                className={[
+                  'office-status-tile',
+                  `is-${state}`,
+                  count > 0 ? 'has-items' : '',
+                  active ? 'active' : '',
+                ].filter(Boolean).join(' ')}
+                onClick={() => { setStatusFilter(curr => (curr === state ? 'all' : state)) }}
+              >
+                <span className="office-status-tile-left">
+                  <Icon size={16} aria-hidden="true" />
+                  <span>{statusLabelText(state)}</span>
+                </span>
+                <strong className="office-status-tile-count">{count}</strong>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {project !== null && statusFilter === 'all' && search.trim() === '' && attentionMembers.length > 0 && (
+        <section className="office-attention-section" data-testid="office-attention-section">
+          <div className="office-attention-head">
+            <span className="office-attention-title">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span>{t('office.attentionTitle')} ({attentionMembers.length})</span>
+            </span>
+            <span className="office-attention-sub">{t('office.attentionSubtitle')}</span>
+          </div>
+          <div className="office-attention-grid">
+            {attentionMembers.map((member) => {
+              const info = memberStatusMap.get(member.id)
+              if (info === undefined) return null
+              return (
+                <article
+                  key={member.id}
+                  className={`office-attention-card is-${info.state}`}
+                  data-testid={`office-attention-card-${member.id}`}
+                >
+                  <div className="office-attention-top">
+                    <div className="office-avatar-wrap">
+                      <span className="office-avatar" aria-hidden="true">{avatarInitial(member.personName)}</span>
+                      <span className={`office-status-dot is-${info.state}`} aria-hidden="true" />
+                    </div>
+                    <div className="office-attention-meta">
+                      <strong>{member.personName}</strong>
+                      <span>{member.roleTitle ?? member.originLabel}</span>
+                    </div>
+                    <span className={`office-status-pill is-${info.state}`}>{statusLabelText(info.state)}</span>
+                  </div>
+                  <p className="office-attention-summary">{info.summary}</p>
+                  <div className="office-attention-foot">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      data-testid={`office-attention-action-${member.id}`}
+                      onPress={() => { enterMemberChat(member.id) }}
+                    >
+                      <MessageSquare size={13} aria-hidden="true" />
+                      <span>{statusActionText(info.state)}</span>
+                    </Button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
       )}
 
       {project !== null && allMembers.length > 0 && (

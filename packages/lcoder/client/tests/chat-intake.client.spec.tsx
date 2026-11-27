@@ -153,7 +153,8 @@ function viewProps(overrides: Partial<ChatViewProps> = {}): ChatViewProps {
 describe('立项会话标题', () => {
   it('聊天头与会话列表都显示需求分析', () => {
     render(<ChatView {...viewProps()} />)
-    expect(element('active-session').textContent).toBe('需求分析')
+    expect(element('active-session').textContent).toContain('需求分析')
+    act(() => { element('chat-drawer-toggle').click() })
     expect(element('session-item').textContent).toContain('需求分析')
   })
 })

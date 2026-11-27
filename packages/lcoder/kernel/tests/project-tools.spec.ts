@@ -35,8 +35,12 @@ const ANSWERED = {
 }
 
 describe('项目信息工具', () => {
-  it('提供 project_draft', () => {
-    expect(createProjectTools(makeEmptyRepo().spec).map(t => t.name)).toEqual(['project_draft'])
+  it('提供 project_draft、env_command_upsert 与 ops_shell', () => {
+    expect(createProjectTools(makeEmptyRepo().spec).map(t => t.name)).toEqual([
+      'project_draft',
+      'env_command_upsert',
+      'ops_shell',
+    ])
   })
 
   it('空文件夹里登记 → 建出 .spec/project.yaml 并落全部答案', async () => {
@@ -106,5 +110,62 @@ describe('项目信息工具', () => {
 
     const onDisk = ProjectInfo.parse(parseYaml(readFileSync(join(spec, 'project.yaml'), 'utf8')))
     expect(onDisk.docs).toEqual({ architecture: 'architecture.md' })
+  })
+
+  it('env_command_upsert 可在已有 env.yaml 中新增并更新命令且保留既有配置', async () => {
+    const { spec } = makeEmptyRepo()
+    await call(spec, 'project_draft', ANSWERED)
+
+    const added = await call(spec, 'env_command_upsert', {
+      id: 'dev',
+      name: '本地预览',
+      cmd: 'pnpm dev',
+      cwd: '.',
+    }) as { created: boolean; command: { id: string; cmd: string } }
+    expect(added.created).toBe(true)
+    expect(added.command.id).toBe('dev')
+    expect(added.command.cmd).toBe('pnpm dev')
+
+    const second = await call(spec, 'env_command_upsert', {
+      id: 'test',
+      cmd: 'pnpm test',
+    }) as { created: boolean }
+    expect(second.created).toBe(true)
+
+    const updated = await call(spec, 'env_command_upsert', {
+      id: 'dev',
+      cmd: 'pnpm run dev --port 5173',
+    }) as { created: boolean }
+    expect(updated.created).toBe(false)
+
+    const env = parseYaml(readFileSync(join(spec, 'env.yaml'), 'utf8')) as {
+      repo: { url: string; branch: string }
+      commands: Array<{ id: string; cmd: string }>
+    }
+    expect(env.repo.branch).toBe('main')
+    expect(env.commands.map(item => `${item.id}:${item.cmd}`)).toEqual([
+      'dev:pnpm run dev --port 5173',
+      'test:pnpm test',
+    ])
+  })
+
+  it('ops_shell 可在仓库内执行短命令并返回输出', async () => {
+    const { spec } = makeEmptyRepo()
+    const result = await call(spec, 'ops_shell', {
+      cmd: 'node -e "console.log(\'ops-ok\')"',
+      timeout_seconds: 5,
+    }) as { code: number; timed_out: boolean; stdout: string }
+    expect(result.code).toBe(0)
+    expect(result.timed_out).toBe(false)
+    expect(result.stdout.trim()).toBe('ops-ok')
+  })
+
+  it('env_command_upsert 写入超长命令时不折行', async () => {
+    const { spec } = makeEmptyRepo()
+    await call(spec, 'project_draft', ANSWERED)
+    const longCmd = 'node -e "require(\'http\').createServer((q,s)=>s.end(\'ok\')).listen(4173,()=>console.log(\'http://127.0.0.1:4173\'))"'
+    await call(spec, 'env_command_upsert', { id: 'preview', name: '预览', cmd: longCmd })
+    const raw = readFileSync(join(spec, 'env.yaml'), 'utf8')
+    expect(raw).toContain(longCmd)
   })
 })

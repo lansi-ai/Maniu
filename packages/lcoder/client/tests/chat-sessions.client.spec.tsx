@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/app.tsx'
 import { ChatView, type ChatViewProps } from '../src/shell/chat-view.tsx'
+import { writeChatDisplayPrefs } from '../src/chat/display-prefs.ts'
 import { translate, type Translate } from '../src/locale.ts'
 import { emptyChat, type ChatRow, type ChatState, type SessionSummary } from '../src/store.ts'
 
@@ -104,41 +105,67 @@ describe('对话页会话分组', () => {
     row('flow-2', { updatedAt: 1, agentPreset: 'maniu-intake', running: true }),
   ]
 
-  it('单容器下两组都默认展开，保留 session-list 与每个 session-item 选择器', () => {
+  it('默认收起左侧会话列表，点「会话列表」打开抽屉并支持按岗位/人员/任务分类与搜索', () => {
     render(<ChatView {...viewProps({
       sessions,
       active: 'chat-1',
       titles: { 'chat-1': '普通对话', 'flow-1': '需求评审' },
-      talentNames: { 'maniu-pm': '项目经理' },
+      talentNames: { 'maniu-pm': '文轩', 'maniu-intake': '子墨' },
     })} />)
-    expect(element('session-list')).not.toBeNull()
-    expect(element('session-group-chat')).not.toBeNull()
-    expect(element('session-group-flow')).not.toBeNull()
-    expect(query('session-group-chat-head')?.getAttribute('aria-expanded')).toBe('true')
-    expect(query('session-group-flow-head')?.getAttribute('aria-expanded')).toBe('true')
-    expect(items().map(node => node.getAttribute('data-session-id'))).toEqual(['chat-1', 'flow-1', 'flow-2'])
-    expect(items()[2]?.getAttribute('data-running')).toBe('true')
-    expect(container.querySelectorAll('[data-testid="session-talent"]')).toHaveLength(1)
-    expect(element('new-session')).not.toBeNull()
+    expect(query('session-list')).toBeNull()
     expect(element('active-session').textContent).toBe('普通对话')
     expect(element('messages')).not.toBeNull()
-    expect(query('session-group-chat')?.textContent).toContain('对话')
-    expect(query('session-group-flow')?.textContent).toContain('流程执行记录')
+
+    act(() => { element('chat-drawer-toggle').click() })
+    expect(element('session-list')).not.toBeNull()
+    expect(items().map(node => node.getAttribute('data-session-id'))).toEqual(['chat-1', 'flow-1', 'flow-2'])
+    expect(items()[2]?.getAttribute('data-running')).toBe('true')
+    expect(element('new-session')).not.toBeNull()
+
+    act(() => { element('session-group-mode-person').click() })
+    expect(query('session-group-mode-person')?.getAttribute('aria-selected')).toBe('true')
+    expect(element('session-list').textContent).toContain('文轩（项目经理）')
+
+    act(() => { element('session-group-mode-task').click() })
+    expect(query('session-group-mode-task')?.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('点分组标题可折叠与展开，另一组不受影响', () => {
-    render(<ChatView {...viewProps({ sessions, active: 'chat-1' })} />)
-    act(() => { element('session-group-chat-head').click() })
-    expect(query('session-group-chat-head')?.getAttribute('aria-expanded')).toBe('false')
-    expect(items().map(node => node.getAttribute('data-session-id'))).toEqual(['flow-1', 'flow-2'])
-    act(() => { element('session-group-chat-head').click() })
-    expect(query('session-group-chat-head')?.getAttribute('aria-expanded')).toBe('true')
-    expect(items()).toHaveLength(3)
+  it('支持通过设置页排版偏好调节对话宽度、字号、字重与间距，并在多轮对话时展示左侧定位导轨', () => {
+    render(<ChatView {...viewProps({
+      sessions: [row('chat-1')],
+      active: 'chat-1',
+      chat: chatWith([
+        { kind: 'user', id: 'u-1', text: '第一轮提问', attachments: [] },
+        { kind: 'assistant', id: 'a-1', text: '第一轮回答' },
+        { kind: 'user', id: 'u-2', text: '第二轮提问', attachments: [] },
+        { kind: 'assistant', id: 'a-2', text: '第二轮回答' },
+      ]),
+    })} />)
+
+    expect(element('chat-jump-rail')).not.toBeNull()
+    expect(query('chat-jump-item-u-1')).not.toBeNull()
+    expect(query('chat-jump-item-u-2')).not.toBeNull()
+
+    const col = container.querySelector('.chat-column')
+    expect(col?.className).toContain('width-medium')
+
+    act(() => {
+      writeChatDisplayPrefs({ width: 'wide', fontSize: 'lg', fontWeight: 'medium', spacing: 'relaxed' })
+    })
+
+    expect(col?.className).toContain('width-wide')
+    const section = container.querySelector('.chat-focused')
+    expect(section?.getAttribute('data-chat-width')).toBe('wide')
+    expect(section?.getAttribute('data-chat-size')).toBe('lg')
+    expect(section?.getAttribute('data-chat-weight')).toBe('medium')
+    expect(section?.getAttribute('data-chat-spacing')).toBe('relaxed')
   })
 
-  it('空组显示简短空态', () => {
-    render(<ChatView {...viewProps({ sessions: [row('chat-1')] })} />)
-    expect(query('session-group-flow')?.textContent).toContain('暂无流程记录')
+  it('点击返回按钮触发 onBack 回到上一页', () => {
+    const onBack = vi.fn()
+    render(<ChatView {...viewProps({ sessions: [row('chat-1')], onBack })} />)
+    act(() => { element('chat-back').click() })
+    expect(onBack).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -247,8 +274,10 @@ describe('新会话绑定当前项目', () => {
   it('点击新会话携带当前项目 workspaceId', async () => {
     await act(async () => { root.render(<App />) })
     await flush()
-    expect(element('nav-chat')).not.toBeNull()
-    await act(async () => { element('nav-chat').click() })
+    expect(element('dashboard-quick-chat')).not.toBeNull()
+    await act(async () => { element('dashboard-quick-chat').click() })
+    await flush()
+    await act(async () => { element('chat-drawer-toggle').click() })
     await flush()
     expect(element('session-list')).not.toBeNull()
 

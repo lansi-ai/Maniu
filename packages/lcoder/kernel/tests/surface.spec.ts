@@ -118,13 +118,25 @@ describe('掩码自检', () => {
 
 describe('未归属工具面', () => {
   it('只放开立项需要的读取、建任务与立项落盘能力，外加出方案、起草与改写需求', () => {
-    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_list', 'project_draft', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'git_status', 'git_diff', 'role_draft'])
+    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'git_status', 'git_diff', 'role_draft'])
     expect(UNSCOPEED_SURFACE).not.toContain('file_edit')
     expect(UNSCOPEED_SURFACE).not.toContain('cmd_run')
     expect(UNSCOPEED_SURFACE).not.toContain('spec_bind')
     expect(UNSCOPEED_SURFACE).not.toContain('contract_draft')
     expect(UNSCOPEED_SURFACE).not.toContain('deliverable_draft')
     expect(UNSCOPEED_SURFACE).not.toContain('task_close')
+  })
+
+  it('运维角色在未归属与各非终态均可调用 env_command_upsert 与 ops_shell', () => {
+    expect(ROLE_TOOLS.ops).toContain('env_command_upsert')
+    expect(ROLE_TOOLS.ops).toContain('ops_shell')
+    expect(allowedTools(null, 'ops')).toContain('env_command_upsert')
+    expect(allowedTools(null, 'ops')).toContain('ops_shell')
+    expect(allowedTools('verifying', 'ops')).toContain('env_command_upsert')
+    expect(allowedTools('verifying', 'ops')).toContain('ops_shell')
+    expect(allowedTools('closed', 'ops')).not.toContain('env_command_upsert')
+    expect(allowedTools('closed', 'ops')).not.toContain('ops_shell')
+    expect(allowedTools(null, 'dev')).not.toContain('ops_shell')
   })
 
   it('需求侧角色在未归属会话里拿得到起草入口：岗位名册也能落盘', () => {
@@ -166,7 +178,7 @@ describe('未归属工具面', () => {
 
 describe('角色天花板', () => {
   it('实施角色等于全集去掉只对特定角色开放的工具', () => {
-    const roleOnly = ['role_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage']
+    const roleOnly = ['ops_shell', 'role_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage']
     expect([...ROLE_TOOLS.dev].sort()).toEqual(
       allToolNames().filter(name => !roleOnly.includes(name)),
     )

@@ -6,13 +6,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button } from '@heroui/react'
-import { ExternalLink, Play, RotateCw, Square, Sparkles, Wrench } from 'lucide-react'
+import { ExternalLink, Loader2, Play, RotateCw, Square, Sparkles, Wrench } from 'lucide-react'
 import type { ProjectRunnerSnapshot } from '../contract.ts'
 import type { Translate } from '../locale.ts'
 import type { EnvCommandRow } from '../spec/rows.ts'
+import type { SessionSummary } from '../store.ts'
 
 const LAUNCH_COMMAND_IDS = ['dev', 'start', 'preview'] as const
-const DEV_PRESET_ID = 'maniu-dev'
+const OPS_PRESET_ID = 'maniu-ops'
 
 function normalizePath(path: string): string {
   return path.replace(/[\\/]+$/u, '').toLowerCase()
@@ -39,11 +40,11 @@ export function findLaunchCommand(commands?: readonly EnvCommandRow[]): EnvComma
  */
 export function buildConfigureLaunchPrompt(workspacePath: string): string {
   return [
-    `请检查项目目录（${workspacePath}）的结构与脚本配置（如 package.json、pyproject.toml、Makefile 等），确认本项目本地启动/预览命令，并将其写入 \`.spec/env.yaml\` 的 \`commands\` 列表中。`,
-    '要求：',
-    '1. 至少登记一条 `id` 为 `dev`、`start` 或 `preview` 的命令（包含 `id`、`name`、`cmd`，以及可选 `cwd`）。',
-    '2. 保留 `.spec/env.yaml` 中已有的 `repo` 与其他既有配置，不要破坏原格式。',
-    '3. 完成后简要汇报写入的命令与预览端口说明。',
+    `请按以下三个阶段为项目（${workspacePath}）识别并配置可靠的本地启动方式：`,
+    '1. **调研排查**：用 file_list / file_read 检查项目目录结构与脚本配置（如 package.json、pyproject.toml、Makefile），也可用 `ops_shell` 检查本机可用运行时（如 node/pnpm/python 版本），不要盲目写入本机未安装的命令。',
+    '2. **登记配置**：调用 `env_command_upsert` 将可靠的本地启动/预览命令写入 `.spec/env.yaml`（`id` 设为 `dev`、`start` 或 `preview`，保留已有 `repo` 与其他命令）。',
+    '3. **验证测试**：写入后请调用 `ops_shell` 带短超时（如 `timeout_seconds: 3`）试跑验证能否正常启动、监听端口或无报错。',
+    '4. **简体中文**：全程必须使用简体中文进行思考、说明与回复；若项目确实不包含可运行的服务或预览入口，请用通俗中文如实说明原因与建议，不要编造无效命令。',
   ].join('\n')
 }
 
@@ -51,12 +52,20 @@ export function buildConfigureLaunchPrompt(workspacePath: string): string {
  * 拼装「把启动报错日志带给 AI 协助排查修复」的提示词。
  * @param command - 失败的命令文本。
  * @param logs - 末尾进程输出日志。
+ * @param errorText - 进程退出或启动失败摘要。
  * @returns 后台开发会话提示词。
  */
-export function buildFixLaunchErrorPrompt(command: string | undefined, logs: readonly string[]): string {
+export function buildFixLaunchErrorPrompt(
+  command: string | undefined,
+  logs: readonly string[],
+  errorText?: string,
+): string {
   const tail = logs.slice(-40).join('\n')
   return [
     `项目快速启动失败，请排查并修复以下启动报错${command === undefined ? '' : `（执行命令：\`${command}\`）`}。`,
+    ...(errorText !== undefined && errorText !== '' ? [`失败摘要：${errorText}`] : []),
+    '请分析报错原因：先用 `ops_shell` 复现或检查命令参数与环境；如果是 `.spec/env.yaml` 中的启动命令不适配当前环境（例如命令不存在、引号/路径或端口问题），请直接调用 `env_command_upsert` 修正后再用 `ops_shell`（`timeout_seconds: 3`）试跑验证。',
+    '全程必须使用简体中文进行思考、说明与回复。',
     '',
     '【最近日志】',
     '```text',
@@ -87,7 +96,9 @@ export function useProjectRunner(workspacePath: string | null): ProjectRunnerSta
       setSnapshot(null)
       return
     }
-    const api = typeof window !== 'undefined' ? window.lcoder : undefined
+    const api = typeof window !== 'undefined'
+      ? (window.lcoder as Partial<typeof window.lcoder> | undefined)
+      : undefined
     if (api?.projectRunnerStatus === undefined || api.onProjectRunnerState === undefined) {
       setSnapshot(null)
       return
@@ -153,9 +164,19 @@ export interface ProjectRunnerPanelProps {
   readonly workspacePath: string
   readonly envCommands?: readonly EnvCommandRow[] | undefined
   readonly runner: ProjectRunnerState
+  readonly sessions?: readonly SessionSummary[] | undefined
+  readonly onReload?: (() => void) | undefined
   readonly onStartSession?: ((
     prompt: string,
     agentPreset?: string,
+    taskId?: string,
+    label?: string,
+  ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
+  readonly onContinueSession?: ((
+    sessionId: string,
+    prompt: string,
+    openChat?: boolean,
+    label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
   readonly onClose?: (() => void) | undefined
@@ -175,28 +196,120 @@ export function ProjectRunnerPanel(props: ProjectRunnerPanelProps): JSX.Element 
   const logs = snapshot?.logs ?? []
   const logsRef = useRef<HTMLPreElement | null>(null)
   const [aiBusy, setAiBusy] = useState<'configure' | 'fix' | null>(null)
+  const [activeAi, setActiveAi] = useState<{ readonly kind: 'configure' | 'fix'; readonly sessionId: string } | null>(null)
+  const [lastOpsSessionId, setLastOpsSessionId] = useState<string | null>(null)
+  const sawRunningRef = useRef(false)
+  const [pendingConfigureCheck, setPendingConfigureCheck] = useState<string | null>(null)
   const [aiNotice, setAiNotice] = useState<{ readonly text: string; readonly sessionId?: string } | null>(null)
+
+  const normalizedWorkspace = normalizePath(workspacePath)
+  const matchingOpsSessions = props.sessions?.filter(session =>
+    session.agentPreset === OPS_PRESET_ID
+    && (session.cwd === undefined || normalizePath(session.cwd) === normalizedWorkspace),
+  ) ?? []
+  const externalOpsSession = activeAi === null
+    ? matchingOpsSessions.find(session => session.running)
+    : undefined
+  const mostRecentOpsSession = matchingOpsSessions[0]
+  const trackedSession = activeAi === null
+    ? undefined
+    : props.sessions?.find(session => session.sessionId === activeAi.sessionId)
+  const trackedRunning = activeAi !== null && (trackedSession === undefined || trackedSession.running)
+  const configuring = aiBusy === 'configure'
+    || (activeAi?.kind === 'configure' && trackedRunning)
+    || externalOpsSession !== undefined
+  const fixing = aiBusy === 'fix' || (activeAi?.kind === 'fix' && trackedRunning)
+  const aiWorking = configuring || fixing
 
   useEffect(() => {
     const el = logsRef.current
     if (el !== null) el.scrollTop = el.scrollHeight
   }, [logs.length])
 
+  useEffect(() => {
+    if (activeAi === null || props.sessions === undefined) return
+    const match = props.sessions.find(session => session.sessionId === activeAi.sessionId)
+    if (match?.running === true) {
+      sawRunningRef.current = true
+      return
+    }
+    if (match !== undefined || sawRunningRef.current) {
+      const completedKind = activeAi.kind
+      const completedSessionId = activeAi.sessionId
+      sawRunningRef.current = false
+      setActiveAi(null)
+      props.onReload?.()
+      if (completedKind === 'configure') {
+        setPendingConfigureCheck(completedSessionId)
+      } else {
+        setAiNotice({ text: t('runner.aiFixDone'), sessionId: completedSessionId })
+      }
+    }
+  }, [activeAi, props.sessions, props.onReload, t])
+
+  useEffect(() => {
+    if (pendingConfigureCheck === null) return
+    if (launchCommand !== undefined) {
+      setAiNotice({ text: t('runner.aiConfigureDone'), sessionId: pendingConfigureCheck })
+      setPendingConfigureCheck(null)
+      return
+    }
+    setAiNotice({ text: t('runner.aiConfigureNoCmd'), sessionId: pendingConfigureCheck })
+    setPendingConfigureCheck(null)
+  }, [launchCommand, pendingConfigureCheck, t])
+
   const triggerAi = async (kind: 'configure' | 'fix'): Promise<void> => {
-    if (props.onStartSession === undefined || aiBusy !== null) return
+    if (aiWorking) return
+    if (kind === 'configure' && props.onStartSession === undefined) return
+    if (kind === 'fix' && props.onStartSession === undefined && props.onContinueSession === undefined) return
     setAiBusy(kind)
     setAiNotice(null)
+    setPendingConfigureCheck(null)
+    sawRunningRef.current = false
     try {
-      const prompt = kind === 'configure'
-        ? buildConfigureLaunchPrompt(workspacePath)
-        : buildFixLaunchErrorPrompt(snapshot?.command ?? launchCommand?.cmd, logs)
-      const started = await props.onStartSession(prompt, DEV_PRESET_ID)
+      if (kind === 'fix') {
+        const prompt = buildFixLaunchErrorPrompt(snapshot?.command ?? launchCommand?.cmd, logs, snapshot?.error)
+        const resumeId = lastOpsSessionId ?? mostRecentOpsSession?.sessionId
+        if (resumeId !== undefined && props.onContinueSession !== undefined) {
+          const resumed = await props.onContinueSession(resumeId, prompt, false, t('runner.opTitle.fix'))
+          if (!resumed.ok) {
+            setAiNotice({ text: resumed.message })
+            return
+          }
+          setActiveAi({ kind: 'fix', sessionId: resumeId })
+          setAiNotice({ text: t('runner.aiFixStarted'), sessionId: resumeId })
+          return
+        }
+        if (props.onStartSession === undefined) return
+        const started = await props.onStartSession(prompt, OPS_PRESET_ID, undefined, t('runner.opTitle.fix'))
+        if (!started.ok) {
+          setAiNotice({ text: started.message })
+          return
+        }
+        if (started.sessionId !== undefined) {
+          setLastOpsSessionId(started.sessionId)
+          setActiveAi({ kind: 'fix', sessionId: started.sessionId })
+        }
+        setAiNotice({
+          text: t('runner.aiFixStarted'),
+          ...(started.sessionId === undefined ? {} : { sessionId: started.sessionId }),
+        })
+        return
+      }
+
+      if (props.onStartSession === undefined) return
+      const prompt = buildConfigureLaunchPrompt(workspacePath)
+      const started = await props.onStartSession(prompt, OPS_PRESET_ID, undefined, t('runner.opTitle.configure'))
       if (!started.ok) {
         setAiNotice({ text: started.message })
         return
       }
+      if (started.sessionId !== undefined) {
+        setLastOpsSessionId(started.sessionId)
+        setActiveAi({ kind: 'configure', sessionId: started.sessionId })
+      }
       setAiNotice({
-        text: kind === 'configure' ? t('runner.aiConfigureStarted') : t('runner.aiFixStarted'),
+        text: t('runner.aiConfigureStarted'),
         ...(started.sessionId === undefined ? {} : { sessionId: started.sessionId }),
       })
     } finally {
@@ -272,7 +385,10 @@ export function ProjectRunnerPanel(props: ProjectRunnerPanelProps): JSX.Element 
                   variant="primary"
                   data-testid="runner-start"
                   isDisabled={runner.busy}
-                  onPress={() => { void runner.start() }}
+                  onPress={() => {
+                    setAiNotice(null)
+                    void runner.start()
+                  }}
                 >
                   <Play size={13} aria-hidden="true" />
                   <span>{t('runner.start')}</span>
@@ -296,11 +412,13 @@ export function ProjectRunnerPanel(props: ProjectRunnerPanelProps): JSX.Element 
                 size="sm"
                 variant="secondary"
                 data-testid="runner-ai-configure"
-                isDisabled={aiBusy !== null}
+                isDisabled={aiWorking}
                 onPress={() => { void triggerAi('configure') }}
               >
-                <Sparkles size={13} aria-hidden="true" />
-                <span>{t('runner.aiConfigure')}</span>
+                {configuring
+                  ? <Loader2 className="prototype-spin" size={13} aria-hidden="true" />
+                  : <Sparkles size={13} aria-hidden="true" />}
+                <span>{configuring ? t('runner.aiConfiguring') : t('runner.aiConfigure')}</span>
               </Button>
             )}
           </div>
@@ -315,11 +433,13 @@ export function ProjectRunnerPanel(props: ProjectRunnerPanelProps): JSX.Element 
                     size="sm"
                     variant="secondary"
                     data-testid="runner-ai-fix"
-                    isDisabled={aiBusy !== null}
+                    isDisabled={aiWorking}
                     onPress={() => { void triggerAi('fix') }}
                   >
-                    <Wrench size={13} aria-hidden="true" />
-                    <span>{t('runner.aiFix')}</span>
+                    {fixing
+                      ? <Loader2 className="prototype-spin" size={13} aria-hidden="true" />
+                      : <Wrench size={13} aria-hidden="true" />}
+                    <span>{fixing ? t('runner.aiFixing') : t('runner.aiFix')}</span>
                   </Button>
                 )}
               </div>
@@ -334,16 +454,17 @@ export function ProjectRunnerPanel(props: ProjectRunnerPanelProps): JSX.Element 
           </>
         )}
 
-      {aiNotice !== null && (
+      {(aiNotice !== null || externalOpsSession !== undefined) && (
         <div className="runner-ai-notice" data-testid="runner-ai-notice">
-          <span>{aiNotice.text}</span>
-          {aiNotice.sessionId !== undefined && props.onOpenSession !== undefined && (
+          <span>{aiNotice?.text ?? t('runner.aiConfigureStarted')}</span>
+          {(aiNotice?.sessionId ?? externalOpsSession?.sessionId) !== undefined && props.onOpenSession !== undefined && (
             <Button
               size="sm"
               variant="ghost"
               data-testid="runner-ai-open-session"
               onPress={() => {
-                if (aiNotice.sessionId !== undefined) props.onOpenSession?.(aiNotice.sessionId)
+                const targetId = aiNotice?.sessionId ?? externalOpsSession?.sessionId
+                if (targetId !== undefined) props.onOpenSession?.(targetId)
               }}
             >
               {t('task.viewSession')}

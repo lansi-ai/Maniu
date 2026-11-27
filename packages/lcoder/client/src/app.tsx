@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import { Button } from '@heroui/react'
 import {
-  Building2, FileText, FolderGit2, Frame, LayoutDashboard, LayoutTemplate, MessageSquare, Settings, SquareKanban, Users,
+  ArrowLeft, Building2, FileText, FolderGit2, Frame, LayoutDashboard, LayoutTemplate, PanelLeft, Settings, SquareKanban, Users,
   type LucideIcon,
 } from 'lucide-react'
 import type { CloseRequest, EventOutcome, HostEvent, HostState, HostWaterfall, HostWaterfallCancel, PrototypeStudioDockState } from '@maniu/desktop/contract'
@@ -64,14 +65,13 @@ interface NavItem {
   readonly icon: LucideIcon
 }
 
-/** 导航上组：围绕当前项目的主工作区。 */
+/** 导航上组：围绕当前项目的主工作区（对话页由办公室成员/任务/浮卡进入，不再占顶栏菜单）。 */
 const NAV_TOP: readonly NavItem[] = [
   { id: 'dashboard', key: 'nav.dashboard', icon: LayoutDashboard },
   { id: 'requirements', key: 'nav.requirements', icon: FileText },
   { id: 'prototype', key: 'nav.prototype', icon: Frame },
   { id: 'tasks', key: 'nav.tasks', icon: SquareKanban },
   { id: 'office', key: 'nav.office', icon: Building2 },
-  { id: 'chat', key: 'nav.chat', icon: MessageSquare },
 ]
 
 /** 导航下组：全局资源与切换，贴底显示。 */
@@ -154,6 +154,8 @@ export function App(): JSX.Element {
   const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null)
   const [clock, setClock] = useState(() => Date.now())
   const [page, setPage] = useState<PageId>('dashboard')
+  const prevPageRef = useRef<PageId>('dashboard')
+  if (page !== 'chat') prevPageRef.current = page
   const [returnPage, setReturnPage] = useState<PageId>('dashboard')
   /** 原型页从需求详情带来的上下文；进导航的「原型」时清空，回到项目级视图。 */
   const [prototypeContext, setPrototypeContext] = useState<string | null>(null)
@@ -182,6 +184,7 @@ export function App(): JSX.Element {
   /** 最小化到主窗的工作台；非 null 时右下角显示停靠胶囊。 */
   const [studioDock, setStudioDock] = useState<PrototypeStudioDockState | null>(null)
   const [titles, setTitles] = useState<Readonly<Record<string, string>>>({})
+  const [sessionLabels, setSessionLabels] = useState<Readonly<Record<string, string>>>({})
   const [catalog, setCatalog] = useState<{ readonly value: unknown; readonly error: string | null }>({
     value: null,
     error: null,
@@ -644,6 +647,7 @@ export function App(): JSX.Element {
     agentPreset = WORKBENCH_PRESET,
     route = true,
     taskId?: string,
+    label?: string,
   ): Promise<{
     readonly ok: boolean
     readonly message: string
@@ -659,6 +663,14 @@ export function App(): JSX.Element {
       return { ok: false, message: 'session.create 返回了无法识别的会话' }
     }
     const sessionId = value.sessionId
+    if (label !== undefined && label.trim() !== '') {
+      const cleanLabel = label.trim()
+      setSessionLabels(current => ({ ...current, [sessionId]: cleanLabel }))
+      setTitles(current => ({ ...current, [sessionId]: cleanLabel }))
+      void window.lcoder.call('session', 'rename', { request: { sessionId, title: cleanLabel } }).catch(() => {
+        // 重命名失败不影响会话主流程。
+      })
+    }
     // 先登记进列表：首帧可能早于 session/list 回来，没有 preset 就会把立项指令摊开。
     setSessions(current => sortSessions([
       ...current.filter(item => item.sessionId !== sessionId),
@@ -721,9 +733,42 @@ export function App(): JSX.Element {
     return { ok: true, message, sessionId }
   }, [alignSessionModel, loadSessions, markSessionRunning, project, projection.reload, selectSession, t])
 
-  const startSession = useCallback(async (prompt: string, agentPreset?: string, taskId?: string) => {
-    return launchSession(prompt, agentPreset, false, taskId)
+  const startSession = useCallback(async (prompt: string, agentPreset?: string, taskId?: string, label?: string) => {
+    return launchSession(prompt, agentPreset, false, taskId, label)
   }, [launchSession])
+
+  const continueSession = useCallback(async (
+    sessionId: string,
+    prompt: string,
+    openChat = true,
+    label?: string,
+  ): Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }> => {
+    if (label !== undefined && label.trim() !== '') {
+      const cleanLabel = label.trim()
+      setSessionLabels(current => ({ ...current, [sessionId]: cleanLabel }))
+      setTitles(current => ({ ...current, [sessionId]: cleanLabel }))
+      void window.lcoder.call('session', 'rename', { request: { sessionId, title: cleanLabel } }).catch(() => {
+        // 重命名失败不影响会话主流程。
+      })
+    }
+    const sent = await window.lcoder.call('session', 'prompt', {
+      request: {
+        requestId: newRequestId(),
+        sessionId,
+        mode: 'queue',
+        content: [{ type: 'text', text: prompt }],
+      },
+    })
+    if (!sent.ok) return { ok: false, message: `${sent.error.code}: ${sent.error.message}` }
+    const existing = sessions.find(item => item.sessionId === sessionId)
+    markSessionRunning(sessionId, existing?.agentPreset ?? WORKBENCH_PRESET, existing?.cwd ?? project?.path ?? '')
+    if (openChat) {
+      selectSession(sessionId)
+      setPage('chat')
+    }
+    await loadSessions()
+    return { ok: true, message: t('flow.startSent', { id: sessionId.slice(0, 8) }), sessionId }
+  }, [loadSessions, markSessionRunning, project?.path, selectSession, sessions, t])
 
   const openSession = useCallback((sessionId: string): void => {
     selectSession(sessionId)
@@ -945,11 +990,24 @@ export function App(): JSX.Element {
   const running = active !== null && sessions.find(item => item.sessionId === active)?.running === true
   // 回合在跑或正文还在流时冻结背景漂移；两者都不是时恢复。
   const busy = running || chat.attempt !== null
-  // 对话页只显示当前项目的会话；需求页等后台观察仍读完整 sessions。
+  // 对话页与办公室只显示当前项目的会话；需求页等后台观察仍读完整 sessions。
   const visibleSessions = useMemo(
     () => visibleSessionsOf(sessions, project, workspaces.items, active),
     [active, project, sessions, workspaces.items],
   )
+
+  useEffect(() => {
+    if (project === null || active === null || sessions.length === 0) return
+    if (visibleSessions.some(item => item.sessionId === active)) return
+    const fallback = visibleSessions[0]?.sessionId ?? null
+    if (fallback !== null) {
+      selectSession(fallback)
+      return
+    }
+    closeStream()
+    setActive(null)
+    activeRef.current = null
+  }, [active, closeStream, project, selectSession, sessions.length, visibleSessions])
   // 原型页的工作室需要一个需求上下文；投影按编号升序，这里翻成新到旧。
   const requirementIds = useMemo(
     () => projection.projection.requirements.map(row => row.id).reverse(),
@@ -964,6 +1022,11 @@ export function App(): JSX.Element {
         : cloud.error !== null && cloud.state === null
           ? 'cloud-error'
           : cloud.state === null ? 'booting' : 'signed-out'
+
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false)
+  useEffect(() => {
+    if (page !== 'chat') setChatDrawerOpen(false)
+  }, [page])
 
   const nav = useMemo(() => ({
     top: NAV_TOP.map(item => ({ ...item, label: t(item.key) })),
@@ -1052,6 +1115,29 @@ export function App(): JSX.Element {
               project={project}
               windowState={windowState}
               cloud={cloud.state}
+              leading={page === 'chat' ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid="chat-back"
+                    onPress={() => { setPage(prevPageRef.current === 'chat' ? 'dashboard' : prevPageRef.current) }}
+                  >
+                    <ArrowLeft size={14} aria-hidden="true" />
+                    <span>{t('chat.back')}</span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid="chat-drawer-toggle"
+                    aria-expanded={chatDrawerOpen}
+                    onPress={() => { setChatDrawerOpen(current => !current) }}
+                  >
+                    <PanelLeft size={14} aria-hidden="true" />
+                    <span>{t('chat.drawerOpen')}</span>
+                  </Button>
+                </>
+              ) : undefined}
               onPersonalCenter={openAccount}
               onCloudChanged={cloud.refresh}
             />
@@ -1067,6 +1153,7 @@ export function App(): JSX.Element {
                   onReload={projection.reload}
                   requirementIds={requirementIds}
                   presetNames={flowRoleNames}
+                  sessions={sessions}
                   onSwitchProject={() => { setPage('projects') }}
                   onOpenRequirements={(state) => {
                     if (state === undefined) openRequirements()
@@ -1081,6 +1168,7 @@ export function App(): JSX.Element {
                   onStartIntake={() => { openRequirements({ kind: 'intake' }) }}
                   onOpenRequirement={(requirementId) => { openRequirements({ kind: 'focus', id: requirementId }) }}
                   onStartSession={startSession}
+                  onContinueSession={continueSession}
                   onOpenSession={openSession}
                   onOpenTask={(taskId) => {
                     setTaskRequirement(null)
@@ -1108,6 +1196,7 @@ export function App(): JSX.Element {
                   usage={usage}
                   composerRef={composerRef}
                   talentNames={talents.presetNames}
+                  tasks={projection.projection.tasks}
                   pending={pending}
                   onAnswer={answer}
                   onSelect={selectSession}
@@ -1117,6 +1206,10 @@ export function App(): JSX.Element {
                   onRename={rename}
                   ensureSession={ensureSession}
                   onSelectModel={selectModel}
+                  drawerOpen={chatDrawerOpen}
+                  onDrawerOpenChange={setChatDrawerOpen}
+                  hideHeadControls
+                  onBack={() => { setPage(prevPageRef.current === 'chat' ? 'dashboard' : prevPageRef.current) }}
                 />
               )}
 
@@ -1136,6 +1229,7 @@ export function App(): JSX.Element {
                   onStartSession={startSession}
                   onConfirmIntake={confirmIntake}
                   presetNames={flowRoleNames}
+                  sessionLabels={sessionLabels}
                   awaitingAnswer={pending.length > 0}
                   pending={pending}
                   onAnswerPending={openAnswers}
@@ -1180,6 +1274,7 @@ export function App(): JSX.Element {
                   error={projection.error}
                   onReload={projection.reload}
                   onStartSession={startSession}
+                  onContinueSession={continueSession}
                   onOpenSession={openSession}
                   requirementFilter={taskRequirement}
                   onClearRequirementFilter={() => { setTaskRequirement(null) }}
@@ -1222,10 +1317,11 @@ export function App(): JSX.Element {
                   t={t}
                   project={project}
                   projection={projection.projection}
-                  sessions={sessions}
+                  sessions={visibleSessions}
                   talents={talents}
                   onReload={projection.reload}
                   onOpenSession={openSession}
+                  onStartSession={startSession}
                 />
               )}
 

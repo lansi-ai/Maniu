@@ -35,7 +35,7 @@ import {
 } from '../chat/pending.ts'
 import type { OperationCardView, OperationStep, OperationStepState } from '../shell/operation-cards.tsx'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
-import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
+import { useOpLiveFeeds, type OpLiveFeed, type OpLiveTrailItem } from '../shell/op-live-feed.ts'
 import { RequirementDetail, type ModifyState, type RunningOpKind } from './requirement-detail.tsx'
 import { TaskDetail } from './task-detail.tsx'
 import { ReaderOverlay } from './reader.tsx'
@@ -182,6 +182,43 @@ export type RequirementsIntent =
   | { readonly seq: number; readonly kind: 'focus'; readonly id: string }
 
 /** 需求页属性。 */
+const WRITE_STAGE_TOOLS = new Set([
+  'env_command_upsert', 'file_edit', 'project_draft', 'task_draft', 'contract_draft',
+  'deliverable_draft', 'spec_draft', 'role_draft', 'git_commit',
+  'prototype_draft', 'prototype_patch', 'prototype_stage',
+  'requirement_draft', 'requirement_revise', 'requirement_propose',
+  'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan',
+])
+
+const VERIFY_STAGE_TOOLS = new Set(['cmd_run', 'evidence_attach', 'task_close'])
+
+function cleanSessionTitle(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (trimmed === '') return undefined
+  if (/^(?:请检查|请按以下|项目快速启动失败|开始开发任务)/u.test(trimmed)) return undefined
+  if (/[A-Za-z]:\\|\/Users\/|\/home\//u.test(trimmed)) return undefined
+  return trimmed
+}
+
+function orphanStageIndex(trail: readonly OpLiveTrailItem[] | undefined): number {
+  if (trail === undefined || trail.length === 0) return 0
+  let wrote = false
+  let verified = false
+  for (const item of trail) {
+    const name = item.toolName
+    if (name === undefined) continue
+    if (WRITE_STAGE_TOOLS.has(name)) {
+      wrote = true
+    } else if (VERIFY_STAGE_TOOLS.has(name)) {
+      verified = true
+    }
+  }
+  if (verified) return 2
+  if (wrote) return 1
+  return 0
+}
+
 export interface RequirementsPageProps {
   readonly project: ProjectScope | null
   readonly projection: SpecProjection
@@ -209,6 +246,8 @@ export interface RequirementsPageProps {
   readonly onOpenPrototype?: ((requirementId: string) => void) | undefined
   /** preset 名册显示名；浮卡子标题取它，读不到回退词典。 */
   readonly presetNames?: Readonly<Record<string, string>>
+  /** 跨页后台会话的任务标题映射（如「配置项目启动方式」）。 */
+  readonly sessionLabels?: Readonly<Record<string, string>> | undefined
   /** 当前是否有等待人工回答或审批的交互；交互期间暂停浮卡超时倒计时。 */
   readonly awaitingAnswer?: boolean
   /** 待处理交互；按会话归属到对应任务卡，没有归属的走中性兜底入口。 */
@@ -266,6 +305,18 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
   const [watches, setWatches] = useState<readonly OpWatch[]>([])
   const [paused, setPaused] = useState<readonly PausedOp[]>([])
   const [finished, setFinished] = useState<readonly FinishedOp[]>([])
+  const [finishedOrphans, setFinishedOrphans] = useState<readonly {
+    readonly key: string
+    readonly sessionId: string
+    readonly title: string
+    readonly roleLabel: string
+    readonly sourceLabel: string
+  }[]>([])
+  const prevOrphansRef = useRef<Map<string, {
+    readonly title: string
+    readonly roleLabel: string
+    readonly sourceLabel: string
+  }>>(new Map())
   const [minimizedKeys, setMinimizedKeys] = useState<readonly string[]>([])
   // 已发确认指令的立项卡键：回合再次跑起来前不重复进入等待确认态，防止连发。
   const [confirmSent, setConfirmSent] = useState<readonly string[]>([])
@@ -1316,24 +1367,101 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       ...orphanSessionIds.map((sessionId) => {
         const key = `recovered-${sessionId}`
         const feed = liveFeeds[sessionId]
+        const session = props.sessions.find(item => item.sessionId === sessionId)
+        const presetId = session?.agentPreset
+        const workerName = presetId !== undefined && presetId !== '' ? labelOf(presetId) : undefined
+        const rawTitle = props.sessionLabels?.[sessionId] ?? cleanSessionTitle(session?.title)
+        const title = rawTitle !== undefined && workerName !== undefined && rawTitle !== workerName
+          ? `${rawTitle} · ${workerName}`
+          : rawTitle ?? workerName ?? t('requirement.recoveredTitle')
+        const sourceLabel = presetId !== undefined && presetId !== ''
+          ? flowRoleSource(presetId, t)
+          : t('requirement.recoveredRole')
+        const activeStage = orphanStageIndex(feed?.trail)
+        const stageLabels = [
+          t('op.stage.investigate'),
+          t('op.stage.implement'),
+          t('op.stage.verify'),
+          t('op.stage.done'),
+        ]
+        const steps: OperationStep[] = stageLabels.map((label, index) => ({
+          label,
+          state: index < activeStage ? 'done' : index === activeStage ? 'active' : 'pending',
+        }))
         return withPending({
           key,
-          title: t('requirement.recoveredTitle'),
-          roleLabel: t('requirement.recoveredRole'),
-          sourceLabel: t('requirement.recoveredRole'),
+          title,
+          roleLabel: workerName ?? t('requirement.recoveredRole'),
+          sourceLabel,
           status: 'running' as const,
           statusText: t('requirement.recoveredStatus'),
-          steps: [{ label: t('requirement.recoveredRole'), state: 'active' as const }],
+          steps,
           sessionId,
           minimized: minimizedKeys.includes(key),
           ...(feed === undefined ? {} : { liveFeed: feed }),
         }, sessionId)
       }),
+      ...finishedOrphans.map(item => ({
+        key: item.key,
+        title: item.title,
+        roleLabel: item.roleLabel,
+        sourceLabel: item.sourceLabel,
+        status: 'done' as const,
+        statusText: t('op.orphanDone'),
+        steps: [
+          { label: t('op.stage.investigate'), state: 'done' as const },
+          { label: t('op.stage.implement'), state: 'done' as const },
+          { label: t('op.stage.verify'), state: 'done' as const },
+          { label: t('op.stage.done'), state: 'done' as const },
+        ],
+        sessionId: item.sessionId,
+        minimized: minimizedKeys.includes(item.key),
+      })),
     ]
   }, [
-    watches, paused, finished, minimizedKeys, confirmSent, sawRunning, liveFeeds, orphanSessionIds,
-    props.pending, props.presetNames, props.projection, props.sessions, t,
+    watches, paused, finished, finishedOrphans, minimizedKeys, confirmSent, sawRunning, liveFeeds, orphanSessionIds,
+    props.pending, props.presetNames, props.projection, props.sessions, props.sessionLabels, t,
   ])
+
+  useEffect(() => {
+    const activeSet = new Set(orphanSessionIds)
+    const ended: {
+      readonly key: string
+      readonly sessionId: string
+      readonly title: string
+      readonly roleLabel: string
+      readonly sourceLabel: string
+    }[] = []
+    for (const [sessionId, meta] of prevOrphansRef.current.entries()) {
+      if (!activeSet.has(sessionId)) {
+        ended.push({
+          key: `recovered-${sessionId}`,
+          sessionId,
+          title: meta.title,
+          roleLabel: meta.roleLabel,
+          sourceLabel: meta.sourceLabel,
+        })
+      }
+    }
+    const nextMap = new Map<string, { readonly title: string; readonly roleLabel: string; readonly sourceLabel: string }>()
+    for (const card of cards) {
+      if (card.status === 'running' && card.sessionId !== null && activeSet.has(card.sessionId)) {
+        nextMap.set(card.sessionId, {
+          title: card.title,
+          roleLabel: card.roleLabel,
+          sourceLabel: card.sourceLabel,
+        })
+      }
+    }
+    prevOrphansRef.current = nextMap
+    if (ended.length > 0) {
+      setFinishedOrphans((current) => {
+        const seen = new Set(current.map(item => item.sessionId))
+        const additions = ended.filter(item => !seen.has(item.sessionId))
+        return additions.length === 0 ? current : [...current, ...additions]
+      })
+    }
+  }, [orphanSessionIds, cards])
 
   // 没有挂到可见任务卡的交互走中性兜底入口，提问不丢；最小化卡里的提问也由这里承载。
   const unmapped = unmappedPending(
@@ -1356,6 +1484,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
   const closeCard = (key: string) => {
     const card = finished.find(item => item.key === key)
     setFinished(current => current.filter(item => item.key !== key))
+    setFinishedOrphans(current => current.filter(item => item.key !== key))
     setMinimizedKeys(current => current.filter(item => item !== key))
     if (card?.status === 'failed') props.onReload()
   }

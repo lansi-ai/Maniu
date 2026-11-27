@@ -6,6 +6,7 @@ import { Button, Card, ListBox, Select, Separator, Switch } from '@heroui/react'
 import { Globe, Info, Palette, RefreshCw, Type } from 'lucide-react'
 import type { LocaleId, MessageKey, Translate } from '../locale.ts'
 import { APPEARANCES, FONTS, type AppearanceId, type FontId, type PreferencesHandle } from '../prefs.ts'
+import { useChatDisplayPrefs, writeChatDisplayPrefs } from '../chat/display-prefs.ts'
 import { ModelPanel } from './model-panel.tsx'
 
 /** 设置页属性。 */
@@ -55,6 +56,7 @@ function hostOriginOf(value: string): string {
 export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
   const [version, setVersion] = useState<string | null>(null)
   const [hostUrl, setHostUrl] = useState<string | null>(null)
+  const chatDisplay = useChatDisplayPrefs()
 
   useEffect(() => {
     void window.lcoder.appInfo().then((info) => {
@@ -159,6 +161,115 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
                   </ListBox>
                 </Select.Popover>
               </Select>
+            </div>
+          </Card.Content>
+        </Card>
+
+        <Card className="bento-card" data-testid="settings-chat-display">
+          <Card.Header className="bento-card-head">
+            <span className="bento-icon bento-icon-accent" aria-hidden="true"><Type /></span>
+            <div className="bento-heading">
+              <Card.Title>{t('settings.chatDisplay')}</Card.Title>
+              <Card.Description>{t('settings.chatDisplayHint')}</Card.Description>
+            </div>
+          </Card.Header>
+          <Separator className="bento-divider" />
+          <Card.Content className="bento-card-body">
+            <div className="bento-row">
+              <span className="settings-label">{t('chat.widthLabel')}</span>
+              <div className="bento-segments" role="group" aria-label={t('chat.widthLabel')}>
+                {(
+                  [
+                    ['narrow', 'chat.widthNarrow'],
+                    ['medium', 'chat.widthMedium'],
+                    ['wide', 'chat.widthWide'],
+                  ] as const
+                ).map(([val, key]) => (
+                  <Button
+                    key={val}
+                    className={chatDisplay.width === val ? 'bento-segment active' : 'bento-segment'}
+                    data-testid={`settings-chat-width-${val}`}
+                    aria-pressed={chatDisplay.width === val}
+                    variant={chatDisplay.width === val ? 'primary' : 'secondary'}
+                    size="sm"
+                    onPress={() => { writeChatDisplayPrefs({ width: val }) }}
+                  >
+                    {t(key)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="bento-row">
+              <span className="settings-label">{t('chat.fontSizeLabel')}</span>
+              <div className="bento-segments" role="group" aria-label={t('chat.fontSizeLabel')}>
+                {(
+                  [
+                    ['sm', 'chat.fontSmall'],
+                    ['md', 'chat.fontMedium'],
+                    ['lg', 'chat.fontLarge'],
+                  ] as const
+                ).map(([val, key]) => (
+                  <Button
+                    key={val}
+                    className={chatDisplay.fontSize === val ? 'bento-segment active' : 'bento-segment'}
+                    data-testid={`settings-chat-size-${val}`}
+                    aria-pressed={chatDisplay.fontSize === val}
+                    variant={chatDisplay.fontSize === val ? 'primary' : 'secondary'}
+                    size="sm"
+                    onPress={() => { writeChatDisplayPrefs({ fontSize: val }) }}
+                  >
+                    {t(key)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="bento-row">
+              <span className="settings-label">{t('chat.fontWeightLabel')}</span>
+              <div className="bento-segments" role="group" aria-label={t('chat.fontWeightLabel')}>
+                {(
+                  [
+                    ['light', 'chat.weightLight'],
+                    ['normal', 'chat.weightNormal'],
+                    ['medium', 'chat.weightMedium'],
+                  ] as const
+                ).map(([val, key]) => (
+                  <Button
+                    key={val}
+                    className={chatDisplay.fontWeight === val ? 'bento-segment active' : 'bento-segment'}
+                    data-testid={`settings-chat-weight-${val}`}
+                    aria-pressed={chatDisplay.fontWeight === val}
+                    variant={chatDisplay.fontWeight === val ? 'primary' : 'secondary'}
+                    size="sm"
+                    onPress={() => { writeChatDisplayPrefs({ fontWeight: val }) }}
+                  >
+                    {t(key)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="bento-row">
+              <span className="settings-label">{t('chat.spacingLabel')}</span>
+              <div className="bento-segments" role="group" aria-label={t('chat.spacingLabel')}>
+                {(
+                  [
+                    ['compact', 'chat.spacingCompact'],
+                    ['comfy', 'chat.spacingComfy'],
+                    ['relaxed', 'chat.spacingRelaxed'],
+                  ] as const
+                ).map(([val, key]) => (
+                  <Button
+                    key={val}
+                    className={chatDisplay.spacing === val ? 'bento-segment active' : 'bento-segment'}
+                    data-testid={`settings-chat-spacing-${val}`}
+                    aria-pressed={chatDisplay.spacing === val}
+                    variant={chatDisplay.spacing === val ? 'primary' : 'secondary'}
+                    size="sm"
+                    onPress={() => { writeChatDisplayPrefs({ spacing: val }) }}
+                  >
+                    {t(key)}
+                  </Button>
+                ))}
+              </div>
             </div>
           </Card.Content>
         </Card>

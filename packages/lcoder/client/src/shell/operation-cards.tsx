@@ -94,28 +94,27 @@ function humanizeToolText(text: string, t: Translate): string {
 }
 
 function livePhaseLabel(feed: OpLiveFeed, t: Translate): string {
-  const prefix = feed.step > 0 ? t('op.live.stepPrefix', { step: feed.step }) : ''
   switch (feed.phase) {
     case 'connecting':
       return t('op.live.connecting')
     case 'thinking':
-      return `${prefix}${t('op.live.thinking')}`
+      return t('op.live.thinking')
     case 'streaming':
-      return `${prefix}${t('op.live.streaming')}`
+      return t('op.live.streaming')
     case 'tool-streaming': {
       const action = toolActionLabel(feed.toolName, t)
       if (feed.toolChars !== undefined && feed.toolChars > 0) {
-        return `${prefix}${t('op.live.toolStreamingAction', { action, size: formatLiveSize(feed.toolChars) })}`
+        return t('op.live.toolStreamingAction', { action, size: formatLiveSize(feed.toolChars) })
       }
-      return `${prefix}${action}`
+      return action
     }
     case 'tool-running': {
       const action = toolActionLabel(feed.toolName, t)
       const detail = feed.toolDetail === undefined ? '' : humanizeToolText(feed.toolDetail, t)
       if (detail !== '' && detail !== action) {
-        return `${prefix}${t('op.live.toolRunningAction', { action, detail })}`
+        return t('op.live.toolRunningAction', { action, detail })
       }
-      return `${prefix}${action}`
+      return action
     }
     case 'retrying': {
       const attempt = feed.retryAttempt ?? 1
@@ -125,9 +124,9 @@ function livePhaseLabel(feed: OpLiveFeed, t: Translate): string {
       return t('op.live.retrying', { attempt })
     }
     case 'auto-continuing':
-      return `${prefix}${t('op.autoContinuing')}`
+      return t('op.autoContinuing')
     case 'idle':
-      return `${prefix}${t('op.live.idle')}`
+      return t('op.live.idle')
   }
 }
 

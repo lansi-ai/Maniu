@@ -99,8 +99,9 @@ describe('TaskDetail 隔离分支提示与合并主分支 / 冲突双轨处理',
 
     await click(byTestId('task-start'))
     const hint = byTestId('task-flow-confirm-hint')?.textContent ?? ''
-    expect(hint).toContain('task/T-08')
+    expect(hint).toContain('独立工作空间')
     expect(hint.toLowerCase()).not.toContain('worktree')
+    expect(hint.toLowerCase()).not.toContain('branch')
   })
 
   it('closed 且有未合并分支时显示「合并到主分支」，冲突时提供手动处理与让 Git 专家介入处理', async () => {
@@ -153,6 +154,7 @@ describe('TaskDetail 隔离分支提示与合并主分支 / 冲突双轨处理',
       expect.stringContaining('src/order.ts'),
       'maniu-git',
       'T-08',
+      'T-08 解决合并冲突',
     )
   })
 })

@@ -28,11 +28,13 @@ import type { BuiltinRoleId } from '../schema/roles.js'
  * 签署是人机命令（`ctx.commands`，不经过模型回合），见 docs/cookbook/adding-a-tool.md。
  */
 export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
-  drafting: ['file_read', 'file_list', 'project_draft', 'spec_query', 'spec_draft', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'git_status', 'git_diff', 'role_draft'],
+  drafting: ['file_read', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'git_status', 'git_diff', 'role_draft'],
   contracted: [
     'file_read',
     'file_list',
     'project_draft',
+    'env_command_upsert',
+    'ops_shell',
     'spec_query',
     'spec_draft',
     'spec_bind',
@@ -63,6 +65,8 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
     'file_read',
     'file_list',
     'project_draft',
+    'env_command_upsert',
+    'ops_shell',
     'spec_query',
     'spec_draft',
     'spec_bind',
@@ -93,6 +97,8 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
     'file_read',
     'file_list',
     'project_draft',
+    'env_command_upsert',
+    'ops_shell',
     'spec_query',
     'spec_draft',
     'spec_bind',
@@ -153,6 +159,8 @@ export const UNSCOPEED_SURFACE: readonly string[] = [
   'file_read',
   'file_list',
   'project_draft',
+  'env_command_upsert',
+  'ops_shell',
   'spec_query',
   'spec_draft',
   'task_read',
@@ -205,6 +213,7 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
     'file_read',
     'file_list',
     'project_draft',
+    'env_command_upsert',
     'spec_query',
     'spec_draft',
     'spec_bind',
@@ -224,7 +233,7 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
   /** Git：看状态与差异，把指定路径提交到本地仓库；没有编辑能力，也没有 push。 */
   git: ['file_read', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff', 'git_commit'],
   /** 运维：写与维护部署脚本、跑登记过的命令、挂证据；收口与提交不归它。 */
-  ops: ['file_read', 'file_list', 'spec_query', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'file_edit', 'cmd_run', 'evidence_attach', 'deliverable_draft'],
+  ops: ['file_read', 'file_list', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'file_edit', 'cmd_run', 'evidence_attach', 'deliverable_draft'],
   /** 评审：只读复核，外加挂证据与收口；永远不给改代码与跑命令。 */
   review: ['file_read', 'file_list', 'spec_query', 'task_read', 'evidence_attach', 'task_close'],
   /**

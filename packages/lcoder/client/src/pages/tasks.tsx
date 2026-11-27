@@ -31,6 +31,14 @@ export interface TasksPageProps {
     agentPreset?: string,
     /** 这条会话针对的任务；给了就先认领再发提示词。 */
     taskId?: string,
+    /** 会话在后台浮卡上展示的任务标题。 */
+    label?: string,
+  ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
+  readonly onContinueSession?: ((
+    sessionId: string,
+    prompt: string,
+    openChat?: boolean,
+    label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
   /** 只显示该需求关联的任务；null 表示不过滤。 */
@@ -323,6 +331,7 @@ export function TasksPage(props: TasksPageProps): JSX.Element {
           onOpenDoc={setReaderPath}
           onReload={props.onReload}
           onStartSession={props.onStartSession}
+          onContinueSession={props.onContinueSession}
           onOpenSession={props.onOpenSession}
         />
       )}

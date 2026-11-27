@@ -277,7 +277,7 @@ const UserRow = memo(function UserRow({ sessionId, row, t, seed }: {
 }): JSX.Element | null {
   if (seed === true) return null
   return (
-    <div className="message-line" data-kind="user">
+    <div className="message-line" data-kind="user" data-row-id={row.id}>
       <article className="message user" data-testid="message-user">
         {row.text === '' ? null : <p className="message-text">{row.text}</p>}
         {sessionId === null ? null : (
@@ -299,11 +299,13 @@ const AssistantRow = memo(function AssistantRow({ row, t }: {
   readonly t: Translate
 }): JSX.Element {
   return (
-    <div className="message-line" data-kind="assistant">
+    <div className="message-line" data-kind="assistant" data-row-id={row.id}>
       <article className="message assistant" data-testid="message-assistant">
         <div className="markdown-body">{renderMarkdown(row.text)}</div>
       </article>
-      <CopyButton text={row.text} testId="copy-assistant" t={t} />
+      <div className="message-actions">
+        <CopyButton text={row.text} testId="copy-assistant" t={t} />
+      </div>
     </div>
   )
 })
@@ -341,11 +343,16 @@ export function ChatTranscript({
   t, sessionId, chat, seedHidden, pending, pendingCount = 0,
 }: ChatTranscriptProps): JSX.Element {
   const list = useRef<HTMLDivElement>(null)
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [scrolling, setScrolling] = useState(false)
   // 只有用户停在底部附近时才跟着长高；主动上滚后暂停，回到底部自动恢复。
   const follow = useRef(true)
   // 待处理卡出现前可能已经停在别处；卡片一多出来就必须滚到它。
   const seenPending = useRef(0)
   useEffect(() => { follow.current = true }, [sessionId])
+  useEffect(() => () => {
+    if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current)
+  }, [])
   useLayoutEffect(() => {
     const node = list.current
     if (node === null) return
@@ -359,54 +366,107 @@ export function ChatTranscript({
   // 思考态只在正文还没开始时出现；流式草稿一旦有字就让位。
   const thinking = chat.attempt !== null && chat.liveText === ''
   const seedId = seedHidden === true ? chat.rows.find(row => row.kind === 'user')?.id : undefined
+
+  const userAnchors = chat.rows
+    .filter((row): row is ChatRow & { readonly kind: 'user' } => row.kind === 'user' && row.id !== seedId)
+    .map((row) => {
+      const clean = row.text.replace(/\s+/gu, ' ').trim()
+      return { id: row.id, preview: clean.length > 26 ? `${clean.slice(0, 26)}…` : clean }
+    })
+  const fallbackAnchors = userAnchors.length > 0
+    ? userAnchors
+    : chat.rows
+      .filter((row): row is ChatRow & { readonly kind: 'assistant' } => row.kind === 'assistant')
+      .map((row) => {
+        const clean = row.text.replace(/\s+/gu, ' ').trim()
+        return { id: row.id, preview: clean.length > 26 ? `${clean.slice(0, 26)}…` : clean }
+      })
+  const [activeAnchorId, setActiveAnchorId] = useState<string | null>(null)
+  const effectiveAnchor = activeAnchorId ?? fallbackAnchors[fallbackAnchors.length - 1]?.id ?? null
+
+  const jumpToRow = (rowId: string): void => {
+    setActiveAnchorId(rowId)
+    const el = list.current?.querySelector(`[data-row-id="${rowId}"]`)
+    if (el instanceof HTMLElement && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
   return (
-    <div
-      className="messages"
-      data-testid="messages"
-      ref={list}
-      onScroll={() => {
-        const node = list.current
-        if (node === null) return
-        follow.current = node.scrollHeight - node.scrollTop - node.clientHeight <= FOLLOW_THRESHOLD
-      }}
-    >
-      {chat.rows.map((row) => {
-        if (row.kind === 'process') return <ProcessGroup key={row.id} row={row} tools={chat.toolResults} t={t} />
-        if (row.kind === 'user') {
-          return <UserRow key={row.id} sessionId={sessionId} row={row} t={t} seed={row.id === seedId} />
-        }
-        return <AssistantRow key={row.id} row={row} t={t} />
-      })}
-      {thinking && <ThinkingRow reasoning={chat.liveReasoning} t={t} />}
-      {chat.liveText !== '' && (
-        <article className="message assistant live" data-testid="message-assistant" data-live="true">
-          {chat.liveText}
-        </article>
-      )}
-      {chat.retry !== null && (
-        <p className="notice model-retry" data-testid="chat-retry" role="status">
-          {t('chat.modelRetrying', {
-            attempt: chat.retry.attempt,
-            max: chat.retry.max ?? '∞',
+    <div className="chat-transcript-wrap">
+      {fallbackAnchors.length >= 2 && (
+        <nav className="chat-jump-rail" data-testid="chat-jump-rail" aria-label={t('chat.outlineLabel')}>
+          {fallbackAnchors.map((anchor, index) => {
+            const active = anchor.id === effectiveAnchor
+            return (
+              <button
+                key={anchor.id}
+                type="button"
+                data-testid={`chat-jump-item-${anchor.id}`}
+                className={active ? 'chat-jump-item active' : 'chat-jump-item'}
+                aria-label={anchor.preview || String(index + 1)}
+                onClick={() => { jumpToRow(anchor.id) }}
+              >
+                <span className="chat-jump-tick" />
+                {anchor.preview !== '' && <span className="chat-jump-label">{anchor.preview}</span>}
+              </button>
+            )
           })}
-        </p>
+        </nav>
       )}
-      {chat.failure !== null && (
-        <p
-          className="notice model-failure"
-          data-testid="chat-failure"
-          data-request-id={chat.failure.requestId ?? undefined}
-        >
-          <span>{t('chat.modelFailed', {
-            detail: chat.failure.message === '' ? t('chat.modelFailedGeneric') : chat.failure.message,
-          })}</span>
-          {chat.failure.requestId === null ? null : (
-            <span className="failure-request">{t('chat.modelFailedRequest', { id: chat.failure.requestId })}</span>
+      <div
+        className={scrolling ? 'messages is-scrolling' : 'messages'}
+        data-testid="messages"
+        ref={list}
+        onScroll={() => {
+          const node = list.current
+          if (node === null) return
+          follow.current = node.scrollHeight - node.scrollTop - node.clientHeight <= FOLLOW_THRESHOLD
+          setScrolling(true)
+          if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current)
+          scrollTimer.current = window.setTimeout(() => { setScrolling(false) }, 900)
+        }}
+      >
+        <div className="messages-inner">
+          {chat.rows.map((row) => {
+            if (row.kind === 'process') return <ProcessGroup key={row.id} row={row} tools={chat.toolResults} t={t} />
+            if (row.kind === 'user') {
+              return <UserRow key={row.id} sessionId={sessionId} row={row} t={t} seed={row.id === seedId} />
+            }
+            return <AssistantRow key={row.id} row={row} t={t} />
+          })}
+          {thinking && <ThinkingRow reasoning={chat.liveReasoning} t={t} />}
+          {chat.liveText !== '' && (
+            <article className="message assistant live" data-testid="message-assistant" data-live="true">
+              {chat.liveText}
+            </article>
           )}
-        </p>
-      )}
-      {chat.streamError !== null && <p className="notice" data-testid="stream-error">{chat.streamError}</p>}
-      {pending}
+          {chat.retry !== null && (
+            <p className="notice model-retry" data-testid="chat-retry" role="status">
+              {t('chat.modelRetrying', {
+                attempt: chat.retry.attempt,
+                max: chat.retry.max ?? '∞',
+              })}
+            </p>
+          )}
+          {chat.failure !== null && (
+            <p
+              className="notice model-failure"
+              data-testid="chat-failure"
+              data-request-id={chat.failure.requestId ?? undefined}
+            >
+              <span>{t('chat.modelFailed', {
+                detail: chat.failure.message === '' ? t('chat.modelFailedGeneric') : chat.failure.message,
+              })}</span>
+              {chat.failure.requestId === null ? null : (
+                <span className="failure-request">{t('chat.modelFailedRequest', { id: chat.failure.requestId })}</span>
+              )}
+            </p>
+          )}
+          {chat.streamError !== null && <p className="notice" data-testid="stream-error">{chat.streamError}</p>}
+          {pending}
+        </div>
+      </div>
     </div>
   )
 }

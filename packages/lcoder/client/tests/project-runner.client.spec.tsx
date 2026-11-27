@@ -3,10 +3,11 @@ import { act, type JSX } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ProjectRunnerPanel, useProjectRunner } from '../src/components/project-runner.tsx'
+import { ProjectRunnerPanel, buildConfigureLaunchPrompt, useProjectRunner } from '../src/components/project-runner.tsx'
 import { DashboardPage } from '../src/pages/dashboard.tsx'
 import { emptyProjection } from '../src/spec/load.ts'
 import type { ProjectRunnerSnapshot } from '../src/contract.ts'
+import type { SessionSummary } from '../src/store.ts'
 import { translate, type Translate } from '../src/locale.ts'
 
 const t: Translate = (key, vars) => translate('zh', key, vars)
@@ -37,7 +38,20 @@ async function click(el: HTMLElement | null): Promise<void> {
 function RunnerHarness(props: {
   readonly workspacePath: string
   readonly envCommands?: readonly { readonly id: string; readonly cmd: string }[]
-  readonly onStartSession?: (prompt: string, preset?: string) => Promise<{ ok: boolean; message: string; sessionId?: string }>
+  readonly sessions?: readonly SessionSummary[]
+  readonly onReload?: () => void
+  readonly onStartSession?: (
+    prompt: string,
+    preset?: string,
+    taskId?: string,
+    label?: string,
+  ) => Promise<{ ok: boolean; message: string; sessionId?: string }>
+  readonly onContinueSession?: (
+    sessionId: string,
+    prompt: string,
+    openChat?: boolean,
+  ) => Promise<{ ok: boolean; message: string; sessionId?: string }>
+  readonly onOpenSession?: (sessionId: string) => void
 }) {
   const runner = useProjectRunner(props.workspacePath)
   return (
@@ -46,7 +60,11 @@ function RunnerHarness(props: {
       workspacePath={props.workspacePath}
       envCommands={props.envCommands}
       runner={runner}
+      sessions={props.sessions}
+      onReload={props.onReload}
       onStartSession={props.onStartSession}
+      onContinueSession={props.onContinueSession}
+      onOpenSession={props.onOpenSession}
     />
   )
 }
@@ -112,24 +130,125 @@ describe('ProjectRunnerPanel 与 Dashboard 快速启动入口', () => {
     host = null
   })
 
-  it('未配置启动命令时提示并触发 AI 识别配置会话', async () => {
+  it('未配置启动命令时提示并触发 AI 识别配置会话，且提示词要求 env_command_upsert 与简体中文', async () => {
     const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: 'started', sessionId: 's-cfg' })
+    const prompt = buildConfigureLaunchPrompt('E:/repo/app')
+    expect(prompt).toContain('env_command_upsert')
+    expect(prompt).toContain('简体中文')
+
     await mount(<RunnerHarness workspacePath="E:/repo/app" envCommands={[]} onStartSession={onStartSession} />)
 
     expect(byTestId('runner-unconfigured')).toBeTruthy()
     await click(byTestId('runner-ai-configure'))
 
-    expect(onStartSession).toHaveBeenCalledWith(expect.stringContaining('.spec/env.yaml'), 'maniu-dev')
+    expect(onStartSession).toHaveBeenCalledWith(expect.stringContaining('.spec/env.yaml'), 'maniu-ops', undefined, '配置项目启动方式')
     expect(byTestId('runner-ai-notice')).toBeTruthy()
   })
 
-  it('启动后展示预览地址与日志，异常退出时提供「让 AI 帮修启动报错」按钮', async () => {
+  it('运维会话运行中禁用「让 AI 配置启动」按钮，结束后自动触发 onReload 并切换到可启动状态', async () => {
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: 'started', sessionId: 's-cfg-1' })
+    const onReload = vi.fn()
+    const runningSession: SessionSummary = {
+      sessionId: 's-cfg-1',
+      title: 'ops',
+      cwd: 'E:/repo/app',
+      agentPreset: 'maniu-ops',
+      running: true,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    await mount(
+      <RunnerHarness
+        workspacePath="E:/repo/app"
+        envCommands={[]}
+        sessions={[runningSession]}
+        onReload={onReload}
+        onStartSession={onStartSession}
+      />,
+    )
+
+    const btnWhileRunning = byTestId('runner-ai-configure') as HTMLButtonElement | null
+    expect(btnWhileRunning?.disabled).toBe(true)
+    expect(btnWhileRunning?.textContent).toContain('运维配置中')
+
+    await click(byTestId('runner-ai-configure'))
+    expect(onStartSession).not.toHaveBeenCalled()
+
+    await act(async () => {
+      root?.render(
+        <RunnerHarness
+          workspacePath="E:/repo/app"
+          envCommands={[]}
+          sessions={[]}
+          onReload={onReload}
+          onStartSession={onStartSession}
+        />,
+      )
+    })
+    await click(byTestId('runner-ai-configure'))
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      root?.render(
+        <RunnerHarness
+          workspacePath="E:/repo/app"
+          envCommands={[]}
+          sessions={[runningSession]}
+          onReload={onReload}
+          onStartSession={onStartSession}
+        />,
+      )
+    })
+    expect((byTestId('runner-ai-configure') as HTMLButtonElement | null)?.disabled).toBe(true)
+
+    await act(async () => {
+      root?.render(
+        <RunnerHarness
+          workspacePath="E:/repo/app"
+          envCommands={[]}
+          sessions={[{ ...runningSession, running: false }]}
+          onReload={onReload}
+          onStartSession={onStartSession}
+        />,
+      )
+    })
+    expect(onReload).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      root?.render(
+        <RunnerHarness
+          workspacePath="E:/repo/app"
+          envCommands={[{ id: 'dev', cmd: 'pnpm dev' }]}
+          sessions={[{ ...runningSession, running: false }]}
+          onReload={onReload}
+          onStartSession={onStartSession}
+        />,
+      )
+    })
+    expect(byTestId('runner-start')).toBeTruthy()
+  })
+
+  it('启动后展示预览地址与日志，异常退出时优先拉起原运维会话或打开交互式排查会话', async () => {
     const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: 'started', sessionId: 's-fix' })
+    const onContinueSession = vi.fn().mockResolvedValue({ ok: true, message: 'continued', sessionId: 's-ops-prev' })
+    const onOpenSession = vi.fn()
+    const priorOps: SessionSummary = {
+      sessionId: 's-ops-prev',
+      title: 'ops',
+      cwd: 'E:/repo/app',
+      agentPreset: 'maniu-ops',
+      running: false,
+      createdAt: 1,
+      updatedAt: 2,
+    }
     await mount(
       <RunnerHarness
         workspacePath="E:/repo/app"
         envCommands={[{ id: 'dev', cmd: 'pnpm dev' }]}
+        sessions={[priorOps]}
         onStartSession={onStartSession}
+        onContinueSession={onContinueSession}
+        onOpenSession={onOpenSession}
       />,
     )
 
@@ -152,7 +271,42 @@ describe('ProjectRunnerPanel 与 Dashboard 快速启动入口', () => {
     })
 
     await click(byTestId('runner-ai-fix'))
-    expect(onStartSession).toHaveBeenCalledWith(expect.stringContaining('EADDRINUSE 5173'), 'maniu-dev')
+    expect(onContinueSession).toHaveBeenCalledWith(
+      's-ops-prev',
+      expect.stringContaining('EADDRINUSE 5173'),
+      false,
+      '排查修复启动报错',
+    )
+    expect(onStartSession).not.toHaveBeenCalled()
+
+    await act(async () => {
+      root?.render(
+        <RunnerHarness
+          workspacePath="E:/repo/app"
+          envCommands={[{ id: 'dev', cmd: 'pnpm dev' }]}
+          sessions={[{ ...priorOps, running: false }]}
+          onStartSession={onStartSession}
+          onContinueSession={onContinueSession}
+          onOpenSession={onOpenSession}
+        />,
+      )
+    })
+    expect(byTestId('runner-ai-notice')?.textContent).toContain('运维已完成排查与修复')
+
+    await act(async () => {
+      root?.render(
+        <RunnerHarness
+          workspacePath="E:/repo/app"
+          envCommands={[{ id: 'dev', cmd: 'pnpm dev' }]}
+          sessions={[]}
+          onStartSession={onStartSession}
+          onOpenSession={onOpenSession}
+        />,
+      )
+    })
+    await click(byTestId('runner-ai-fix'))
+    expect(onStartSession).toHaveBeenCalledWith(expect.stringContaining('EADDRINUSE 5173'), 'maniu-ops', undefined, '排查修复启动报错')
+    expect(onOpenSession).not.toHaveBeenCalled()
   })
 
   it('Dashboard 顶部「运行项目」按钮在运行中切换为绿色「运行中 · 打开预览 / 停止」', async () => {

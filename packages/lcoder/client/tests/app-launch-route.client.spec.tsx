@@ -53,7 +53,7 @@ async function fakeCall(namespace: string, method: string, args: Record<string, 
     const sessionId = `session-new-${String(createdSessions.length + 1)}`
     createdSessions.push(sessionId)
     const agentPreset = typeof request.agentPreset === 'string' ? request.agentPreset : 'maniu-workbench'
-    sessionItems = [...sessionItems, { sessionId, updatedAt: Date.now(), running: false, agentPreset }]
+    sessionItems = [...sessionItems, { sessionId, updatedAt: Date.now(), running: false, agentPreset, cwd: PROJECT.path }]
     return { ok: true, value: { sessionId, agentPreset } }
   }
   if (namespace === 'session' && (method === 'prompt' || method === 'rename' || method === 'selectModel')) {
@@ -207,8 +207,10 @@ describe('评审后台发起', () => {
     expect(element('session-list')).toBeNull()
     expect(element('requirement-op-running')?.textContent).toContain('需求评审')
 
-    // 切到对话页：会话已从空白壳转成运行中，不再被 visibleSessionsOf 过滤，并自动打开。
-    await press('nav-chat')
+    // 从总览快捷入口进入对话页：会话已从空白壳转成运行中，不再被 visibleSessionsOf 过滤，并自动打开。
+    await press('nav-dashboard')
+    await press('dashboard-quick-chat')
+    await press('chat-drawer-toggle')
     const items = [...container.querySelectorAll('[data-testid="session-item"]')]
     expect(items.map(node => node.getAttribute('data-session-id'))).toEqual(createdSessions)
     expect(items.map(node => node.getAttribute('data-running'))).toEqual(['true'])
@@ -286,7 +288,8 @@ describe('操作浮卡跨页存活', () => {
     const capsule = element('op-capsule')
     expect(capsule).not.toBeNull()
 
-    await press('nav-chat')
+    await press('nav-dashboard')
+    await press('dashboard-quick-chat')
     const host = element('requirements-host') as HTMLElement | null
     expect(host?.style.display).toBe('none')
     // 浮卡 portal 到 body，页面宿主隐藏后仍可见且保持最小化。

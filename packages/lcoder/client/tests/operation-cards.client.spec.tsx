@@ -386,7 +386,6 @@ describe('浮卡实时工作过程面板', () => {
     })])
     expect(element('op-live-panel')).not.toBeNull()
     const phase = element('op-live-phase')?.textContent ?? ''
-    expect(phase).toContain('第 2 步')
     expect(phase).toContain('正在生成原型画面')
     expect(phase).toContain('2.0 KB')
     expect(phase).not.toContain('prototype_draft')
@@ -449,7 +448,7 @@ describe('浮卡实时工作过程面板', () => {
         lastActivityAt: 1000,
       },
     })])
-    expect(element('op-live-phase')?.textContent).toBe('第 3 步 · 正在更新需求文档（REQ-01）')
+    expect(element('op-live-phase')?.textContent).toBe('正在更新需求文档（REQ-01）')
   })
 
   it('完成卡不显示实时面板；失败卡保留最后输出以便排查', () => {

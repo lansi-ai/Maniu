@@ -215,4 +215,89 @@ describe('OfficePage', () => {
     expect(roleLabel('pm-jason', PROJECTION.roles)).toBe('项目经理')
     expect(roleLabel('dev', PROJECTION.roles)).toBe('开发工程师')
   })
+
+  it('顶部状态看板突出展示待回复与已完成成员，并支持状态筛选与进入对话', async () => {
+    const onOpenSession = vi.fn()
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: 'started', sessionId: 's-new' })
+    const richProjection: SpecProjection = {
+      ...PROJECTION,
+      tasks: [
+        {
+          id: 'T-01',
+          title: '确认登录弹窗文案',
+          state: 'verifying',
+          grade: 'B',
+          description: '',
+          paths: [],
+          irreversible: [],
+          evidence: [],
+          rules: [],
+          dependsOn: [],
+          attachments: [],
+          role: 'pm-jason',
+        },
+        {
+          id: 'T-02',
+          title: '回归测试报告',
+          state: 'done',
+          grade: 'B',
+          description: '',
+          paths: [],
+          irreversible: [],
+          evidence: [],
+          rules: [],
+          dependsOn: [],
+          attachments: [],
+          role: 'qa-su',
+        },
+      ],
+    }
+
+    await act(async () => {
+      root.render(
+        <OfficePage
+          t={t}
+          project={PROJECT}
+          projection={richProjection}
+          sessions={[
+            {
+              sessionId: 's-dev',
+              updatedAt: Date.now(),
+              running: true,
+              blank: false,
+              agentPreset: 'fe-dev',
+              title: '实现支付接口',
+            },
+          ]}
+          talents={TALENTS}
+          onReload={vi.fn()}
+          onOpenSession={onOpenSession}
+          onStartSession={onStartSession}
+        />,
+      )
+    })
+
+    expect(container.querySelector('[data-testid="office-status-bar"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="office-status-filter-waiting"]')?.textContent).toContain('1')
+    expect(container.querySelector('[data-testid="office-status-filter-done"]')?.textContent).toContain('1')
+    expect(container.querySelector('[data-testid="office-status-filter-working"]')?.textContent).toContain('1')
+
+    expect(container.querySelector('[data-testid="office-attention-section"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="office-attention-card-pm-jason"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="office-attention-card-qa-su"]')).not.toBeNull()
+
+    await act(async () => {
+      (container.querySelector('[data-testid="office-status-filter-waiting"]') as HTMLButtonElement).click()
+    })
+    const filteredCards = [...container.querySelectorAll('[data-testid="office-member-card"]')]
+    expect(filteredCards).toHaveLength(1)
+    expect(filteredCards[0]?.getAttribute('data-member-id')).toBe('pm-jason')
+
+    const enterChatBtn = container.querySelector('[data-testid="office-enter-chat-pm-jason"]') as HTMLButtonElement
+    await act(async () => {
+      enterChatBtn.click()
+    })
+    expect(onStartSession).toHaveBeenCalledWith(expect.stringContaining('Jason'), 'pm-jason', undefined, '与 Jason 对话')
+    expect(onOpenSession).toHaveBeenCalledWith('s-new')
+  })
 })

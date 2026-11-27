@@ -26,6 +26,12 @@ let cloudModelPayload: unknown
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   localStorage.clear()
+  localStorage.setItem('lcoder.m2.project', JSON.stringify({
+    workspaceId: 'ws-1',
+    path: 'E:/repo',
+    title: 'Repo',
+    scopeSessionId: 's1',
+  }))
   calls = []
   frameSinks = []
   cloudModelPayload = { models: CLOUD_MODELS }
@@ -124,9 +130,13 @@ async function settle(): Promise<void> {
 async function openSession(): Promise<void> {
   await act(async () => { root.render(<App />) })
   await flush()
-  const navChat = container.querySelector<HTMLElement>('[data-testid="nav-chat"]')
-  expect(navChat).not.toBeNull()
-  await act(async () => { navChat?.click() })
+  const quickChat = container.querySelector<HTMLElement>('[data-testid="dashboard-quick-chat"]')
+  expect(quickChat).not.toBeNull()
+  await act(async () => { quickChat?.click() })
+  await flush()
+  const drawerToggle = container.querySelector<HTMLElement>('[data-testid="chat-drawer-toggle"]')
+  expect(drawerToggle).not.toBeNull()
+  await act(async () => { drawerToggle?.click() })
   await flush()
   const item = container.querySelector<HTMLElement>('[data-testid="session-item"]')
   expect(item).not.toBeNull()

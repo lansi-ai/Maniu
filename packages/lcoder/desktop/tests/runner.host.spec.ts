@@ -158,4 +158,37 @@ describe('ProjectRunnerManager', () => {
     await manager.stopAll()
     expect(killTree).toHaveBeenCalledWith(202)
   })
+
+  it('支持解析 env.yaml 中折行的双引号 cmd，并兼容 GBK 编码的错误输出', async () => {
+    const dir = makeProject([
+      'repo:',
+      '  url: https://example.com/repo.git',
+      '  branch: main',
+      '  push_mode: branch',
+      'commands:',
+      '  - id: preview',
+      '    name: 原型预览服务',
+      '    cmd: "node -e \\"require(\'http\').createServer((q,s)=>{let',
+      '      u=q.url===\'/\'?\'/.spec/prototypes/__project__/index.html\':q.url;require(\'f\\',
+      '      s\').createReadStream(\'.\'+u)}).listen(4173)\\""',
+      '',
+    ].join('\n'))
+
+    const resolved = resolveLaunchCommand(dir)
+    expect(resolved.id).toBe('preview')
+    expect(resolved.cmd).toContain("require('fs').createReadStream")
+
+    const fakeProc = new FakeProcess(303)
+    const manager = new ProjectRunnerManager({
+      spawn: () => fakeProc,
+      killTree: vi.fn(async () => {}),
+    })
+    await manager.start(dir)
+    // GBK bytes for "端口被占用\n"
+    fakeProc.stderr.write(Buffer.from([0xb6, 0xcb, 0xbf, 0xda, 0xb1, 0xbb, 0xd5, 0xbc, 0xd3, 0xc3, 0x0a]))
+    fakeProc.emit('exit', 1, null)
+
+    const failed = manager.status(dir)
+    expect(failed.logs).toContain('端口被占用')
+  })
 })

@@ -390,8 +390,11 @@ describe('后台会话恢复入口', () => {
       () => {},
       [{ sessionId: 'session-idle', updatedAt: 1, running: false, blank: false }],
     )
-    expect(document.querySelector('[data-op-key="recovered-session-orphan"]')).toBeNull()
+    const doneCard = document.querySelector('[data-op-key="recovered-session-orphan"]')
+    expect(doneCard?.getAttribute('data-testid')).toBe('requirement-op-success')
     expect(document.querySelector('[data-op-key="recovered-session-idle"]')).toBeNull()
+    await press('op-close')
+    expect(document.querySelector('[data-op-key="recovered-session-orphan"]')).toBeNull()
   })
 })
 

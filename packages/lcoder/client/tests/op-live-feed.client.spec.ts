@@ -329,4 +329,43 @@ describe('foldOpLiveFrame', () => {
     expect(feed.snippet).toBe('只剩一处需要你拍板：spec_query 查到 R-02 与 v2 口径互斥。')
     expect(feed.snippet).not.toContain('空态文案')
   })
+
+  it('tool/call 与 tool/result 按序维护 trail 步骤轨迹并截断至最近 6 步', () => {
+    let feed = emptyOpLiveFeed(8000)
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'tool/call',
+        seq: 1,
+        time: 8100,
+        data: { name: 'file_list', arguments: '{"path":"."}' },
+      },
+    }, 8100)
+    expect(feed.trail).toEqual([{ toolName: 'file_list', detail: '.', done: false }])
+
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'tool/result',
+        seq: 2,
+        time: 8200,
+        data: { message: { content: [{ type: 'text', text: 'package.json' }] } },
+      },
+    }, 8200)
+    expect(feed.trail).toEqual([{ toolName: 'file_list', detail: '.', done: true }])
+
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'tool/call',
+        seq: 3,
+        time: 8300,
+        data: { name: 'env_command_upsert', arguments: '{"id":"dev"}' },
+      },
+    }, 8300)
+    expect(feed.trail).toEqual([
+      { toolName: 'file_list', detail: '.', done: true },
+      { toolName: 'env_command_upsert', detail: 'dev', done: false },
+    ])
+  })
 })

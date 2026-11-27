@@ -17,6 +17,7 @@ import { getStagedPrototype, listPrototypeSnapshots } from '../prototype/remote.
 import { causeText, openStudio } from '../prototype/open.ts'
 import type { SpecProjection } from '../spec/load.ts'
 import type { TaskStage } from '../spec/board.ts'
+import type { SessionSummary } from '../store.ts'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import {
   nextActionOf, recentActivityOf, requirementFunnelOf, taskFunnelOf, type NextAction, type NextActionKind,
@@ -86,10 +87,21 @@ export interface DashboardPageProps {
   readonly onOpenRequirement: (requirementId: string) => void
   /** preset 名册显示名；项目详情里的流程配置优先取它。 */
   readonly presetNames?: Readonly<Record<string, string>>
+  /** 活跃与历史会话；用于锁定「让 AI 配置启动」按钮并自动刷新。 */
+  readonly sessions?: readonly SessionSummary[] | undefined
   /** 后台发起开发会话（用于 AI 配置启动方式或修复启动报错）。 */
   readonly onStartSession?: ((
     prompt: string,
     agentPreset?: string,
+    taskId?: string,
+    label?: string,
+  ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
+  /** 唤醒并继续已有后台会话，并可选跳转到对话页。 */
+  readonly onContinueSession?: ((
+    sessionId: string,
+    prompt: string,
+    openChat?: boolean,
+    label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   /** 跳转到指定会话。 */
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
@@ -320,7 +332,10 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
           workspacePath={props.project.path}
           envCommands={props.projection.envCommands}
           runner={runner}
+          sessions={props.sessions}
+          onReload={props.onReload}
           onStartSession={props.onStartSession}
+          onContinueSession={props.onContinueSession}
           onOpenSession={props.onOpenSession}
           onClose={() => { setRunnerOpen(false) }}
           testId="dashboard-runner-panel"

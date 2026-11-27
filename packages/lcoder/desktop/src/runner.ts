@@ -105,13 +105,26 @@ function stripYamlQuotes(raw: string): string {
   const trimmed = raw.trim()
   if (trimmed.length >= 2) {
     if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-      return trimmed.slice(1, -1).replace(/\\"/gu, '"').replace(/\\\\/gu, '\\')
+      return trimmed
+        .slice(1, -1)
+        .replace(/\\n/gu, '\n')
+        .replace(/\\"/gu, '"')
+        .replace(/\\\\/gu, '\\')
     }
     if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
       return trimmed.slice(1, -1).replace(/''/gu, "'")
     }
   }
   return trimmed
+}
+
+function decodeRunnerChunk(chunk: Buffer | string): string {
+  if (typeof chunk === 'string') return chunk
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(chunk)
+  } catch {
+    return new TextDecoder('gb18030').decode(chunk)
+  }
 }
 
 interface ParsedEnvEntry {
@@ -121,7 +134,8 @@ interface ParsedEnvEntry {
 }
 
 /**
- * 轻量解析 `.spec/env.yaml` 中的 `commands:` 列表，避免在桌面壳引入额外运行时依赖。
+ * 轻量解析 `.spec/env.yaml` 中的 `commands:` 列表，避免在桌面壳引入额外运行时依赖；
+ * 支持长命令在双引号或普通标量下的缩进折行。
  */
 function parseEnvCommands(text: string): ReadonlyMap<LaunchCommandId, ParsedEnvEntry> {
   const byId = new Map<LaunchCommandId, ParsedEnvEntry>()
@@ -129,19 +143,25 @@ function parseEnvCommands(text: string): ReadonlyMap<LaunchCommandId, ParsedEnvE
   let inCommands = false
   let commandsIndent = -1
   let current: Record<string, string> | null = null
+  let lastKey: string | null = null
+  let keyIndent = -1
 
   const flush = (): void => {
     if (current === null) return
-    const id = current.id?.trim() ?? ''
-    const cmd = current.cmd?.trim() ?? ''
+    const id = stripYamlQuotes(current.id ?? '')
+    const cmd = stripYamlQuotes(current.cmd ?? '')
+    const name = current.name === undefined ? '' : stripYamlQuotes(current.name)
+    const cwd = current.cwd === undefined ? '' : stripYamlQuotes(current.cwd)
     if ((LAUNCH_COMMAND_IDS as readonly string[]).includes(id) && cmd !== '') {
       byId.set(id as LaunchCommandId, {
         cmd,
-        ...(current.name !== undefined && current.name.trim() !== '' ? { name: current.name.trim() } : {}),
-        ...(current.cwd !== undefined && current.cwd.trim() !== '' ? { cwd: current.cwd.trim() } : {}),
+        ...(name !== '' ? { name } : {}),
+        ...(cwd !== '' ? { cwd } : {}),
       })
     }
     current = null
+    lastKey = null
+    keyIndent = -1
   }
 
   for (const rawLine of lines) {
@@ -171,18 +191,29 @@ function parseEnvCommands(text: string): ReadonlyMap<LaunchCommandId, ParsedEnvE
       const colon = afterDash.indexOf(':')
       if (colon > 0) {
         const key = afterDash.slice(0, colon).trim()
-        const val = stripYamlQuotes(afterDash.slice(colon + 1))
-        current[key] = val
+        current[key] = afterDash.slice(colon + 1).trim()
+        lastKey = key
+        keyIndent = indent + 2
       }
       continue
     }
 
     if (current !== null) {
+      if (lastKey !== null && indent > keyIndent) {
+        const prev = current[lastKey] ?? ''
+        if (prev.endsWith('\\')) {
+          current[lastKey] = `${prev.slice(0, -1)}${trimmed}`
+        } else {
+          current[lastKey] = prev === '' ? trimmed : `${prev} ${trimmed}`
+        }
+        continue
+      }
       const colon = trimmed.indexOf(':')
       if (colon > 0) {
         const key = trimmed.slice(0, colon).trim()
-        const val = stripYamlQuotes(trimmed.slice(colon + 1))
-        current[key] = val
+        current[key] = trimmed.slice(colon + 1).trim()
+        lastKey = key
+        keyIndent = indent
       }
     }
   }
@@ -412,8 +443,8 @@ export class ProjectRunnerManager {
       else if (parts.length > 0) this.scheduleEmit(entry)
     }
 
-    child.stdout?.on('data', (chunk: Buffer | string) => { appendChunk('stdout', String(chunk)) })
-    child.stderr?.on('data', (chunk: Buffer | string) => { appendChunk('stderr', String(chunk)) })
+    child.stdout?.on('data', (chunk: Buffer | string) => { appendChunk('stdout', decodeRunnerChunk(chunk)) })
+    child.stderr?.on('data', (chunk: Buffer | string) => { appendChunk('stderr', decodeRunnerChunk(chunk)) })
 
     child.on('error', (error: Error) => {
       if (entry.child !== child) return

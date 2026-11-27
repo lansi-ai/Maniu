@@ -467,7 +467,7 @@ describe('默认主页与左侧导航', () => {
 
     const top = [...(element('navgroup-top')?.querySelectorAll('[data-testid^="nav-"]') ?? [])]
       .map(node => node.getAttribute('data-testid'))
-    expect(top).toEqual(['nav-dashboard', 'nav-requirements', 'nav-prototype', 'nav-tasks', 'nav-office', 'nav-chat'])
+    expect(top).toEqual(['nav-dashboard', 'nav-requirements', 'nav-prototype', 'nav-tasks', 'nav-office'])
 
     const bottom = [...(element('navgroup-bottom')?.querySelectorAll('[data-testid^="nav-"]') ?? [])]
       .map(node => node.getAttribute('data-testid'))

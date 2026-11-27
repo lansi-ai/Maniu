@@ -29,15 +29,15 @@ describe('normalizedPath', () => {
 })
 
 describe('visibleSessionsOf', () => {
-  it('按工作区会话 id、归一化 cwd、活动会话与无 cwd 四项保留当前项目会话', () => {
+  it('按工作区会话 id 与归一化 cwd 严格隔离当前项目会话', () => {
     const sessions = [
       row('by-id', { cwd: 'E:/another-project' }),
       row('by-cwd', { cwd: 'e:/REPO' }),
-      row('active', { cwd: 'E:/elsewhere' }),
-      row('fresh'),
+      row('other-active', { cwd: 'E:/elsewhere' }),
+      row('no-cwd'),
     ]
-    const visible = visibleSessionsOf(sessions, PROJECT, WORKSPACES, 'active')
-    expect(visible.map(item => item.sessionId)).toEqual(['by-id', 'by-cwd', 'active', 'fresh'])
+    const visible = visibleSessionsOf(sessions, PROJECT, WORKSPACES, 'other-active')
+    expect(visible.map(item => item.sessionId)).toEqual(['by-id', 'by-cwd'])
   })
 
   it('隐藏别的 cwd 的会话与非活动的空白壳', () => {

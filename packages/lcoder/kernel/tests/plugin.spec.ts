@@ -28,6 +28,7 @@ const TOOL_NAMES = [
   'cmd_run',
   'contract_draft',
   'deliverable_draft',
+  'env_command_upsert',
   'evidence_attach',
   'file_edit',
   'file_list',
@@ -35,6 +36,7 @@ const TOOL_NAMES = [
   'git_commit',
   'git_diff',
   'git_status',
+  'ops_shell',
   'project_draft',
   'proposal_draft',
   'prototype_draft',
@@ -460,7 +462,7 @@ describe('插件装配', () => {
     harness.runEffects()
 
     const text = logged.mock.calls.map(call => String(call[0])).join('\n')
-    expect(text).toContain('已注册 29 个工具')
+    expect(text).toContain('已注册 31 个工具')
     expect(text).not.toContain('掩码声明了但未注册')
     expect(text).not.toContain('任何状态都看不到')
   })

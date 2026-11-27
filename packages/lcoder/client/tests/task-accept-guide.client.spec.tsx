@@ -155,9 +155,14 @@ describe('TaskDetail 真人验收与验收指南', () => {
     )
 
     expect(byTestId('task-accept')).toBeTruthy()
+    expect((byTestId('task-accept') as HTMLButtonElement).disabled).toBe(true)
+    expect(byTestId('task-accept-check-hint')).toBeTruthy()
     expect(byTestId('task-close-start')).toBeTruthy()
     expect(byTestId('task-reopen')).toBeTruthy()
     expect(byTestId('task-verify-guide')).toBeTruthy()
+
+    await click(byTestId('task-verify-toggle-all'))
+    expect((byTestId('task-accept') as HTMLButtonElement).disabled).toBe(false)
 
     await click(byTestId('task-accept'))
     const textarea = byTestId('task-flow-confirm-reason') as HTMLTextAreaElement
@@ -205,7 +210,8 @@ describe('TaskDetail 真人验收与验收指南', () => {
     expect(runnerStart).toHaveBeenCalledWith('E:/repo/demo/.worktrees/t10')
   })
 
-  it('非 verifying 状态不渲染验收指南卡片', async () => {
+  it('implementing 状态展示开发进度卡片，支持一键「让 AI 开始开发」发起 maniu 会话', async () => {
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: 'started', sessionId: 's-dev' })
     await mount(
       <TaskDetail
         task={makeTask({ state: 'implementing' })}
@@ -215,9 +221,13 @@ describe('TaskDetail 真人验收与验收指南', () => {
         onClose={() => {}}
         onOpenDoc={() => {}}
         onReload={() => {}}
+        onStartSession={onStartSession}
         t={t}
       />,
     )
     expect(byTestId('task-verify-guide')).toBeNull()
+    expect(byTestId('task-dev-progress')).toBeTruthy()
+    await click(byTestId('task-dev-start'))
+    expect(onStartSession).toHaveBeenCalledWith(expect.stringContaining('T-10'), 'maniu', 'T-10', 'T-10 开发实现')
   })
 })

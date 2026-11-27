@@ -4649,3 +4649,39 @@ button.task-assignee-pill:disabled {
   background: transparent;
   border: 1.5px dashed var(--muted);
 }
+
+.dev-progress-live {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dev-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dev-progress-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dev-progress-snippet {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow-y: auto;
+}

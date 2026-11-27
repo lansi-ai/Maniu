@@ -12,7 +12,7 @@ import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import type { SessionSummary } from '../store.ts'
 import { STATE_LABELS, parseRoleIdentity, roleTitleOf, ruleTitleOf, trackLabel } from '../spec/board.ts'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
-import { buildTaskClosePrompt, buildTaskDesignPrompt, buildTaskImplementPlanPrompt, buildTaskMergeConflictPrompt, buildTaskModifyPrompt } from '../intake/prompts.ts'
+import { buildTaskClosePrompt, buildTaskDesignPrompt, buildTaskDevPrompt, buildTaskImplementPlanPrompt, buildTaskMergeConflictPrompt, buildTaskModifyPrompt } from '../intake/prompts.ts'
 import { readLastAssistantText } from '../intake/summary.ts'
 import { readTaskEvidence, type TaskEvidenceState } from '../spec/evidence.ts'
 import { specFilesOf, TASKS_DIR } from '../spec/files.ts'
@@ -36,6 +36,7 @@ const ARCHITECT_PRESET_ID = 'maniu-architect'
  */
 const REVIEW_PRESET_ID = 'maniu-review'
 const GIT_PRESET_ID = 'maniu-git'
+const DEV_PRESET_ID = 'maniu'
 
 /** 后台会话启动宽限期：`session/list` 的瞬时 running=false 不算回合结束。 */
 const BG_START_GRACE_MS = 3_000
@@ -173,6 +174,14 @@ export interface TaskDetailProps {
     agentPreset?: string,
     /** 这条会话针对的任务；给了就先认领再发提示词。 */
     taskId?: string,
+    /** 会话在后台浮卡上展示的任务标题。 */
+    label?: string,
+  ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
+  readonly onContinueSession?: ((
+    sessionId: string,
+    prompt: string,
+    openChat?: boolean,
+    label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
   readonly t?: Translate | undefined
@@ -524,7 +533,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const [modifyNote, setModifyNote] = useState('')
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const [designFailed, setDesignFailed] = useState(false)
-  const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge'; readonly sessionId: string } | null>(null)
+  const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string } | null>(null)
   const [flowConfirm, setFlowConfirm] = useState<'start' | 'submit' | 'reopen' | 'accept' | 'merge' | null>(null)
   const [reopenReason, setReopenReason] = useState('')
   const [acceptReason, setAcceptReason] = useState('')
@@ -728,12 +737,14 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
 
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<TaskActionResult | null>(null)
-  const bgSessionIds = useMemo(() => (bgOp === null ? [] : [bgOp.sessionId]), [bgOp])
+  const liveFeedSessionId = bgOp?.sessionId ?? (task.state === 'implementing' ? taskRunningSession?.sessionId : undefined)
+  const bgSessionIds = useMemo(() => (liveFeedSessionId === undefined ? [] : [liveFeedSessionId]), [liveFeedSessionId])
   const bgFeeds = useOpLiveFeeds(bgSessionIds)
   const activeBgFeed = bgOp === null ? undefined : bgFeeds[bgOp.sessionId]
+  const devLiveFeed = liveFeedSessionId === undefined ? undefined : bgFeeds[liveFeedSessionId]
 
   const finishBgOp = useCallback(async (
-    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge'; readonly sessionId: string },
+    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string },
     turnEnd?: OpLiveFeed['turnEnd'],
     feed?: OpLiveFeed,
   ): Promise<void> => {
@@ -746,7 +757,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     }
     setBgOp(null)
     if (turnEnd?.kind === 'error') {
-      if (op.kind === 'merge') {
+      if (op.kind === 'merge' || op.kind === 'dev') {
         setResult({ ok: false, text: turnEnd.message, sessionId: op.sessionId })
         return
       }
@@ -775,6 +786,13 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       const detail = report?.trim() ?? ''
       const text = detail !== '' ? detail : (feed?.snippet.trim() ?? '')
       setResult({ ok: false, text: text === '' ? t('task.close.failedFallback') : text, sessionId: op.sessionId })
+      return
+    }
+    if (op.kind === 'dev') {
+      const report = await readLastAssistantText(op.sessionId)
+      const detail = report?.trim() ?? feed?.snippet.trim() ?? ''
+      setResult({ ok: true, text: detail === '' ? t('task.dev.done') : detail, sessionId: op.sessionId })
+      props.onReload()
       return
     }
     if (op.kind === 'merge') {
@@ -810,7 +828,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }, [props, t, task.id])
 
   /** 登记一条后台会话并记录启动时刻；宽限期从这一刻算。 */
-  const beginBgOp = (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge'; readonly sessionId: string }): void => {
+  const beginBgOp = (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string }): void => {
     if (graceTimerRef.current !== null) {
       clearTimeout(graceTimerRef.current)
       graceTimerRef.current = null
@@ -1046,7 +1064,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setAdvanceConfirmOpen(true)
   }
 
-  /** 执行一条状态推进命令；成功即刷新投影，失败保留命令回执。 */
+  const uncheckedVerifyCount = verifyChecklist.length - checkedVerifyItems.size
+  const verifyChecklistIncomplete = verifyChecklist.length > 0 && uncheckedVerifyCount > 0
+
+  /** 执行一条状态推进命令；成功即刷新投影（转成简洁人话），失败保留命令回执。 */
   const runFlowCommand = async (kind: 'start' | 'submit' | 'reopen' | 'accept' | 'merge', line: string): Promise<void> => {
     if (busy !== null || runningWork) return
     setBusy(kind)
@@ -1059,6 +1080,17 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       const outcome = await runCommand(props.project.scopeSessionId, line)
       if (kind === 'merge' && !outcome.ok) {
         setMergeError(outcome.text)
+      } else if (outcome.ok) {
+        const doneText = kind === 'start'
+          ? (willIsolateBranch ? t('task.start.doneIsolated') : t('task.start.done'))
+          : kind === 'submit'
+            ? t('task.submit.done')
+            : kind === 'reopen'
+              ? t('task.reopen.done')
+              : kind === 'accept'
+                ? t('task.accept.done')
+                : t('task.merge.done')
+        setResult({ ok: true, text: doneText })
       } else {
         setResult(outcome)
       }
@@ -1083,6 +1115,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }
 
   const acceptTask = async (): Promise<void> => {
+    if (verifyChecklistIncomplete) return
     const reason = acceptReason.trim()
     setAcceptReason('')
     await runFlowCommand('accept', reason === '' ? `/task_accept ${task.id}` : `/task_accept ${task.id} ${reason}`)
@@ -1090,6 +1123,33 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
 
   const mergeTask = async (): Promise<void> => {
     await runFlowCommand('merge', `/task_merge ${task.id}`)
+  }
+
+  const startDevSession = async (): Promise<void> => {
+    if (busy !== null || runningWork) return
+    if (props.onStartSession === undefined) {
+      setResult({ ok: false, text: t('task.close.unavailable') })
+      return
+    }
+    setBusy('dev')
+    setResult(null)
+    try {
+      const started = await props.onStartSession(
+        buildTaskDevPrompt(task, contract),
+        DEV_PRESET_ID,
+        task.id,
+        t('task.opTitle.dev', { id: task.id }),
+      )
+      if (!started.ok) {
+        setResult({ ok: false, text: started.message })
+        return
+      }
+      if (started.sessionId !== undefined) {
+        beginBgOp({ kind: 'dev', sessionId: started.sessionId })
+      }
+    } finally {
+      setBusy(null)
+    }
   }
 
   const startGitConflictSession = async (): Promise<void> => {
@@ -1105,6 +1165,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         buildTaskMergeConflictPrompt(task, mergeError),
         GIT_PRESET_ID,
         task.id,
+        t('task.opTitle.merge', { id: task.id }),
       )
       if (!started.ok) {
         setResult({ ok: false, text: started.message })
@@ -1139,7 +1200,12 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setBusy('close')
     setResult(null)
     try {
-      const started = await props.onStartSession(buildTaskClosePrompt(task), REVIEW_PRESET_ID, task.id)
+      const started = await props.onStartSession(
+        buildTaskClosePrompt(task),
+        REVIEW_PRESET_ID,
+        task.id,
+        t('task.opTitle.close', { id: task.id }),
+      )
       if (!started.ok) {
         setResult({ ok: false, text: started.message })
         return
@@ -1631,8 +1697,20 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                 ? (
                   <div className="task-detail-action-row">
                     <div className="task-detail-action-buttons">
+                      {props.onStartSession !== undefined && (
+                        <Button
+                          variant={submitDisabled && !runningWork ? 'primary' : 'secondary'}
+                          size="sm"
+                          data-testid="task-dev-start"
+                          isDisabled={busy !== null || runningWork}
+                          onPress={() => { void startDevSession() }}
+                        >
+                          {(busy === 'dev' || bgOp?.kind === 'dev') && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
+                          <span>{busy === 'dev' || bgOp?.kind === 'dev' ? t('task.dev.running') : t('task.dev.start')}</span>
+                        </Button>
+                      )}
                       <Button
-                        variant="primary"
+                        variant={submitDisabled && !runningWork && props.onStartSession !== undefined ? 'secondary' : 'primary'}
                         size="sm"
                         data-testid="task-submit"
                         isDisabled={submitDisabled}
@@ -1688,7 +1766,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                           variant="primary"
                           size="sm"
                           data-testid="task-accept"
-                          isDisabled={busy !== null || runningWork}
+                          isDisabled={busy !== null || runningWork || verifyChecklistIncomplete}
                           onPress={() => { setFlowConfirm('accept') }}
                         >
                           {busy === 'accept' && <Loader2 className="prototype-spin" size={14} aria-hidden="true" />}
@@ -1718,6 +1796,11 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                         </Button>
                         <Button variant="ghost" size="sm" data-testid="task-bind" isDisabled={busy !== null} onPress={() => { void execute('bind', `/task_bind ${task.id}`) }}>{t('task.claimSession')}</Button>
                       </div>
+                      {verifyChecklistIncomplete && (
+                        <p className="detail-note" data-testid="task-accept-check-hint">
+                          {t('task.accept.checkAllFirst', { count: uncheckedVerifyCount })}
+                        </p>
+                      )}
                     </div>
                   )
                   : task.state === 'closed'
@@ -1766,7 +1849,9 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                           ? t('task.close.running')
                           : bgOp.kind === 'merge'
                             ? t('task.merge.gitExpertRunning')
-                            : t('task.modifyRunning')}
+                            : bgOp.kind === 'dev'
+                              ? t('task.dev.running')
+                              : t('task.modifyRunning')}
                 </span>
               </span>
               <Button
@@ -1972,6 +2057,79 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
               )}
             </section>
 
+            {task.state === 'implementing' && (
+              <section className="task-detail-card" data-testid="task-dev-progress">
+                <div className="task-detail-card-head">
+                  <h4 className="task-detail-card-title">{t('task.dev.progressTitle')}</h4>
+                  {evidenceState !== null && evidenceState.readable && task.evidence.length > 0 && (
+                    <span className="detail-line" data-testid="task-dev-checks-progress">
+                      {t('task.dev.checksProgress', {
+                        done: evidenceState.satisfied.length,
+                        total: evidenceState.required.length,
+                      })}
+                    </span>
+                  )}
+                </div>
+                {runningWork && runningSessionId !== undefined
+                  ? (
+                    <div className="dev-progress-live" data-testid="task-dev-progress-live">
+                      <div className="dev-progress-head">
+                        <span className="dev-progress-status">
+                          <span className="runner-dot is-running" aria-hidden="true" />
+                          <span>
+                            {devLiveFeed === undefined || devLiveFeed.phase === 'connecting'
+                              ? t('task.dev.phaseConnecting')
+                              : devLiveFeed.phase === 'thinking'
+                                ? t('task.dev.phaseThinking')
+                                : devLiveFeed.phase === 'tool-streaming' || devLiveFeed.phase === 'tool-running'
+                                  ? t('task.dev.phaseTool')
+                                  : t('task.dev.phaseStreaming')}
+                          </span>
+                          {devLiveFeed !== undefined && devLiveFeed.step > 0 && (
+                            <span className="runner-cmd-badge">
+                              {t('task.dev.stepLabel', { step: devLiveFeed.step })}
+                            </span>
+                          )}
+                        </span>
+                        {props.onOpenSession !== undefined && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            data-testid="task-dev-open-session"
+                            onPress={() => { props.onOpenSession?.(runningSessionId) }}
+                          >
+                            {t('task.dev.openSession')}
+                          </Button>
+                        )}
+                      </div>
+                      {devLiveFeed !== undefined && devLiveFeed.snippet.trim() !== '' && (
+                        <pre className="dev-progress-snippet" data-testid="task-dev-snippet">
+                          {devLiveFeed.snippet}
+                        </pre>
+                      )}
+                    </div>
+                  )
+                  : (
+                    <div className="dev-progress-live" data-testid="task-dev-progress-idle">
+                      <p className="detail-line">{t('task.dev.idleHint')}</p>
+                      {props.onStartSession !== undefined && (
+                        <div>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            data-testid="task-dev-start-card"
+                            isDisabled={busy !== null || runningWork}
+                            onPress={() => { void startDevSession() }}
+                          >
+                            {t('task.dev.start')}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+              </section>
+            )}
+
             {task.state === 'verifying' && (
               <section className="task-detail-card" data-testid="task-verify-guide">
                 <div className="task-detail-card-head">
@@ -1986,6 +2144,22 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                 <div className="verify-guide-section">
                   <div className="verify-guide-subhead">
                     <span>{t('task.verifyGuide.checklistTitle')}</span>
+                    {verifyChecklist.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        data-testid="task-verify-toggle-all"
+                        onPress={() => {
+                          setCheckedVerifyItems(
+                            verifyChecklistIncomplete
+                              ? new Set(verifyChecklist.map((_, index) => index))
+                              : new Set(),
+                          )
+                        }}
+                      >
+                        {verifyChecklistIncomplete ? t('task.verifyGuide.checkAll') : t('task.verifyGuide.uncheckAll')}
+                      </Button>
+                    )}
                   </div>
                   {verifyChecklist.length === 0
                     ? <p className="empty" data-testid="task-verify-empty">{t('task.verifyGuide.emptyChecklist')}</p>
@@ -2046,7 +2220,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                       workspacePath={runnerWorkspacePath}
                       envCommands={props.projection.envCommands}
                       runner={runner}
+                      sessions={props.sessions}
+                      onReload={props.onReload}
                       onStartSession={props.onStartSession}
+                      onContinueSession={props.onContinueSession}
                       onOpenSession={props.onOpenSession}
                       testId="task-verify-runner-panel"
                     />
