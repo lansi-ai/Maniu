@@ -1,7 +1,7 @@
 /**
  * 原型 HTML 的质量门禁：落盘前自动校验，失败返回结构化原因而不写半成品。
  *
- * 校验项全部是机械可判定的：可解析、必需区块、零脚本零外链、体积与路径、
+ * 校验项全部是机械可判定的：可解析、必需区块、可见正文占位、零脚本零外链、体积与路径、
  * 需求关键词命中；传入可选要求时再校验设计系统令牌、暗夜主题与双端视图。
  * 模型按失败项修正后可重试 1 到 2 次。
  */
@@ -80,6 +80,17 @@ function stripRawTextBodies(html: string): string {
   return html
     .replace(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, '<script$1></script>')
     .replace(/<style\b([^>]*)>[\s\S]*?<\/style\s*>/gi, '<style$1></style>')
+}
+
+/**
+ * 剥离 `<script>` / `<style>` 正文、注释与标签，只保留用户可见正文。
+ * @param html - 原始 HTML。
+ * @returns 去掉脚本、样式与标签后的文本。
+ */
+function renderedText(html: string): string {
+  return stripRawTextBodies(html)
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
 }
 
 /** 提取全部内联 `<script>` 标签体内容，用于安全与语法门禁检查。 */
@@ -242,6 +253,12 @@ export function validatePrototypeHtml(
   add(missingSections.length === 0, 'sections', {
     code: 'MISSING_SECTIONS',
     message: `缺少必需区块：${missingSections.map(section => section.label).join('、')}`,
+  })
+
+  const placeholder = /\b(?:undefined|NaN)\b/.exec(renderedText(html))?.[0]
+  add(placeholder === undefined, 'rendered-text', {
+    code: 'RENDERED_UNDEFINED',
+    message: `原型正文出现占位输出「${placeholder ?? ''}」：请补齐真实数据，删除 undefined / NaN 等占位文本`,
   })
 
   const forbidden: string[] = []

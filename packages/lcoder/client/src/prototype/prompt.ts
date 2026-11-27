@@ -257,16 +257,39 @@ function designSystemRules(resolved: ResolvedPortals): string[] {
 /** 主题与双端交互的统一规则，领域无关。 */
 function behaviorRules(resolved: ResolvedPortals): string[] {
   const wantsDark = resolved.configs.some(config => config.darkTheme)
-  const lines: string[] = []
+  const lines: string[] = [
+    '嵌入态：原型会同时被嵌进预览 iframe 与独立打开，用 `window.self !== window.top` 判断；嵌入时隐藏原型内置的「用户端 / 管理端 / 亮暗」悬浮切换条（给它加 `data-lcoder-standalone-only` 标记），严禁用 `position: fixed` 浮条遮挡页面顶部；独立打开时保留这些入口。',
+  ]
   if (wantsDark) {
     lines.push(
-      '默认同时支持亮色与暗夜：根元素带 `data-theme` 属性，写出 `[data-theme="dark"]` 覆盖层，并监听 `window.addEventListener(\'message\', e => { if (e.data?.type === \'set-theme\') … })` 实时切换，不刷新页面。',
+      '默认同时支持亮色与暗夜：根元素带 `data-theme="light"`，写出 `[data-theme="dark"]` 覆盖层，实时切换不刷新页面。',
     )
   }
   if (resolved.dual) {
     lines.push(
-      '双端同屏：HTML 必须同时包含 `<div id="portal-user" class="portal-user">` 与 `<div id="portal-admin" class="portal-admin">` 两个完整视图，默认只显示用户端，另一侧隐藏。',
-      '监听 `{ type: \'switch-portal\', portal }` 消息切换 `portal-user` / `portal-admin`，并保留页面内置的切换入口；两端的渲染都必须使用同一份内存业务数据，用户端操作后管理端立即可见。',
+      '双端同屏：HTML 必须同时包含 `<div id="portal-user" class="portal-user">` 与 `<div id="portal-admin" class="portal-admin">` 两个完整视图，默认只显示用户端，另一侧用 `hidden` 隐藏；两端的渲染都必须使用同一份内存业务数据，用户端操作后管理端立即可见。',
+    )
+  }
+  if (resolved.dual || wantsDark) {
+    lines.push(
+      '宿主消息协议照抄下面固定模板（只保留本次需要的事件分支），不要自创新消息类型：',
+      '```html',
+      '<html data-theme="light">',
+      '<style>[hidden] { display: none !important; }</style>',
+      '<script>',
+      "window.addEventListener('message', (event) => {",
+      "  if (event.data?.type === 'switch-portal') {",
+      "    const user = document.getElementById('portal-user')",
+      "    const admin = document.getElementById('portal-admin')",
+      '    if (user) user.hidden = event.data.portal !== \'user\'',
+      '    if (admin) admin.hidden = event.data.portal !== \'admin\'',
+      '  }',
+      "  if (event.data?.type === 'set-theme') {",
+      "    document.documentElement.setAttribute('data-theme', event.data.theme === 'dark' ? 'dark' : 'light')",
+      '  }',
+      '})',
+      '</script>',
+      '```',
     )
   }
   lines.push(
@@ -409,6 +432,8 @@ function deliveryRules(resolved: ResolvedPortals): readonly string[] {
     '**真实多页面应用架构（单文件 SPA，严禁把所有功能堆在一个长页面里）**：提供清晰的侧边栏或顶部导航，按真实信息架构拆分独立页面视图，同一时刻只展示当前激活的一个视图；表单与列表分离，新建/编辑放在独立视图、居中弹窗或右侧抽屉里，点击「+ 新建」或「编辑」才打开；不把大表单、大表格与统计卡片全堆在一屏上下滚动。',
     '**严禁把「需求要点 / 验收口径 / 背景与目标 / 状态机说明」等 PRD 文档文字画成软件界面卡片**，只呈现真实终端用户会看到的界面；业务应用不硬塞官网式 Hero 广告横幅与营销页脚。',
     ...behaviorRules(resolved),
+    '手机端底部导航严格使用 4 到 5 个等分 Tab（`grid-template-columns: repeat(N, 1fr)`），禁止横向溢出滚动，严禁渲染出 `undefined` 文本占位。',
+    '需求包含登录、找回密码或账号认证（以及带权限管理的后台端）时，必须完整实现登录页与关键子流程：首屏默认进入已登录态，顶部或个人中心提供「退出登录 / 查看登录页」入口，登录页支持一键体验登录并返回主界面。',
     '脚本防错红线：所有 `getElementById`/`querySelector` 结果读写属性前必须先判空（如 `if (el) el.textContent = ...`）；严禁在表单 `reset` 事件监听里再次调用 `form.reset()` 引发死循环；确保脚本引用的每个 `id` 在 HTML 中都存在；表单提交使用 `event.preventDefault()` 避免整页刷新。',
     '覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词；示例数据真实可信，至少覆盖 3 到 6 条典型记录。',
     single

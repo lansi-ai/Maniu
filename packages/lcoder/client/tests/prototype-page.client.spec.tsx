@@ -357,7 +357,6 @@ describe('PrototypePage', () => {
     expect(call).toHaveBeenCalledWith('prototype', 'restoreSnapshot', {
       input: { sessionId: 'session-1', snapshotId: SNAPSHOT.snapshotId },
     })
-    expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent).toContain('已恢复')
     expect(container.querySelector('[data-testid="prototype-version-committed"]')?.getAttribute('aria-current')).toBe('true')
   })
 
@@ -892,7 +891,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
     expect(container.querySelector('[data-testid="prototype-version-staged"]')?.getAttribute('aria-current')).toBe('true')
     expect(container.querySelector('iframe[data-testid="prototype-page-iframe"]')?.getAttribute('srcdoc')).toContain('暂存页脚')
-    expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent).toContain('待确认修改')
+    expect(container.querySelector('[data-testid="prototype-page-notice-row"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="requirement-op-success"]')).not.toBeNull()
   })
 
@@ -932,8 +931,9 @@ describe('原型页重新生成与增量补充', () => {
     })
     await flush()
 
-    expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent).toContain('尚未产出待确认原型')
-    await pressElement(container.querySelector('[data-testid="prototype-no-result-view-session"]'))
+    expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent).toContain('尚未产出待确认原型')
+    expect(container.querySelector('[data-testid="prototype-page-notice-row"]')).toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="requirement-op-timeout-session"]'))
     expect(onOpenSession).toHaveBeenCalledWith('gen-empty')
   })
 
@@ -978,9 +978,9 @@ describe('原型页重新生成与增量补充', () => {
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
 
     expect(onStartSession).not.toHaveBeenCalled()
-    expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent)
+    expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent)
       .toContain('设计系统落盘失败')
-    expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent).toContain('规格目录只读')
+    expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent).toContain('规格目录只读')
   })
 })
 
@@ -1122,32 +1122,116 @@ describe('画布双端、设备与管理端消息同步', () => {
     expect(postMessage).toHaveBeenCalledWith({ type: 'set-theme', theme: 'dark' }, '*')
   })
 
-  it('切到手机端套上手机外框，四种比例可切换并显示尺寸说明', async () => {
+  it('桌面端铺满，手机与平板套严格等比设备框，预设、翻转与自定义尺寸即时生效', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML }, [])
     await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
     await flush()
-    expect(container.querySelector('[data-testid="prototype-phone-caption"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-device-frame"]')).toBeNull()
 
-    await pressElement(container.querySelector('[data-testid="prototype-device-mobile"]'))
-    const frame = container.querySelector('[data-testid="prototype-phone-frame"]')
-    expect(frame?.className).toContain('prototype-phone-frame-mobile')
-    expect(frame?.getAttribute('style')).toContain('390px')
-    expect(container.querySelector('[data-testid="prototype-phone-caption"]')?.textContent).toContain('390 × 844')
+    // 平板默认 iPad Air：内屏 820×1180，外框四边各 10px 即 840×1200。
+    await pressElement(container.querySelector('[data-testid="prototype-device-tablet"]'))
+    const frame = container.querySelector('[data-testid="prototype-device-frame"]')
+    expect(frame?.className).toContain('prototype-device-frame-tablet')
+    expect(frame?.getAttribute('style')).toContain('840px')
+    expect(frame?.getAttribute('style')).toContain('1200px')
+    const screen = container.querySelector('[data-testid="prototype-device-screen"]')
+    expect(screen?.getAttribute('style')).toContain('820px')
+    expect(screen?.getAttribute('style')).toContain('1180px')
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('iPad Air · 820 × 1180')
 
-    const ratioSelect = container.querySelector('[data-testid="prototype-phone-ratio"] select') as HTMLSelectElement
-    expect([...ratioSelect.options].map(option => option.value)).toEqual(
-      expect.arrayContaining(['small', 'standard', 'large', 'tall']),
+    const sizeSelect = container.querySelector('[data-testid="prototype-device-size"] select') as HTMLSelectElement
+    expect([...sizeSelect.options].map(option => option.value).filter(value => value !== '')).toEqual(
+      ['tablet-mini', 'tablet-air', 'tablet-pro', 'tablet-android', 'custom'],
     )
     await act(async () => {
-      ratioSelect.value = 'large'
-      ratioSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      sizeSelect.value = 'tablet-pro'
+      sizeSelect.dispatchEvent(new Event('change', { bubbles: true }))
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await flush()
-    expect(container.querySelector('[data-testid="prototype-phone-caption"]')?.textContent).toContain('430 × 932')
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('iPad Pro · 1024 × 1366')
+
+    await pressElement(container.querySelector('[data-testid="prototype-device-flip"]'))
+    expect(container.querySelector('[data-testid="prototype-device-screen"]')?.getAttribute('style')).toContain('1366px')
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('iPad Pro · 1366 × 1024')
+
+    await pressElement(container.querySelector('[data-testid="prototype-device-mobile"]'))
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('标准屏 · 390 × 844')
+    expect(container.querySelector('[data-testid="prototype-device-frame"]')?.getAttribute('style')).toContain('410px')
 
     await pressElement(container.querySelector('[data-testid="prototype-device-desktop"]'))
-    expect(container.querySelector('[data-testid="prototype-phone-caption"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-device-frame"]')).toBeNull()
+  })
+
+  it('自定义尺寸即时生效并钳制在 280..2560', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML }, [])
+    await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-device-tablet"]'))
+    const sizeSelect = container.querySelector('[data-testid="prototype-device-size"] select') as HTMLSelectElement
+    await act(async () => {
+      sizeSelect.value = 'custom'
+      sizeSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+
+    const widthInput = container.querySelector('[data-testid="prototype-device-custom-width"]') as HTMLInputElement
+    expect(widthInput.value).toBe('820')
+    expect(container.querySelector('[data-testid="prototype-device-custom-hint"]')).toBeNull()
+
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要绑定到该控件。
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(widthInput, '3000')
+      widthInput.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('自定义尺寸 · 2560 × 1180')
+    expect(container.querySelector('[data-testid="prototype-device-custom-hint"]')?.textContent).toContain('280')
+
+    // 失焦后输入框回写钳制后的值，提示随之消失。
+    await act(async () => {
+      widthInput.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect((container.querySelector('[data-testid="prototype-device-custom-width"]') as HTMLInputElement).value).toBe('2560')
+    expect(container.querySelector('[data-testid="prototype-device-custom-hint"]')).toBeNull()
+
+    const heightInput = container.querySelector('[data-testid="prototype-device-custom-height"]') as HTMLInputElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要绑定到该控件。
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(heightInput, '100')
+      heightInput.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('自定义尺寸 · 2560 × 280')
+  })
+
+  it('按舞台可用空间等比缩小，并追加缩放百分比', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML }, [])
+    await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
+    await flush()
+
+    const stage = container.querySelector('.prototype-canvas-stage')
+    expect(stage).not.toBeNull()
+    Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 1000 })
+    Object.defineProperty(stage, 'clientHeight', { configurable: true, value: 600 })
+
+    await pressElement(container.querySelector('[data-testid="prototype-device-mobile"]'))
+    // (600 - 48) / 864 = 0.6389，取 64%。
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('标准屏 · 390 × 844 · 64%')
+    const frameStyle = container.querySelector('[data-testid="prototype-device-frame"]')?.getAttribute('style') ?? ''
+    expect(frameStyle).toContain('scale(0.6388')
+    const scaleStyle = container.querySelector('.prototype-device-scale')?.getAttribute('style') ?? ''
+    expect(scaleStyle).toContain('261.')
   })
 
   it('推荐错配时给出温和提示并可一键采用推荐', async () => {
