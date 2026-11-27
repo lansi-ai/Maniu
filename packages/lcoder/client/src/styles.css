@@ -1264,29 +1264,37 @@ html body {
 .chat-head .running { color: var(--success); font-size: 11px; }
 
 /* 待处理提问入口只挂在对应任务卡上；没有可归属会话的走中性兜底按钮，不再画通知浮层。
-   作答弹窗经 portal 铺满整个视口，盖住标题栏与左右拖拽条；滤镜只落在弹窗自己身上。 */
+   作答弹窗经 portal 铺满整个视口，盖住标题栏与左右拖拽条；实底表面避免正文透字。 */
 .pending-dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: 60;
   display: grid;
   place-items: center;
-  padding: 24px;
-  background: color-mix(in oklab, var(--background) 55%, transparent);
+  padding: 56px 24px 24px;
+  background: rgba(15, 23, 42, 0.44);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.dark .pending-dialog-backdrop,
+[data-theme='dark'] .pending-dialog-backdrop {
+  background: rgba(0, 0, 0, 0.64);
 }
 .pending-dialog {
   display: flex;
   flex-direction: column;
-  width: min(760px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  border: 1px solid var(--glass-border);
-  border-radius: 18px;
-  background: var(--glass-surface-elevated);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  box-shadow: 0 1px 0 0 var(--glass-border) inset, 0 20px 48px -20px rgba(15, 23, 42, 0.14);
+  width: min(920px, calc(100vw - 48px));
+  max-height: calc(100vh - 80px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.22);
   overflow: hidden;
   outline: none;
+}
+.dark .pending-dialog,
+[data-theme='dark'] .pending-dialog {
+  box-shadow: 0 28px 72px -12px rgba(0, 0, 0, 0.65);
 }
 .pending-fallback {
   position: fixed;
@@ -1306,23 +1314,44 @@ html body {
 .pending-dialog-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+  gap: 16px;
+  flex: 0 0 auto;
+  padding: 18px 28px 16px;
+  border-bottom: 1px solid var(--separator);
 }
-.pending-dialog-head h2 { flex: 1; margin: 0; font-size: 15px; }
+.head-title-wrap { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; }
+.pending-dialog-head h2 {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+.pending-dialog-context {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .pending-dialog-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
+.pending-dialog-close:hover { background: var(--surface-hover); color: var(--foreground); }
 .pending-dialog-body {
   display: flex;
   flex-direction: column;
@@ -1336,61 +1365,44 @@ html body {
   gap: 8px;
   padding: 12px 18px 16px;
 }
-.pending-dialog-history {
-  flex: 0 1 auto;
-  max-height: 30vh;
-  min-height: 88px;
+.pending-dialog-answers {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px 18px;
+  padding: 22px 28px 28px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 28px;
 }
-.history-row { display: flex; flex-direction: column; gap: 3px; }
-.history-row.history-user { padding-left: 10px; border-left: 2px solid var(--accent); }
-.history-row.history-assistant { padding-left: 10px; border-left: 2px solid var(--success); }
-.history-role { font-size: 11px; color: var(--muted); }
-.history-text { font-size: 13px; line-height: 1.55; }
-.history-text.markdown-body { font-size: 13px; }
-.history-text.markdown-body > :first-child { margin-top: 0; }
-.history-text.markdown-body > :last-child { margin-bottom: 0; }
-.history-text.markdown-body h1,
-.history-text.markdown-body h2,
-.history-text.markdown-body h3,
-.history-text.markdown-body h4 { margin: 8px 0 4px; font-size: 13.5px; }
-.history-text.markdown-body p,
-.history-text.markdown-body ul,
-.history-text.markdown-body ol { margin: 4px 0; }
-.history-thinking,
-.history-prompt-fold {
-  margin: 2px 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in oklab, var(--field-background) 78%, transparent);
-  padding: 5px 10px;
+.pending-dialog-answers .pending-stack { display: flex; flex-direction: column; gap: 28px; }
+.pending-dialog-answers .pending-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
-.history-thinking summary,
-.history-prompt-fold summary {
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  user-select: none;
+.pending-dialog-answers .pending-question .pending-head { display: none; }
+.pending-dialog-answers .question-list { gap: 28px; }
+.pending-dialog-answers .question { gap: 10px; }
+.pending-dialog-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 28px;
+  border-top: 1px solid var(--separator);
+  background: var(--surface);
 }
-.history-thinking[open] summary,
-.history-prompt-fold[open] summary { margin-bottom: 6px; color: var(--foreground); }
-.history-thinking-body {
-  max-height: 180px;
-  overflow-y: auto;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--muted);
-  white-space: pre-wrap;
-  word-break: break-word;
+.foot-progress { font-size: 12.5px; color: var(--muted); }
+.foot-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.foot-actions .pending-error { max-width: 320px; text-align: right; }
+@media (max-width: 720px) {
+  .pending-dialog-head { padding: 16px 18px 14px; }
+  .pending-dialog-answers { padding: 18px 18px 22px; }
+  .pending-dialog-foot { padding: 12px 18px; }
 }
-.history-prompt-fold .history-text { max-height: 220px; overflow-y: auto; }
-.pending-dialog-answers { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 18px 18px; border-top: 1px solid var(--border); }
-.pending-dialog-answers .pending-card { box-shadow: none; }
 .pending-card {
   padding: 20px 22px;
   display: flex;
@@ -1911,11 +1923,11 @@ html body {
 .pending-error { margin: 0; font-size: 11px; color: var(--danger); white-space: pre-wrap; }
 .pending-hint { margin: 0; font-size: 11px; color: var(--muted); }
 .question-list { display: flex; flex-direction: column; gap: 12px; }
-.question { display: flex; flex-direction: column; gap: 6px; }
-.question-header { font-size: 11px; color: var(--muted); }
-.question-text { margin: 0; font-size: 13px; color: var(--foreground); }
+.question { display: flex; flex-direction: column; gap: 10px; }
+.question-header { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.4; color: var(--foreground); }
+.question-text { margin: -4px 0 2px; font-size: 13.5px; line-height: 1.65; color: var(--muted); }
 .question-detail { font-size: 12px; color: var(--foreground); max-height: 220px; overflow: auto; }
-.question-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.question-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .option {
   display: flex;
   flex-direction: column;
@@ -1923,27 +1935,60 @@ html body {
   width: 100%;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--field-background);
+  border-radius: 10px;
+  background: transparent;
   color: var(--foreground);
   font: inherit;
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition: border-color 140ms ease, background 140ms ease;
 }
-.option:hover { border-color: color-mix(in oklab, var(--accent) 55%, var(--border)); background: color-mix(in oklab, var(--accent) 8%, var(--field-background)); }
-.option small { color: var(--muted); font-size: 11px; }
-.option-on { border-color: var(--accent); background: var(--accent-soft); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--accent); }
+.option:hover { border-color: var(--border-tertiary); background: var(--surface-hover); }
+.option-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.option-title { font-size: 13.5px; font-weight: 600; color: var(--foreground); }
+.option-radio {
+  display: grid;
+  place-items: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--border-tertiary);
+  border-radius: 50%;
+}
+.option-desc {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.option-on { border-color: var(--accent); background: var(--accent-soft); color: var(--foreground); }
+.option-on .option-radio { border-color: var(--accent); background: var(--accent); }
+.option-on .option-radio::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--white);
+}
 .question-custom {
   width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--field-background);
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
   color: var(--foreground);
   font: inherit;
   font-size: 13px;
-  padding: 10px 12px;
+  outline: none;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.question-custom::placeholder { color: var(--muted); }
+.question-custom:hover { background: color-mix(in oklab, var(--foreground) 6%, transparent); }
+.question-custom:focus { background: var(--surface); border-color: var(--accent); }
+@media (max-width: 720px) {
+  .question-options { grid-template-columns: 1fr; }
 }
 
 /* 任务失败回执：正文可伸缩，右侧「查看对话」按钮不被长文案挤压。 */

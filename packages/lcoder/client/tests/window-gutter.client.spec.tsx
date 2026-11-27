@@ -160,7 +160,7 @@ describe('拖拽区滤镜红线', () => {
       expect(styles).toContain('backdrop-filter: none;')
     }
     expect(styles).toContain('.pending-dialog {')
-    expect(styles).toContain('backdrop-filter: blur(20px) saturate(140%);')
+    expect(styles).toContain('backdrop-filter: blur(4px);')
     expect(styles).not.toContain('.pending-layer')
   })
 })

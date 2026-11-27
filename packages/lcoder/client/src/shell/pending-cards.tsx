@@ -14,6 +14,9 @@ import {
 /** 一次回执的结果；失败时卡片就地显示原因。 */
 export type AnswerResult = { readonly ok: true } | { readonly ok: false; readonly message: string }
 
+/** 提问卡提交按钮的归属：对话页留在卡内，弹窗里由吸底操作栏统一提交。 */
+export type QuestionSubmitPlacement = 'inline' | 'external'
+
 /** 卡片列表属性。 */
 export interface PendingCardsProps {
   readonly t: Translate
@@ -22,6 +25,8 @@ export interface PendingCardsProps {
   /** 按交互 id 索引的提问草稿；由外层拥有，关闭弹窗不丢。缺省时卡片自管。 */
   readonly drafts?: Readonly<Record<string, QuestionDrafts>>
   readonly onDraftsChange?: (interactionId: string, next: QuestionDrafts) => void
+  /** 提问卡的提交位置；弹窗传 `external`，由外层操作栏统一进度与提交。 */
+  readonly submitPlacement?: QuestionSubmitPlacement
 }
 
 /**
@@ -79,15 +84,16 @@ function ApprovalCard({ t, interaction, onAnswer }: {
 
 /**
  * 一次提问（含计划评审）：逐题选选项或填自定义回答，最后一并提交。
- * @param props - 交互、词典与回执回调。
+ * @param props - 交互、词典、回执回调与提交按钮归属；`external` 时卡内不画提交按钮。
  * @returns 提问卡。
  */
-export function QuestionCard({ t, interaction, onAnswer, value, onChange }: {
+export function QuestionCard({ t, interaction, onAnswer, value, onChange, submitPlacement = 'inline' }: {
   readonly t: Translate
   readonly interaction: PendingInteraction
   readonly onAnswer: PendingCardsProps['onAnswer']
   readonly value: QuestionDrafts | undefined
   readonly onChange: (next: QuestionDrafts) => void
+  readonly submitPlacement?: QuestionSubmitPlacement
 }): JSX.Element {
   const questions = questionsOf(interaction.request)
   const [localDrafts, setLocalDrafts] = useState<QuestionDrafts>(() => emptyDrafts(questions))
@@ -134,8 +140,11 @@ export function QuestionCard({ t, interaction, onAnswer, value, onChange }: {
                       aria-pressed={draft.selected.includes(option.label)}
                       onClick={() => { update(question.id, selectOption(question, draft, option.label)) }}
                     >
-                      <span>{option.label}</span>
-                      {option.description === undefined ? null : <small>{option.description}</small>}
+                      <span className="option-title-row">
+                        <span className="option-radio" aria-hidden="true" />
+                        <span className="option-title">{option.label}</span>
+                      </span>
+                      {option.description === undefined ? null : <small className="option-desc">{option.description}</small>}
                     </button>
                   ))}
                 </div>
@@ -152,29 +161,35 @@ export function QuestionCard({ t, interaction, onAnswer, value, onChange }: {
           )
         })}
       </div>
-      <div className="pending-actions">
-        <Button
-          size="sm"
-          variant="primary"
-          data-testid="question-submit"
-          isDisabled={answer === null || busy}
-          onPress={submit}
-        >
-          {busy ? t('chat.answering') : t('chat.questionSubmit')}
-        </Button>
-      </div>
-      {answer === null ? <p className="pending-hint">{t('chat.questionRequired')}</p> : null}
-      {error === null ? null : <p className="pending-error" data-testid="question-error">{t('chat.questionFailed', { detail: error })}</p>}
+      {submitPlacement === 'inline'
+        ? (
+          <>
+            <div className="pending-actions">
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid="question-submit"
+                isDisabled={answer === null || busy}
+                onPress={submit}
+              >
+                {busy ? t('chat.answering') : t('chat.questionSubmit')}
+              </Button>
+            </div>
+            {answer === null ? <p className="pending-hint">{t('chat.questionRequired')}</p> : null}
+            {error === null ? null : <p className="pending-error" data-testid="question-error">{t('chat.questionFailed', { detail: error })}</p>}
+          </>
+        )
+        : null}
     </Card>
   )
 }
 
 /**
  * 全部等待人处理的交互；旧的在上，新的在下。
- * @param props - 交互列表与回执回调。
+ * @param props - 交互列表、回执回调、草稿归属与提问卡提交位置。
  * @returns 卡片栈；没有交互时为空。
  */
-export function PendingCards({ t, items, onAnswer, drafts, onDraftsChange }: PendingCardsProps): JSX.Element | null {
+export function PendingCards({ t, items, onAnswer, drafts, onDraftsChange, submitPlacement }: PendingCardsProps): JSX.Element | null {
   if (items.length === 0) return null
   return (
     <div className="pending-stack" data-testid="pending-stack">
@@ -188,6 +203,7 @@ export function PendingCards({ t, items, onAnswer, drafts, onDraftsChange }: Pen
             onAnswer={onAnswer}
             value={drafts?.[interaction.id]}
             onChange={(next) => { onDraftsChange?.(interaction.id, next) }}
+            submitPlacement={submitPlacement ?? 'inline'}
           />
         ))}
     </div>
