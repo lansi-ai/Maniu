@@ -3975,7 +3975,7 @@ tracks:
 
     - id: T-356
       title: 原型生成态收口与双端切单端清理
-      status: todo
+      status: done
       face: 用户端
       type: 缺陷
       owner: lance
@@ -3983,7 +3983,7 @@ tracks:
       date: '2026-11-27'
       dep: [T-355]
       inferred: false
-      note: "A 级 client 与 kernel 与 profile 收口工单，来源 2026-11-27 实机问题。原型页移除顶部蓝色生成进度横幅及 livePhaseText 拼接，生成过程只保留悬浮进度卡；空态文案改为直接引导点生成原型，生成中且无原型时不显示空态卡而显示居中等待占位。regen-card 步骤按 liveFeed 真实推进：标题统一生成原型，三步改为人话 理解需求与风格 / 绘制交互原型 / 检查并准备预览；connecting 或 thinking 或 retrying 或只读工具时第 1 步 active，streaming 或 tool-streaming 时第 2 步 active，tool-running 且工具为 prototype_stage 或 prototype_draft 或 prototype_patch 时第 3 步 active，done 全完成，failed 标当前步失败；新增 estimatePrototypeProgress 平滑百分比（第一步 8 或 15，流式按 18 加 74 乘 1 减 e 的负 chars 除 target 次方，单端 18000 双端 32000，锁定 18 到 92，校验暂存 95，完成 100），statusText 显示百分比且严禁暴露内部工具名与字符数。profile 的 preset-maniu-prototype 过程播报与回复统一简洁中文。kernel writeDesignSystemPack 在写 default 门户时删除旧的 design-system/user 与 admin 目录，修复双端切单端后 designSystemQualityOptions 仍按双端要求导致 DUAL_PORTAL_MISSING 误拦；补 store 与 regen-card 单测。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
+      note: "A 级 client 与 kernel 与 profile 收口工单，来源 2026-11-27 实机问题。原型页移除顶部蓝色生成进度横幅及 livePhaseText 拼接，生成过程只保留悬浮进度卡；空态文案改为直接引导点生成原型，生成中且无原型时不显示空态卡而显示居中等待占位。regen-card 步骤按 liveFeed 真实推进：标题统一生成原型，三步改为人话 理解需求与风格 / 绘制交互原型 / 检查并准备预览；connecting 或 thinking 或 retrying 或只读工具时第 1 步 active，streaming 或 tool-streaming 时第 2 步 active，tool-running 且工具为 prototype_stage 或 prototype_draft 或 prototype_patch 时第 3 步 active，done 全完成，failed 标当前步失败；新增 estimatePrototypeProgress 平滑百分比（第一步 8 或 15，流式按 18 加 74 乘 1 减 e 的负 chars 除 target 次方，单端 18000 双端 32000，锁定 18 到 92，校验暂存 95，完成 100），statusText 显示百分比且严禁暴露内部工具名与字符数。profile 的 preset-maniu-prototype 过程播报与回复统一简洁中文。kernel writeDesignSystemPack 在写 default 门户时删除旧的 design-system/user 与 admin 目录，修复双端切单端后 designSystemQualityOptions 仍按双端要求导致 DUAL_PORTAL_MISSING 误拦；补 store 与 regen-card 单测。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。 2026-11-27 监督窗口收口。实现线十四文件净增二百九十六行：原型页删除顶部生成横幅与 livePhaseText 及其词典键，保留 notice 与 warning 条；空态文案改为直接引导点生成原型，生成中且无原型时只显示居中等待占位而不渲染空态卡与去需求页按钮；regen-card 标题统一生成原型，三步改为人话理解需求与风格与绘制交互原型与检查并准备预览，stepStates 按 liveFeed 的 phase 与 toolName 真实推进并在 failed 时标记当前步；新增 estimatePrototypeProgress 指数曲线（单端 18000 双端 32000，第一步 8 或 15，第二步 18 到 92，暂存 95，完成 100），OperationCardView 增加可选 progressPercent 覆盖进度条宽度；statusText 全为人话百分比且不含工具名与字符数；profile 的 preset-maniu-prototype 增加简洁中文播报要求；store 的 writeDesignSystemPack 在写 default 后删除旧的 design-system/user 与 admin，修复双端切单端后质量门禁仍要求双端导致 DUAL_PORTAL_MISSING。测试新增 regen-card 各 phase 与曲线用例、operation-cards 的 progressPercent、页面生成态与空态更新、store 双端转单端清理与单端暂存不再要求管理端。监督复核删横幅与本位与曲线与清理到位。门禁实现线全绿：fast-check kernel 0（九百一十四通过）与 rebuild kernel 0 与 fast-check client 0（八十三文件九百一十九通过）与 i18n 0 与 rebuild client 0 与 diff check 0。合入主线无冲突 HEAD b3a787b1b5。未验：真机悬浮卡推进观感与双端转单端实机清理由监督复验。未 push。AOCI 物理卸载后无 AOCI 收尾。"
 
     - id: T-333
       title: 需求详情评审处理只读视图优化
