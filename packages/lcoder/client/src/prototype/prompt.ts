@@ -35,7 +35,7 @@ export interface PrototypePromptInput {
   readonly section?: PrototypeSection | undefined
   /** 非空时进入元素修改模式，按选中的元素片段出 patch，而不是整页重生成。 */
   readonly patch?: PrototypePatchContext | undefined
-  /** 选用的组件素材库；未传时保持向后兼容，默认使用 heroui-glass 规范。 */
+  /** 选用的组件素材库；未传时保持向后兼容，默认使用 modern-glass 规范。 */
   readonly library?: PrototypeLibrary | undefined
 }
 

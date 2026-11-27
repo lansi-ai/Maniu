@@ -1,8 +1,22 @@
-/** 原型组件素材库模型、内置 4 套风格库、本地持久化与订阅钩子。 */
+/**
+ * 原型组件素材库模型、内置 7 套可执行设计系统包、规范包序列化与本地持久化。
+ *
+ * 每套设计系统由四份内容构成：`tokensCss` 是含亮/暗双主题的单一令牌源，
+ * `baseCss` 是风格专属补充样式，`designSpec` 是平台无关的 `DESIGN.md` 正文，
+ * `suitability` 与 `densityLabel` 给出适用场景和密度。`designTokens`、
+ * `componentGuidelines`、`previewHtml` 保留为派生字段，存量提示词与面板继续可用。
+ */
 
 import { useEffect, useState } from 'react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
+import { ZH } from '../locale-zh.ts'
 import { browserStorage } from '../prefs.ts'
+
+/** 素材库的适用与不适用场景；条目都是界面词典键。 */
+export interface LibrarySuitability {
+  readonly bestFor: readonly MessageKey[]
+  readonly avoidFor: readonly MessageKey[]
+}
 
 /** 组件素材库数据模型。 */
 export interface PrototypeLibrary {
@@ -12,8 +26,20 @@ export interface PrototypeLibrary {
   readonly tags: readonly string[]
   readonly builtin: boolean
   readonly palette: readonly string[]
+  /** 单一设计令牌源；必须同时含 `:root` 与 `[data-theme="dark"]`。 */
+  readonly tokensCss: string
+  /** 风格专属补充样式，叠加在统一基础组件层之上。 */
+  readonly baseCss: string
+  /** 平台无关的 `DESIGN.md` 正文。 */
+  readonly designSpec: string
+  /** 密度名称的界面词典键。 */
+  readonly densityLabel: MessageKey
+  readonly suitability: LibrarySuitability
+  /** 派生字段：完整令牌 CSS。 */
   readonly designTokens: string
+  /** 派生字段：`DESIGN.md` 正文。 */
   readonly componentGuidelines: string
+  /** 派生字段：统一组件展板的亮色 HTML。 */
   readonly previewHtml: string
   readonly updatedAt?: string | undefined
 }
@@ -24,9 +50,11 @@ export interface PrototypeLibraryDraft {
   readonly summary: string
   readonly tags: readonly string[]
   readonly palette: readonly string[]
-  readonly designTokens: string
-  readonly componentGuidelines: string
-  readonly previewHtml: string
+  readonly tokensCss: string
+  readonly baseCss: string
+  readonly designSpec: string
+  readonly densityLabel: MessageKey
+  readonly suitability: LibrarySuitability
 }
 
 /** 读取后的素材库完整状态：内置在前、自定义在后，外加当前默认库标识。 */
@@ -42,8 +70,40 @@ export interface LibraryStorage {
   setItem(key: string, value: string): void
 }
 
+/** 设计系统包的文件名，也是 `buildDesignSystemFiles` 的键集合。 */
+export const DESIGN_SYSTEM_FILE_NAMES = [
+  'tokens.css',
+  'base.css',
+  'DESIGN.md',
+  'manifest.json',
+] as const
+
+/** 一份设计系统包里的单个文件名。 */
+export type DesignSystemFileName = (typeof DESIGN_SYSTEM_FILE_NAMES)[number]
+
+/** 一套设计系统落盘所需的四份内容。 */
+export type DesignSystemFiles = Readonly<Record<DesignSystemFileName, string>>
+
 /** 默认内置素材库标识。 */
-export const DEFAULT_PROTOTYPE_LIBRARY_ID = 'heroui-glass'
+export const DEFAULT_PROTOTYPE_LIBRARY_ID = 'modern-glass'
+
+/** 旧版本内置标识到当前标识的映射；读取存量偏好与规范包时先解析别名。 */
+export const LEGACY_LIBRARY_ID_ALIASES: Readonly<Record<string, string>> = {
+  'heroui-glass': 'modern-glass',
+  'enterprise-admin': 'crisp-compact',
+  'mobile-card': 'soft-card',
+}
+
+/** 允许的密度词典键；导入规范包时用来拒绝未知值。 */
+export const DENSITY_LABEL_KEYS = [
+  'library.density.compact',
+  'library.density.balanced',
+  'library.density.airy',
+  'library.density.roomy',
+  'library.density.classic',
+  'library.density.arcade',
+  'library.density.epic',
+] as const satisfies readonly MessageKey[]
 
 /** 自定义素材库 localStorage 存储键。 */
 export const PROTOTYPE_LIBRARIES_STORAGE_KEY = 'lcoder.prototype.libraries.v1'
@@ -54,590 +114,1090 @@ export const PROTOTYPE_DEFAULT_LIBRARY_STORAGE_KEY = 'lcoder.prototype.default-l
 /** 同页内多个组件之间广播素材库变更的事件名。 */
 const LIBRARY_CHANGE_EVENT = 'lcoder:prototype-libraries-changed'
 
+/** 导入规范包的格式标识。 */
+const DESIGN_SYSTEM_PACK_FORMAT = 'lcoder.design-system-pack'
+
 const DEFAULT_FALLBACK_PALETTE: readonly string[] = ['#6366F1', '#0F172A', '#F8FAFC']
+
+const DEFAULT_DENSITY_LABEL: MessageKey = 'library.density.balanced'
 
 interface BuiltinCopyKeys {
   readonly nameKey: MessageKey
+  readonly nameEnKey: MessageKey
   readonly summaryKey: MessageKey
   readonly tagKeys: readonly [MessageKey, MessageKey, MessageKey]
 }
 
 const BUILTIN_COPY_KEYS: Readonly<Record<string, BuiltinCopyKeys>> = {
-  'heroui-glass': {
-    nameKey: 'protoLib.builtin.heroui-glass.name',
-    summaryKey: 'protoLib.builtin.heroui-glass.summary',
+  'modern-glass': {
+    nameKey: 'protoLib.builtin.modern-glass.name',
+    nameEnKey: 'protoLib.builtin.modern-glass.nameEn',
+    summaryKey: 'protoLib.builtin.modern-glass.summary',
     tagKeys: [
-      'protoLib.builtin.heroui-glass.tag1',
-      'protoLib.builtin.heroui-glass.tag2',
-      'protoLib.builtin.heroui-glass.tag3',
+      'protoLib.builtin.modern-glass.best1',
+      'protoLib.builtin.modern-glass.best2',
+      'protoLib.builtin.modern-glass.best3',
     ],
   },
-  'enterprise-admin': {
-    nameKey: 'protoLib.builtin.enterprise-admin.name',
-    summaryKey: 'protoLib.builtin.enterprise-admin.summary',
+  'crisp-compact': {
+    nameKey: 'protoLib.builtin.crisp-compact.name',
+    nameEnKey: 'protoLib.builtin.crisp-compact.nameEn',
+    summaryKey: 'protoLib.builtin.crisp-compact.summary',
     tagKeys: [
-      'protoLib.builtin.enterprise-admin.tag1',
-      'protoLib.builtin.enterprise-admin.tag2',
-      'protoLib.builtin.enterprise-admin.tag3',
+      'protoLib.builtin.crisp-compact.best1',
+      'protoLib.builtin.crisp-compact.best2',
+      'protoLib.builtin.crisp-compact.best3',
     ],
   },
   'minimal-linear': {
     nameKey: 'protoLib.builtin.minimal-linear.name',
+    nameEnKey: 'protoLib.builtin.minimal-linear.nameEn',
     summaryKey: 'protoLib.builtin.minimal-linear.summary',
     tagKeys: [
-      'protoLib.builtin.minimal-linear.tag1',
-      'protoLib.builtin.minimal-linear.tag2',
-      'protoLib.builtin.minimal-linear.tag3',
+      'protoLib.builtin.minimal-linear.best1',
+      'protoLib.builtin.minimal-linear.best2',
+      'protoLib.builtin.minimal-linear.best3',
     ],
   },
-  'mobile-card': {
-    nameKey: 'protoLib.builtin.mobile-card.name',
-    summaryKey: 'protoLib.builtin.mobile-card.summary',
+  'soft-card': {
+    nameKey: 'protoLib.builtin.soft-card.name',
+    nameEnKey: 'protoLib.builtin.soft-card.nameEn',
+    summaryKey: 'protoLib.builtin.soft-card.summary',
     tagKeys: [
-      'protoLib.builtin.mobile-card.tag1',
-      'protoLib.builtin.mobile-card.tag2',
-      'protoLib.builtin.mobile-card.tag3',
+      'protoLib.builtin.soft-card.best1',
+      'protoLib.builtin.soft-card.best2',
+      'protoLib.builtin.soft-card.best3',
+    ],
+  },
+  'retro-winform': {
+    nameKey: 'protoLib.builtin.retro-winform.name',
+    nameEnKey: 'protoLib.builtin.retro-winform.nameEn',
+    summaryKey: 'protoLib.builtin.retro-winform.summary',
+    tagKeys: [
+      'protoLib.builtin.retro-winform.best1',
+      'protoLib.builtin.retro-winform.best2',
+      'protoLib.builtin.retro-winform.best3',
+    ],
+  },
+  'pixel-8bit': {
+    nameKey: 'protoLib.builtin.pixel-8bit.name',
+    nameEnKey: 'protoLib.builtin.pixel-8bit.nameEn',
+    summaryKey: 'protoLib.builtin.pixel-8bit.summary',
+    tagKeys: [
+      'protoLib.builtin.pixel-8bit.best1',
+      'protoLib.builtin.pixel-8bit.best2',
+      'protoLib.builtin.pixel-8bit.best3',
+    ],
+  },
+  'rpg-fantasy': {
+    nameKey: 'protoLib.builtin.rpg-fantasy.name',
+    nameEnKey: 'protoLib.builtin.rpg-fantasy.nameEn',
+    summaryKey: 'protoLib.builtin.rpg-fantasy.summary',
+    tagKeys: [
+      'protoLib.builtin.rpg-fantasy.best1',
+      'protoLib.builtin.rpg-fantasy.best2',
+      'protoLib.builtin.rpg-fantasy.best3',
     ],
   },
 }
 
-const HEROUI_GLASS_PREVIEW = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<title>HeroUI Glass 样板</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    padding: 20px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
-    color: #f8fafc;
-    background:
-      radial-gradient(640px 280px at 12% 0%, rgba(249, 115, 22, 0.24), transparent 70%),
-      radial-gradient(560px 320px at 90% 10%, rgba(99, 102, 241, 0.28), transparent 72%),
-      #0b1120;
-  }
-  .shell { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-  .glass {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 18px;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14) inset, 0 18px 40px -18px rgba(2, 6, 23, 0.72);
-    backdrop-filter: blur(18px);
-  }
-  .nav { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; }
-  .brand { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
-  .brand-dot { width: 10px; height: 10px; border-radius: 999px; background: linear-gradient(135deg, #fb923c, #6366f1); }
-  .nav-links { display: flex; gap: 14px; font-size: 12px; color: #cbd5e1; }
-  .nav-links span.active { color: #ffffff; font-weight: 600; }
-  .hero { padding: 20px 22px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
-  .hero h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.02em; }
-  .hero p { margin: 0; font-size: 13px; color: #cbd5e1; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn {
-    border: 0; border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-  .btn-primary { background: linear-gradient(135deg, #6366f1, #818cf8); color: #ffffff; box-shadow: 0 8px 20px -8px rgba(99, 102, 241, 0.8); }
-  .btn-secondary { background: rgba(255, 255, 255, 0.12); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.18); }
-  .btn-ghost { background: transparent; color: #cbd5e1; border: 1px solid rgba(255, 255, 255, 0.14); }
-  .grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 14px; }
-  .card { padding: 16px 18px; }
-  .card h2 { margin: 0 0 10px; font-size: 14px; color: #f8fafc; }
-  .form { display: flex; flex-direction: column; gap: 10px; }
-  .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #cbd5e1; }
-  .input {
-    height: 34px; padding: 0 12px; border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(15, 23, 42, 0.45); color: #f8fafc; font-size: 12px;
-  }
-  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .kpi { padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); }
-  .kpi-label { font-size: 11px; color: #94a3b8; }
-  .kpi-val { margin-top: 4px; font-size: 18px; font-weight: 700; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th { text-align: left; color: #94a3b8; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
-  td { padding: 9px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #e2e8f0; }
-  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-  .badge-ok { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
-  .badge-warn { background: rgba(249, 115, 22, 0.2); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.35); }
-  .badge-info { background: rgba(99, 102, 241, 0.22); color: #c7d2fe; border: 1px solid rgba(99, 102, 241, 0.38); }
-  .footer { padding: 10px 16px; display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; }
-</style>
-</head>
-<body>
-  <div class="shell">
-    <nav class="glass nav">
-      <div class="brand"><span class="brand-dot"></span>HeroUI Glass 控制台</div>
-      <div class="nav-links"><span class="active">概览</span><span>工作流</span><span>发布</span></div>
-    </nav>
-    <section class="glass hero">
-      <div>
-        <h1>智能化研发工作台</h1>
-        <p>半透明毛玻璃层次、胶囊操作与 Bento 卡片布局。</p>
-      </div>
-      <div class="actions">
-        <button class="btn btn-primary" type="button">新建任务</button>
-        <button class="btn btn-secondary" type="button">导出报告</button>
-        <button class="btn btn-ghost" type="button">查看日志</button>
-      </div>
-    </section>
-    <div class="grid">
-      <section class="glass card">
-        <h2>快速筛选与创建</h2>
-        <form class="form">
-          <label class="field">任务名称<input class="input" value="订单中心权限重构" readonly></label>
-          <label class="field">负责人<input class="input" value="架构组 · 林默" readonly></label>
-          <div class="kpis">
-            <div class="kpi"><div class="kpi-label">通过率</div><div class="kpi-val">98.4%</div></div>
-            <div class="kpi"><div class="kpi-label">活跃流</div><div class="kpi-val">14</div></div>
-          </div>
-        </form>
-      </section>
-      <section class="glass card">
-        <h2>交付状态清单</h2>
-        <table>
-          <thead><tr><th>模块</th><th>阶段</th><th>状态</th></tr></thead>
-          <tbody>
-            <tr><td>身份认证</td><td>灰度验证</td><td><span class="badge badge-ok">已就绪</span></td></tr>
-            <tr><td>账单导出</td><td>契约复核</td><td><span class="badge badge-warn">待确认</span></td></tr>
-            <tr><td>消息推送</td><td>原型设计</td><td><span class="badge badge-info">进行中</span></td></tr>
-          </tbody>
-        </table>
-      </section>
+/**
+ * 统一组件展板的基础组件层：所有设计系统共用这一份 DOM 与语义类名，
+ * 换肤只靠 `tokensCss + baseCss`，不改展板结构。
+ */
+export const SHARED_SPECIMEN_BASE_CSS = `* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 22px 24px 32px;
+  background: var(--bg-canvas);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; width: 100%; }
+.spec-full { grid-column: 1 / -1; }
+.ui-card {
+  background: var(--bg-surface);
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ui-card-title {
+  margin: 0;
+  font-family: var(--font-display, var(--font-ui));
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: var(--heading-track, 0);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ui-muted { color: var(--fg-muted); font-size: 12px; }
+.ui-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  border: var(--border-width, 1px) solid transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 80ms ease, opacity 120ms ease, background 120ms ease;
+}
+.ui-btn:active { transform: translateY(1px); }
+.ui-btn-primary { background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-btn, none); }
+.ui-btn-secondary { background: var(--bg-subtle); color: var(--fg); border-color: var(--border); }
+.ui-btn-tertiary { background: transparent; color: var(--fg-secondary); border-color: transparent; }
+.ui-btn-tertiary:hover { background: var(--bg-subtle); }
+.ui-btn-danger { background: var(--danger); color: #fff; }
+.ui-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ui-input {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 11px;
+  border-radius: var(--radius-control);
+  border: var(--border-width, 1px) solid var(--border);
+  background: var(--bg-input);
+  color: var(--fg);
+  font: inherit;
+  outline: none;
+}
+.ui-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: var(--border-width, 1px) solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ui-chip-accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.ui-chip-success { background: var(--success-soft); color: var(--success); border-color: transparent; }
+.ui-chip-warning { background: var(--warning-soft); color: var(--warning); border-color: transparent; }
+.ui-chip-danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.ui-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  border: var(--border-width, 1px) solid transparent;
+  background: var(--accent);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ui-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: #fff;
+}
+.ui-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ui-table th, .ui-table td {
+  text-align: left;
+  padding: var(--table-py, 9px) 10px;
+  border-bottom: var(--border-width, 1px) solid var(--border-subtle);
+}
+.ui-table th { background: var(--bg-subtle); color: var(--fg-muted); font-size: 11.5px; font-weight: 600; }
+.ui-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: var(--radius-control);
+  border: var(--border-width, 1px) solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 12.5px;
+}
+.ui-progress {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  border: var(--border-width, 1px) solid var(--border-subtle);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.ui-progress > i { display: block; height: 100%; width: 72%; background: var(--accent); }
+`
+
+/** 统一组件展板的 DOM：7 套设计系统共用同一份结构，只换令牌与基础样式。 */
+const SPECIMEN_BODY = `<div class="spec-grid">
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>按钮与语义层级</span><span class="ui-muted">Primary / Secondary / Danger</span></h3>
+    <div class="ui-row">
+      <button type="button" class="ui-btn ui-btn-primary">主要操作</button>
+      <button type="button" class="ui-btn ui-btn-secondary">次要操作</button>
+      <button type="button" class="ui-btn ui-btn-tertiary">文字按钮</button>
+      <button type="button" class="ui-btn ui-btn-danger">危险确认</button>
+      <button type="button" class="ui-btn ui-btn-secondary" disabled>禁用态</button>
     </div>
-    <footer class="glass footer"><span>Glass Design System · v3</span><span>零脚本沙箱样板</span></footer>
-  </div>
-</body>
-</html>`
-
-const ENTERPRISE_ADMIN_PREVIEW = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<title>企业级中后台样板</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    background: #f3f6fb;
-    color: #1e293b;
-    font-family: "Segoe UI", "PingFang SC", -apple-system, sans-serif;
-    font-size: 13px;
-  }
-  .topbar {
-    height: 44px; padding: 0 18px; background: #0f172a; color: #f8fafc;
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  .topbar-nav { display: flex; align-items: center; gap: 18px; font-size: 12px; }
-  .topbar-nav strong { font-size: 13px; color: #ffffff; }
-  .topbar-nav span { color: #94a3b8; }
-  .topbar-nav span.active { color: #ffffff; border-bottom: 2px solid #3b82f6; padding: 12px 0; }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
-  .panel { background: #ffffff; border: 1px solid #dbe3ef; border-radius: 6px; padding: 12px 14px; }
-  .hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-left: 3px solid #1d4ed8; }
-  .hero h1 { margin: 0 0 2px; font-size: 16px; color: #0f172a; }
-  .hero p { margin: 0; font-size: 12px; color: #64748b; }
-  .btn-row { display: flex; gap: 6px; }
-  .btn { height: 30px; padding: 0 12px; border-radius: 4px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid transparent; }
-  .btn-primary { background: #1d4ed8; color: #ffffff; }
-  .btn-default { background: #ffffff; color: #334155; border-color: #cbd5e1; }
-  .btn-link { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-  .filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
-  .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #475569; }
-  .input {
-    height: 30px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff; color: #0f172a; font-size: 12px;
-  }
-  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .metric { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 8px 10px; }
-  .metric small { color: #64748b; font-size: 11px; }
-  .metric strong { display: block; margin-top: 2px; font-size: 16px; color: #0f172a; font-variant-numeric: tabular-nums; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th { background: #f8fafc; color: #475569; text-align: left; font-weight: 600; padding: 7px 10px; border-bottom: 1px solid #dbe3ef; }
-  td { padding: 7px 10px; border-bottom: 1px solid #eef2f6; font-variant-numeric: tabular-nums; }
-  .tag { display: inline-block; padding: 1px 7px; border-radius: 3px; font-size: 11px; font-weight: 500; }
-  .tag-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-  .tag-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-  .tag-muted { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
-  .footer { display: flex; justify-content: space-between; font-size: 11px; color: #64748b; padding: 2px 2px; }
-</style>
-</head>
-<body>
-  <header class="topbar">
-    <nav class="topbar-nav">
-      <strong>ERP 运营管理平台</strong>
-      <span class="active">采购审批</span>
-      <span>供应商台账</span>
-      <span>结算对账</span>
-    </nav>
-    <span style="font-size:12px;color:#cbd5e1;">华东大区 · 管理员</span>
-  </header>
-  <main class="wrap">
-    <section class="panel hero">
-      <div>
-        <h1>季度采购单集中审批台</h1>
-        <p>高密度表格式中后台规范：4px 小圆角、1px 细边框、紧凑表单筛选与等宽数字列。</p>
-      </div>
-      <div class="btn-row">
-        <button class="btn btn-primary" type="button">批量通过</button>
-        <button class="btn btn-link" type="button">导出明细</button>
-        <button class="btn btn-default" type="button">重置</button>
-      </div>
-    </section>
-    <section class="panel">
-      <div class="filters">
-        <label class="field">单据编号<input class="input" value="PO-202611-048" readonly></label>
-        <label class="field">部门<input class="input" value="基础设施采购部" readonly></label>
-        <label class="field">金额下限<input class="input" value="¥ 50,000.00" readonly></label>
-        <button class="btn btn-primary" type="button">查询单据</button>
-      </div>
-    </section>
-    <section class="metrics">
-      <div class="metric"><small>今日待审</small><strong>28 笔</strong></div>
-      <div class="metric"><small>核准总额</small><strong>¥ 1,482,900</strong></div>
-      <div class="metric"><small>SLA 达成率</small><strong>99.1%</strong></div>
-    </section>
-    <section class="panel">
-      <table>
-        <thead><tr><th>单据号</th><th>供应商</th><th>金额</th><th>状态</th></tr></thead>
-        <tbody>
-          <tr><td>PO-202611-048</td><td>云杉计算科技有限公司</td><td>¥ 320,000.00</td><td><span class="tag tag-ok">已核准</span></td></tr>
-          <tr><td>PO-202611-049</td><td>华信网络设备股份</td><td>¥ 145,500.00</td><td><span class="tag tag-warn">复核中</span></td></tr>
-          <tr><td>PO-202611-050</td><td>北辰办公集采中心</td><td>¥ 28,400.00</td><td><span class="tag tag-muted">已归档</span></td></tr>
-        </tbody>
-      </table>
-    </section>
-    <footer class="footer"><span>Enterprise Admin Tokens</span><span>共 3 条记录 · 第 1 页</span></footer>
-  </main>
-</body>
-</html>`
-
-const MINIMAL_LINEAR_PREVIEW = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<title>极简现代 SaaS 样板</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    background: #fafaf9;
-    color: #18181b;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  }
-  .page { max-width: 880px; margin: 0 auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 20px; }
-  .nav {
-    display: flex; align-items: center; justify-content: space-between;
-    padding-bottom: 14px; border-bottom: 1px solid #e4e4e7;
-  }
-  .nav-left { display: flex; align-items: center; gap: 16px; font-size: 13px; color: #71717a; }
-  .nav-left strong { color: #18181b; font-weight: 600; letter-spacing: -0.02em; }
-  .nav-left span.active { color: #18181b; font-weight: 500; }
-  .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 6px 0; }
-  .hero h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -0.03em; }
-  .hero p { margin: 0; font-size: 13px; color: #71717a; }
-  .actions { display: flex; gap: 8px; }
-  .btn {
-    height: 32px; padding: 0 13px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid #e4e4e7;
-  }
-  .btn-primary { background: #18181b; color: #ffffff; border-color: #18181b; }
-  .btn-accent { background: #7c3aed; color: #ffffff; border-color: #7c3aed; }
-  .btn-ghost { background: #ffffff; color: #3f3f46; }
-  .split { display: grid; grid-template-columns: 1fr 1.4fr; gap: 16px; }
-  .box { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 8px; padding: 16px; }
-  .box h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: #18181b; }
-  .form { display: flex; flex-direction: column; gap: 10px; }
-  .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #71717a; }
-  .input {
-    height: 32px; padding: 0 10px; border: 1px solid #e4e4e7; border-radius: 6px; background: #fafaf9; color: #18181b; font-size: 12px;
-  }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th { text-align: left; font-weight: 500; color: #71717a; padding: 7px 8px; border-bottom: 1px solid #e4e4e7; }
-  td { padding: 9px 8px; border-bottom: 1px solid #f4f4f5; }
-  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid #e4e4e7; color: #3f3f46; }
-  .dot { width: 6px; height: 6px; border-radius: 999px; }
-  .dot-violet { background: #7c3aed; }
-  .dot-ink { background: #18181b; }
-  .dot-muted { background: #a1a1aa; }
-  .footer { display: flex; justify-content: space-between; padding-top: 12px; border-top: 1px solid #e4e4e7; font-size: 11px; color: #71717a; }
-</style>
-</head>
-<body>
-  <div class="page">
-    <nav class="nav">
-      <div class="nav-left">
-        <strong>Linear Workspace</strong>
-        <span class="active">Roadmap</span>
-        <span>Issues</span>
-        <span>Cycles</span>
-      </div>
-      <button class="btn btn-accent" type="button">New Issue</button>
-    </nav>
-    <section class="hero">
-      <div>
-        <h1>Q4 Core Architecture</h1>
-        <p>纸墨黑白灰、高留白、1px 细线分隔与单一紫罗兰强调色。</p>
-      </div>
-      <div class="actions">
-        <button class="btn btn-primary" type="button">发布里程碑</button>
-        <button class="btn btn-ghost" type="button">分享视图</button>
-      </div>
-    </section>
-    <div class="split">
-      <section class="box">
-        <h2>快速录入议题</h2>
-        <form class="form">
-          <label class="field">标题<input class="input" value="Refactor session projection fold" readonly></label>
-          <label class="field">迭代周期<input class="input" value="Cycle 24 · Nov" readonly></label>
-          <button class="btn btn-primary" type="button">创建草稿</button>
-        </form>
-      </section>
-      <section class="box">
-        <h2>迭代任务流</h2>
-        <table>
-          <thead><tr><th>编号</th><th>摘要</th><th>状态</th></tr></thead>
-          <tbody>
-            <tr><td>ENG-104</td><td>Token 引擎增量刷新</td><td><span class="pill"><span class="dot dot-violet"></span>进行中</span></td></tr>
-            <tr><td>ENG-108</td><td>快捷键命令面板</td><td><span class="pill"><span class="dot dot-ink"></span>已完成</span></td></tr>
-            <tr><td>ENG-112</td><td>离线草稿同步</td><td><span class="pill"><span class="dot dot-muted"></span>待排期</span></td></tr>
-          </tbody>
-        </table>
-      </section>
+    <div class="ui-row">
+      <span class="ui-chip ui-chip-accent">强调状态</span>
+      <span class="ui-chip ui-chip-success">已完成</span>
+      <span class="ui-chip ui-chip-warning">待审批</span>
+      <span class="ui-chip ui-chip-danger">异常告警</span>
+      <span class="ui-chip">默认标签</span>
     </div>
-    <footer class="footer"><span>Minimal Linear Tokens · 1px Hairline</span><span>Synced 2m ago</span></footer>
-  </div>
-</body>
-</html>`
+  </section>
 
-const MOBILE_CARD_PREVIEW = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<title>移动轻量卡片样板</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    padding: 16px;
-    background: #eef2f7;
-    color: #0f172a;
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-  }
-  .phone {
-    width: 100%;
-    max-width: 390px;
-    background: #f8fafc;
-    border-radius: 28px;
-    border: 1px solid #dbe4f0;
-    box-shadow: 0 18px 40px -18px rgba(15, 23, 42, 0.22);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  .topnav {
-    padding: 14px 18px;
-    background: #ffffff;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid #f1f5f9;
-  }
-  .topnav strong { font-size: 16px; }
-  .chip { padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #e0f2fe; color: #0369a1; }
-  .content { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
-  .hero-card {
-    padding: 18px; border-radius: 20px; color: #ffffff;
-    background: linear-gradient(135deg, #0ea5e9, #14b8a6);
-  }
-  .hero-card h1 { margin: 0 0 6px; font-size: 18px; }
-  .hero-card p { margin: 0 0 14px; font-size: 12px; opacity: 0.92; }
-  .cta {
-    width: 100%; min-height: 44px; border: 0; border-radius: 14px;
-    background: #ffffff; color: #0f172a; font-size: 14px; font-weight: 700; cursor: pointer;
-  }
-  .card {
-    background: #ffffff; border-radius: 18px; padding: 14px; border: 1px solid #e2e8f0;
-    display: flex; flex-direction: column; gap: 10px;
-  }
-  .card h2 { margin: 0; font-size: 14px; }
-  .input {
-    width: 100%; height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid #cbd5e1;
-    background: #f8fafc; font-size: 13px; color: #0f172a;
-  }
-  .btn-soft {
-    width: 100%; min-height: 40px; border: 0; border-radius: 12px;
-    background: #0ea5e9; color: #ffffff; font-size: 13px; font-weight: 600; cursor: pointer;
-  }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th { text-align: left; color: #64748b; padding: 6px 4px; border-bottom: 1px solid #f1f5f9; }
-  td { padding: 8px 4px; border-bottom: 1px solid #f8fafc; }
-  .status-ok { color: #059669; font-weight: 600; }
-  .status-wait { color: #d97706; font-weight: 600; }
-  .tabbar {
-    display: grid; grid-template-columns: repeat(4, 1fr); padding: 10px 8px 12px;
-    background: #ffffff; border-top: 1px solid #e2e8f0; text-align: center; font-size: 11px; color: #64748b;
-  }
-  .tabbar span.active { color: #0ea5e9; font-weight: 700; }
-  .foot-note { text-align: center; font-size: 11px; color: #94a3b8; padding-bottom: 6px; }
-</style>
-</head>
-<body>
-  <div class="phone">
-    <header class="topnav"><strong>随行待办</strong><span class="chip">H5 卡片流</span></header>
-    <main class="content">
-      <section class="hero-card">
-        <h1>今日轻办公看板</h1>
-        <p>大圆角卡片、高触控按钮与底部四标签导航。</p>
-        <button class="cta" type="button">立即打卡 · 开始处理</button>
-      </section>
-      <section class="card">
-        <h2>快速预约会议室</h2>
-        <input class="input" value="A302 灵感玻璃房 · 14:30" readonly>
-        <button class="btn-soft" type="button">确认预约</button>
-      </section>
-      <section class="card">
-        <h2>今日日程清单</h2>
-        <table>
-          <thead><tr><th>事项</th><th>时间</th><th>状态</th></tr></thead>
-          <tbody>
-            <tr><td>设计走查</td><td>10:00</td><td class="status-ok">已完成</td></tr>
-            <tr><td>版本评审</td><td>15:30</td><td class="status-wait">待开始</td></tr>
-          </tbody>
-        </table>
-      </section>
-      <footer class="foot-note">Mobile Card UI · Safe Area Ready</footer>
-    </main>
-    <nav class="tabbar">
-      <span class="active">首页</span><span>日程</span><span>消息</span><span>我的</span>
-    </nav>
-  </div>
-</body>
-</html>`
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>输入、开关与进度</span><span class="ui-muted">Form &amp; Feedback</span></h3>
+    <div class="ui-row" style="flex-wrap:nowrap;">
+      <input class="ui-input" value="探索统一设计系统规范" aria-label="示例输入框" />
+      <button type="button" class="ui-switch" aria-label="示例开关"></button>
+    </div>
+    <div>
+      <div class="ui-row" style="justify-content:space-between;margin-bottom:6px;">
+        <span class="ui-muted">当前进度 / 能量槽</span>
+        <strong style="font-size:12px;">72%</strong>
+      </div>
+      <div class="ui-progress"><i></i></div>
+    </div>
+    <div class="ui-alert">
+      <span>当前展示的所有组件均直接由本素材库的 tokens.css + base.css 驱动。</span>
+      <button type="button" class="ui-btn ui-btn-primary" style="height:26px;padding:0 10px;font-size:11.5px;">知道了</button>
+    </div>
+  </section>
 
-/** 默认内置素材库实例（heroui-glass）。 */
-export const DEFAULT_PROTOTYPE_LIBRARY: PrototypeLibrary = {
-  id: 'heroui-glass',
-  name: translate('zh', 'protoLib.builtin.heroui-glass.name'),
-  summary: translate('zh', 'protoLib.builtin.heroui-glass.summary'),
-  tags: [
-    translate('zh', 'protoLib.builtin.heroui-glass.tag1'),
-    translate('zh', 'protoLib.builtin.heroui-glass.tag2'),
-    translate('zh', 'protoLib.builtin.heroui-glass.tag3'),
+  <section class="ui-card spec-full">
+    <h3 class="ui-card-title"><span>数据表格与列表密度</span><span class="ui-muted">Table &amp; Typography</span></h3>
+    <table class="ui-table">
+      <thead>
+        <tr><th>编号</th><th>项目 / 条目名称</th><th>负责人</th><th>数值</th><th>状态</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>#1024</td><td>核心设计令牌规范对齐</td><td>林知行</td><td>98.5%</td><td><span class="ui-chip ui-chip-success">已生效</span></td></tr>
+        <tr><td>#1025</td><td>双端原型暗夜主题适配</td><td>陈默</td><td>72.0%</td><td><span class="ui-chip ui-chip-accent">进行中</span></td></tr>
+        <tr><td>#1026</td><td>历史样式硬编码清理</td><td>周安</td><td>14 项</td><td><span class="ui-chip ui-chip-warning">待复核</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>`
+
+/** 展板只需令牌与补充样式，不必构造完整库对象。 */
+export interface DesignSystemThemeSource {
+  readonly tokensCss: string
+  readonly baseCss: string
+}
+
+interface BuiltinDefinition extends DesignSystemThemeSource {
+  readonly id: string
+  readonly densityLabel: MessageKey
+  readonly palette: readonly string[]
+  readonly designSpec: string
+  readonly bestKeys: readonly [MessageKey, MessageKey, MessageKey]
+  readonly avoidKeys: readonly [MessageKey, MessageKey]
+}
+
+const MODERN_GLASS: BuiltinDefinition = {
+  id: 'modern-glass',
+  densityLabel: 'library.density.balanced',
+  palette: ['#006FEE', '#7828C8', '#F4F7FB', '#18181B', '#17C964'],
+  tokensCss: `:root {
+  --bg-canvas: linear-gradient(135deg, #f3f6fc 0%, #eef2ff 50%, #f8fafc 100%);
+  --bg-surface: rgba(255, 255, 255, 0.84);
+  --bg-subtle: rgba(15, 23, 42, 0.045);
+  --bg-input: rgba(255, 255, 255, 0.92);
+  --fg: #11181c;
+  --fg-secondary: #3f3f46;
+  --fg-muted: #71717a;
+  --border: rgba(17, 24, 28, 0.1);
+  --border-subtle: rgba(17, 24, 28, 0.06);
+  --accent: #006fee;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(0, 111, 238, 0.12);
+  --success: #17c964;
+  --success-soft: rgba(23, 201, 100, 0.14);
+  --warning: #f5a524;
+  --warning-soft: rgba(245, 165, 36, 0.16);
+  --danger: #f31260;
+  --danger-soft: rgba(243, 18, 96, 0.14);
+  --radius-card: 16px;
+  --radius-control: 11px;
+  --radius-pill: 999px;
+  --control-h: 36px;
+  --shadow-card: 0 10px 30px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: radial-gradient(circle at 12% 8%, rgba(0, 111, 238, 0.22), transparent 40%), #090b10;
+  --bg-surface: rgba(24, 24, 30, 0.78);
+  --bg-subtle: rgba(255, 255, 255, 0.06);
+  --bg-input: rgba(255, 255, 255, 0.04);
+  --fg: #ecedee;
+  --fg-secondary: #d4d4d8;
+  --fg-muted: #8e8e98;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --accent: #338ef7;
+  --accent-fg: #090b10;
+  --accent-soft: rgba(51, 142, 247, 0.18);
+  --success: #45d483;
+  --success-soft: rgba(69, 212, 131, 0.16);
+  --warning: #f7b955;
+  --warning-soft: rgba(247, 185, 85, 0.16);
+  --danger: #f7558b;
+  --danger-soft: rgba(247, 85, 139, 0.16);
+  --shadow-card: 0 16px 36px -16px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}`,
+  baseCss: `.ui-card { backdrop-filter: blur(14px); }
+.ui-btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }`,
+  designSpec: `# 现代微光 Modern Glass
+
+## 设计原则与定位
+源自 HeroUI v3 的语义化设计理念：意图优先于装饰，用柔和圆角、轻透玻璃表面与克制的微阴影建立清晰层级。适合现代 Web 应用、AI 工具与 SaaS 产品，桌面与移动端共用同一套语义令牌。
+
+## 核心组件契约
+
+### 语义层级
+- primary 表示页面唯一主行动，使用 \`--accent\` 实色与 \`--accent-fg\` 前景；一屏最多一个。
+- secondary 用柔和底色 + 1px 描边承载并列操作；tertiary 只用于弱化的文字按钮。
+- danger 只用于不可撤销操作，语义色不得充当品牌强调色。
+
+### 尺寸
+- 卡片圆角 16px、控件圆角 11px、胶囊 999px，控件高度 36px。
+- 卡片内边距 18–20px，组件间距 14px；触控热区不小于 36px。
+
+### 状态
+- hover 只降低按钮亮度或提高表面不透明度；focus 用 2px 强调色柔光；disabled 统一 45% 透明度。
+- 状态标签一律使用低饱和 soft 底色，禁止高饱和实心色块堆叠。
+
+## 反模式禁令
+
+### Do
+- 用一层磨砂表面 + 1px 半透明描边表达层级，阴影保持克制。
+- 所有颜色、圆角、控件高度都引用 tokens.css 变量。
+
+### Don't
+- 禁止多层嵌套重阴影与 0px 生硬直角。
+- 禁止用高饱和渐变覆盖语义色，禁止把状态色当作装饰色。`,
+  bestKeys: [
+    'protoLib.builtin.modern-glass.best1',
+    'protoLib.builtin.modern-glass.best2',
+    'protoLib.builtin.modern-glass.best3',
   ],
-  builtin: true,
-  palette: ['#6366F1', '#F97316', '#0F172A', '#E2E8F0', '#10B981'],
-  designTokens: [
-    'canvas-bg: radial ambient glow + #0B1120 (or frosted light #F4F7FB)',
-    'surface-glass: rgba(255, 255, 255, 0.08); backdrop-filter: blur(18px)',
-    'border-glass: 1px solid rgba(255, 255, 255, 0.16)',
-    'radius-card: 18px; radius-pill: 999px; radius-input: 10px',
-    'accent-primary: #6366F1; accent-warm: #F97316; success: #10B981',
-    'shadow-elevated: 0 1px 0 rgba(255,255,255,0.14) inset, 0 18px 40px -18px rgba(2,6,23,0.72)',
-  ].join('\n'),
-  componentGuidelines: [
-    '1. 顶部导航与主视觉区使用毛玻璃卡片（border-radius: 18px + 1px 半透明描边），不嵌套多层强阴影。',
-    '2. 主按钮采用胶囊圆角（border-radius: 999px）与柔和渐变主色；次按钮用半透明玻璃底。',
-    '3. 核心功能区采用 Bento 网格卡片（2 列或自适应列），内嵌指标卡与紧凑表单输入控件。',
-    '4. 内容列表区表格保持横向留白、细分隔线与胶囊状态徽章（成功绿、警示琥珀、进行紫蓝）。',
-  ].join('\n'),
-  previewHtml: HEROUI_GLASS_PREVIEW,
+  avoidKeys: [
+    'protoLib.builtin.modern-glass.avoid1',
+    'protoLib.builtin.modern-glass.avoid2',
+  ],
 }
 
-/** 内置 4 套组件素材库；第一套 heroui-glass 为默认库。 */
-export const BUILTIN_PROTOTYPE_LIBRARIES: readonly PrototypeLibrary[] = [
-  DEFAULT_PROTOTYPE_LIBRARY,
-  {
-    id: 'enterprise-admin',
-    name: translate('zh', 'protoLib.builtin.enterprise-admin.name'),
-    summary: translate('zh', 'protoLib.builtin.enterprise-admin.summary'),
-    tags: [
-      translate('zh', 'protoLib.builtin.enterprise-admin.tag1'),
-      translate('zh', 'protoLib.builtin.enterprise-admin.tag2'),
-      translate('zh', 'protoLib.builtin.enterprise-admin.tag3'),
-    ],
-    builtin: true,
-    palette: ['#1D4ED8', '#0F172A', '#F3F6FB', '#DBE3EF', '#047857'],
-    designTokens: [
-      'canvas-bg: #F3F6FB; panel-bg: #FFFFFF; topbar-bg: #0F172A',
-      'border-hairline: 1px solid #DBE3EF; border-input: 1px solid #CBD5E1',
-      'radius-panel: 6px; radius-control: 4px; radius-tag: 3px',
-      'primary: #1D4ED8; text-main: #0F172A; text-muted: #64748B',
-      'semantic: success #047857 / #ECFDF5; warning #B45309 / #FFFBEB',
-    ].join('\n'),
-    componentGuidelines: [
-      '1. 顶部采用深蓝灰导航条（44px 高），下方以 12px 间距铺设高密度白底面板。',
-      '2. 筛选表单采用多列等高紧凑栅格（30px 控件高度，4px 小圆角），支持查询与重置按钮对齐。',
-      '3. 数据表格采用表头浅灰底（#F8FAFC）、等宽数字对齐（tabular-nums）与紧凑行高（7px 上下内边距）。',
-      '4. 状态徽章采用小圆角矩形标签（3px 圆角 + 1px 浅色描边），禁止使用重阴影与大模糊效果。',
-    ].join('\n'),
-    previewHtml: ENTERPRISE_ADMIN_PREVIEW,
-  },
-  {
-    id: 'minimal-linear',
-    name: translate('zh', 'protoLib.builtin.minimal-linear.name'),
-    summary: translate('zh', 'protoLib.builtin.minimal-linear.summary'),
-    tags: [
-      translate('zh', 'protoLib.builtin.minimal-linear.tag1'),
-      translate('zh', 'protoLib.builtin.minimal-linear.tag2'),
-      translate('zh', 'protoLib.builtin.minimal-linear.tag3'),
-    ],
-    builtin: true,
-    palette: ['#18181B', '#7C3AED', '#FAFAF9', '#E4E4E7', '#71717A'],
-    designTokens: [
-      'canvas-bg: #FAFAF9; surface: #FFFFFF; border: 1px solid #E4E4E7',
-      'text-primary: #18181B; text-muted: #71717A; divider: #F4F4F5',
-      'accent-single: #7C3AED; primary-cta: #18181B',
-      'radius-box: 8px; radius-control: 6px; shadow: none',
-      'typography: letter-spacing -0.02em on headings, generous whitespace',
-    ].join('\n'),
-    componentGuidelines: [
-      '1. 整体采用纸墨黑白灰视觉基底，页面保留充分留白（20px–28px 外边距），卡片之间使用 1px 细线边框而非阴影。',
-      '2. 主行动按钮用纯黑（#18181B）或唯一紫罗兰强调色（#7C3AED），避免多色花哨渐变。',
-      '3. 列表与表格行去掉斑马纹，仅用极浅 1px 底部分隔线，状态用「6px 圆点 + 细框胶囊」表达。',
-      '4. 表单输入保持浅灰底（#FAFAF9）与 32px 高度，标题字重克制在 500–600。',
-    ].join('\n'),
-    previewHtml: MINIMAL_LINEAR_PREVIEW,
-  },
-  {
-    id: 'mobile-card',
-    name: translate('zh', 'protoLib.builtin.mobile-card.name'),
-    summary: translate('zh', 'protoLib.builtin.mobile-card.summary'),
-    tags: [
-      translate('zh', 'protoLib.builtin.mobile-card.tag1'),
-      translate('zh', 'protoLib.builtin.mobile-card.tag2'),
-      translate('zh', 'protoLib.builtin.mobile-card.tag3'),
-    ],
-    builtin: true,
-    palette: ['#0EA5E9', '#14B8A6', '#F8FAFC', '#0F172A', '#D97706'],
-    designTokens: [
-      'viewport-shell: max-width 390px centered; app-bg: #F8FAFC; card-bg: #FFFFFF',
-      'radius-shell: 28px; radius-card: 18px–20px; radius-cta: 14px',
-      'touch-target-min: 40px–44px height; card-gap: 12px',
-      'accent-gradient: linear-gradient(135deg, #0EA5E9, #14B8A6)',
-      'text-primary: #0F172A; text-muted: #64748B',
-    ].join('\n'),
-    componentGuidelines: [
-      '1. 页面主体收束在居中 390px 移动视口容器内，模拟真实 H5 / 小程序单列卡片流。',
-      '2. 卡片统一使用 18px–20px 大圆角与 14px 内边距，主视觉卡采用晴空蓝到青绿渐变。',
-      '3. 主按钮与表单输入框遵循大触控尺寸（高 40px–44px，100% 宽度，12px–14px 圆角）。',
-      '4. 底部必须保留 4 等分 Tab 导航栏，列表表格精简到 3 列以内保证移动端单屏可读。',
-    ].join('\n'),
-    previewHtml: MOBILE_CARD_PREVIEW,
-  },
+const CRISP_COMPACT: BuiltinDefinition = {
+  id: 'crisp-compact',
+  densityLabel: 'library.density.compact',
+  palette: ['#1D4ED8', '#0F172A', '#F3F6FB', '#CBD5E1', '#047857'],
+  tokensCss: `:root {
+  --bg-canvas: #f3f6fb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-input: #ffffff;
+  --fg: #0f172a;
+  --fg-secondary: #334155;
+  --fg-muted: #64748b;
+  --border: #d6dfec;
+  --border-subtle: #e5ebf4;
+  --accent: #1d4ed8;
+  --accent-fg: #ffffff;
+  --accent-soft: #eff6ff;
+  --success: #047857;
+  --success-soft: #ecfdf5;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --radius-card: 6px;
+  --radius-control: 4px;
+  --radius-pill: 4px;
+  --control-h: 30px;
+  --table-py: 7px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #0f141e;
+  --bg-surface: #161d2b;
+  --bg-subtle: #1d2638;
+  --bg-input: #111722;
+  --fg: #e2e8f0;
+  --fg-secondary: #cbd5e1;
+  --fg-muted: #94a3b8;
+  --border: #2b364d;
+  --border-subtle: #222b3e;
+  --accent: #3b82f6;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --shadow-card: none;
+}`,
+  baseCss: `.ui-table td { font-variant-numeric: tabular-nums; }
+.ui-table th { border-bottom-color: var(--border); }`,
+  designSpec: `# 经典规整 Crisp Compact
+
+## 设计原则与定位
+信息效率与扫描速度第一。紧凑的 30px 控件、4–6px 小圆角与 1px 清晰边框，让表格与筛选器在一屏内承载更多有效信息，适合数据管理后台、ERP/CRM 与多条件筛选表单。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用企业蓝实色承载提交、审批等主路径；secondary 为白底描边按钮，用于并列操作。
+- 表格状态用 4px 小圆角矩形标签表达，成功、警示、危险各自对应语义色。
+- 标题与正文依靠字重和字号分层，不使用装饰性渐变。
+
+### 尺寸
+- 控件高度 30px，控件圆角 4px，卡片与面板圆角 6px，表格行内边距 7px。
+- 筛选栅格按 4 列等高排布，按钮与输入框基线对齐。
+
+### 状态
+- hover 只加深 1px 边框或浅底色；focus 用 2px 强调色描边；disabled 45% 透明度。
+- 数字列统一启用 tabular-nums，避免刷新时列宽跳动。
+
+## 反模式禁令
+
+### Do
+- 用 1px 边框与浅色表头划分区域，保持规整对齐。
+- 把高频筛选放在列表页顶部，表单与列表分离。
+
+### Don't
+- 禁止大于 8px 的大圆角、大模糊玻璃与重阴影。
+- 禁止无意义的装饰渐变、插画式空状态与彩色卡片底纹。`,
+  bestKeys: [
+    'protoLib.builtin.crisp-compact.best1',
+    'protoLib.builtin.crisp-compact.best2',
+    'protoLib.builtin.crisp-compact.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.crisp-compact.avoid1',
+    'protoLib.builtin.crisp-compact.avoid2',
+  ],
+}
+
+const MINIMAL_LINEAR: BuiltinDefinition = {
+  id: 'minimal-linear',
+  densityLabel: 'library.density.airy',
+  palette: ['#18181B', '#7C3AED', '#FAFAF9', '#E4E4E7', '#71717A'],
+  tokensCss: `:root {
+  --bg-canvas: #fafaf9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f4f5;
+  --bg-input: #fafaf9;
+  --fg: #18181b;
+  --fg-secondary: #3f3f46;
+  --fg-muted: #71717a;
+  --border: #e4e4e7;
+  --border-subtle: #f0f0f2;
+  --accent: #18181b;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(124, 58, 237, 0.1);
+  --success: #15803d;
+  --success-soft: #f0fdf4;
+  --warning: #a16207;
+  --warning-soft: #fefce8;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-pill: 999px;
+  --control-h: 32px;
+  --heading-track: -0.02em;
+  --shadow-card: none;
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #09090b;
+  --bg-surface: #111113;
+  --bg-subtle: #18181b;
+  --bg-input: #141417;
+  --fg: #fafafa;
+  --fg-secondary: #d4d4d8;
+  --fg-muted: #a1a1aa;
+  --border: #27272a;
+  --border-subtle: #1f1f23;
+  --accent: #fafafa;
+  --accent-fg: #09090b;
+  --accent-soft: rgba(167, 139, 250, 0.16);
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.14);
+  --warning: #facc15;
+  --warning-soft: rgba(250, 204, 21, 0.14);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --shadow-card: none;
+}`,
+  baseCss: `.ui-chip-accent { color: #7c3aed; }
+.ui-btn-secondary:hover { border-color: var(--fg-muted); }`,
+  designSpec: `# 极简线性 Minimal Linear
+
+## 设计原则与定位
+纸墨极简主义：去装饰、去阴影，只靠黑白灰对比度、1px 极细分割线与充足留白建立秩序。紫罗兰只作单点点睛，适合效率工作台、文档知识库与开发者工具。
+
+## 核心组件契约
+
+### 语义层级
+- primary 在亮色用纯黑、暗夜用纯白；紫罗兰只出现在强调标签与少量链接上。
+- 卡片完全无阴影，只用 1px 细边框与留白区隔。
+- 状态用 6px 圆点或细框胶囊表达，不使用实心色块。
+
+### 尺寸
+- 控件高度 32px，控件圆角 6px，卡片圆角 8px；页面外边距 20–28px。
+- 标题字距 -0.02em，字重克制在 500–600。
+
+### 状态
+- hover 只改变边框深浅或文字对比；focus 用 1px 强调色描边加 2px 柔光。
+- 删除、危险操作使用文字按钮 + 二次确认，不使用高饱和红色大按钮。
+
+## 反模式禁令
+
+### Do
+- 用细线、留白与字号层级建立结构，保持单色主调。
+- 列表去掉斑马纹，仅保留极浅的分隔线。
+
+### Don't
+- 禁止多色渐变、彩色卡片底纹与投影堆叠。
+- 禁止斑马纹表格与大面积高饱和强调色。`,
+  bestKeys: [
+    'protoLib.builtin.minimal-linear.best1',
+    'protoLib.builtin.minimal-linear.best2',
+    'protoLib.builtin.minimal-linear.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.minimal-linear.avoid1',
+    'protoLib.builtin.minimal-linear.avoid2',
+  ],
+}
+
+const SOFT_CARD: BuiltinDefinition = {
+  id: 'soft-card',
+  densityLabel: 'library.density.roomy',
+  palette: ['#E1251B', '#F97316', '#F5F5F7', '#FFFFFF', '#10B981'],
+  tokensCss: `:root {
+  --bg-canvas: #f4f5f7;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f5f5f7;
+  --bg-input: #f5f5f7;
+  --fg: #111827;
+  --fg-secondary: #374151;
+  --fg-muted: #6b7280;
+  --border: transparent;
+  --border-subtle: #f0f1f4;
+  --accent: #e1251b;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(225, 37, 27, 0.1);
+  --success: #059669;
+  --success-soft: #ecfdf5;
+  --warning: #ea580c;
+  --warning-soft: #fff7ed;
+  --danger: #e11d48;
+  --danger-soft: #fff1f2;
+  --radius-card: 18px;
+  --radius-control: 999px;
+  --radius-pill: 999px;
+  --control-h: 40px;
+  --shadow-card: 0 4px 18px rgba(15, 23, 42, 0.05);
+  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #0d0e11;
+  --bg-surface: #181a20;
+  --bg-subtle: #22252e;
+  --bg-input: #22252e;
+  --fg: #f9fafb;
+  --fg-secondary: #d1d5db;
+  --fg-muted: #9ca3af;
+  --border: rgba(255, 255, 255, 0.06);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --accent: #f43f5e;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(244, 63, 94, 0.16);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fb923c;
+  --warning-soft: rgba(251, 146, 60, 0.16);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.16);
+  --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35);
+}`,
+  baseCss: `.ui-input { border-radius: 14px; }
+.ui-card { border-color: transparent; }`,
+  designSpec: `# 柔和卡片 Soft Card
+
+## 设计原则与定位
+轻盈、亲和、高转化感。用浅灰画布托起大圆角纯白卡片，弱化硬边框，放大触控热区，桌面多列、手机单/双列自适应，适合零售商城、内容社区与生活服务 C 端。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用鲜明品牌红承载唯一主行动；secondary 用浅灰底或白底承托并列操作。
+- 卡片靠 18px 大圆角与轻柔投影浮起，不使用硬外框线。
+- 状态标签用胶囊形 soft 底色，避免小号方形徽章。
+
+### 尺寸
+- 卡片圆角 18px，按钮与胶囊全圆角 999px，控件高度 40px；可点击热区不低于 40px。
+- 卡片内边距 14–18px，卡片间距 12px；输入框圆角 14px。
+
+### 状态
+- hover 轻微抬升或加深投影；focus 用强调色柔光；disabled 45% 透明度。
+- 危险操作使用独立危险色，不用品牌红冒充错误状态。
+
+## 反模式禁令
+
+### Do
+- 用宽松留白与大圆角承载内容，保证移动端拇指触控舒适。
+- 列表精简到 3 列以内，保证单屏可读。
+
+### Don't
+- 禁止把桌面页面写死为 390px 窄壳；禁止密密麻麻的小号边框表单。
+- 禁止在内容卡片上堆叠多层阴影或强描边。`,
+  bestKeys: [
+    'protoLib.builtin.soft-card.best1',
+    'protoLib.builtin.soft-card.best2',
+    'protoLib.builtin.soft-card.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.soft-card.avoid1',
+    'protoLib.builtin.soft-card.avoid2',
+  ],
+}
+
+const RETRO_WINFORM: BuiltinDefinition = {
+  id: 'retro-winform',
+  densityLabel: 'library.density.classic',
+  palette: ['#000080', '#C0C0C0', '#DFDFDF', '#808080', '#008080'],
+  tokensCss: `:root {
+  --bg-canvas: #008080;
+  --bg-surface: #c0c0c0;
+  --bg-subtle: #d4d0c8;
+  --bg-input: #ffffff;
+  --fg: #000000;
+  --fg-secondary: #1f1f1f;
+  --fg-muted: #4a4a4a;
+  --border: #808080;
+  --border-subtle: #9e9e9e;
+  --accent: #000080;
+  --accent-fg: #ffffff;
+  --accent-soft: #d6e0f5;
+  --success: #006400;
+  --success-soft: #d5f0d5;
+  --warning: #805500;
+  --warning-soft: #fff2cc;
+  --danger: #8b0000;
+  --danger-soft: #f7d6d6;
+  --radius-card: 0px;
+  --radius-control: 0px;
+  --radius-pill: 0px;
+  --border-width: 2px;
+  --control-h: 28px;
+  --table-py: 6px;
+  --shadow-card: inset 1.5px 1.5px 0 #ffffff, inset -1.5px -1.5px 0 #404040, 2px 2px 0 rgba(0, 0, 0, 0.35);
+  --font-ui: "Tahoma", "MS Sans Serif", "SimSun", "Microsoft YaHei", sans-serif;
+  --font-mono: "Courier New", Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #1d2b36;
+  --bg-surface: #3a3d42;
+  --bg-subtle: #2e3136;
+  --bg-input: #1f2124;
+  --fg: #f2f2f2;
+  --fg-secondary: #d4d4d4;
+  --fg-muted: #a6a6a6;
+  --border: #5c6068;
+  --border-subtle: #4b4f56;
+  --accent: #2b5cb8;
+  --accent-fg: #ffffff;
+  --accent-soft: #253652;
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.18);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.18);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.18);
+  --shadow-card: inset 1.5px 1.5px 0 #666a73, inset -1.5px -1.5px 0 #181a1d, 2px 2px 0 rgba(0, 0, 0, 0.6);
+}`,
+  baseCss: `.ui-card { border-color: #dfdfdf #404040 #404040 #dfdfdf; }
+.ui-card-title { margin: -14px -16px 4px; padding: 5px 10px; background: var(--accent); color: #fff; font-size: 13px; }
+.ui-btn { border: 2px solid; border-color: #ffffff #404040 #404040 #ffffff; background: var(--bg-surface); color: var(--fg); }
+.ui-btn-primary { background: var(--accent); color: #fff; border-color: #6b8cff #000038 #000038 #6b8cff; }
+.ui-btn:active { border-color: #404040 #ffffff #ffffff #404040; transform: translate(1px, 1px); }
+.ui-input { border: 2px solid; border-color: #404040 #ffffff #ffffff #404040; }
+.ui-switch { border: 2px inset #808080; }
+.ui-switch::after { border: 1px outset #fff; border-radius: 0; background: #c0c0c0; }
+.ui-chip { border-width: 1px; border-style: solid; border-color: #ffffff #404040 #404040 #ffffff; }`,
+  designSpec: `# 复古窗体 Retro WinForm
+
+## 设计原则与定位
+致敬经典 WinForm 与 Windows 95–98 桌面美学：绝对 0px 直角、经典银灰表面、3D 凹凸斜切边框与海军蓝窗体标题栏。适合复古工具软件、怀旧专题与工业/老式桌面仿真。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用海军蓝实色 + 凸起边框，表示确认、运行等主操作。
+- secondary 保持银灰表面与凸起边框，按下时边框反转成凹陷态。
+- 状态标签使用 1px 凸起边框的小矩形，不用胶囊。
+
+### 尺寸
+- 所有圆角严格 0px，控件高度 28px，边框宽度 2px，表格行内边距 6px。
+- 卡片顶部固定一条实色窗体标题条，内容区保持紧凑。
+
+### 状态
+- hover 不改变几何，只微调表面明度；active 反转边框并位移 1px。
+- focus 用 1px 点线或深色描边；disabled 使用灰色文字与凹陷边框。
+
+## 反模式禁令
+
+### Do
+- 用左上亮白、右下深灰的斜切边框表达凸起，输入框反向表达凹陷。
+- 保持像素级对齐与 0px 直角。
+
+### Don't
+- 禁止任何圆角、柔和阴影、毛玻璃与现代渐变。
+- 禁止用胶囊按钮或浮动卡片破坏经典桌面感。`,
+  bestKeys: [
+    'protoLib.builtin.retro-winform.best1',
+    'protoLib.builtin.retro-winform.best2',
+    'protoLib.builtin.retro-winform.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.retro-winform.avoid1',
+    'protoLib.builtin.retro-winform.avoid2',
+  ],
+}
+
+const PIXEL_8BIT: BuiltinDefinition = {
+  id: 'pixel-8bit',
+  densityLabel: 'library.density.arcade',
+  palette: ['#FF4D4F', '#FFD43B', '#22C55E', '#111111', '#FFFDF5'],
+  tokensCss: `:root {
+  --bg-canvas: #f4f1de;
+  --bg-surface: #fffdf5;
+  --bg-subtle: #ede6cc;
+  --bg-input: #ffffff;
+  --fg: #141414;
+  --fg-secondary: #2b2b2b;
+  --fg-muted: #5c5749;
+  --border: #141414;
+  --border-subtle: #141414;
+  --accent: #ff4d4f;
+  --accent-fg: #ffffff;
+  --accent-soft: #ffe8a3;
+  --success: #15803d;
+  --success-soft: #bbf7d0;
+  --warning: #b45309;
+  --warning-soft: #fef08a;
+  --danger: #dc2626;
+  --danger-soft: #fecaca;
+  --radius-card: 0px;
+  --radius-control: 0px;
+  --radius-pill: 0px;
+  --border-width: 2px;
+  --control-h: 36px;
+  --shadow-card: 4px 4px 0 #141414;
+  --shadow-btn: 3px 3px 0 #141414;
+  --font-ui: ui-monospace, "Cascadia Mono", "Consolas", "Microsoft YaHei", monospace;
+  --font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #12101f;
+  --bg-surface: #1e1b33;
+  --bg-subtle: #2a2547;
+  --bg-input: #141124;
+  --fg: #f8fafc;
+  --fg-secondary: #e2e8f0;
+  --fg-muted: #a5a1c2;
+  --border: #ffd43b;
+  --border-subtle: #4b4475;
+  --accent: #00e5a0;
+  --accent-fg: #12101f;
+  --accent-soft: rgba(0, 229, 160, 0.2);
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.2);
+  --warning: #fde047;
+  --warning-soft: rgba(253, 224, 71, 0.2);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.2);
+  --shadow-card: 4px 4px 0 #000000;
+  --shadow-btn: 3px 3px 0 #000000;
+}`,
+  baseCss: `.ui-btn { border: 2px solid var(--border); letter-spacing: 0.04em; text-transform: uppercase; }
+.ui-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--border); }
+.ui-chip { border: 2px solid var(--border); }
+.ui-progress { height: 12px; border: 2px solid var(--border); }
+.ui-progress > i { background: repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 10px); }
+.ui-switch::after { border-radius: 0; }`,
+  designSpec: `# 像素风 8-Bit Pixel
+
+## 设计原则与定位
+8-bit 像素街机与新粗野块面美学：2px 实色硬边框、零模糊硬偏移投影、鲜明高饱和像素色与等宽字体。适合独立游戏、创意互动页、极客工具与盲盒/社区活动。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用高饱和像素色 + 2px 黑边承载主行动，文字转大写并增加字距。
+- secondary 与 primary 共用块面几何，仅填充色不同，避免出现柔和过渡。
+- 状态标签用 2px 硬边框小方块，成功/警示/危险各自使用像素色。
+
+### 尺寸
+- 所有圆角严格 0px，边框一律 2px，控件高度 36px，卡片硬投影 4px 4px 0。
+- 进度条高度 12px，用分格像素块表达进度。
+
+### 状态
+- hover 只切换背景色；active 向右下位移 2px 并压缩投影。
+- focus 用 2px 实线高亮边框；disabled 使用 45% 透明度并保留硬边框。
+
+## 反模式禁令
+
+### Do
+- 用零模糊的硬偏移投影与 2px 实线边框建立块面秩序。
+- 用 repeating-linear-gradient 表达分格进度与状态条。
+
+### Don't
+- 禁止任何柔和模糊阴影、毛玻璃与渐变圆角胶囊。
+- 禁止使用细于 2px 的边框或非等宽字体作为正文。`,
+  bestKeys: [
+    'protoLib.builtin.pixel-8bit.best1',
+    'protoLib.builtin.pixel-8bit.best2',
+    'protoLib.builtin.pixel-8bit.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.pixel-8bit.avoid1',
+    'protoLib.builtin.pixel-8bit.avoid2',
+  ],
+}
+
+const RPG_FANTASY: BuiltinDefinition = {
+  id: 'rpg-fantasy',
+  densityLabel: 'library.density.epic',
+  palette: ['#C99738', '#8B1E24', '#F6EEDB', '#18141F', '#2E7D5B'],
+  tokensCss: `:root {
+  --bg-canvas: radial-gradient(circle at top, #f7f0dd, #e8dbb9);
+  --bg-surface: #fbf5e6;
+  --bg-subtle: #efe3c6;
+  --bg-input: #fffaf0;
+  --fg: #2b1d12;
+  --fg-secondary: #4e3722;
+  --fg-muted: #7a5c3e;
+  --border: #b88a3b;
+  --border-subtle: #d6bc88;
+  --accent: #8b1e24;
+  --accent-fg: #fdf6e3;
+  --accent-soft: rgba(184, 138, 59, 0.18);
+  --success: #256b4c;
+  --success-soft: rgba(37, 107, 76, 0.14);
+  --warning: #9a5b13;
+  --warning-soft: rgba(154, 91, 19, 0.16);
+  --danger: #991b1b;
+  --danger-soft: rgba(153, 27, 27, 0.14);
+  --radius-card: 6px;
+  --radius-control: 4px;
+  --radius-pill: 4px;
+  --border-width: 1.5px;
+  --control-h: 36px;
+  --shadow-card: 0 8px 24px rgba(43, 29, 18, 0.14), inset 0 0 0 3px #fbf5e6, inset 0 0 0 4px rgba(184, 138, 59, 0.45);
+  --font-ui: "PingFang SC", "Microsoft YaHei", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: Georgia, "Songti SC", "SimSun", serif;
+}
+[data-theme="dark"] {
+  --bg-canvas: radial-gradient(circle at 50% 0%, #241b35, #0e0b14 70%);
+  --bg-surface: #181421;
+  --bg-subtle: #241e30;
+  --bg-input: #120f1a;
+  --fg: #f3e5c8;
+  --fg-secondary: #d8c49e;
+  --fg-muted: #9a8768;
+  --border: #c99738;
+  --border-subtle: #3d314d;
+  --accent: #b82932;
+  --accent-fg: #fff4dc;
+  --accent-soft: rgba(201, 151, 56, 0.16);
+  --success: #57c08d;
+  --success-soft: rgba(87, 192, 141, 0.16);
+  --warning: #e0a94a;
+  --warning-soft: rgba(224, 169, 74, 0.16);
+  --danger: #e05555;
+  --danger-soft: rgba(224, 85, 85, 0.16);
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 0 0 3px #181421, inset 0 0 0 4px rgba(201, 151, 56, 0.42);
+}`,
+  baseCss: `.ui-card-title { padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); color: var(--border); }
+.ui-btn-primary { background: linear-gradient(180deg, #b82932 0%, #7d151b 100%); border: 1.5px solid #d9ab52; box-shadow: inset 0 1px 0 rgba(255, 230, 170, 0.45), 0 3px 10px rgba(0, 0, 0, 0.28); }
+.ui-progress { height: 10px; border-color: var(--border); }
+.ui-progress > i { background: linear-gradient(90deg, #b82932, #e05344); }
+.ui-chip { border-color: var(--border-subtle); }`,
+  designSpec: `# RPG 奇幻风 RPG Fantasy
+
+## 设计原则与定位
+史诗奇幻 RPG 界面美学：亮色取暖羊皮纸卷轴质感，暗夜取黑曜石圣殿质感，辅以鎏金双层内嵌线框、衬线标题与宝石红/翡翠绿/法力蓝状态语义。适合 RPG 游戏界面、游戏化成长系统与剧情互动/桌游工具。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用暗红宝石纵渐变 + 金边高光，表示接受任务、确认战斗等仪式性行动。
+- secondary 用羊皮纸底色与鎏金描边，承载查看、切换等日常操作。
+- 血量、经验、法力分别用危险红、成功绿与强调色进度条表达。
+
+### 尺寸
+- 卡片圆角 6px、控件圆角 4px、控件高度 36px；卡片内嵌 3px 双线框。
+- 标题使用衬线字体，配 1px 金线分隔；正文保持 13.5px 可读字号。
+
+### 状态
+- hover 提高金边亮度；focus 用双层金色描边；disabled 保留轮廓并降低不透明度。
+- 状态标签使用宝石色 soft 底色，避免霓虹色块。
+
+## 反模式禁令
+
+### Do
+- 用鎏金双边框、衬线标题与宝石色建立奇幻层次。
+- 进度条与状态条对应血量、法力、经验的固定语义。
+
+### Don't
+- 禁止现代纯白扁平 SaaS 灰框与冷色玻璃效果。
+- 禁止冰冷霓虹青色破坏羊皮纸/黑曜石氛围。`,
+  bestKeys: [
+    'protoLib.builtin.rpg-fantasy.best1',
+    'protoLib.builtin.rpg-fantasy.best2',
+    'protoLib.builtin.rpg-fantasy.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.rpg-fantasy.avoid1',
+    'protoLib.builtin.rpg-fantasy.avoid2',
+  ],
+}
+
+const BUILTIN_DEFINITIONS: readonly BuiltinDefinition[] = [
+  MODERN_GLASS,
+  CRISP_COMPACT,
+  MINIMAL_LINEAR,
+  SOFT_CARD,
+  RETRO_WINFORM,
+  PIXEL_8BIT,
+  RPG_FANTASY,
 ]
+
+/**
+ * 生成统一组件展板的完整 HTML；切库与切主题只替换内联样式。
+ * @param library - 提供 `tokensCss` 与 `baseCss` 的设计系统。
+ * @param theme - 展板主题。
+ * @returns 可直接写入 iframe `srcDoc` 的单文件 HTML。
+ */
+export function buildSpecimenPreviewHtml(
+  library: DesignSystemThemeSource,
+  theme: 'light' | 'dark',
+): string {
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="${theme}">
+<head>
+<meta charset="utf-8">
+<title>统一组件展板</title>
+<style>
+${library.tokensCss}
+${SHARED_SPECIMEN_BASE_CSS}
+${library.baseCss}
+</style>
+</head>
+<body>
+${SPECIMEN_BODY}
+</body>
+</html>`
+}
+
+function isMessageKey(value: string): value is MessageKey {
+  return Object.hasOwn(ZH, value)
+}
+
+function isDensityLabel(value: string): value is MessageKey {
+  return DENSITY_LABEL_KEYS.some(key => key === value)
+}
+
+function builtinLibrary(definition: BuiltinDefinition): PrototypeLibrary {
+  const copy = BUILTIN_COPY_KEYS[definition.id]
+  if (copy === undefined) throw new Error(`素材库缺少词典键：${definition.id}`)
+  const source: DesignSystemThemeSource = {
+    tokensCss: definition.tokensCss,
+    baseCss: definition.baseCss,
+  }
+  return {
+    id: definition.id,
+    name: translate('zh', copy.nameKey),
+    summary: translate('zh', copy.summaryKey),
+    tags: copy.tagKeys.map(key => translate('zh', key)),
+    builtin: true,
+    palette: [...definition.palette],
+    tokensCss: definition.tokensCss,
+    baseCss: definition.baseCss,
+    designSpec: definition.designSpec,
+    densityLabel: definition.densityLabel,
+    suitability: {
+      bestFor: [...definition.bestKeys],
+      avoidFor: [...definition.avoidKeys],
+    },
+    designTokens: definition.tokensCss,
+    componentGuidelines: definition.designSpec,
+    previewHtml: buildSpecimenPreviewHtml(source, 'light'),
+  }
+}
+
+/** 内置 7 套设计系统；第一套 modern-glass 为默认库。 */
+export const BUILTIN_PROTOTYPE_LIBRARIES: readonly PrototypeLibrary[] =
+  BUILTIN_DEFINITIONS.map(builtinLibrary)
+
+/** 默认内置素材库实例（modern-glass）。 */
+export const DEFAULT_PROTOTYPE_LIBRARY: PrototypeLibrary =
+  BUILTIN_PROTOTYPE_LIBRARIES[0] ?? builtinLibrary(MODERN_GLASS)
+
+/**
+ * 把旧版本内置标识解析成当前标识；未知标识原样返回。
+ * @param id - 来自存储、界面或规范包的标识。
+ * @returns 当前标识。
+ */
+export function canonicalPrototypeLibraryId(id: string): string {
+  const trimmed = id.trim()
+  return LEGACY_LIBRARY_ID_ALIASES[trimmed] ?? trimmed
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function stringField(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : value
+}
+
 function isBuiltinId(id: string): boolean {
-  return BUILTIN_PROTOTYPE_LIBRARIES.some(lib => lib.id === id)
+  const canonical = canonicalPrototypeLibraryId(id)
+  return BUILTIN_PROTOTYPE_LIBRARIES.some(lib => lib.id === canonical)
 }
 
 function notifyLibraryChange(): void {
@@ -657,42 +1217,284 @@ function normalizeStringArray(value: unknown): string[] {
     .filter(item => item !== '')
 }
 
+function normalizeKeyArray(value: unknown): MessageKey[] {
+  return normalizeStringArray(value).filter(isMessageKey)
+}
+
+function normalizeSuitability(value: unknown): LibrarySuitability {
+  if (!isRecord(value)) return { bestFor: [], avoidFor: [] }
+  return {
+    bestFor: normalizeKeyArray(value.bestFor),
+    avoidFor: normalizeKeyArray(value.avoidFor),
+  }
+}
+
+function legacyDesignSpec(name: string, tokens: string | undefined, guidelines: string | undefined): string {
+  return `# ${name}
+
+## 设计原则与定位
+${tokens ?? '沿用内置设计系统的令牌组织方式。'}
+
+## 核心组件契约
+${guidelines ?? '按钮、表单与表格保持统一的语义层级与尺寸。'}
+
+## 反模式禁令
+
+### Do
+- 所有颜色、圆角与控件高度引用 tokens.css 变量。
+
+### Don't
+- 不要引入与既有令牌冲突的独立色值与圆角。`
+}
+
 function parseCustomLibrary(value: unknown): PrototypeLibrary | null {
   if (!isRecord(value)) return null
   if (typeof value.id !== 'string' || value.id.trim() === '') return null
   const id = value.id.trim()
   if (isBuiltinId(id)) return null
   if (typeof value.name !== 'string' || value.name.trim() === '') return null
-  if (typeof value.designTokens !== 'string' || typeof value.componentGuidelines !== 'string') return null
-  const summary = typeof value.summary === 'string' ? value.summary : ''
-  const previewHtml = typeof value.previewHtml === 'string' ? value.previewHtml : ''
+  const tokensCss = stringField(value.tokensCss)
+  const designSpec = stringField(value.designSpec)
+  const legacyTokens = stringField(value.designTokens)
+  const legacyGuidelines = stringField(value.componentGuidelines)
+  if (
+    tokensCss === undefined
+    && designSpec === undefined
+    && legacyTokens === undefined
+    && legacyGuidelines === undefined
+  ) return null
+  const resolvedTokens = tokensCss ?? DEFAULT_PROTOTYPE_LIBRARY.tokensCss
+  const resolvedSpec = designSpec
+    ?? (legacyTokens !== undefined || legacyGuidelines !== undefined
+      ? legacyDesignSpec(value.name.trim(), legacyTokens, legacyGuidelines)
+      : DEFAULT_PROTOTYPE_LIBRARY.designSpec)
+  const baseCss = typeof value.baseCss === 'string' ? value.baseCss : ''
+  const densityRaw = typeof value.densityLabel === 'string' ? value.densityLabel : ''
+  const densityLabel = isDensityLabel(densityRaw) ? densityRaw : DEFAULT_DENSITY_LABEL
   const tags = normalizeStringArray(value.tags)
   const paletteRaw = normalizeStringArray(value.palette)
   const palette = paletteRaw.length > 0 ? paletteRaw : [...DEFAULT_FALLBACK_PALETTE]
+  const storedPreview = typeof value.previewHtml === 'string' ? value.previewHtml : ''
   const updatedAt = typeof value.updatedAt === 'string' && value.updatedAt.trim() !== ''
     ? value.updatedAt
     : undefined
   return {
     id,
     name: value.name.trim(),
-    summary: summary.trim(),
+    summary: typeof value.summary === 'string' ? value.summary.trim() : '',
     tags,
     builtin: false,
     palette,
-    designTokens: value.designTokens,
-    componentGuidelines: value.componentGuidelines,
-    previewHtml,
+    tokensCss: resolvedTokens,
+    baseCss,
+    designSpec: resolvedSpec,
+    densityLabel,
+    suitability: normalizeSuitability(value.suitability),
+    designTokens: resolvedTokens,
+    componentGuidelines: resolvedSpec,
+    previewHtml: storedPreview.trim() !== ''
+      ? storedPreview
+      : buildSpecimenPreviewHtml({ tokensCss: resolvedTokens, baseCss }, 'light'),
     ...(updatedAt === undefined ? {} : { updatedAt }),
   }
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
+/**
+ * 解析素材库在当前语言下的展示名称、英文名、简介与标签。
+ * 内置库统一从词典读取，自定义库返回用户保存的内容。
+ * @param library - 素材库对象。
+ * @param t - 当前界面语言的取词函数。
+ * @returns 展示用的名称、简介与标签数组。
+ */
+export function resolveLibraryCopy(
+  library: PrototypeLibrary,
+  t: Translate,
+): {
+  readonly name: string
+  readonly nameEn: string | undefined
+  readonly summary: string
+  readonly tags: readonly string[]
+} {
+  const keys = library.builtin ? BUILTIN_COPY_KEYS[library.id] : undefined
+  if (keys === undefined) {
+    return {
+      name: library.name,
+      nameEn: undefined,
+      summary: library.summary,
+      tags: library.tags,
+    }
+  }
+  return {
+    name: t(keys.nameKey),
+    nameEn: t(keys.nameEnKey),
+    summary: t(keys.summaryKey),
+    tags: keys.tagKeys.map(key => t(key)),
+  }
+}
+
+/**
+ * 取素材库的展板 HTML；已存预览优先，缺失时按当前令牌即时生成。
+ * @param library - 素材库数据。
+ * @returns 可直接写入 iframe `srcDoc` 的完整单文件 HTML。
+ */
+export function effectivePreviewHtml(library: PrototypeLibrary): string {
+  if (library.previewHtml.trim() !== '') return library.previewHtml
+  return buildSpecimenPreviewHtml(library, 'light')
+}
+
+/**
+ * 生成设计系统包的四份内容；`base.css` 是统一基础层加风格增强。
+ * @param library - 设计系统。
+ * @returns 以文件名为键的四份内容。
+ */
+export function buildDesignSystemFiles(library: PrototypeLibrary): DesignSystemFiles {
+  const base = library.baseCss.trim() === ''
+    ? SHARED_SPECIMEN_BASE_CSS
+    : `${SHARED_SPECIMEN_BASE_CSS}\n/* 风格增强 */\n${library.baseCss.trim()}\n`
+  const manifest = {
+    id: library.id,
+    name: library.name,
+    version: 1,
+    density: library.densityLabel,
+    suitability: {
+      bestFor: [...library.suitability.bestFor],
+      avoidFor: [...library.suitability.avoidFor],
+    },
+    files: [...DESIGN_SYSTEM_FILE_NAMES],
+  }
+  return {
+    'tokens.css': library.tokensCss,
+    'base.css': base,
+    'DESIGN.md': library.designSpec,
+    'manifest.json': `${JSON.stringify(manifest, null, 2)}\n`,
+  }
+}
+
+/**
+ * 把素材库序列化成可导入的规范包 JSON。
+ * @param library - 设计系统。
+ * @returns 带格式标识的 JSON 文本。
+ */
+export function serializeLibraryPack(library: PrototypeLibrary): string {
+  return JSON.stringify({
+    format: DESIGN_SYSTEM_PACK_FORMAT,
+    version: 1,
+    library: {
+      id: library.id,
+      name: library.name,
+      summary: library.summary,
+      tags: [...library.tags],
+      palette: [...library.palette],
+      densityLabel: library.densityLabel,
+      suitability: {
+        bestFor: [...library.suitability.bestFor],
+        avoidFor: [...library.suitability.avoidFor],
+      },
+      tokensCss: library.tokensCss,
+      baseCss: library.baseCss,
+      designSpec: library.designSpec,
+    },
+  }, null, 2)
+}
+
+/**
+ * 解析并校验一份规范包 JSON；非法输入抛出带人话原因的错误。
+ * @param raw - 用户选择的 `.json` 文件正文。
+ * @returns 可直接保存为自定义素材库的草稿。
+ * @throws 不是 JSON、缺少格式标识、字段类型不符或 CSS/契约为空。
+ */
+export function parseLibraryPackJson(raw: string): PrototypeLibraryDraft {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (error) {
+    throw new Error(`规范包不是合法的 JSON：${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!isRecord(parsed)) throw new Error('规范包必须是 JSON 对象')
+  if (parsed.format !== undefined && parsed.format !== DESIGN_SYSTEM_PACK_FORMAT) {
+    throw new Error('规范包格式标识不匹配')
+  }
+  const library = isRecord(parsed.library) ? parsed.library : parsed
+  const name = typeof library.name === 'string' ? library.name.trim() : ''
+  if (name === '') throw new Error('规范包缺少素材库名称')
+  if (typeof library.tokensCss !== 'string' || library.tokensCss.trim() === '') {
+    throw new Error('规范包缺少 tokens.css 内容')
+  }
+  if (typeof library.designSpec !== 'string' || library.designSpec.trim() === '') {
+    throw new Error('规范包缺少 DESIGN.md 内容')
+  }
+  if (library.baseCss !== undefined && typeof library.baseCss !== 'string') {
+    throw new Error('规范包的 base.css 必须是字符串')
+  }
+  if (library.densityLabel !== undefined && typeof library.densityLabel !== 'string') {
+    throw new Error('规范包的密度字段必须是词典键')
+  }
+  if (library.suitability !== undefined && !isRecord(library.suitability)) {
+    throw new Error('规范包的适用场景必须是对象')
+  }
+  const densityRaw = typeof library.densityLabel === 'string' ? library.densityLabel : ''
+  const palette = normalizeStringArray(library.palette)
+  return {
+    name,
+    summary: typeof library.summary === 'string' ? library.summary.trim() : '',
+    tags: normalizeStringArray(library.tags),
+    palette: palette.length > 0 ? palette : [...DEFAULT_FALLBACK_PALETTE],
+    tokensCss: library.tokensCss,
+    baseCss: typeof library.baseCss === 'string' ? library.baseCss : '',
+    designSpec: library.designSpec,
+    densityLabel: isDensityLabel(densityRaw) ? densityRaw : DEFAULT_DENSITY_LABEL,
+    suitability: normalizeSuitability(library.suitability),
+  }
+}
+
+/** 快速微调可以覆盖的三类值。 */
+export interface QuickTokensOptions {
+  /** 主强调色，十六进制。 */
+  readonly accent: string
+  /** 卡片圆角，如 `12px`。 */
+  readonly radius: string
+  /** 控件高度，如 `36px`。 */
+  readonly controlHeight: string
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function replaceTokenValue(css: string, variable: string, value: string): string {
+  const pattern = new RegExp(`(${escapeRegExp(variable)}\\s*:\\s*)[^;]+;`, 'g')
+  return css.replace(pattern, `$1${value};`)
+}
+
+function safePx(value: string, fallback: string): string {
+  const trimmed = value.trim()
+  return /^(?:0|\d+(?:\.\d+)?px)$/.test(trimmed) ? trimmed : fallback
+}
+
+/**
+ * 只替换主色、圆角与控件高度相关变量，`:root` 与暗色块同时生效。
+ * @param baseLibrary - 作为底稿的设计系统。
+ * @param options - 主色、圆角与控件高度。
+ * @returns 新的 tokens.css 文本。
+ */
+export function generateQuickTokensCss(
+  baseLibrary: DesignSystemThemeSource,
+  options: QuickTokensOptions,
+): string {
+  const accent = safeCssColor(options.accent, '#006FEE')
+  const radius = safePx(options.radius, '12px')
+  const controlHeight = safePx(options.controlHeight, '36px')
+  const replacements: readonly (readonly [string, string])[] = [
+    ['--accent', accent],
+    ['--radius-card', radius],
+    ['--radius-control', radius],
+    ['--control-h', controlHeight],
+  ]
+  let css = baseLibrary.tokensCss
+  for (const [variable, value] of replacements) {
+    css = replaceTokenValue(css, variable, value)
+  }
+  return css
 }
 
 /** 将未知色值收敛为安全的 CSS 颜色串，避免破坏属性引号。 */
@@ -702,119 +1504,8 @@ function safeCssColor(color: string, fallback: string): string {
 }
 
 /**
- * 解析逗号或中文逗号分隔的标签 / 色板输入。
- * @param raw - 用户输入的字符串。
- * @returns 去空白去重后的条目数组。
- */
-export function parseCommaList(raw: string): string[] {
-  const seen = new Set<string>()
-  const result: string[] = []
-  for (const part of raw.split(/[,，\n]+/)) {
-    const item = part.trim()
-    if (item === '' || seen.has(item)) continue
-    seen.add(item)
-    result.push(item)
-  }
-  return result
-}
-
-/**
- * 解析素材库在当前语言下的展示名称、简介与标签。
- * 内置库统一从词典读取，自定义库返回用户保存的内容。
- * @param library - 素材库对象。
- * @param t - 当前界面语言的取词函数。
- * @returns 展示用的名称、简介与标签数组。
- */
-export function resolveLibraryCopy(
-  library: PrototypeLibrary,
-  t: Translate,
-): { readonly name: string; readonly summary: string; readonly tags: readonly string[] } {
-  const keys = library.builtin ? BUILTIN_COPY_KEYS[library.id] : undefined
-  if (keys === undefined) {
-    return {
-      name: library.name,
-      summary: library.summary,
-      tags: library.tags,
-    }
-  }
-  return {
-    name: t(keys.nameKey),
-    summary: t(keys.summaryKey),
-    tags: keys.tagKeys.map(key => t(key)),
-  }
-}
-
-/**
- * 生成自定义库未填预览 HTML 时的默认单文件沙箱样板（零 JS、零外链）。
- * @param library - 素材库数据。
- * @param copy - 可选的已本地化展示文案。
- * @returns 可直接写入 iframe srcDoc 的完整单文件 HTML。
- */
-export function effectivePreviewHtml(
-  library: PrototypeLibrary,
-  copy?: { readonly name: string; readonly summary: string },
-): string {
-  if (library.previewHtml.trim() !== '') return library.previewHtml
-  const primary = safeCssColor(library.palette[0] ?? '#6366F1', '#6366F1')
-  const secondary = safeCssColor(library.palette[1] ?? '#0F172A', '#0F172A')
-  const surface = safeCssColor(library.palette[2] ?? '#F8FAFC', '#F8FAFC')
-  const name = escapeHtml(copy?.name ?? library.name)
-  const summary = escapeHtml(copy?.summary ?? library.summary)
-  const swatches = (library.palette.length > 0 ? library.palette : DEFAULT_FALLBACK_PALETTE)
-    .map((color) => {
-      const safe = safeCssColor(color, '#6366F1')
-      return `<span class="swatch"><i style="background:${safe}"></i>${escapeHtml(safe)}</span>`
-    })
-    .join('')
-  return `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<title>${name}</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 20px; background: ${surface}; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  .wrap { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-  .nav, .card, .footer { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; }
-  .nav { display: flex; align-items: center; justify-content: space-between; }
-  .hero { background: ${secondary}; color: #ffffff; border-radius: 14px; padding: 18px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .hero h1 { margin: 0 0 4px; font-size: 18px; }
-  .hero p { margin: 0; font-size: 12px; opacity: 0.85; }
-  .btn { border: 0; border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 600; background: ${primary}; color: #ffffff; }
-  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .swatch { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid #e2e8f0; font-size: 11px; background: #f8fafc; }
-  .swatch i { display: inline-block; width: 10px; height: 10px; border-radius: 999px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #f1f5f9; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: ${primary}22; color: ${primary}; }
-  .footer { font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
-</style>
-</head>
-<body>
-  <div class="wrap">
-    <nav class="nav"><strong>${name}</strong><span>Preview</span></nav>
-    <section class="hero">
-      <div><h1>${name}</h1><p>${summary}</p></div>
-      <button class="btn" type="button">Primary</button>
-    </section>
-    <section class="card">
-      <strong>Palette</strong>
-      <div class="swatches">${swatches}</div>
-    </section>
-    <section class="card">
-      <table>
-        <thead><tr><th>Component</th><th>Token</th><th>Status</th></tr></thead>
-        <tbody><tr><td>Button</td><td>${escapeHtml(primary)}</td><td><span class="badge">Ready</span></td></tr></tbody>
-      </table>
-    </section>
-    <footer class="footer"><span>${name}</span><span>Sandbox Preview</span></footer>
-  </div>
-</body>
-</html>`
-}
-
-/**
  * 从 localStorage 读取自定义素材库和默认库偏好；损坏或未知数据自动容错回退。
+ * 旧版本默认库标识经别名解析，不会因改名丢失偏好。
  * @param storage - 可选存储实现，缺省取浏览器 localStorage。
  * @returns 合并内置与自定义库后的完整状态。
  */
@@ -860,8 +1551,9 @@ export function loadPrototypeLibraryState(storage?: LibraryStorage): PrototypeLi
       rawDefault = null
     }
   }
-  const validDefault = rawDefault !== null && libraries.some(lib => lib.id === rawDefault)
-    ? rawDefault
+  const canonicalDefault = rawDefault === null ? '' : canonicalPrototypeLibraryId(rawDefault)
+  const validDefault = canonicalDefault !== '' && libraries.some(lib => lib.id === canonicalDefault)
+    ? canonicalDefault
     : DEFAULT_PROTOTYPE_LIBRARY_ID
 
   return {
@@ -903,7 +1595,7 @@ export function saveCustomLibraries(
 }
 
 /**
- * 设置全局默认组件素材库标识；目标不存在时自动回落到 heroui-glass。
+ * 设置全局默认组件素材库标识；旧标识经别名解析，目标不存在时回落到 modern-glass。
  * @param id - 目标素材库 id。
  * @param storage - 可选存储实现。
  * @returns 最终生效的默认素材库 id。
@@ -911,7 +1603,8 @@ export function saveCustomLibraries(
 export function setDefaultPrototypeLibraryId(id: string, storage?: LibraryStorage): string {
   const store = defaultStorage(storage)
   const current = loadPrototypeLibraryState(store)
-  const resolvedId = current.libraries.some(lib => lib.id === id) ? id : DEFAULT_PROTOTYPE_LIBRARY_ID
+  const canonical = canonicalPrototypeLibraryId(id)
+  const resolvedId = current.libraries.some(lib => lib.id === canonical) ? canonical : DEFAULT_PROTOTYPE_LIBRARY_ID
   if (store !== undefined) {
     try {
       store.setItem(PROTOTYPE_DEFAULT_LIBRARY_STORAGE_KEY, resolvedId)
@@ -934,6 +1627,9 @@ function generateCustomId(existing: readonly PrototypeLibrary[]): string {
 
 function buildCustomLibrary(id: string, draft: PrototypeLibraryDraft): PrototypeLibrary {
   const palette = draft.palette.length > 0 ? [...draft.palette] : [...DEFAULT_FALLBACK_PALETTE]
+  const tokensCss = draft.tokensCss.trim()
+  const designSpec = draft.designSpec.trim()
+  const baseCss = draft.baseCss.trim()
   return {
     id,
     name: draft.name.trim(),
@@ -941,16 +1637,24 @@ function buildCustomLibrary(id: string, draft: PrototypeLibraryDraft): Prototype
     tags: [...draft.tags],
     builtin: false,
     palette,
-    designTokens: draft.designTokens.trim(),
-    componentGuidelines: draft.componentGuidelines.trim(),
-    previewHtml: draft.previewHtml,
+    tokensCss,
+    baseCss,
+    designSpec,
+    densityLabel: draft.densityLabel,
+    suitability: {
+      bestFor: [...draft.suitability.bestFor],
+      avoidFor: [...draft.suitability.avoidFor],
+    },
+    designTokens: tokensCss,
+    componentGuidelines: designSpec,
+    previewHtml: buildSpecimenPreviewHtml({ tokensCss, baseCss }, 'light'),
     updatedAt: new Date().toISOString(),
   }
 }
 
 /**
  * 新建一条自定义组件素材库并持久化。
- * @param draft - 表单字段。
+ * @param draft - 设计系统字段。
  * @param storage - 可选存储实现。
  * @returns 更新后的完整状态与新建对象。
  */
@@ -1007,14 +1711,16 @@ export function duplicatePrototypeLibrary(
     summary: overrides?.summary ?? source.summary,
     tags: overrides?.tags ?? [...source.tags],
     palette: overrides?.palette ?? [...source.palette],
-    designTokens: overrides?.designTokens ?? source.designTokens,
-    componentGuidelines: overrides?.componentGuidelines ?? source.componentGuidelines,
-    previewHtml: overrides?.previewHtml ?? source.previewHtml,
+    tokensCss: overrides?.tokensCss ?? source.tokensCss,
+    baseCss: overrides?.baseCss ?? source.baseCss,
+    designSpec: overrides?.designSpec ?? source.designSpec,
+    densityLabel: overrides?.densityLabel ?? source.densityLabel,
+    suitability: overrides?.suitability ?? source.suitability,
   }, storage)
 }
 
 /**
- * 删除一条自定义组件素材库；内置库不可删除，若删掉的是当前默认库则回退到 heroui-glass。
+ * 删除一条自定义组件素材库；内置库不可删除，若删掉的是当前默认库则回退到 modern-glass。
  * @param id - 目标自定义库 id。
  * @param storage - 可选存储实现。
  * @returns 删除后的完整状态。
@@ -1032,7 +1738,7 @@ export function deleteCustomLibrary(id: string, storage?: LibraryStorage): Proto
 }
 
 /**
- * 按 id 解析素材库；未传或未找到时回落到状态默认库（最终兜底为 heroui-glass）。
+ * 按 id 解析素材库；旧标识先解析别名，未传或未找到时回落到状态默认库。
  * @param id - 目标素材库 id。
  * @param state - 可选素材库状态快照。
  * @returns 匹配的素材库对象。
@@ -1043,7 +1749,8 @@ export function resolvePrototypeLibrary(
 ): PrototypeLibrary {
   const resolved = state ?? loadPrototypeLibraryState()
   if (id !== undefined) {
-    const direct = resolved.libraries.find(lib => lib.id === id)
+    const canonical = canonicalPrototypeLibraryId(id)
+    const direct = resolved.libraries.find(lib => lib.id === canonical)
     if (direct !== undefined) return direct
   }
   return resolved.libraries.find(lib => lib.id === resolved.defaultLibraryId) ?? DEFAULT_PROTOTYPE_LIBRARY

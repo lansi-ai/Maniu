@@ -106,6 +106,25 @@ export interface PrototypeSnapshotHtmlValue {
   readonly html: string
 }
 
+/** 设计系统包的落盘门户：项目默认，或按用户 / 管理员分层的覆盖。 */
+export type DesignSystemPortal = 'default' | 'user' | 'admin'
+
+/** `prototype/syncDesignSystem` 的输入：四份内容由界面序列化后交给宿主原子写盘。 */
+export interface PrototypeSyncDesignSystemInput {
+  readonly sessionId: string
+  readonly portal: DesignSystemPortal
+  readonly tokensCss: string
+  readonly baseCss: string
+  readonly designSpec: string
+  readonly manifestJson: string
+}
+
+/** `prototype/syncDesignSystem` 的回执：规格根相对目录与已写入文件名。 */
+export interface PrototypeSyncDesignSystemValue {
+  readonly dir: string
+  readonly files: readonly string[]
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -407,6 +426,24 @@ export async function restorePrototypeSnapshot(
   const html = text(value.html)
   if (restoredAt === undefined || html === undefined) throw new Error('恢复回执缺少字段')
   return { restoredAt, html }
+}
+
+/**
+ * 把设计系统包落盘到 `.spec/design-system/[<门户>/]`。
+ * @param input - 会话号、门户与四份文件内容。
+ * @param call - 一元调用；默认走 preload。
+ * @returns 规格根相对目录与已写入文件名。
+ */
+export async function syncDesignSystem(
+  input: PrototypeSyncDesignSystemInput,
+  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+): Promise<PrototypeSyncDesignSystemValue> {
+  const answer = await call('prototype', 'syncDesignSystem', { input })
+  const value = unwrap(answer, '设计系统落盘回执缺少字段')
+  const dir = text(value.dir)
+  if (dir === undefined) throw new Error('设计系统落盘回执缺少 dir')
+  if (!Array.isArray(value.files)) throw new Error('设计系统落盘回执缺少 files')
+  return { dir, files: stringList(value.files) }
 }
 
 /**

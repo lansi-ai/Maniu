@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** T-310：原型库页面导航挂载、实时沙箱预览、新建/复制/编辑/删除与 PrototypePanel 联动单测。 */
+/** T-310/T-353：素材库页面导航、7 套设计系统展板、三段详情、渐进披露与导入联动单测。 */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/app.tsx'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
 import { PrototypePanel, type PrototypePanelProps } from '../src/pages/prototype-panel.tsx'
-import { BUILTIN_PROTOTYPE_LIBRARIES, setDefaultPrototypeLibraryId } from '../src/prototype/libraries.ts'
+import {
+  BUILTIN_PROTOTYPE_LIBRARIES,
+  buildSpecimenPreviewHtml,
+  serializeLibraryPack,
+  setDefaultPrototypeLibraryId,
+} from '../src/prototype/libraries.ts'
 import type { RequirementDocRow } from '../src/spec/rows.ts'
 
 const ROW: RequirementDocRow = {
@@ -50,6 +55,17 @@ async function pressElement(node: Element | null): Promise<void> {
   expect(node).not.toBeNull()
   await act(async () => {
     ;(node as HTMLElement).click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  await flush()
+}
+
+async function chooseFile(file: File): Promise<void> {
+  const input = document.querySelector<HTMLInputElement>('[data-testid="proto-lib-import-input"]')
+  expect(input).not.toBeNull()
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  await act(async () => {
+    input?.dispatchEvent(new Event('change', { bubbles: true }))
     await new Promise(resolve => setTimeout(resolve, 0))
   })
   await flush()
@@ -146,102 +162,164 @@ describe('左侧菜单与原型库挂载', () => {
 })
 
 describe('PrototypeLibraryPage', () => {
-  it('展示内置 4 套库、沙箱 iframe 隔离预览并支持切换与设为默认', async () => {
+  it('展示 7 套内置库、统一展板沙箱预览并支持切库与设为默认', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage />) })
     await flush()
 
     const cards = [...container.querySelectorAll('[data-testid="proto-lib-card"]')]
-    expect(cards).toHaveLength(4)
-    expect(cards[0]?.getAttribute('data-library-id')).toBe('heroui-glass')
+    expect(cards).toHaveLength(7)
+    expect(cards[0]?.getAttribute('data-library-id')).toBe('modern-glass')
     expect(cards[0]?.getAttribute('data-selected')).toBe('true')
     expect(cards[0]?.querySelector('[data-testid="proto-lib-edit"]')).toBeNull()
     expect(cards[0]?.querySelector('[data-testid="proto-lib-delete"]')).toBeNull()
+    expect(cards[0]?.querySelector('[data-testid="proto-lib-export"]')).not.toBeNull()
 
     const iframe = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')
     expect(iframe).not.toBeNull()
     expect(iframe?.getAttribute('sandbox')).toBe('')
     expect(iframe?.hasAttribute('allow-scripts')).toBe(false)
     expect(iframe?.hasAttribute('allow-same-origin')).toBe(false)
-    const enterprise = BUILTIN_PROTOTYPE_LIBRARIES[1]
     const glass = BUILTIN_PROTOTYPE_LIBRARIES[0]
-    expect(enterprise).toBeDefined()
+    const crisp = BUILTIN_PROTOTYPE_LIBRARIES[1]
     expect(glass).toBeDefined()
-    expect(iframe?.getAttribute('srcdoc')).toBe(glass?.previewHtml)
+    expect(crisp).toBeDefined()
+    if (glass === undefined || crisp === undefined) return
+    expect(iframe?.getAttribute('srcdoc')).toBe(buildSpecimenPreviewHtml(glass, 'light'))
 
-    await pressElement(cards[1] ?? null)
-    expect(container.querySelector('[data-testid="proto-lib-detail"]')?.getAttribute('data-library-id')).toBe('enterprise-admin')
+    await pressElement(cards[1]?.querySelector('[data-testid="proto-lib-card-select"]') ?? null)
+    expect(container.querySelector('[data-testid="proto-lib-detail"]')?.getAttribute('data-library-id')).toBe('crisp-compact')
     expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc'))
-      .toBe(enterprise?.previewHtml)
+      .toBe(buildSpecimenPreviewHtml(crisp, 'light'))
 
     const setDefaultBtn = cards[2]?.querySelector('[data-testid="proto-lib-set-default"]') ?? null
     await pressElement(setDefaultBtn)
     expect(cards[2]?.querySelector('[data-testid="proto-lib-default-badge"]')).not.toBeNull()
   })
 
-  it('支持复制内置库、新建自定义库、编辑及二次确认删除', async () => {
+  it('三段 Tab 切换，亮暗预览即时换肤，样式令牌可复制', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage />) })
     await flush()
 
-    // 复制内置第 2 套库
-    const enterprise = BUILTIN_PROTOTYPE_LIBRARIES[1]
-    expect(enterprise).toBeDefined()
+    const lightDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(lightDoc).toContain('data-theme="light"')
+
+    await pressElement(container.querySelector('[data-testid="proto-lib-tab-contract"]'))
+    expect(container.querySelector('[data-testid="proto-lib-panel-contract"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-panel-preview"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-panel-contract"]')?.textContent).toContain('设计原则与定位')
+    expect(container.querySelector('[data-testid="proto-lib-preview-iframe"]')).toBeNull()
+
+    await pressElement(container.querySelector('[data-testid="proto-lib-tab-tokens"]'))
+    expect(container.querySelector('[data-testid="proto-lib-panel-tokens"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-tokens-css"]')?.textContent).toContain(':root')
+    expect(container.querySelector('[data-testid="proto-lib-tokens-css"]')?.textContent).toContain('[data-theme="dark"]')
+    expect(container.querySelector('[data-testid="proto-lib-base-css"]')?.textContent).toContain('.ui-btn')
+    expect(container.querySelector('[data-testid="proto-lib-copy-tokens"]')).not.toBeNull()
+
+    await pressElement(container.querySelector('[data-testid="proto-lib-tab-preview"]'))
+    await pressElement(container.querySelector('[data-testid="proto-lib-theme-dark"]'))
+    const darkDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(darkDoc).toContain('data-theme="dark"')
+    expect(darkDoc).not.toBe(lightDoc)
+    expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('data-theme')).toBe('dark')
+
+    await pressElement(container.querySelector('[data-testid="proto-lib-theme-light"]'))
+    expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc')).toBe(lightDoc)
+  })
+
+  it('复制内置库时渐进披露：默认只有名称/主色/圆角/密度，展开后才出现代码框', async () => {
+    await act(async () => { root.render(<PrototypeLibraryPage />) })
+    await flush()
+
+    const crisp = BUILTIN_PROTOTYPE_LIBRARIES[1]
+    expect(crisp).toBeDefined()
+    if (crisp === undefined) return
     const secondCard = container.querySelectorAll('[data-testid="proto-lib-card"]')[1] ?? null
     await pressElement(secondCard?.querySelector('[data-testid="proto-lib-duplicate"]') ?? null)
 
     const nameInput = document.querySelector<HTMLInputElement>('[data-testid="proto-lib-form-name"]')
-    const tokensInput = document.querySelector<HTMLTextAreaElement>('[data-testid="proto-lib-form-tokens"]')
-    expect(nameInput?.value).toContain(enterprise?.name ?? '')
-    expect(tokensInput?.value).toBe(enterprise?.designTokens)
+    expect(nameInput?.value).toContain(crisp.name)
+    expect(document.querySelector('[data-testid="proto-lib-form-live"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="proto-lib-form-colors"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="proto-lib-form-advanced-area"]')).toBeNull()
+
+    await pressElement(document.querySelector('[data-testid="proto-lib-form-advanced"]'))
+    expect(document.querySelector('[data-testid="proto-lib-form-advanced-area"]')).not.toBeNull()
+    const tokens = document.querySelector<HTMLTextAreaElement>('[data-testid="proto-lib-form-tokens"]')
+    expect(tokens?.value).toBe(crisp.tokensCss)
+
+    // 快捷控件只改主色、圆角与控件高度，其它令牌保持原样。
+    await pressElement(document.querySelector('[data-testid="proto-lib-form-color-059669"]'))
+    await pressElement(document.querySelector('[data-testid="proto-lib-form-radius-18px"]'))
+    await pressElement(document.querySelector('[data-testid="proto-lib-form-density-42px"]'))
+    const updated = document.querySelector<HTMLTextAreaElement>('[data-testid="proto-lib-form-tokens"]')?.value ?? ''
+    expect(updated).toContain('--accent: #059669;')
+    expect(updated).toContain('--radius-card: 18px;')
+    expect(updated).toContain('--control-h: 42px;')
+    expect(updated).toContain('--success: #047857;')
 
     await act(async () => {
-      if (nameInput !== null) setInputValue(nameInput, '企业蓝白定制版')
+      if (nameInput !== null) setInputValue(nameInput, '企业绿定制版')
     })
     await pressElement(document.querySelector('[data-testid="proto-lib-form-submit"]'))
 
     let customCards = [...container.querySelectorAll('[data-testid="proto-lib-card"][data-builtin="false"]')]
     expect(customCards).toHaveLength(1)
-    expect(customCards[0]?.textContent).toContain('企业蓝白定制版')
+    expect(customCards[0]?.textContent).toContain('企业绿定制版')
+    expect(container.querySelector('[data-testid="proto-lib-detail"]')?.getAttribute('data-library-id'))
+      .toBe(customCards[0]?.getAttribute('data-library-id'))
 
     // 编辑自定义库
     await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-edit"]') ?? null)
     const editName = document.querySelector<HTMLInputElement>('[data-testid="proto-lib-form-name"]')
     await act(async () => {
-      if (editName !== null) setInputValue(editName, '企业蓝白定制版 V2')
+      if (editName !== null) setInputValue(editName, '企业绿定制版 V2')
     })
     await pressElement(document.querySelector('[data-testid="proto-lib-form-submit"]'))
     customCards = [...container.querySelectorAll('[data-testid="proto-lib-card"][data-builtin="false"]')]
-    expect(customCards[0]?.textContent).toContain('企业蓝白定制版 V2')
+    expect(customCards[0]?.textContent).toContain('企业绿定制版 V2')
 
-    // 新建自定义库（校验空名称后再提交）
+    // 空名称校验
     await pressElement(container.querySelector('[data-testid="proto-lib-create"]'))
     await pressElement(document.querySelector('[data-testid="proto-lib-form-submit"]'))
     expect(document.querySelector('[data-testid="proto-lib-form-error"]')).not.toBeNull()
+    await pressElement(document.querySelector('[data-testid="proto-lib-form-cancel"]'))
 
-    await act(async () => {
-      const n = document.querySelector<HTMLInputElement>('[data-testid="proto-lib-form-name"]')
-      const tk = document.querySelector<HTMLTextAreaElement>('[data-testid="proto-lib-form-tokens"]')
-      const gd = document.querySelector<HTMLTextAreaElement>('[data-testid="proto-lib-form-guidelines"]')
-      if (n !== null) setInputValue(n, '医疗工作站风')
-      if (tk !== null) setInputValue(tk, 'primary: #0D9488')
-      if (gd !== null) setInputValue(gd, '1. 顶部使用浅绿状态条')
-    })
-    await pressElement(document.querySelector('[data-testid="proto-lib-form-submit"]'))
-
+    // 删除自定义库（需确认）
+    await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-delete"]') ?? null)
+    expect(customCards[0]?.querySelector('[data-testid="proto-lib-delete-confirm"]')).not.toBeNull()
+    await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-delete-confirm"]') ?? null)
     customCards = [...container.querySelectorAll('[data-testid="proto-lib-card"][data-builtin="false"]')]
-    expect(customCards).toHaveLength(2)
+    expect(customCards).toHaveLength(0)
+  })
 
-    // 删除新建的自定义库（需确认）
-    await pressElement(customCards[1]?.querySelector('[data-testid="proto-lib-delete"]') ?? null)
-    expect(customCards[1]?.querySelector('[data-testid="proto-lib-delete-confirm"]')).not.toBeNull()
-    await pressElement(customCards[1]?.querySelector('[data-testid="proto-lib-delete-confirm"]') ?? null)
+  it('导入规范包：合法 JSON 落地为自定义库，非法 JSON 给出人话错误', async () => {
+    await act(async () => { root.render(<PrototypeLibraryPage />) })
+    await flush()
 
-    customCards = [...container.querySelectorAll('[data-testid="proto-lib-card"][data-builtin="false"]')]
+    const base = BUILTIN_PROTOTYPE_LIBRARIES[0]
+    expect(base).toBeDefined()
+    if (base === undefined) return
+    const pack = JSON.parse(serializeLibraryPack({ ...base, name: '导入的暖纸系统' })) as Record<string, unknown>
+    expect(pack).toHaveProperty('library')
+    const valid = new File([serializeLibraryPack({ ...base, name: '导入的暖纸系统' })], 'warm.json', { type: 'application/json' })
+    await chooseFile(valid)
+    const notice = document.querySelector('[data-testid="proto-lib-notice"]')?.textContent ?? ''
+    expect(notice).toContain('已导入')
+    const customCards = [...container.querySelectorAll('[data-testid="proto-lib-card"][data-builtin="false"]')]
     expect(customCards).toHaveLength(1)
+    expect(customCards[0]?.textContent).toContain('导入的暖纸系统')
+
+    const invalid = new File(['{broken-json'], 'broken.json', { type: 'application/json' })
+    await chooseFile(invalid)
+    const failure = document.querySelector('[data-testid="proto-lib-notice"]')?.textContent ?? ''
+    expect(failure).toContain('导入失败')
+    expect(document.querySelectorAll('[data-testid="proto-lib-card"][data-builtin="false"]')).toHaveLength(1)
   })
 })
 
 describe('PrototypePanel 素材库联动', () => {
-  it('默认选中默认库、支持同步默认变更、将所选素材库注入提示词并可跳转原型库', async () => {
+  it('默认选中默认库、支持同步默认变更、将所选素材库注入提示词并可跳转素材库', async () => {
     const generate = vi.fn(async (_prompt: string) => ({ ok: true, message: 'ok' }))
     const manage = vi.fn()
     const props: PrototypePanelProps = {
@@ -259,7 +337,7 @@ describe('PrototypePanel 素材库联动', () => {
 
     const select = container.querySelector<HTMLSelectElement>('[data-testid="prototype-library-select"]')
     expect(select).not.toBeNull()
-    expect(select?.value).toBe('heroui-glass')
+    expect(select?.value).toBe('modern-glass')
 
     // 外部切换默认库后自动同步
     await act(async () => {
@@ -268,21 +346,21 @@ describe('PrototypePanel 素材库联动', () => {
     await flush()
     expect(container.querySelector<HTMLSelectElement>('[data-testid="prototype-library-select"]')?.value).toBe('minimal-linear')
 
-    // 在面板中切换到 mobile-card 并生成
+    // 在面板中切换到 soft-card 并生成
     await act(async () => {
       const node = container.querySelector<HTMLSelectElement>('[data-testid="prototype-library-select"]')
-      if (node !== null) setSelectValue(node, 'mobile-card')
+      if (node !== null) setSelectValue(node, 'soft-card')
     })
     await pressElement(container.querySelector('[data-testid="prototype-generate"]'))
     await pressElement(document.body.querySelector('[data-testid="prototype-generate-confirm"]'))
 
-    const mobile = BUILTIN_PROTOTYPE_LIBRARIES[3]
-    expect(mobile).toBeDefined()
+    const soft = BUILTIN_PROTOTYPE_LIBRARIES[3]
+    expect(soft).toBeDefined()
     expect(generate).toHaveBeenCalledTimes(1)
     const prompt = generate.mock.calls[0]?.[0] ?? ''
-    expect(prompt).toContain(mobile?.name ?? '')
-    expect(prompt).toContain(mobile?.designTokens ?? '')
-    expect(prompt).toContain(mobile?.componentGuidelines ?? '')
+    expect(prompt).toContain(soft?.name ?? '')
+    expect(prompt).toContain(soft?.designTokens ?? '')
+    expect(prompt).toContain(soft?.componentGuidelines ?? '')
 
     await pressElement(container.querySelector('[data-testid="prototype-library-manage"]'))
     expect(manage).toHaveBeenCalledTimes(1)

@@ -11,17 +11,21 @@
  * 作用域是需求编号或项目级统一活原型的 `__project__`。项目级读取在项目主原型
  * 尚未落盘时回退到最近一条需求的产物；写入始终落在请求的作用域目录，不会改到
  * 某条需求的独立原型。
+ *
+ * 设计系统包落在 `.spec/design-system/[<门户>/]`，四份文件各自原子写；
+ * 门户是 `default`、`user` 或 `admin`，由 `paths.ts` 校验。
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 
 import { listRequirementIds, loadRequirement, patchRequirementDraft, saveRequirement } from '../kernel/requirement-store.js'
 import type { RequirementPrototype } from '../schema/spec.js'
 import { PrototypeError } from './summary.js'
 import {
-  isProjectScopeDir, MAX_SNAPSHOTS, PROJECT_SCOPE_DIR, prototypeHistoryDir, prototypePath, prototypeSnapshotPath,
-  prototypeStagedPath,
+  designSystemDir, isProjectScopeDir, MAX_SNAPSHOTS, PROJECT_SCOPE_DIR, prototypeHistoryDir, prototypePath,
+  prototypeSnapshotPath, prototypeStagedPath,
 } from './paths.js'
+import type { DesignSystemPortal } from './paths.js'
 import { StagedPrototypeSchema } from './types.js'
 import type {
   PrototypeCommitOptions, PrototypeCommitResult, PrototypeRestoreSnapshotValue,
@@ -30,6 +34,21 @@ import type {
 
 /** 单张参考图的体积上限（字节）。 */
 export const MAX_REF_BYTES = 2 * 1024 * 1024
+
+/** 设计系统包只允许这四个固定文件名。 */
+export const DESIGN_SYSTEM_FILE_NAMES = ['tokens.css', 'base.css', 'DESIGN.md', 'manifest.json'] as const
+
+/** 设计系统包的文件名。 */
+export type DesignSystemFileName = (typeof DESIGN_SYSTEM_FILE_NAMES)[number]
+
+/** 设计系统包的四个文件内容，缺一不可。 */
+export type DesignSystemPackContents = Readonly<Record<DesignSystemFileName, string>>
+
+/** 设计系统包的落盘回执：规格根相对目录与已写入文件名。 */
+export interface DesignSystemPackWriteResult {
+  readonly dir: string
+  readonly files: readonly string[]
+}
 
 /** 参考附件落盘的根目录段。 */
 const REFS_DIR = 'refs'
@@ -177,6 +196,29 @@ function listSnapshotsAt(specRoot: string, scopeDir: string): PrototypeSnapshotM
     })
     .sort((left, right) => right.snapshotId.localeCompare(left.snapshotId))
     .slice(0, MAX_SNAPSHOTS)
+}
+
+/**
+ * 把一份设计系统包原子写入 `.spec/design-system/[<门户>/]`。
+ * @param specRoot - 规格根。
+ * @param portal - 落盘门户。
+ * @param files - 四个固定文件的文本内容。
+ * @returns 规格根相对目录与已写入文件名。
+ * @throws 门户不合法；写盘失败时抛出底层错误并清理临时文件。
+ */
+export function writeDesignSystemPack(
+  specRoot: string,
+  portal: DesignSystemPortal,
+  files: DesignSystemPackContents,
+): DesignSystemPackWriteResult {
+  const dir = designSystemDir(specRoot, portal)
+  for (const name of DESIGN_SYSTEM_FILE_NAMES) {
+    writeAtomic(join(dir, name), files[name])
+  }
+  return {
+    dir: relative(specRoot, dir).replaceAll('\\', '/'),
+    files: [...DESIGN_SYSTEM_FILE_NAMES],
+  }
 }
 
 /**

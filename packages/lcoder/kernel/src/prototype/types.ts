@@ -39,6 +39,25 @@ export interface PrototypeOkValue {
   readonly ok: true
 }
 
+/** 设计系统包的落盘门户：项目默认，或按用户 / 管理员分层的覆盖。 */
+export type PrototypeDesignSystemPortal = 'default' | 'user' | 'admin'
+
+/** `syncDesignSystem` 的输入：四份内容由界面序列化后交给宿主原子写盘。 */
+export interface PrototypeSyncDesignSystemInput {
+  readonly sessionId: SessionId
+  readonly portal: PrototypeDesignSystemPortal
+  readonly tokensCss: string
+  readonly baseCss: string
+  readonly designSpec: string
+  readonly manifestJson: string
+}
+
+/** `syncDesignSystem` 的回执：规格根相对目录与已写入文件名。 */
+export interface PrototypeSyncDesignSystemValue {
+  readonly dir: string
+  readonly files: readonly string[]
+}
+
 /** 一次暂存改动的性质：`visual` 只动表现，`business` 涉及业务口径。 */
 export type PrototypeChangeKind = 'visual' | 'business'
 
@@ -209,4 +228,20 @@ export const PrototypeGetSnapshotInputSchema = PrototypeRestoreSnapshotInputSche
 /** `getSnapshot` 的 wire 输出校验。 */
 export const PrototypeGetSnapshotValueSchema = z.object({
   html: z.string(),
+}).strict()
+
+/** `syncDesignSystem` 的 wire 输入校验；门户只认三个固定值，四份内容都必须是非空字符串。 */
+export const PrototypeSyncDesignSystemInputSchema = z.object({
+  sessionId: z.string().min(1),
+  portal: z.enum(['default', 'user', 'admin']),
+  tokensCss: z.string().min(1),
+  baseCss: z.string(),
+  designSpec: z.string().min(1),
+  manifestJson: z.string().min(1),
+}).strict()
+
+/** `syncDesignSystem` 的 wire 输出校验。 */
+export const PrototypeSyncDesignSystemValueSchema = z.object({
+  dir: z.string().min(1),
+  files: z.array(z.string().min(1)),
 }).strict()

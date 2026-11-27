@@ -1,6 +1,7 @@
 /**
  * 原型宿主 Remote：`prefetch` / `uploadRef` / `clear` / `adopt`，以及暂存与快照的
- * `getStaged` / `commitStaged` / `discardStaged` / `listSnapshots` / `getSnapshot` / `restoreSnapshot`。
+ * `getStaged` / `commitStaged` / `discardStaged` / `listSnapshots` / `getSnapshot` / `restoreSnapshot`，
+ * 外加设计系统包落盘的 `syncDesignSystem`。
  *
  * `prefetch` 复用宿主已启用的 `ctx.web.fetch()`（web-fetch-http 提供方），
  * 只回结构化样式摘要；其余方法把原型产物写进会话工作区的
@@ -31,14 +32,14 @@ import type { StyleSummary } from './summary.js'
 import {
   adoptPrototype, clearPrototype, commitStagedPrototype, discardStagedPrototype,
   listSnapshots as listPrototypeSnapshots, readPrototypeHtml, readSnapshotHtml, readStagedPrototype,
-  restoreSnapshot as restorePrototypeSnapshot, writePrototypeRef,
+  restoreSnapshot as restorePrototypeSnapshot, writeDesignSystemPack, writePrototypeRef,
 } from './store.js'
 import type {
   PrototypeAdoptInput, PrototypeClearInput, PrototypeCommitStagedInput, PrototypeCommitResult,
   PrototypeGetSnapshotInput, PrototypeGetSnapshotValue,
   PrototypeListSnapshotsValue, PrototypeOkValue, PrototypePrefetchInput, PrototypeRefValue,
   PrototypeRestoreSnapshotInput, PrototypeRestoreSnapshotValue, PrototypeScopeInput,
-  PrototypeStagedView, PrototypeUploadInput,
+  PrototypeStagedView, PrototypeSyncDesignSystemInput, PrototypeSyncDesignSystemValue, PrototypeUploadInput,
 } from './types.js'
 
 /** 原型宿主 Remote 服务。 */
@@ -209,6 +210,25 @@ export class PrototypeController extends TypertRemoteService {
     return this.perform(async () => {
       const root = await this.specRootOf(input.sessionId)
       return restorePrototypeSnapshot(root, this.scopeDirOf(input.requirementId), input.snapshotId)
+    })
+  }
+
+  /**
+   * 把界面序列化好的设计系统包落盘到 `.spec/design-system/[<门户>/]`。
+   * @param input - 会话号、门户与四份文件内容。
+   * @returns 规格根相对目录与已写入文件名。
+   * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`，或门户不合法、写盘失败折成的 `PROTOTYPE/FAILED`。
+   */
+  @Remote
+  syncDesignSystem(input: PrototypeSyncDesignSystemInput): Promise<PrototypeSyncDesignSystemValue> {
+    return this.perform(async () => {
+      const root = await this.specRootOf(input.sessionId)
+      return writeDesignSystemPack(root, input.portal, {
+        'tokens.css': input.tokensCss,
+        'base.css': input.baseCss,
+        'DESIGN.md': input.designSpec,
+        'manifest.json': input.manifestJson,
+      })
     })
   }
 
