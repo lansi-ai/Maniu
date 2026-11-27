@@ -3997,6 +3997,18 @@ tracks:
       inferred: false
       note: "A 级 client 与 kernel 工单，来源 2026-11-27 实机问题。设备预览改三档 desktop 与 tablet 与 mobile：手机预设 375x667 与 390x844 默认与 430x932 与 360x800 与自定义，平板预设 iPad Mini 744x1133 与 iPad Air 820x1180 默认与 iPad Pro 1024x1366 与安卓 800x1280 与自定义；平板与手机支持横竖屏互换，自定义宽高 280 到 2560；尺寸选择用 HeroUI 磨砂浮层禁止原生 select。严格等比缩放：W 与 H 含状态栏与指示条，不在 H 外再叠加 58px，外框严格 W+20 与 H+20（上下左右各 10px）；ResizeObserver 测舞台可用宽高，scale=min(1,(availW-32)/frameW,(availH-48)/frameH)，外层占位按 frame 乘 scale，内层真实像素 transform scale 且 origin top left，保证媒体查询真实宽度；设备下方小字 标签 · W × H，scale 小于 1 时追加百分比。移除顶部常驻淡蓝待确认横幅。libraries 的 SHARED_SPECIMEN_BASE_CSS 增加 overflow-x hidden 与 4px 细滚动条默认透明滚动或悬停轻显。prompt.ts 增加嵌入态 window.self 不等于 window.top 时隐藏内置悬浮切换胶囊且禁止 position fixed 浮条遮挡；给出标准 postMessage 监听模板（switch-portal 与 set-theme，hidden 控制 portal 显隐）；手机底部导航 4 到 5 个等分 Tab 且无横向溢出且不出现 undefined；登录与认证页规则（需求含登录时必须实现登录页与关键子流程，默认已登录直达主界面，退出登录可回登录页）。quality.ts 新增 RENDERED_UNDEFINED：剥离 script 与 style 后可见正文含裸 undefined 或 NaN 则拦截。测试覆盖缩放计算含状态栏计入与 scale 上限、平板预设、横竖互换、自定义范围，以及 quality 拦截正文 undefined 但不误杀脚本内 undefined。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
 
+    - id: T-358
+      title: 原型引擎二阶段一宿主运行时外壳与双端拆分生成
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-11-27'
+      date: '2026-11-27'
+      dep: [T-357]
+      inferred: false
+      note: "A 级 client 与 kernel 与 profile 工单，来源 2026-11-27 复杂 PRD 实测。目标：宿主统一注入运行时外壳并把双端物理拆分生成后隔离装配，兼容既有 staged.json 与 index.html 与快照与离线 CSP。kernel 新建 prototype/runtime-shell.ts：injectPrototypeRuntimeShell 幂等注入 data-lcoder-runtime-shell 的 style 与 script（hidden 强制隐藏、overflow-x hidden、4px 细滚动条、嵌入态 body.lcoder-embedded 隐藏 standalone-only、toast 样式；脚本在 self 不等于 top 时加 lcoder-embedded 类，注册 set-theme 与 switch-portal 消息监听并清冲突 inline display，提供 window.__lcoderToast 防重入 2.4 秒）；assembleDualPortalHtml 从两份独立 HTML 提取 style 与 body 与 script，CSS 分别加 .portal-user 与 .portal-admin 作用域（root 与 html 与 body 映射到作用域，dark 选择器映射为祖先限定），body 包进 portal-user 与 portal-admin（后者 hidden），脚本各包 IIFE 防冲突，最后注入运行时外壳输出自包含单文件。paths 与 store 增加 portals/<user|admin>.html 原子写；prototype_stage 增加可选 portal：未传时保持旧行为并在注入外壳后校验与写 staged；传 portal 时先按该端 design-system 校验单端（不要求两端 ID），写 portals/<portal>.html，若另一端已存在则 assembleDualPortalHtml 后做双端校验并写 staged，否则把单端注入外壳后写 staged 以便实时预览。client prompt 增加 targetPortal 聚焦拼装：只写该端并要求 prototype_stage 传 portal，宿主自动装配与注入运行时，无需手写悬浮切换条，同时要求完整覆盖该端全部模块与登录改密找回密码等子流程；prototype-page 双端编排：先发起用户端会话，暂存后自动衔接管理端会话，管理端落盘时内核装配并刷新画布；悬浮卡显示 生成用户端 1/2 与 生成管理端 2/2 的百分比；仅改当前端与补充另一端只发起目标端。测试覆盖 runtime-shell 幂等与消息监听与嵌入类，assembleDual 作用域与 IIFE 隔离与双端校验，stage 分片装配与只更新 admin 不动 user，client prompt 按端与页面串联。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
+
     - id: T-333
       title: 需求详情评审处理只读视图优化
       status: done
