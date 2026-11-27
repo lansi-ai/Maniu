@@ -2129,6 +2129,21 @@
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   box-shadow: 0 1px 0 0 var(--glass-border) inset, 0 20px 48px -20px rgba(15, 23, 42, 0.24);
 }
+/* 重新生成弹窗按已确认原型收窄：摘要与单行编辑在窄卡片里更紧凑。 */
+.glass-modal .glass-modal-panel.prototype-regen-modal-panel {
+  width: min(92vw, 520px);
+  max-width: min(92vw, 520px);
+}
+.glass-modal .glass-modal-panel.prototype-regen-modal-panel .modal__header {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 6px;
+}
+.glass-modal .glass-modal-panel.prototype-regen-modal-panel .prototype-regen-head-actions {
+  gap: 4px;
+}
 
 .task-card.active {
   border-color: color-mix(in oklab, var(--accent) 55%, transparent);
@@ -3096,6 +3111,7 @@
 }
 .prototype-canvas-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -3107,6 +3123,8 @@
   font-size: 13.5px;
   font-weight: 600;
   color: var(--foreground);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 .prototype-canvas-actions {
   display: flex;
@@ -3138,12 +3156,21 @@
 .prototype-ratio-select {
   min-width: 186px;
 }
-.prototype-canvas-stage-mobile {
+.prototype-canvas-stage.prototype-canvas-stage-mobile {
   align-items: center;
   justify-content: center;
   gap: 10px;
+  min-height: 0;
   padding: 18px 24px;
   overflow: auto;
+}
+.prototype-phone-scale {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: center;
 }
 .prototype-phone-frame {
   display: flex;
@@ -3162,7 +3189,7 @@
   flex: 0 0 auto;
   min-height: 0;
   max-width: 100%;
-  max-height: calc(100vh - 280px);
+  max-height: none;
   padding: 10px;
   border-radius: 38px;
   background: #181a20;

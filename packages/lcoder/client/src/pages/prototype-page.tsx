@@ -743,6 +743,27 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         ? formatLocalTimestamp(activeSnapshot.createdAt)
         : t('prototypePage.title')
   const phoneRatio = PHONE_RATIOS.find(ratio => ratio.id === phoneRatioId) ?? PHONE_RATIOS[1]
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const [phoneScale, setPhoneScale] = useState(1)
+  // 手机预览保持所选比例的宽高，按画布可用空间等比缩放，避免在固定高度画布里被裁切。
+  useEffect(() => {
+    if (previewDevice !== 'mobile') {
+      setPhoneScale(1)
+      return
+    }
+    const node = stageRef.current
+    if (node === null) return
+    const fit = (): void => {
+      const availableWidth = node.clientWidth - 48
+      const availableHeight = node.clientHeight - 64
+      const scale = Math.min(1, availableWidth / phoneRatio.width, availableHeight / phoneRatio.height)
+      setPhoneScale(Number.isFinite(scale) && scale > 0 ? scale : 1)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(node)
+    return () => { observer.disconnect() }
+  }, [previewDevice, phoneRatio.width, phoneRatio.height])
   const canRegenerate = props.onStartSession !== undefined
   const userMismatch = portalScope === 'user' || portalScope === 'both'
     ? portalMismatch({
@@ -1234,45 +1255,62 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                 </div>
               </div>
 
-              <div className={`prototype-canvas-stage${previewDevice === 'mobile' ? ' prototype-canvas-stage-mobile' : ''}`}>
+              <div ref={stageRef} className={`prototype-canvas-stage${previewDevice === 'mobile' ? ' prototype-canvas-stage-mobile' : ''}`}>
                 {snapshotLoading && activeHtml === null
                   ? <p className="empty prototype-canvas-loading" data-testid="prototype-snapshot-loading">{t('prototypePage.snapshotLoading')}</p>
                   : interactiveHtml !== null
                     ? (
                       <div
-                        className={`prototype-phone-frame${previewDevice === 'mobile' ? ' prototype-phone-frame-mobile' : ''}`}
-                        data-testid="prototype-phone-frame"
+                        className="prototype-phone-scale"
                         style={previewDevice === 'mobile'
-                          ? { width: `${String(phoneRatio.width)}px`, height: `${String(phoneRatio.height)}px` }
+                          ? {
+                            flex: '0 0 auto',
+                            width: `${String(phoneRatio.width * phoneScale)}px`,
+                            height: `${String(phoneRatio.height * phoneScale)}px`,
+                          }
                           : undefined}
                       >
-                        {previewDevice === 'mobile' && (
-                          <div className="prototype-phone-chrome" aria-hidden="true">
-                            <span>9:41</span>
-                            <span className="prototype-phone-notch" />
-                            <span>{t('prototypePage.phoneStatus')}</span>
-                          </div>
-                        )}
-                        <iframe
-                          ref={frameRef}
-                          title={t('prototypePage.title')}
-                          className="prototype-frame prototype-page-frame"
-                          data-testid="prototype-page-iframe"
-                          sandbox={PROTOTYPE_INTERACTIVE_SANDBOX}
-                          srcDoc={interactiveHtml}
-                          onLoad={syncFrame}
-                        />
-                        {previewDevice === 'mobile' && (
-                          <div className="prototype-phone-home" aria-hidden="true">
-                            <span />
-                          </div>
-                        )}
+                        <div
+                          className={`prototype-phone-frame${previewDevice === 'mobile' ? ' prototype-phone-frame-mobile' : ''}`}
+                          data-testid="prototype-phone-frame"
+                          style={previewDevice === 'mobile'
+                            ? {
+                              flex: '0 0 auto',
+                              width: `${String(phoneRatio.width)}px`,
+                              height: `${String(phoneRatio.height)}px`,
+                              transform: `scale(${String(phoneScale)})`,
+                              transformOrigin: 'top left',
+                            }
+                            : undefined}
+                        >
+                          {previewDevice === 'mobile' && (
+                            <div className="prototype-phone-chrome" aria-hidden="true">
+                              <span>9:41</span>
+                              <span className="prototype-phone-notch" />
+                              <span>{t('prototypePage.phoneStatus')}</span>
+                            </div>
+                          )}
+                          <iframe
+                            ref={frameRef}
+                            title={t('prototypePage.title')}
+                            className="prototype-frame prototype-page-frame"
+                            data-testid="prototype-page-iframe"
+                            sandbox={PROTOTYPE_INTERACTIVE_SANDBOX}
+                            srcDoc={interactiveHtml}
+                            onLoad={syncFrame}
+                          />
+                          {previewDevice === 'mobile' && (
+                            <div className="prototype-phone-home" aria-hidden="true">
+                              <span />
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )
                     : null}
                 {previewDevice === 'mobile' && (
                   <span className="prototype-phone-caption" data-testid="prototype-phone-caption">
-                    {t(phoneRatio.labelKey)} · {String(phoneRatio.width)} × {String(phoneRatio.height)}
+                    {t(phoneRatio.labelKey)}
                   </span>
                 )}
               </div>
@@ -1283,7 +1321,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       <Modal.Root state={regenOverlay}>
         <Modal.Backdrop isDismissable={!submittingRegen} variant="transparent" className="glass-modal-backdrop">
           <Modal.Container placement="center" size="md" className="glass-modal">
-            <Modal.Dialog className="glass-modal-panel" data-testid="prototype-regen-modal">
+            <Modal.Dialog className="glass-modal-panel prototype-regen-modal-panel" data-testid="prototype-regen-modal">
               <Modal.Header>
                 <Modal.Heading>
                   {lockedPortal !== null
