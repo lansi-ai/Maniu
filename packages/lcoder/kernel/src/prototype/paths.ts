@@ -24,6 +24,18 @@ const DESIGN_SYSTEM_PORTALS: readonly DesignSystemPortal[] = ['default', 'user',
 /** 项目级统一活原型的作用域目录名；它不是需求编号，也不参与需求编号分配。 */
 export const PROJECT_SCOPE_DIR = '__project__'
 
+/** 分端暂存目录在项目级作用域下的固定段。 */
+export const PORTALS_DIR = 'portals'
+
+/**
+ * 可独立生成并落盘的一端；双端装配只认这两个值。
+ * 与设计系统门户同名，但这里指 HTML 产物，不是规范包。
+ */
+export type PrototypePortalSlot = 'user' | 'admin'
+
+/** 分端目录允许的值；调用方给的值先过这里，再进路径。 */
+const PORTAL_SLOTS: readonly PrototypePortalSlot[] = ['user', 'admin']
+
 /** 单份 HTML 的体积上限（字节）。 */
 export const MAX_HTML_BYTES = 512 * 1024
 
@@ -134,6 +146,22 @@ export function prototypeStagedPath(specRoot: string, scopeDir: string): string 
  */
 export function prototypeHistoryDir(specRoot: string, scopeDir: string): string {
   return prototypePath(specRoot, scopeDir, HISTORY_DIR)
+}
+
+/**
+ * 分端原型的落点：`.spec/prototypes/__project__/portals/<user|admin>.html`。
+ *
+ * 分端产物只服务项目级统一活原型：需求级原型仍是一份完整单文件。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @returns 该端 HTML 的绝对路径。
+ * @throws portal 不在允许集合内。
+ */
+export function prototypePortalPath(specRoot: string, portal: PrototypePortalSlot): string {
+  if (!PORTAL_SLOTS.some(candidate => candidate === portal)) {
+    throw new Error('prototype: 分端原型只接受 user 与 admin 两个端')
+  }
+  return prototypePath(specRoot, PROJECT_SCOPE_DIR, PORTALS_DIR, `${portal}.html`)
 }
 
 /**

@@ -23,9 +23,9 @@ import type { RequirementPrototype } from '../schema/spec.js'
 import { PrototypeError } from './summary.js'
 import {
   designSystemDir, isProjectScopeDir, MAX_SNAPSHOTS, PROJECT_SCOPE_DIR, prototypeHistoryDir, prototypePath,
-  prototypeSnapshotPath, prototypeStagedPath,
+  prototypePortalPath, prototypeSnapshotPath, prototypeStagedPath,
 } from './paths.js'
-import type { DesignSystemPortal } from './paths.js'
+import type { DesignSystemPortal, PrototypePortalSlot } from './paths.js'
 import { StagedPrototypeSchema } from './types.js'
 import type {
   PrototypeCommitOptions, PrototypeCommitResult, PrototypeRestoreSnapshotValue,
@@ -308,6 +308,27 @@ export function readPrototypeHtml(specRoot: string, scopeDir: string): string | 
 export function writeStagedPrototype(specRoot: string, scopeDir: string, staged: StagedPrototype): void {
   const parsed = StagedPrototypeSchema.parse(staged)
   writeAtomic(prototypeStagedPath(specRoot, scopeDir), JSON.stringify(parsed, null, 2))
+}
+
+/**
+ * 原子写一份分端原型到 `portals/<user|admin>.html`；不碰 `staged.json` 与正式版。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @param html - 该端完整单文件 HTML。
+ */
+export function writePrototypePortalHtml(specRoot: string, portal: PrototypePortalSlot, html: string): void {
+  writeAtomic(prototypePortalPath(specRoot, portal), html)
+}
+
+/**
+ * 读一份已落盘的分端原型。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @returns HTML 原文，或 undefined。
+ */
+export function readPrototypePortalHtml(specRoot: string, portal: PrototypePortalSlot): string | undefined {
+  const path = prototypePortalPath(specRoot, portal)
+  return existsSync(path) ? readFileSync(path, 'utf8') : undefined
 }
 
 /**

@@ -87,6 +87,34 @@ describe('原型生成浮卡步骤推进', () => {
     const third = cardView('failed', feed({ phase: 'tool-running', toolName: 'prototype_stage' }))
     expect(stepStates(third)).toEqual(['done', 'done', 'failed'])
   })
+
+  it('拆分双端时状态文本按当前端显示两段进度', () => {
+    const user = prototypeRegenCardView({
+      sessionId: 'gen-user',
+      status: 'running',
+      minimized: false,
+      t,
+      portalStep: { portal: 'user', index: 1, total: 2 },
+    })
+    expect(user.statusText).toBe('生成用户端 (1/2) · 8%')
+    const admin = prototypeRegenCardView({
+      sessionId: 'gen-admin',
+      status: 'running',
+      minimized: false,
+      t,
+      portalStep: { portal: 'admin', index: 2, total: 2 },
+    })
+    expect(admin.statusText).toBe('生成管理端 (2/2) · 8%')
+    const done = prototypeRegenCardView({
+      sessionId: 'gen-admin',
+      status: 'done',
+      minimized: false,
+      t,
+      portalStep: { portal: 'admin', index: 2, total: 2 },
+    })
+    expect(done.statusText).toBe('已生成，待确认')
+    expect(JSON.stringify([user.statusText, admin.statusText])).not.toContain('prototype_')
+  })
 })
 
 describe('estimatePrototypeProgress 曲线', () => {

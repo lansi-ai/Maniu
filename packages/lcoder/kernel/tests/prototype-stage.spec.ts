@@ -11,6 +11,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createRequirement, loadRequirement, recordRequirementReview, saveRequirement } from '../src/kernel/requirement-store.js'
 import { prototypeSnapshotPath } from '../src/prototype/paths.js'
 import { PrototypeController } from '../src/prototype/controller.js'
+import { injectPrototypeRuntimeShell } from '../src/prototype/runtime-shell.js'
 import {
   commitStagedPrototype, discardStagedPrototype, listSnapshots, readPrototypeHtml,
   readStagedPrototype, restoreSnapshot, saveSnapshot, writeDesignSystemPack, writeStagedPrototype,
@@ -106,10 +107,12 @@ describe('prototype_stage 暂存不碰正式版与需求正文', () => {
     const stored = readStagedPrototype(spec, id)
     expect(stored).toMatchObject({
       requirementId: id,
-      html: HTML,
+      html: injectPrototypeRuntimeShell(HTML),
       changeKind: 'business',
       summary: ['把列表改成可筛选', '新增空状态提示'],
     })
+    expect(stored?.html).toContain('data-lcoder-runtime-shell')
+    expect(stored?.html).toContain('<li>一段正文</li>')
     expect(existsSync(join(spec, 'prototypes', id, 'staged.json'))).toBe(true)
     expect(readFileSync(indexPath).equals(htmlBefore)).toBe(true)
     expect(readFileSync(docPath).equals(docBefore)).toBe(true)
@@ -393,7 +396,7 @@ describe('prototype_stage 的 patches 在现有原型上做局部修改', () => 
     expect(result.patch_count).toBe(1)
     const stored = readStagedPrototype(spec, id)
     expect(stored).not.toBeNull()
-    expectOnlyEdited(committedBefore, stored?.html ?? '', LI_HTML, '')
+    expectOnlyEdited(injectPrototypeRuntimeShell(committedBefore), stored?.html ?? '', LI_HTML, '')
     expect(stored?.changedDomPaths).toEqual([LI_PATH])
     expect(readFileSync(indexPath, 'utf8')).toBe(committedBefore)
     expect(readFileSync(join(spec, 'requirements', `${id}.md`), 'utf8')).toBe(CONTENT)
@@ -416,9 +419,9 @@ describe('prototype_stage 的 patches 在现有原型上做局部修改', () => 
 
     expect(result.ok).toBe(true)
     const stored = readStagedPrototype(spec, id)
-    expect(stored?.html).toBe(HTML
+    expect(stored?.html).toBe(injectPrototypeRuntimeShell(HTML
       .replace('<h1>原型测试需求</h1>', replacement)
-      .replace('<nav>', '<nav style="color: #ff0000">'))
+      .replace('<nav>', '<nav style="color: #ff0000">')))
     expect(stored?.changedDomPaths).toEqual([H1_PATH, NAV_PATH])
   })
 
@@ -437,7 +440,7 @@ describe('prototype_stage 的 patches 在现有原型上做局部修改', () => 
 
     expect(result.ok).toBe(true)
     expect(readStagedPrototype(spec, id)?.html)
-      .toBe(stagedBase.replace('<footer>', '<footer style="color: #00aa00">'))
+      .toBe(injectPrototypeRuntimeShell(stagedBase.replace('<footer>', '<footer style="color: #00aa00">')))
   })
 
   it('domPath 没有精确命中时按末段标签降级匹配唯一元素', async () => {
@@ -452,7 +455,7 @@ describe('prototype_stage 的 patches 在现有原型上做局部修改', () => 
     })
 
     expect(result.ok).toBe(true)
-    expectOnlyEdited(HTML, readStagedPrototype(spec, id)?.html ?? '', LI_HTML, '')
+    expectOnlyEdited(injectPrototypeRuntimeShell(HTML), readStagedPrototype(spec, id)?.html ?? '', LI_HTML, '')
   })
 
   it('降级匹配到多个同类元素时报错，不猜也不误删', async () => {
@@ -584,7 +587,7 @@ describe('prototype_stage 按落盘的设计系统包追加质量门禁', () => 
     })
 
     expect(result.ok).toBe(true)
-    expect(readStagedPrototype(spec, id)?.html).toBe(DESIGN_HTML)
+    expect(readStagedPrototype(spec, id)?.html).toBe(injectPrototypeRuntimeShell(DESIGN_HTML))
   })
 
   it('只有单端规范时不要求双端视图，历史单端原型照常通过', async () => {

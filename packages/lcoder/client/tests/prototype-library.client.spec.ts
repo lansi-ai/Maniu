@@ -550,6 +550,46 @@ describe('单端与双端提示词的作用域 CSS 注入', () => {
     expect(prompt).toContain('.spec/design-system/user/')
   })
 
+  it('targetPortal 聚焦单端：只写该端、带 portal 落盘指令，且不要求手写切换条', () => {
+    if (softCard === undefined || crispCompact === undefined) throw new Error('缺少内置库')
+    const prompt = buildProjectPrototypeRegeneratePrompt({
+      mode: 'all',
+      requirements: [{ id: 'REQ-01', title: '商城', state: '已确认', text: '商品与订单。' }],
+      portals: [
+        {
+          portal: 'user',
+          library: softCard,
+          scene: '商城/零售',
+          device: 'mobile',
+          darkTheme: true,
+        },
+        {
+          portal: 'admin',
+          library: crispCompact,
+          scene: '管理后台',
+          device: 'desktop',
+          darkTheme: true,
+        },
+      ],
+      targetPortal: 'user',
+    })
+    expect(prompt).toContain('必用基础样式块 · 用户端 · 柔和卡片')
+    expect(prompt).not.toContain('（作用域 .portal-user）')
+    expect(prompt).not.toContain('经典规整')
+    expect(prompt).toContain('宿主装配时会统一加上 `.portal-user` 作用域')
+    expect(prompt).toContain('只专注编写用户端的完整页面')
+    expect(prompt).toContain('登录、改密、找回密码、验证码')
+    expect(prompt).toContain("portal 填 'user'")
+    expect(prompt).toContain('不要手写消息监听')
+    expect(prompt).toContain('window.__lcoderToast')
+    expect(prompt).toContain('宿主会把这一端包进对应端容器')
+    expect(prompt).not.toContain('宿主消息协议照抄')
+    expect(prompt).not.toContain('同一份内存业务数据')
+    expect(prompt).not.toContain('<div id="portal-user"')
+    expect(prompt).not.toContain('<div id="portal-admin"')
+    expect(prompt).toContain('.spec/design-system/user/')
+  })
+
   it('scopeDesignSystemCss 把 :root / body 映射到作用域、暗夜选择器加祖先、@media 递归处理', () => {
     const scoped = scopeDesignSystemCss(
       ':root { --accent: #006fee; }\nbody { margin: 0; }\n.ui-card { color: var(--fg); }\n[data-theme="dark"] { --accent: #338ef7; }\n[data-theme="dark"] .ui-card { color: #fff; }\n@media (max-width: 768px) { .ui-card { padding: 8px; } }',

@@ -17,10 +17,16 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { assertRequirementId, listRequirementIds, loadRequirement, readRequirementDocument, saveRequirement } from '../kernel/requirement-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
-import { assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, MAX_HTML_BYTES, prototypePath, prototypeScopeDir } from '../prototype/paths.js'
+import {
+  assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, MAX_HTML_BYTES, prototypePath, prototypeScopeDir,
+} from '../prototype/paths.js'
+import type { PrototypePortalSlot } from '../prototype/paths.js'
 import { describeFailures, validatePrototypeHtml } from '../prototype/quality.js'
 import type { PrototypeQualityOptions } from '../prototype/quality.js'
-import { readPrototypeHtml, readStagedPrototype, writeStagedPrototype } from '../prototype/store.js'
+import { assembleDualPortalHtml, injectPrototypeRuntimeShell } from '../prototype/runtime-shell.js'
+import {
+  readPrototypeHtml, readPrototypePortalHtml, readStagedPrototype, writePrototypePortalHtml, writeStagedPrototype,
+} from '../prototype/store.js'
 import type { StagedPrototype } from '../prototype/types.js'
 import type { RequirementPrototype } from '../schema/spec.js'
 
@@ -396,6 +402,26 @@ function designSystemQualityOptions(root: string): PrototypeQualityOptions {
 }
 
 /**
+ * 单端质量门禁的要求：只认该端自己的设计系统包，缺该端时退回默认包。
+ *
+ * 不要求单端里同时出现两个端标识；端容器由宿主装配时补上，模型只写这一端。
+ * @param root - 规格根。
+ * @param portal - 本次生成的端。
+ * @returns 附加质量要求。
+ */
+function portalQualityOptions(root: string, portal: PrototypePortalSlot): PrototypeQualityOptions {
+  const portalTokens = join(designSystemDir(root, portal), 'tokens.css')
+  const sharedTokens = join(designSystemDir(root, 'default'), 'tokens.css')
+  const tokensPath = existsSync(portalTokens) ? portalTokens : existsSync(sharedTokens) ? sharedTokens : undefined
+  if (tokensPath === undefined) return {}
+  const declaresDark = /\[data-theme\s*=\s*["']dark["']\]/.test(readFileSync(tokensPath, 'utf8'))
+  return {
+    designSystemRequired: true,
+    ...(declaresDark ? { requireDarkTheme: true } : {}),
+  }
+}
+
+/**
  * 建原型工具；可见性由 `surface.ts` 白名单决定，新增默认不可见。
  * @param rootInput - 规格根解析（按会话工作区）。
  * @returns `prototype_draft`、`prototype_patch` 与 `prototype_stage` 工具定义。
@@ -590,9 +616,14 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_stage',
       description:
-        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传时暂存到该需求自己的原型。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
+        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传时暂存到该需求自己的原型。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
       parameters: {
         requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型' },
+        portal: {
+          type: 'string',
+          enum: ['user', 'admin'],
+          description: '本次只提交的一端：user 用户端或 admin 管理端；可选，不传表示提交完整单端或双端页面。传了它只写该端完整 html，宿主自动装配双端',
+        },
         html: { type: 'string', description: '大范围改版时的完整单文件 HTML，内联 CSS、无脚本外链；与 patches 至少给一个，≤512KB' },
         patches: {
           type: 'array',
@@ -624,6 +655,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         const rawId = typeof args.requirementId === 'string' ? args.requirementId.trim() : ''
         const id = rawId === '' ? undefined : assertRequirementId(rawId)
         const scopeDir = prototypeScopeDir(id)
+        const portal = args.portal
         if (id !== undefined) loadRequirement(root, id)
         const rawHtml = typeof args.html === 'string' ? args.html : ''
         const patches = stagePatchesOf(args.patches)
@@ -647,12 +679,90 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         // patch 的目标元素都属于本轮改动：与显式路径合并去重，界面的改动范围才完整。
         const changedDomPaths: string[] = [...new Set([...patches.map(patch => patch.domPath), ...explicitPaths])]
 
-        const base = hasHtml ? rawHtml : stageBaseHtml(root, scopeDir)
-        const html = assertHtml(patches.length === 0 ? base : applyStagePatches(base, patches), 'prototype_stage')
-
         // 正文基线只认磁盘当前值：模型既不能指定旧正文，也不能借暂存改写已确认需求。
         const baseContent = prototypeScopeText(root, scopeDir)
-        const quality = validatePrototypeHtml(html, baseContent, designSystemQualityOptions(root))
+
+        if (portal !== undefined) {
+          if (id !== undefined) {
+            throw new Error('prototype_stage：分端生成只用于项目级统一活原型，传 portal 时不要传 requirementId')
+          }
+          if (!hasHtml || patches.length > 0) {
+            throw new Error('prototype_stage：传 portal 时只提交该端完整 html，不用 patches 做局部修改')
+          }
+          // 质量门禁看带运行时外壳的单端页面：主题消息由宿主提供，模型不必手写监听。
+          const portalHtml = assertHtml(rawHtml, 'prototype_stage')
+          const shelled = injectPrototypeRuntimeShell(portalHtml)
+          const portalQuality = validatePrototypeHtml(shelled, baseContent, portalQualityOptions(root, portal))
+          if (!portalQuality.ok) {
+            return {
+              ok: false,
+              portal,
+              scope: 'project',
+              failed: portalQuality.failed.map(issue => ({ code: issue.code, message: issue.message })),
+              retry: '按 failed 里的失败项修正该端 HTML 后重试 1 到 2 次；本次没有写入任何文件。',
+              reason: describeFailures(portalQuality),
+            }
+          }
+          const other: PrototypePortalSlot = portal === 'user' ? 'admin' : 'user'
+          const otherHtml = readPrototypePortalHtml(root, other)
+          let stagedHtml = shelled
+          let assembled = false
+          if (otherHtml !== undefined) {
+            const combined = assembleDualPortalHtml(
+              portal === 'user' ? portalHtml : otherHtml,
+              portal === 'admin' ? portalHtml : otherHtml,
+            )
+            const dualQuality = validatePrototypeHtml(combined, baseContent, {
+              ...designSystemQualityOptions(root),
+              requireDualPortal: true,
+            })
+            if (!dualQuality.ok) {
+              return {
+                ok: false,
+                portal,
+                assembled: true,
+                scope: 'project',
+                failed: dualQuality.failed.map(issue => ({ code: issue.code, message: issue.message })),
+                retry: '按 failed 里的失败项修正该端 HTML 后重试 1 到 2 次；本次没有写入任何文件。',
+                reason: describeFailures(dualQuality),
+              }
+            }
+            stagedHtml = combined
+            assembled = true
+          }
+          const staged: StagedPrototype = {
+            requirementId: scopeDir,
+            html: stagedHtml,
+            changeKind,
+            summary,
+            changedDomPaths,
+            createdAt: new Date().toISOString(),
+          }
+          // 分端文件只存该端原始 HTML：装配时重新作用域化，避免把运行时外壳重复带进双端文件。
+          writePrototypePortalHtml(root, portal, portalHtml)
+          writeStagedPrototype(root, scopeDir, staged)
+          return {
+            ok: true,
+            portal,
+            scope: 'project',
+            change_kind: changeKind,
+            summary,
+            changed_dom_paths: changedDomPaths,
+            patch_count: 0,
+            assembled,
+            created_at: staged.createdAt,
+            staged_path: `.spec/prototypes/${scopeDir}/staged.json`,
+            portal_path: `.spec/prototypes/${scopeDir}/portals/${portal}.html`,
+            note: assembled
+              ? '两端已齐全：宿主已装配成一份双端单文件并注入运行时外壳；正式版 index.html 与需求正文未改动。'
+              : '这一端已落盘到 portals/ 并暂存为单端预览；另一端的完整页面落盘后会自动装配成双端。',
+          }
+        }
+
+        const base = hasHtml ? rawHtml : stageBaseHtml(root, scopeDir)
+        const html = assertHtml(patches.length === 0 ? base : applyStagePatches(base, patches), 'prototype_stage')
+        const stagedHtml = injectPrototypeRuntimeShell(html)
+        const quality = validatePrototypeHtml(stagedHtml, baseContent, designSystemQualityOptions(root))
         if (!quality.ok) {
           return {
             ok: false,
@@ -671,7 +781,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           : rawProposed
         const staged: StagedPrototype = {
           requirementId: scopeDir,
-          html,
+          html: stagedHtml,
           changeKind,
           summary,
           changedDomPaths,

@@ -214,6 +214,15 @@ interface PrototypeRegenCard {
   readonly minimized: boolean
   /** 本次生成是否覆盖双端，供进度估算选择对应的目标字符数。 */
   readonly isDual: boolean
+  /** 双端拆分生成时的当前端与序号；单端生成时不带。 */
+  readonly portalStep?: { readonly portal: PrototypePortal; readonly index: number; readonly total: number }
+}
+
+/** 一次拆分生成要顺序发起的端；每端一个独立会话，失败即停在当前端。 */
+interface PortalRunPlan {
+  readonly portals: readonly PrototypePortal[]
+  readonly prompts: readonly string[]
+  readonly index: number
 }
 
 function formatLocalTimestamp(iso: string): string {
@@ -292,6 +301,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [opCard, setOpCard] = useState<PrototypeRegenCard | null>(null)
   const sawGeneratingRunningRef = useRef(false)
   const baselineStagedAtRef = useRef<string | null>(null)
+  // 一次双端拆分生成要顺序跑完的端；换新生成任务时整体替换。
+  const portalRunRef = useRef<PortalRunPlan | null>(null)
+  const finishingRef = useRef(false)
 
   // 画布交互：业务端、预览设备、设备尺寸与锁定端。
   const [activePortal, setActivePortal] = useState<PrototypePortal>('user')
@@ -306,6 +318,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [portalScope, setPortalScope] = useState<PrototypePortalScope>('both')
   const [modalPortal, setModalPortal] = useState<PrototypePortal>('user')
   const [supplementPortal, setSupplementPortal] = useState<PrototypePortal | null>(null)
+  // 「仅改当前端」锁在双端产品的一侧：仍按双端同步设计系统，只重生成该端。
+  const [lockedPortal, setLockedPortal] = useState(false)
   const [userBias, setUserBias] = useState<BiasDraft>({ biasId: 'mall', custom: '' })
   const [adminBias, setAdminBias] = useState<BiasDraft>({ biasId: 'admin', custom: '' })
   const [userLibraryId, setUserLibraryId] = useState('')
@@ -497,24 +511,79 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const canStartGenerate = props.onStartSession !== undefined && activeRequirements.length > 0
   const isGenerating = generatingSessionId !== null
 
-  const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
+  /**
+   * 发起拆分计划里当前端的一个生成会话，并把浮卡切到该端。
+   * 第一端启动失败标失败；后续端启动失败保留已完成的卡片，只给温和提示。
+   * @param plan - 已准备好的端、提示词与当前序号。
+   * @returns 会话是否成功发起。
+   */
+  const startPortalSession = useCallback(async (plan: PortalRunPlan): Promise<boolean> => {
+    const portal = plan.portals[plan.index]
+    const prompt = plan.prompts[plan.index]
+    if (portal === undefined || prompt === undefined || props.onStartSession === undefined) {
+      portalRunRef.current = null
+      return false
+    }
+    portalRunRef.current = plan
     sawGeneratingRunningRef.current = false
-    setGeneratingSessionId(null)
-    const nextView = await load(true)
-    const hasNewStaged = nextView?.staged !== null && nextView?.staged !== undefined
-      && nextView.staged.createdAt !== baselineStagedAtRef.current
-    setOpCard(current => current === null ? current : { ...current, status: hasNewStaged ? 'done' : 'failed' })
-    if (hasNewStaged) return
-    if (turnEnd?.kind === 'error') {
-      setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
-      return
+    const result = await props.onStartSession(prompt, PROTOTYPE_PRESET_ID)
+    if (!result.ok || result.sessionId === undefined) {
+      portalRunRef.current = null
+      if (plan.index === 0) {
+        setOpCard(current => current === null ? current : { ...current, status: 'failed' })
+      }
+      setWarningNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
+      return false
     }
-    if (turnEnd?.kind === 'max-tokens') {
-      setWarningNotice(t('prototypePage.regenTruncated'))
-      return
+    setGeneratingSessionId(result.sessionId)
+    setOpCard({
+      sessionId: result.sessionId,
+      status: 'running',
+      minimized: false,
+      isDual: false,
+      ...(plan.portals.length > 1
+        ? { portalStep: { portal, index: plan.index + 1, total: plan.portals.length } }
+        : {}),
+    })
+    return true
+  }, [props.onStartSession, t])
+
+  const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
+    if (finishingRef.current) return
+    finishingRef.current = true
+    try {
+      sawGeneratingRunningRef.current = false
+      setGeneratingSessionId(null)
+      const nextView = await load(true)
+      const hasNewStaged = nextView?.staged !== null && nextView?.staged !== undefined
+        && nextView.staged.createdAt !== baselineStagedAtRef.current
+      if (!hasNewStaged) {
+        portalRunRef.current = null
+        setOpCard(current => current === null ? current : { ...current, status: 'failed' })
+        if (turnEnd?.kind === 'error') {
+          setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
+          return
+        }
+        if (turnEnd?.kind === 'max-tokens') {
+          setWarningNotice(t('prototypePage.regenTruncated'))
+          return
+        }
+        setWarningNotice(t('prototypePage.regenNoResult'))
+        return
+      }
+      const plan = portalRunRef.current
+      if (plan !== null && plan.index + 1 < plan.portals.length) {
+        // 这一端已落盘：以它的 createdAt 作为下一段的基线，避免下一端被当成没有产出。
+        baselineStagedAtRef.current = nextView.staged.createdAt
+        await startPortalSession({ ...plan, index: plan.index + 1 })
+        return
+      }
+      portalRunRef.current = null
+      setOpCard(current => current === null ? current : { ...current, status: 'done' })
+    } finally {
+      finishingRef.current = false
     }
-    setWarningNotice(t('prototypePage.regenNoResult'))
-  }, [load, t])
+  }, [load, startPortalSession, t])
 
   useEffect(() => {
     if (generatingSessionId === null || activeFeed?.turnEnd === undefined) return
@@ -592,6 +661,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setWarningNotice(undefined)
     setLibrariesExpanded(false)
     setSupplementPortal(supplement ?? null)
+    setLockedPortal(supplement === undefined && lockCurrent)
     if (!biasInitializedRef.current) {
       applyBiasDefaults()
       biasInitializedRef.current = true
@@ -640,8 +710,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const regenPrompt = (
     references: Partial<Record<PrototypePortal, string>>,
     extraInstruction: string,
+    targetPortal?: PrototypePortal,
   ): string | null => {
-    const portals = portalConfigs(references)
+    const portals = targetPortal === undefined
+      ? portalConfigs(references)
+      : [{ ...configFor(targetPortal, references), portal: targetPortal }]
+    const target = targetPortal === undefined ? {} : { targetPortal }
     const supplement = supplementPortal === null ? {} : { supplement: { portal: supplementPortal } }
     if (regenMode === 'all') {
       if (activeRequirements.length === 0) return null
@@ -656,6 +730,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         portals,
         extraInstruction,
         ...supplement,
+        ...target,
       })
     }
     if (selectedTargetRequirement === undefined) return null
@@ -672,6 +747,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         portals,
         extraInstruction,
         ...supplement,
+        ...target,
       })
     }
     const baseline = activeHtml ?? committedHtml
@@ -683,15 +759,15 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       portals,
       extraInstruction,
       ...supplement,
+      ...target,
     })
   }
 
   /** 把各端设计系统包落盘成研发阶段的单一真相源；双端按用户端、管理端顺序写。 */
-  const syncDesignSystems = async (): Promise<void> => {
+  const syncDesignSystems = async (dualProduct: boolean): Promise<void> => {
     if (scopeSessionId === null) return
-    const dual = supplementPortal !== null || portalScope === 'both'
     const targets: readonly { readonly portal: 'default' | PrototypePortal; readonly libraryId: string }[] =
-      dual
+      dualProduct
         ? [{ portal: 'user', libraryId: userLibraryId }, { portal: 'admin', libraryId: adminLibraryId }]
         : [{
           portal: 'default',
@@ -730,7 +806,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     }
   }
 
-  /** 最终提交：抓样式 → 落盘设计系统 → 发起生成会话。 */
+  /** 最终提交：抓样式 → 落盘设计系统 → 按端顺序发起生成会话。 */
   const confirmRegenerate = async (): Promise<void> => {
     if (props.onStartSession === undefined || submittingRegen || isGenerating) return
     setSubmittingRegen(true)
@@ -738,33 +814,30 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setWarningNotice(undefined)
     try {
       const { references, warning } = await collectReferences(mergedNote)
-      const prompt = regenPrompt(references, withoutFirstUrl(mergedNote))
-      if (prompt === null) return
+      const extraInstruction = withoutFirstUrl(mergedNote)
+      // 双端拆成两次独立生成：双端范围、补另一端、仅改当前端都属于同一份双端产品。
+      const dualProduct = supplementPortal !== null || portalScope === 'both' || lockedPortal
+      const portals: readonly PrototypePortal[] = supplementPortal !== null
+        ? [supplementPortal]
+        : portalScope === 'both' ? ['user', 'admin'] : [portalScope]
+      const prompts: string[] = []
+      for (const portal of portals) {
+        const prompt = regenPrompt(references, extraInstruction, dualProduct ? portal : undefined)
+        if (prompt === null) return
+        prompts.push(prompt)
+      }
       try {
-        await syncDesignSystems()
+        await syncDesignSystems(dualProduct)
       } catch (cause: unknown) {
         setWarningNotice(t('prototypePage.regenSyncFailed', { detail: causeText(cause) }))
         return
       }
       baselineStagedAtRef.current = staged?.createdAt ?? null
-      const result = await props.onStartSession(prompt, PROTOTYPE_PRESET_ID)
-      if (!result.ok) {
-        setWarningNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
-        return
-      }
+      const started = await startPortalSession({ portals, prompts, index: 0 })
+      if (!started) return
       setRegenOpen(false)
       if (warning !== undefined) {
         setWarningNotice(t('prototypePage.regenPrefetchFailed', { detail: warning }))
-      }
-      if (result.sessionId !== undefined) {
-        sawGeneratingRunningRef.current = false
-        setGeneratingSessionId(result.sessionId)
-        setOpCard({
-          sessionId: result.sessionId,
-          status: 'running',
-          minimized: false,
-          isDual: supplementPortal !== null || portalScope === 'both',
-        })
       }
     } catch (cause: unknown) {
       setWarningNotice(t('prototypePage.regenStartFailed', { detail: causeText(cause) }))
@@ -1738,6 +1811,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             minimized: opCard.minimized,
             isDual: opCard.isDual,
             t,
+            ...(opCard.portalStep === undefined ? {} : { portalStep: opCard.portalStep }),
             ...(liveFeeds[opCard.sessionId] === undefined ? {} : { liveFeed: liveFeeds[opCard.sessionId] }),
           })]}
         onToggleMinimize={(key) => {

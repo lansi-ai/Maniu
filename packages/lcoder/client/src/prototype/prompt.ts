@@ -161,6 +161,8 @@ export function designSystemBaseCss(library: PrototypeLibrary): string {
 interface ResolvedPortals {
   readonly configs: readonly PrototypePortalPromptConfig[]
   readonly dual: boolean
+  /** 本次只写一端时非空；此时不要求同屏双端，装配由宿主完成。 */
+  readonly focused: 'user' | 'admin' | undefined
 }
 
 function singleConfig(library: PrototypeLibrary): PrototypePortalPromptConfig {
@@ -176,13 +178,20 @@ function singleConfig(library: PrototypeLibrary): PrototypePortalPromptConfig {
 function resolvePortals(
   library: PrototypeLibrary | undefined,
   portals: readonly PrototypePortalPromptConfig[] | undefined,
+  focused?: 'user' | 'admin',
 ): ResolvedPortals {
-  const configs = portals !== undefined && portals.length > 0
+  const available = portals !== undefined && portals.length > 0
     ? portals.slice(0, 2)
     : [singleConfig(library ?? DEFAULT_PROTOTYPE_LIBRARY)]
+  if (focused !== undefined) {
+    const match = available.find(config => config.portal === focused)
+    const fallback = singleConfig(library ?? DEFAULT_PROTOTYPE_LIBRARY)
+    return { configs: [match ?? { ...fallback, portal: focused }], dual: false, focused }
+  }
   return {
-    configs,
-    dual: configs.length > 1,
+    configs: available,
+    dual: available.length > 1,
+    focused: undefined,
   }
 }
 
@@ -200,9 +209,21 @@ function deviceRequirement(device: PrototypeDevice): string {
 }
 
 function designSystemPaths(resolved: ResolvedPortals): string {
+  if (resolved.focused !== undefined) {
+    return `\`.spec/design-system/${resolved.focused}/\`（tokens.css、base.css、DESIGN.md、manifest.json）`
+  }
   return resolved.dual
     ? '`.spec/design-system/user/` 与 `.spec/design-system/admin/`（各含 tokens.css、base.css、DESIGN.md、manifest.json）'
     : '`.spec/design-system/`（tokens.css、base.css、DESIGN.md、manifest.json）'
+}
+
+/** 本次该端的容器作用域；只写一端时由宿主装配阶段补，提示词里不加。 */
+function portalScopeOf(
+  config: PrototypePortalPromptConfig,
+  resolved: ResolvedPortals,
+): string | undefined {
+  if (config.portal === 'single') return undefined
+  return resolved.dual ? `.portal-${config.portal}` : undefined
 }
 
 /**
@@ -214,7 +235,7 @@ function styleBlocks(resolved: ResolvedPortals): string[] {
   const blocks: string[] = []
   for (const config of resolved.configs) {
     const base = designSystemBaseCss(config.library)
-    const scope = resolved.dual && config.portal !== 'single' ? `.portal-${config.portal}` : undefined
+    const scope = portalScopeOf(config, resolved)
     const css = scope === undefined ? base : scopeDesignSystemCss(base, scope)
     blocks.push(
       '',
@@ -243,13 +264,16 @@ function styleBlocks(resolved: ResolvedPortals): string[] {
  * @returns 约束行。
  */
 function designSystemRules(resolved: ResolvedPortals): string[] {
+  const focused = resolved.focused
   return [
     '【设计系统硬约束】',
     '- 上面的必用基础样式块是本次唯一的配色与组件规范：必须原样保留并复用其中的 CSS 变量与 `.ui-*` 基础类，不得改名、删减或另存一份。',
     '- 禁止覆盖主色、圆角、边框、阴影与间距体系，禁止重新发明配色或组件形态；页面自有样式只负责排布与业务内容。',
-    resolved.dual
-      ? '- 两端各持一整套令牌：用户端样式只能写在 `.portal-user` 作用域内，管理端只能写在 `.portal-admin` 作用域内，禁止跨作用域泄漏或相互覆盖。'
-      : '- 页面所有颜色、圆角、控件高度都必须引用注入的变量，不出现裸色值与魔法数字。',
+    focused !== undefined
+      ? `- 本次只写${focused === 'admin' ? '管理端' : '用户端'}：样式按这一端页面正常书写，宿主装配时会统一加上 \`.portal-${focused}\` 作用域；不要自己写端容器、作用域前缀或另一端样式。`
+      : resolved.dual
+        ? '- 两端各持一整套令牌：用户端样式只能写在 `.portal-user` 作用域内，管理端只能写在 `.portal-admin` 作用域内，禁止跨作用域泄漏或相互覆盖。'
+        : '- 页面所有颜色、圆角、控件高度都必须引用注入的变量，不出现裸色值与魔法数字。',
     `- 完整契约已落盘在 ${designSystemPaths(resolved)}，可查阅其中的 DESIGN.md 确认组件语义与反模式禁令。`,
   ]
 }
@@ -257,9 +281,16 @@ function designSystemRules(resolved: ResolvedPortals): string[] {
 /** 主题与双端交互的统一规则，领域无关。 */
 function behaviorRules(resolved: ResolvedPortals): string[] {
   const wantsDark = resolved.configs.some(config => config.darkTheme)
-  const lines: string[] = [
-    '嵌入态：原型会同时被嵌进预览 iframe 与独立打开，用 `window.self !== window.top` 判断；嵌入时隐藏原型内置的「用户端 / 管理端 / 亮暗」悬浮切换条（给它加 `data-lcoder-standalone-only` 标记），严禁用 `position: fixed` 浮条遮挡页面顶部；独立打开时保留这些入口。',
-  ]
+  const lines: string[] = []
+  if (resolved.focused !== undefined) {
+    lines.push(
+      '【宿主运行时（已由宿主统一注入）】主题消息 `set-theme`、端切换消息 `switch-portal` 与 `window.__lcoderToast(text)` 轻提示都由宿主处理：不要手写消息监听，不要自建端切换条，也不要把悬浮胶囊固定在页面顶部遮挡内容。',
+      `本次只专注编写${resolved.focused === 'admin' ? '管理端' : '用户端'}：不要输出 \`#portal-user\` / \`#portal-admin\` 容器，也不要写另一端的页面；宿主会把这一端包进对应端容器，并在另一端就绪后装配成一份双端单文件。`,
+      '脚本交互统一用 `addEventListener` 绑定，不依赖内联 `onclick` 等全局函数名；宿主会把这一端脚本收进独立作用域。',
+    )
+  } else {
+    lines.push('嵌入态：原型会同时被嵌进预览 iframe 与独立打开，用 `window.self !== window.top` 判断；嵌入时隐藏原型内置的「用户端 / 管理端 / 亮暗」悬浮切换条（给它加 `data-lcoder-standalone-only` 标记），严禁用 `position: fixed` 浮条遮挡页面顶部；独立打开时保留这些入口。')
+  }
   if (wantsDark) {
     lines.push(
       '默认同时支持亮色与暗夜：根元素带 `data-theme="light"`，写出 `[data-theme="dark"]` 覆盖层，实时切换不刷新页面。',
@@ -270,7 +301,7 @@ function behaviorRules(resolved: ResolvedPortals): string[] {
       '双端同屏：HTML 必须同时包含 `<div id="portal-user" class="portal-user">` 与 `<div id="portal-admin" class="portal-admin">` 两个完整视图，默认只显示用户端，另一侧用 `hidden` 隐藏；两端的渲染都必须使用同一份内存业务数据，用户端操作后管理端立即可见。',
     )
   }
-  if (resolved.dual || wantsDark) {
+  if (resolved.dual || (wantsDark && resolved.focused === undefined)) {
     lines.push(
       '宿主消息协议照抄下面固定模板（只保留本次需要的事件分支），不要自创新消息类型：',
       '```html',
@@ -393,6 +424,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
     readonly supplement?: ProjectPrototypeSupplement | undefined
+    /** 只生成其中一端；装配与运行时由宿主负责。 */
+    readonly targetPortal?: 'user' | 'admin' | undefined
   }
   | {
     readonly mode: 'single'
@@ -401,6 +434,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
     readonly supplement?: ProjectPrototypeSupplement | undefined
+    /** 只生成其中一端；装配与运行时由宿主负责。 */
+    readonly targetPortal?: 'user' | 'admin' | undefined
   }
   | {
     readonly mode: 'incremental'
@@ -410,6 +445,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
     readonly supplement?: ProjectPrototypeSupplement | undefined
+    /** 只生成其中一端；装配与运行时由宿主负责。 */
+    readonly targetPortal?: 'user' | 'admin' | undefined
   }
 
 function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string {
@@ -436,9 +473,29 @@ function deliveryRules(resolved: ResolvedPortals): readonly string[] {
     '需求包含登录、找回密码或账号认证（以及带权限管理的后台端）时，必须完整实现登录页与关键子流程：首屏默认进入已登录态，顶部或个人中心提供「退出登录 / 查看登录页」入口，登录页支持一键体验登录并返回主界面。',
     '脚本防错红线：所有 `getElementById`/`querySelector` 结果读写属性前必须先判空（如 `if (el) el.textContent = ...`）；严禁在表单 `reset` 事件监听里再次调用 `form.reset()` 引发死循环；确保脚本引用的每个 `id` 在 HTML 中都存在；表单提交使用 `event.preventDefault()` 避免整页刷新。',
     '覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词；示例数据真实可信，至少覆盖 3 到 6 条典型记录。',
-    single
-      ? '保持精炼：篇幅按需求复杂度决定，单端聚焦核心流程与关键交互，不写冗余注释与未使用样式，确保一次输出完整落盘；不要按行数裁剪已要求的功能。'
-      : '保持精炼：篇幅按需求复杂度与端数自适应，两端各自完整但共享业务数据与通用脚本，不复制粘贴两套重复逻辑，不写冗余注释与未使用样式，确保一次输出完整落盘。',
+    resolved.focused !== undefined
+      ? '保持精炼：只写本次这一端，但该端功能必须完整；篇幅按需求复杂度决定，不写冗余注释与未使用样式，确保一次输出完整落盘。'
+      : single
+        ? '保持精炼：篇幅按需求复杂度决定，单端聚焦核心流程与关键交互，不写冗余注释与未使用样式，确保一次输出完整落盘；不要按行数裁剪已要求的功能。'
+        : '保持精炼：篇幅按需求复杂度与端数自适应，两端各自完整但共享业务数据与通用脚本，不复制粘贴两套重复逻辑，不写冗余注释与未使用样式，确保一次输出完整落盘。',
+  ]
+}
+
+/**
+ * 拆分生成时的一段硬约束：只写目标端、完整覆盖该端全部模块与认证子流程。
+ * @param resolved - 已解析的端配置。
+ * @returns 提示词里的独占端约束行；非拆分生成时为空数组。
+ */
+function focusedRules(resolved: ResolvedPortals): string[] {
+  const focused = resolved.focused
+  if (focused === undefined) return []
+  const label = focused === 'admin' ? '管理端' : '用户端'
+  return [
+    '',
+    '【本次只写一端】',
+    `- 只专注编写${label}的完整页面：必须覆盖需求正文里属于该端的全部核心模块与完整业务流，不得只做首页骨架、统计卡片或省略关键流程。`,
+    '- 需求涉及登录、改密、找回密码、验证码等认证子流程时，逐一实现完整页面与状态切换；后台端还要覆盖权限管理、审核与数据维护等真实操作。',
+    `- 完成后调用 prototype_stage 并传 \`portal: "${focused}"\`，只提交${label}的完整 HTML；不要附带另一端，也不要手写端切换条。`,
   ]
 }
 
@@ -446,37 +503,50 @@ function deliveryRules(resolved: ResolvedPortals): readonly string[] {
  * 为项目级统一活原型页构造「重新生成 / 增量补充」提示词。
  * 产出统一调用 `prototype_stage`（不传 requirementId）暂存到 `__project__`，
  * 让用户在原型页预览对比后再确认覆盖正式版，不直接改需求正文。
+ * 传 `targetPortal` 时只写该端，并明确要求暂存时带 `portal`；宿主负责装配双端。
  * @param input - 生成模式（all / single / incremental）、需求正文与可选补充要求。
  * @returns 发给 maniu-prototype 会话的提示词。
  */
 export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeRegenerateInput): string {
-  const resolved = resolvePortals(input.library, input.portals)
+  const resolved = resolvePortals(input.library, input.portals, input.targetPortal)
   const extra = input.extraInstruction?.trim() ?? ''
   const extraBlock = extra === '' ? [] : ['', '【用户补充要求】', extra]
   const missingPortal = input.supplement?.portal === 'admin' ? '管理端' : '用户端'
   const existingPortal = input.supplement?.portal === 'admin' ? '用户端' : '管理端'
+  const focused = resolved.focused
+  const focusedLabel = focused === 'admin' ? '管理端' : '用户端'
   const supplementBlock = input.supplement === undefined
     ? []
-    : [
-      '',
-      '【补充缺失端硬约束】',
-      `- 现有原型只包含${existingPortal}；保留已存在端的页面、导航、交互与样式完全不变，不得重写、重排或更换风格。`,
-      `- 只新增缺失的${missingPortal}视图，复用上面注入的${missingPortal}设计系统。`,
-      '- 必须打通双端共享内存数据：任意一端的新增、编辑、删除或状态切换，切到另一端后都能看到同一份业务数据。',
-      '- HTML 仍须同时包含 `#portal-user` 与 `#portal-admin` 两个视图，按 `switch-portal` 消息切换。',
-    ]
+    : focused === undefined
+      ? [
+        '',
+        '【补充缺失端硬约束】',
+        `- 现有原型只包含${existingPortal}；保留已存在端的页面、导航、交互与样式完全不变，不得重写、重排或更换风格。`,
+        `- 只新增缺失的${missingPortal}视图，复用上面注入的${missingPortal}设计系统。`,
+        '- 必须打通双端共享内存数据：任意一端的新增、编辑、删除或状态切换，切到另一端后都能看到同一份业务数据。',
+        '- HTML 仍须同时包含 `#portal-user` 与 `#portal-admin` 两个视图，按 `switch-portal` 消息切换。',
+      ]
+      : [
+        '',
+        '【补充缺失端硬约束】',
+        `- 现有原型只包含${existingPortal}；保留已存在端的页面、导航、交互与样式完全不变，不得重写、重排或更换风格。`,
+        `- 只新增缺失的${missingPortal}页面，复用上面注入的${missingPortal}设计系统；本次只提交这一端。`,
+        '- 宿主会把两端装配成一份双端单文件并注入运行时外壳，不要手写端容器与 `switch-portal` 切换条。',
+      ]
 
   const headerAndScope: string[] = input.mode === 'all'
     ? [
-      `请综合项目当前全部有效需求（共 ${String(input.requirements.length)} 条），重新生成项目级统一 HTML 原型。`,
-      '请将所有需求的核心页面、导航入口与业务流程有机整合到同一套单文件 SPA 原型中，不要遗漏任何一条有效需求的主要功能。',
+      `请综合项目当前全部有效需求（共 ${String(input.requirements.length)} 条），重新生成项目级统一 HTML 原型的${focused === undefined ? '完整页面' : focusedLabel}。`,
+      focused === undefined
+        ? '请将所有需求的核心页面、导航入口与业务流程有机整合到同一套单文件 SPA 原型中，不要遗漏任何一条有效需求的主要功能。'
+        : `请把属于${focusedLabel}的页面、导航入口与业务流程完整整合到这一端，不要遗漏任何一条有效需求中该端的主要功能。`,
       '',
       '【有效需求列表】',
       input.requirements.map(formatRequirementBlock).join('\n\n'),
     ]
     : input.mode === 'single'
       ? [
-        `请仅依据需求 ${input.requirement.id}「${input.requirement.title}」重新生成项目级 HTML 原型。`,
+        `请仅依据需求 ${input.requirement.id}「${input.requirement.title}」重新生成项目级 HTML 原型的${focused === undefined ? '完整页面' : focusedLabel}。`,
         '',
         '【目标需求正文】',
         formatRequirementBlock(input.requirement),
@@ -497,14 +567,19 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
     : input.mode === 'single'
       ? `按 ${input.requirement.id} 重新生成项目原型`
       : `在现有原型上增量补充 ${input.requirement.id}`
-  const scopeLine = resolved.dual
-    ? '本次生成双端原型：用户端与管理端各有独立风格，HTML 同时包含 `#portal-user` 与 `#portal-admin` 两个视图，切换时只显示其一，两端共享同一份内存业务数据。'
-    : '本次生成单端原型：一个完整视图即可，不额外拆管理端。'
+  const scopeLine = focused !== undefined
+    ? `本次只生成${focused === 'admin' ? '管理端' : '用户端'}：这是双端产品的一端，只写这一端的完整页面，宿主会与另一端装配并注入主题与端切换运行时。`
+    : resolved.dual
+      ? '本次生成双端原型：用户端与管理端各有独立风格，HTML 同时包含 `#portal-user` 与 `#portal-admin` 两个视图，切换时只显示其一，两端共享同一份内存业务数据。'
+      : '本次生成单端原型：一个完整视图即可，不额外拆管理端。'
 
   const rules = deliveryRules(resolved)
   const stageRuleIndex = rules.length + 1
   const retryRuleIndex = rules.length + 2
   const reportRuleIndex = rules.length + 3
+  const stageRule = focused === undefined
+    ? `${String(stageRuleIndex)}. 调用 prototype_stage 暂存结果：**不要传 requirementId**（留空即暂存为项目级统一活原型），html 填完整单文件 HTML，changeKind 填 'visual'，summary 填 1 到 4 条人话摘要（例如「${stageSummaryHint}」）。`
+    : `${String(stageRuleIndex)}. 调用 prototype_stage 暂存结果：**不要传 requirementId**（留空即暂存为项目级统一活原型），portal 填 '${focused}'，html 只填${focused === 'admin' ? '管理端' : '用户端'}的完整页面，changeKind 填 'visual'，summary 填 1 到 4 条人话摘要（例如「${stageSummaryHint}」）。`
 
   return [
     ...headerAndScope,
@@ -516,10 +591,11 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
     ...styleBlocks(resolved),
     '',
     ...designSystemRules(resolved),
+    ...focusedRules(resolved),
     '',
     '【交付要求】',
     ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
-    `${String(stageRuleIndex)}. 调用 prototype_stage 暂存结果：**不要传 requirementId**（留空即暂存为项目级统一活原型），html 填完整单文件 HTML，changeKind 填 'visual'，summary 填 1 到 4 条人话摘要（例如「${stageSummaryHint}」）。`,
+    stageRule,
     `${String(retryRuleIndex)}. 若 prototype_stage 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。`,
     `${String(reportRuleIndex)}. 最后用 1 到 2 句人话总结本次生成或补充了哪些页面/模块，不复述内部工具细节或文件路径。`,
   ].join('\n')
