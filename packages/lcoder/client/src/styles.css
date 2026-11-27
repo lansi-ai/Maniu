@@ -1418,7 +1418,7 @@ html body {
   box-shadow:
     0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent),
     0 12px 30px -20px color-mix(in oklab, var(--foreground) 45%, transparent);
-  overflow: hidden;
+  overflow: visible;
 }
 .op-card.op-running::after {
   content: '';
@@ -1498,6 +1498,89 @@ html body {
   border-radius: 999px;
   background: var(--warning);
 }
+.op-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.op-assignee-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.op-state-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+.op-state-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.op-state-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+.op-state-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.op-state-label[data-status='done'] { color: color-mix(in oklab, var(--success) 82%, var(--foreground)); }
+.op-state-label[data-status='done'] .op-state-dot { background: var(--success); }
+.op-state-label[data-status='failed'] { color: var(--danger); }
+.op-state-label[data-status='failed'] .op-state-dot { background: var(--danger); }
+.op-state-label[data-pending='true'] .op-state-dot { background: var(--warning); }
+.op-steps-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 136px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--overlay);
+  box-shadow: 0 10px 28px -8px color-mix(in oklab, var(--foreground) 28%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease, visibility 150ms ease;
+}
+.op-state-trigger:hover .op-steps-popover,
+.op-state-trigger:focus-within .op-steps-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.op-popover-step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.op-popover-marker { width: 12px; text-align: center; flex: 0 0 auto; }
+.op-popover-done { color: color-mix(in oklab, var(--success) 82%, var(--foreground)); }
+.op-popover-active { color: var(--foreground); font-weight: 600; }
+.op-popover-failed { color: var(--danger); font-weight: 600; }
 .op-progress {
   display: flex;
   flex-direction: column;

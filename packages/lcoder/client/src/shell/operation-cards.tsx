@@ -24,10 +24,12 @@ export interface OperationCardView {
   readonly key: string
   readonly title: string
   readonly roleLabel: string
+  readonly personName?: string
   readonly sourceLabel: string
   readonly status: OperationStatus
   readonly statusText: string
   readonly steps: readonly OperationStep[]
+  readonly waiting?: boolean
   readonly sessionId: string | null
   readonly minimized: boolean
   /** 人工衔接节点里等待发起的下一岗位名；有值时卡上画「下一岗位」按钮。 */
@@ -157,13 +159,16 @@ function OpLivePanel({
   if (status === 'failed' && !hasContent) return null
 
   const fallbackText = lastToolNote !== '' ? lastToolNote : t('op.live.empty')
+  const showPhaseHead = feed.phase === 'retrying' || feed.phase === 'auto-continuing'
 
   return (
     <section className="op-live" data-testid="op-live-panel" data-status={status} aria-label={t('op.live.title')}>
-      <div className="op-live-head">
-        {status === 'running' && <span className="op-live-pulse" aria-hidden="true" />}
-        <span className="op-live-phase" data-testid="op-live-phase">{livePhaseLabel(feed, t)}</span>
-      </div>
+      {showPhaseHead && (
+        <div className="op-live-head">
+          {status === 'running' && <span className="op-live-pulse" aria-hidden="true" />}
+          <span className="op-live-phase" data-testid="op-live-phase">{livePhaseLabel(feed, t)}</span>
+        </div>
+      )}
       {hasReasoning && (
         <details className="op-live-thinking" data-testid="op-live-thinking">
           <summary>{t('chat.processThought')}</summary>
@@ -319,14 +324,17 @@ function OpCardItem({
       ? 'requirement-op-success'
       : 'requirement-op-timeout'
   const totalSteps = card.steps.length
-  // 进度行取最后一个已开始（done/active/failed）的步骤；全未开始时显示第 1 步。
   const currentIndex = card.steps.reduce(
     (last, step, index) => (step.state === 'pending' ? last : index),
     0,
   )
   const currentStep = card.steps[currentIndex]
-  const doneSteps = card.steps.filter(step => step.state === 'done').length
-  const progressPercent = totalSteps === 0 ? 0 : Math.round((doneSteps / totalSteps) * 100)
+  const doneSteps = card.waiting === true ? 0 : card.steps.filter(step => step.state === 'done').length
+  const progressPercent = totalSteps === 0 || card.waiting === true ? 0 : Math.round((doneSteps / totalSteps) * 100)
+  const assigneeLabel = card.personName !== undefined && card.personName !== '' && !card.roleLabel.includes(card.personName)
+    ? `${card.personName} · ${card.roleLabel}`
+    : card.roleLabel
+  const stateLabel = card.waiting === true ? t('op.state.waiting') : (currentStep?.label ?? card.roleLabel)
   const showAnswer = card.pendingCount !== undefined && card.pendingCount > 0
     && card.pendingKey !== undefined && onAnswerRequest !== undefined
   const showConfirm = card.awaitingConfirm === true && card.status === 'running' && onConfirmIntake !== undefined
@@ -346,12 +354,7 @@ function OpCardItem({
       <header className="op-head" onPointerDown={onHeadPointerDown}>
         <StatusIcon status={card.status} />
         <div className="op-heading">
-          <h3>{card.title}</h3>
-          {card.pendingCount !== undefined && card.pendingCount > 0 ? (
-            <span className="op-step-answer op-pending-pill" data-testid="op-pending-count">
-              {t('op.pendingCount', { count: card.pendingCount })}
-            </span>
-          ) : null}
+          <h3 title={card.title}>{card.title}</h3>
         </div>
         <span className="op-elapsed" data-testid="op-elapsed" data-status={card.status}>{elapsedLabel}</span>
         <div className="op-head-actions">
@@ -395,19 +398,39 @@ function OpCardItem({
           )}
         </div>
       </header>
+      <div className="op-meta-row">
+        <span className="op-assignee-pill" data-testid="op-assignee">{assigneeLabel}</span>
+        {totalSteps > 0 && (
+          <div className="op-state-trigger" tabIndex={0}>
+            <span
+              className="op-state-label"
+              data-testid="op-step-progress"
+              data-status={card.status}
+              data-pending={card.pendingCount !== undefined && card.pendingCount > 0 ? 'true' : 'false'}
+            >
+              <span className="op-state-dot" aria-hidden="true" />
+              <span>{stateLabel}</span>
+              {card.pendingCount !== undefined && card.pendingCount > 0 ? (
+                <span className="op-pending-pill" data-testid="op-pending-count">
+                  {t('op.pendingCount', { count: card.pendingCount })}
+                </span>
+              ) : null}
+            </span>
+            <div className="op-steps-popover" data-testid="op-steps-popover" role="tooltip">
+              {card.steps.map(step => (
+                <div key={step.label} className={`op-popover-step op-popover-${step.state}`}>
+                  <span className="op-popover-marker" aria-hidden="true">
+                    {step.state === 'done' ? '✓' : step.state === 'active' ? '●' : step.state === 'failed' ? '!' : '○'}
+                  </span>
+                  <span>{step.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
       {totalSteps > 0 && (
         <div className="op-progress" data-testid="op-progress">
-          <p
-            className="op-progress-text"
-            data-testid="op-step-progress"
-            title={`${card.roleLabel} · ${card.sourceLabel} · ${card.statusText}`}
-          >
-            {t('op.stepProgress', {
-              current: currentIndex + 1,
-              total: totalSteps,
-              label: currentStep?.label ?? card.roleLabel,
-            })}
-          </p>
           <div
             className="op-progress-track"
             data-testid="op-progress-bar"

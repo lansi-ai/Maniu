@@ -205,8 +205,9 @@ describe('后台发起与完成判定', () => {
 
     expect(h.started).toHaveLength(1)
     expect(h.started[0]?.preset).toBe('maniu-pm')
-    expect(element('requirement-op-running')?.textContent).toContain('需求评审')
-    expect(element('op-step-progress')?.textContent).toContain('第 2 步 / 共 4 步')
+    expect(element('requirement-op-running')?.textContent).toContain('草稿需求的评审')
+    expect(element('op-assignee')?.textContent).toBe('文轩 · 项目经理')
+    expect(element('op-step-progress')?.textContent).toContain('等待开始')
     expect((element('requirement-op-review') as HTMLButtonElement).disabled).toBe(true)
     expect(h.reload).not.toHaveBeenCalled()
 
@@ -231,7 +232,7 @@ describe('后台发起与完成判定', () => {
     const h = harness()
     h.render(projectionOf([DRAFT]))
     await startModify('按说明改')
-    expect(element('requirement-op-running')?.textContent).toContain('修改需求')
+    expect(element('requirement-op-running')?.textContent).toContain('草稿需求的修改')
 
     await tick(4000)
     // 应用只改正文，版本表与 DRAFT 一致；提案 approved 即完成。
@@ -249,7 +250,7 @@ describe('后台发起与完成判定', () => {
     }
     h.render({ ...projectionOf([CONFIRMED]), flow: singleSplitFlow })
     await press('requirement-op-split')
-    expect(element('requirement-op-running')?.textContent).toContain('拆分并分配')
+    expect(element('requirement-op-running')?.textContent).toContain('待拆分需求的任务拆分')
 
     await tick(4000)
     const planned: RequirementDocRow = {

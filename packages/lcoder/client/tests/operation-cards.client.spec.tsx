@@ -74,15 +74,18 @@ describe('操作进度浮卡', () => {
     expect(element('operation-cards')).toBeNull()
   })
 
-  it('进行中卡为窄卡：第一行标题与操作，第二行步骤进度，第三行细进度条，不显示底部提示', () => {
-    render([cardOf()])
+  it('进行中卡为窄卡：第一行标题与操作，第二行岗位人名与当前状态（悬停浮窗含全部步骤），第三行细进度条，不显示底部提示', () => {
+    render([cardOf({ personName: '文轩' })])
     const card = element('requirement-op-running')
     expect(card?.className).toContain('op-running')
     expect(card?.querySelector('h3')?.textContent).toBe('需求评审')
+    expect(element('op-assignee')?.textContent).toBe('文轩 · 项目经理')
     expect(card?.querySelector('.op-sub')).toBeNull()
     expect(card?.querySelector('.op-step-role')).toBeNull()
     expect(card?.querySelector('.op-steps')).toBeNull()
-    expect(element('op-step-progress')?.textContent).toBe('第 2 步 / 共 4 步 · 岗位工作中')
+    expect(element('op-step-progress')?.textContent).toBe('岗位工作中')
+    expect(element('op-steps-popover')?.textContent).toContain('会话已发起')
+    expect(element('op-steps-popover')?.textContent).toContain('完成')
     const bar = element('op-progress-bar')
     expect(bar?.getAttribute('data-status')).toBe('running')
     expect(bar?.getAttribute('aria-valuenow')).toBe('1')
@@ -114,7 +117,7 @@ describe('操作进度浮卡', () => {
     })])
     const card = element('requirement-op-success')
     expect(card?.className).toContain('op-done')
-    expect(element('op-step-progress')?.textContent).toBe('第 4 步 / 共 4 步 · 完成')
+    expect(element('op-step-progress')?.textContent).toBe('完成')
     expect(element('op-progress-bar')?.getAttribute('data-status')).toBe('done')
     expect(element('op-progress-bar')?.querySelector('.op-progress-fill')?.getAttribute('style')).toContain('100%')
     expect(card?.querySelector('.op-status')?.textContent).toContain('评审完成')
@@ -136,7 +139,7 @@ describe('操作进度浮卡', () => {
     const card = element('requirement-op-timeout')
     expect(card?.className).toContain('op-failed')
     expect(card?.textContent).toContain('等待超时')
-    expect(element('op-step-progress')?.textContent).toBe('第 2 步 / 共 4 步 · 岗位工作中')
+    expect(element('op-step-progress')?.textContent).toBe('岗位工作中')
     expect(element('op-progress-bar')?.getAttribute('data-status')).toBe('failed')
     press('requirement-op-timeout-session')
     expect(onOpenSession).toHaveBeenCalledWith('session-1')
@@ -310,7 +313,7 @@ describe('任务卡内的待回答入口', () => {
       )
     })
     expect(element('op-pending-count')?.textContent).toBe('待你回答 2 题')
-    expect(element('op-pending-count')?.className).toContain('op-step-answer')
+    expect(element('op-pending-count')?.className).toContain('op-pending-pill')
     expect(element('op-answer-pending')?.textContent).toBe('回答')
     press('op-answer-pending')
     expect(onAnswerRequest).toHaveBeenCalledWith('session-1')
@@ -372,7 +375,7 @@ describe('任务卡内的待回答入口', () => {
 })
 
 describe('浮卡实时工作过程面板', () => {
-  it('进行中卡展示实时阶段、人话动作与最新输出片段，不暴露英文工具名', () => {
+  it('进行中卡默认隐藏与状态重合的阶段头，只展示最新输出片段与工具备注', () => {
     render([cardOf({
       liveFeed: {
         phase: 'tool-streaming',
@@ -385,70 +388,25 @@ describe('浮卡实时工作过程面板', () => {
       },
     })])
     expect(element('op-live-panel')).not.toBeNull()
-    const phase = element('op-live-phase')?.textContent ?? ''
-    expect(phase).toContain('正在生成原型画面')
-    expect(phase).toContain('2.0 KB')
-    expect(phase).not.toContain('prototype_draft')
+    expect(element('op-live-phase')).toBeNull()
     expect(element('op-live-output')?.textContent).toContain('多页 SPA 原型')
     expect(element('op-live-tool-note')?.textContent).toContain('REQ-01.md')
   })
 
-  it('需求写入与资料检索分别给出人话动作，字节数统一按 KB 显示', () => {
+  it('模型重试或自动续跑时展示实时阶段提示', () => {
     render([cardOf({
       liveFeed: {
-        phase: 'tool-streaming',
+        phase: 'retrying',
         step: 1,
-        toolName: 'requirement_revise',
-        toolChars: 512,
-        snippet: '',
-        lastActivityAt: 1000,
-      },
-    })])
-    const writing = element('op-live-phase')?.textContent ?? ''
-    expect(writing).toContain('正在更新需求文档')
-    expect(writing).toContain('0.5 KB')
-    expect(writing).not.toContain('requirement_revise')
-
-    render([cardOf({
-      liveFeed: {
-        phase: 'tool-running',
-        step: 1,
-        toolName: 'read_file',
-        snippet: '',
-        lastActivityAt: 1000,
-      },
-    })])
-    const reading = element('op-live-phase')?.textContent ?? ''
-    expect(reading).toContain('正在查阅项目资料')
-    expect(reading).not.toContain('read_file')
-  })
-
-  it('工具详情若带原始工具名，替换为动作后再展示', () => {
-    render([cardOf({
-      liveFeed: {
-        phase: 'tool-running',
-        step: 3,
-        toolName: 'requirement_revise',
-        toolDetail: 'requirement_revise',
+        retryAttempt: 2,
+        retryMax: 5,
         snippet: '',
         lastActivityAt: 1000,
       },
     })])
     const phase = element('op-live-phase')?.textContent ?? ''
-    expect(phase).toContain('正在更新需求文档')
-    expect(phase).not.toContain('requirement_revise')
-
-    render([cardOf({
-      liveFeed: {
-        phase: 'tool-running',
-        step: 3,
-        toolName: 'requirement_revise',
-        toolDetail: 'REQ-01',
-        snippet: '',
-        lastActivityAt: 1000,
-      },
-    })])
-    expect(element('op-live-phase')?.textContent).toBe('正在更新需求文档（REQ-01）')
+    expect(phase).toContain('重试')
+    expect(phase).toContain('2/5')
   })
 
   it('完成卡不显示实时面板；失败卡保留最后输出以便排查', () => {
@@ -500,7 +458,7 @@ describe('浮卡实时工作过程面板', () => {
     expect(output?.querySelector('code')?.textContent).toBe('REQ-01')
 
     expect(element('op-progress')).not.toBeNull()
-    expect(container.querySelector('.op-steps-popover')).toBeNull()
+    expect(element('op-steps-popover')).not.toBeNull()
   })
 
   it('拖拽标题栏可移动浮卡并限制在视口内，点击右上角按钮不触发拖拽', () => {

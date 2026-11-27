@@ -36,6 +36,7 @@ import {
 import type { OperationCardView, OperationStep, OperationStepState } from '../shell/operation-cards.tsx'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import { useOpLiveFeeds, type OpLiveFeed, type OpLiveTrailItem } from '../shell/op-live-feed.ts'
+import { BUILTIN_PERSON_INFO } from '../shell/session-groups.ts'
 import { RequirementDetail, type ModifyState, type RunningOpKind } from './requirement-detail.tsx'
 import { TaskDetail } from './task-detail.tsx'
 import { ReaderOverlay } from './reader.tsx'
@@ -1268,7 +1269,80 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       const count = questionCountForSession(pendingItems, sessionId)
       return count > 0 ? { ...view, pendingCount: count, pendingKey: sessionId } : view
     }
-    // 单岗节点沿用四步清单；多岗节点按岗位列步骤，末尾一步是整节点完成。
+    const personNameOf = (roleId: string): string | undefined => {
+      const preset = presetOfRole(roleId, props.projection.roles) ?? roleId
+      return BUILTIN_PERSON_INFO[preset]?.person
+    }
+    const taskTitleOf = (run: OpRun): string => {
+      const req = run.requirementId === null
+        ? undefined
+        : props.projection.requirements.find(item => item.id === run.requirementId)
+      const name = req?.title?.trim() || run.requirementId
+      if (name !== null && name !== '') {
+        switch (run.kind) {
+          case 'review': return t('op.title.review', { name })
+          case 'revise': return t('op.title.revise', { name })
+          case 'patch': return t('op.title.patch', { name })
+          case 'split': return t('op.title.split', { name })
+          case 'amend': return t('op.title.amend', { name })
+          case 'delta': return t('op.title.delta', { name })
+          case 'intake':
+          case 'create':
+          case 'milestone':
+            break
+        }
+      }
+      return t(OP_TITLE_KEY[run.kind])
+    }
+    const reviewStepsOf = (
+      runKey: string,
+      status: OperationCardView['status'],
+      liveFeed: OpLiveFeed | undefined,
+      pendingCount: number,
+    ): { readonly steps: readonly OperationStep[]; readonly waiting: boolean } => {
+      const labels = [
+        t('op.reviewStep.read'),
+        t('op.reviewStep.check'),
+        t('op.reviewStep.confirm'),
+        t('op.reviewStep.summarize'),
+        t('op.reviewStep.report'),
+        t('op.reviewStep.done'),
+      ]
+      if (status === 'done') {
+        return { waiting: false, steps: labels.map(label => ({ label, state: 'done' as const })) }
+      }
+      const waiting = status === 'running'
+        && (liveFeed === undefined || liveFeed.phase === 'connecting')
+        && !sawRunning.includes(runKey)
+      if (waiting) {
+        return { waiting: true, steps: labels.map(label => ({ label, state: 'pending' as const })) }
+      }
+      const hasReportTool = liveFeed?.toolName === 'requirement_review_draft'
+        || (liveFeed?.trail?.some(item => item.toolName === 'requirement_review_draft') ?? false)
+      const hasPendingQuestion = pendingCount > 0 || liveFeed?.toolName === 'ask_user_question'
+      const askedBefore = liveFeed?.trail?.some(item => item.toolName === 'ask_user_question') ?? false
+      const isReading = (liveFeed?.phase === 'tool-running' || liveFeed?.phase === 'tool-streaming')
+        && ['file_read', 'file_list', 'spec_query', 'task_read'].includes(liveFeed.toolName ?? '')
+      const activeIdx = hasReportTool
+        ? 4
+        : hasPendingQuestion
+          ? 2
+          : askedBefore
+            ? 3
+            : isReading
+              ? 0
+              : 1
+      return {
+        waiting: false,
+        steps: labels.map((label, index) => ({
+          label,
+          state: status === 'failed'
+            ? (index < activeIdx ? 'done' : index === activeIdx ? 'failed' : 'pending')
+            : (index < activeIdx ? 'done' : index === activeIdx ? 'active' : 'pending'),
+        })),
+      }
+    }
+    // 单岗节点沿用四步清单（评审节点用 6 步真实阶段）；多岗节点按岗位列步骤，末尾一步是整节点完成。
     // 等待确认时当前岗的工作已结束：单岗清单「岗位工作中」置完成，多岗清单当前岗置完成。
     // 提案已落盘等待对比时「产物落盘」也置完成：提案就是本次操作的产物，落需求本体等人确认。
     const stepsOf = (run: OpRun, landed: number, status: OperationCardView['status'], active: boolean, awaiting = false, proposalLanded = false): readonly OperationStep[] => {
@@ -1313,14 +1387,23 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       liveFeed?: OpLiveFeed,
     ): OperationCardView => {
       const roleId = idOf(run, current)
+      const personName = personNameOf(roleId)
+      const pendingCount = sessionId === null ? 0 : questionCountForSession(pendingItems, sessionId)
+      const reviewProgress = run.kind === 'review' && run.roles.length <= 1
+        ? reviewStepsOf(run.key, status, liveFeed, pendingCount)
+        : undefined
       return {
         key: run.key,
-        title: t(OP_TITLE_KEY[run.kind]),
+        title: taskTitleOf(run),
         roleLabel: labelOf(roleId),
+        ...(personName === undefined ? {} : { personName }),
         sourceLabel: flowRoleSource(roleId, t),
         status,
         statusText,
-        steps: stepsOf(run, current, status, active, awaiting, compareProposalId !== undefined),
+        steps: reviewProgress !== undefined
+          ? reviewProgress.steps
+          : stepsOf(run, current, status, active, awaiting, compareProposalId !== undefined),
+        ...(reviewProgress?.waiting === true ? { waiting: true } : {}),
         sessionId,
         minimized: minimizedKeys.includes(run.key),
         ...(nextRoleLabel === undefined ? {} : { nextRoleLabel }),
@@ -1389,6 +1472,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
         const session = props.sessions.find(item => item.sessionId === sessionId)
         const presetId = session?.agentPreset
         const workerName = presetId !== undefined && presetId !== '' ? labelOf(presetId) : undefined
+        const personName = presetId !== undefined && presetId !== '' ? personNameOf(presetId) : undefined
         const rawTitle = props.sessionLabels?.[sessionId] ?? cleanSessionTitle(session?.title)
         const title = rawTitle !== undefined && workerName !== undefined && rawTitle !== workerName
           ? `${rawTitle} · ${workerName}`
@@ -1411,6 +1495,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
           key,
           title,
           roleLabel: workerName ?? t('requirement.recoveredRole'),
+          ...(personName === undefined ? {} : { personName }),
           sourceLabel,
           status: 'running' as const,
           statusText: t('requirement.recoveredStatus'),
@@ -1444,6 +1529,9 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
 
   useEffect(() => {
     const activeSet = new Set(orphanSessionIds)
+    const claimedSet = new Set(
+      [...watches, ...paused, ...finished].flatMap(item => item.sessionId === null ? [] : [item.sessionId]),
+    )
     const ended: {
       readonly key: string
       readonly sessionId: string
@@ -1452,7 +1540,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       readonly sourceLabel: string
     }[] = []
     for (const [sessionId, meta] of prevOrphansRef.current.entries()) {
-      if (!activeSet.has(sessionId)) {
+      if (!activeSet.has(sessionId) && !claimedSet.has(sessionId)) {
         ended.push({
           key: `recovered-${sessionId}`,
           sessionId,
@@ -1480,7 +1568,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
         return additions.length === 0 ? current : [...current, ...additions]
       })
     }
-  }, [orphanSessionIds, cards])
+  }, [orphanSessionIds, cards, watches, paused, finished])
 
   // 没有挂到可见任务卡的交互走中性兜底入口，提问不丢；最小化卡里的提问也由这里承载。
   const unmapped = unmappedPending(
