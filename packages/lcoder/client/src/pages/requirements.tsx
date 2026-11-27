@@ -39,7 +39,7 @@ import { useOpLiveFeeds, type OpLiveFeed, type OpLiveTrailItem } from '../shell/
 import { RequirementDetail, type ModifyState, type RunningOpKind } from './requirement-detail.tsx'
 import { TaskDetail } from './task-detail.tsx'
 import { ReaderOverlay } from './reader.tsx'
-import { IntakeWizard, type IntakeResult } from './intake-wizard.tsx'
+import { IntakeWizard, type IntakeDocumentPayload, type IntakeResult } from './intake-wizard.tsx'
 import { ChangeTriageModal, type ChangeTriageConfirmPayload } from './change-triage-modal.tsx'
 import { ProposalCompare } from './proposal-compare.tsx'
 import { DetailDrawer } from './detail-drawer.tsx'
@@ -558,6 +558,25 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     }])
     setWizard(false)
     return answer
+  }
+
+  const intakeImportDocument = async (
+    payload: IntakeDocumentPayload,
+  ): Promise<{ readonly ok: boolean; readonly message: string; readonly requirementId?: string }> => {
+    if (props.project === null) return { ok: false, message: t('flow.projectMissing') }
+    setOpNotice(null)
+    const outcome = await runCommand(props.project.scopeSessionId, `/requirement_import ${JSON.stringify(payload)}`)
+    if (!outcome.ok) {
+      setOpNotice(outcome.text)
+      return { ok: false, message: outcome.text }
+    }
+    const requirementId = /\b(REQ-\d{2,})\b/.exec(outcome.text)?.[1]
+    props.onReload()
+    setWizard(false)
+    if (requirementId !== undefined) setSelected(requirementId)
+    return requirementId === undefined
+      ? { ok: true, message: outcome.text }
+      : { ok: true, message: outcome.text, requirementId }
   }
 
   // 新建需求后台发起：描述随首条消息发给需求分析师，不跳转对话；完成看需求条数增量，提案期间浮卡等待对比。
@@ -1824,6 +1843,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
           onClearResult={props.onClearIntakeResult}
           onClose={() => { setWizard(false) }}
           onStart={intakeStart}
+          onImportDocument={intakeImportDocument}
           onOpenRequirement={(id) => { setWizard(false); setSelected(id) }}
           onReload={props.onReload}
           t={t}

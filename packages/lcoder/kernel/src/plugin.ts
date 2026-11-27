@@ -21,6 +21,7 @@ import { createProposalApproveCommand } from './commands/proposal-approve.js'
 import { createProposalRejectCommand } from './commands/proposal-reject.js'
 import { createRequirementApproveCommand } from './commands/requirement-approve.js'
 import { createRequirementCloseCommand } from './commands/requirement-close.js'
+import { createRequirementImportCommand } from './commands/requirement-import.js'
 import { createRequirementReleaseCommand } from './commands/requirement-release.js'
 import { createRequirementReviewDecideCommand } from './commands/requirement-review-decide.js'
 import { createRoleUpsertCommand } from './commands/role-upsert.js'
@@ -231,6 +232,7 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
     createAgentBindCommand(rootInput),
     createProposalApproveCommand(rootInput),
     createProposalRejectCommand(rootInput),
+    createRequirementImportCommand(rootInput),
     createRequirementApproveCommand(rootInput),
     createRequirementReleaseCommand(rootInput),
     createRequirementCloseCommand(rootInput),

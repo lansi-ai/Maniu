@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 
 import { createRequirementApproveCommand } from '../src/commands/requirement-approve.js'
 import { createRequirementCloseCommand } from '../src/commands/requirement-close.js'
+import { createRequirementImportCommand } from '../src/commands/requirement-import.js'
 import { createRequirementReleaseCommand } from '../src/commands/requirement-release.js'
 import { createRequirementReviewDecideCommand } from '../src/commands/requirement-review-decide.js'
 import { loadRequirement, requirementVersionPath, reviseRequirement, reviewStaleReason, saveRequirement } from '../src/kernel/requirement-store.js'
@@ -85,6 +86,7 @@ const approve = (root: string, raw: string) => createRequirementApproveCommand(r
 const release = (root: string, raw: string) => createRequirementReleaseCommand(root, () => AT).handler({ rawInput: raw })
 const close = (root: string, raw: string) => createRequirementCloseCommand(root, () => AT).handler({ rawInput: raw })
 const decide = (root: string, raw: string) => createRequirementReviewDecideCommand(root, () => AT).handler({ rawInput: raw })
+const importDoc = (root: string, raw: string) => createRequirementImportCommand(root, () => AT).handler({ rawInput: raw })
 
 describe('需求确认命令', () => {
   it('起草态、有正文且有一轮评审：写状态、确认时刻与批准版本，旧需求补 v1', () => {
@@ -413,3 +415,60 @@ describe('需求评审处置命令', () => {
 function resultText(result: { readonly kind: string; readonly text?: string }): string {
   return result.text ?? ''
 }
+
+describe('需求文档导入命令', () => {
+  it('空仓尚无 .spec 时也能导入为 REQ-01 草稿，且必须经过一轮评审才能定稿', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'lcoder-requirement-import-'))
+    dirs.push(repo)
+    const root = join(repo, '.spec')
+
+    const imported = importDoc(root, JSON.stringify({
+      title: '团队排班助手',
+      content: '# 团队排班助手\n\n支持班次维护与请假提醒。',
+      sourceFile: 'prd-v1.md',
+    }))
+    expect(imported).toMatchObject({ kind: 'success' })
+    expect(resultText(imported)).toContain('REQ-01')
+
+    const req = loadRequirement(root, 'REQ-01')
+    expect(req.state).toBe('draft')
+    expect(req.title).toBe('团队排班助手')
+    expect(req.reviews).toEqual([])
+    expect(req.versions).toEqual([{ n: 1, at: AT, note: '从需求文档导入：prd-v1.md' }])
+    expect(readFileSync(requirementVersionPath(root, 'REQ-01', 1), 'utf8')).toContain('支持班次维护与请假提醒')
+
+    const prematureApprove = approve(root, 'REQ-01')
+    expect(prematureApprove).toMatchObject({ kind: 'error' })
+    expect(resultText(prematureApprove)).toContain('还没有评审记录')
+
+    addReview(root, 1, 'accepted')
+    expect(approve(root, 'REQ-01')).toMatchObject({ kind: 'success' })
+    expect(loadRequirement(root, 'REQ-01').state).toBe('confirmed')
+  })
+
+  it('未传 title 时优先取一级标题，无标题时回退文件名', () => {
+    const root = makeSpec()
+
+    const first = importDoc(root, JSON.stringify({
+      content: '## 订单导出需求\n\n按月导出订单明细。',
+      sourceFile: 'export.md',
+    }))
+    expect(first).toMatchObject({ kind: 'success' })
+    expect(loadRequirement(root, 'REQ-01').title).toBe('订单导出需求')
+
+    const second = importDoc(root, JSON.stringify({
+      content: '纯文本需求说明，不包含 Markdown 标题。',
+      sourceFile: 'C:\\docs\\库存盘点.txt',
+    }))
+    expect(second).toMatchObject({ kind: 'success' })
+    expect(loadRequirement(root, 'REQ-02').title).toBe('库存盘点')
+  })
+
+  it('空输入、非法 JSON 或空 content 都拒绝且不落盘', () => {
+    const root = makeSpec()
+
+    expect(importDoc(root, '')).toMatchObject({ kind: 'error' })
+    expect(importDoc(root, '{not-json')).toMatchObject({ kind: 'error' })
+    expect(importDoc(root, JSON.stringify({ content: '   ' }))).toMatchObject({ kind: 'error' })
+  })
+})

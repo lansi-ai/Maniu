@@ -217,6 +217,7 @@ describe('插件装配', () => {
         'lcoder.command(agent_bind)',
         'lcoder.command(proposal_approve)',
         'lcoder.command(proposal_reject)',
+        'lcoder.command(requirement_import)',
         'lcoder.command(requirement_approve)',
         'lcoder.command(requirement_release)',
         'lcoder.command(requirement_close)',
@@ -231,7 +232,7 @@ describe('插件装配', () => {
       'contract_sign', 'task_bind', 'task_assign', 'task_contract', 'task_start', 'task_submit', 'task_accept', 'task_merge', 'task_reopen',
       'task_discard', 'task_split_ready', 'task_schedule',
       'flow_status', 'flow_log', 'flow_save', 'agent_bind', 'proposal_approve', 'proposal_reject',
-      'requirement_approve', 'requirement_release', 'requirement_close', 'requirement_review_decide', 'role_upsert', 'deploy',
+      'requirement_import', 'requirement_approve', 'requirement_release', 'requirement_close', 'requirement_review_decide', 'role_upsert', 'deploy',
     ])
   })
 

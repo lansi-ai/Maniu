@@ -3,7 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { IntakeWizard } from '../src/pages/intake-wizard.tsx'
+import { IntakeWizard, type IntakeDocumentPayload } from '../src/pages/intake-wizard.tsx'
 import type { SpecProjection } from '../src/spec/load.ts'
 import type { ProjectScope } from '../src/workspace/use-workspaces.ts'
 
@@ -62,6 +62,9 @@ async function render(props: {
   readonly projection?: SpecProjection
   readonly onClose?: () => void
   readonly onStart?: (prompt: string) => Promise<{ readonly ok: boolean; readonly message: string }>
+  readonly onImportDocument?: (
+    payload: IntakeDocumentPayload,
+  ) => Promise<{ readonly ok: boolean; readonly message: string; readonly requirementId?: string }>
 } = {}): Promise<void> {
   await act(async () => {
     root.render(
@@ -73,6 +76,7 @@ async function render(props: {
         onClearResult={() => {}}
         onClose={props.onClose ?? (() => {})}
         onStart={props.onStart ?? (async () => ({ ok: true, message: 'ok' }))}
+        {...(props.onImportDocument === undefined ? {} : { onImportDocument: props.onImportDocument })}
         onOpenRequirement={() => {}}
         onReload={() => {}}
       />,
@@ -194,5 +198,74 @@ describe('档位切换与立项发送', () => {
     act(() => { (element('intake-start') as HTMLElement).click() })
     expect(onStart).toHaveBeenCalledTimes(1)
     expect(sent).toContain('已有资料立项：')
+  })
+})
+
+async function selectDocFile(file: File): Promise<void> {
+  const input = element('intake-doc-file-input') as HTMLInputElement
+  expect(input).not.toBeNull()
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  await act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+}
+
+describe('全新项目上传需求文档', () => {
+  it('切到上传需求文档后隐藏想法输入，未选文件前禁用导入按钮', async () => {
+    stub({ ok: true, value: { presets: [] } })
+    const onImportDocument = vi.fn(async () => ({ ok: true, message: 'ok', requirementId: 'REQ-01' }))
+    await render({ onImportDocument })
+
+    act(() => { (element('intake-source-document') as HTMLElement).click() })
+    expect(element('intake-idea-section')).toBeNull()
+    expect(element('intake-doc-section')).not.toBeNull()
+    expect(element('intake-doc-dropzone')).not.toBeNull()
+    expect((element('intake-start') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('选择有效 .md 文档后自动提取标题，点击导入提交载荷', async () => {
+    stub({ ok: true, value: { presets: [] } })
+    let received: IntakeDocumentPayload | undefined
+    const onImportDocument = vi.fn(async (payload: IntakeDocumentPayload) => {
+      received = payload
+      return { ok: true, message: 'ok', requirementId: 'REQ-01' }
+    })
+    await render({ onImportDocument })
+
+    act(() => { (element('intake-source-document') as HTMLElement).click() })
+    const file = new File(['# 订单风控中心\n\n支持规则配置。'], 'risk.md', { type: 'text/markdown' })
+    await selectDocFile(file)
+
+    expect(element('intake-doc-file')).not.toBeNull()
+    expect((element('intake-doc-title') as HTMLInputElement).value).toBe('订单风控中心')
+    expect((element('intake-start') as HTMLButtonElement).disabled).toBe(false)
+
+    await act(async () => {
+      ;(element('intake-start') as HTMLElement).click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(onImportDocument).toHaveBeenCalledTimes(1)
+    expect(received).toEqual({
+      title: '订单风控中心',
+      content: '# 订单风控中心\n\n支持规则配置。',
+      sourceFile: 'risk.md',
+    })
+  })
+
+  it('空文件或不支持的格式给出错误提示并保持按钮禁用', async () => {
+    stub({ ok: true, value: { presets: [] } })
+    const onImportDocument = vi.fn(async () => ({ ok: true, message: 'ok' }))
+    await render({ onImportDocument })
+
+    act(() => { (element('intake-source-document') as HTMLElement).click() })
+
+    await selectDocFile(new File(['   '], 'empty.md', { type: 'text/markdown' }))
+    expect(element('intake-error')?.textContent).toContain('为空')
+    expect((element('intake-start') as HTMLButtonElement).disabled).toBe(true)
+
+    await selectDocFile(new File(['%PDF-1.4'], 'spec.pdf', { type: 'application/pdf' }))
+    expect(element('intake-error')?.textContent).toContain('.md')
+    expect((element('intake-start') as HTMLButtonElement).disabled).toBe(true)
   })
 })
