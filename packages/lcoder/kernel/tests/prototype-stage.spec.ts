@@ -521,3 +521,82 @@ describe('prototype_stage 的 patches 在现有原型上做局部修改', () => 
     expect(existsSync(join(spec, 'prototypes', id, 'staged.json'))).toBe(false)
   })
 })
+
+/** 已落盘设计系统的原型：复用了核心变量、暗夜主题与双端视图。 */
+const DESIGN_HTML = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><title>原型测试需求</title>
+<style>:root{--bg-canvas:#f5f6f8;--bg-surface:#ffffff;--accent:#006fee;--radius-card:16px}
+[data-theme="dark"]{--bg-canvas:#090b10;--bg-surface:#18181e}
+.ui-card{background:var(--bg-surface);border-radius:var(--radius-card);color:var(--accent)}</style></head><body>
+<div id="portal-user"><nav>导航</nav><h1>原型测试需求</h1><section class="features"><ul><li>一段正文</li></ul></section></div>
+<div id="portal-admin" hidden><aside>管理导航</aside><table><tr><th>条目</th></tr></table></div>
+<script>window.addEventListener('message',function(e){if(e.data&&e.data.type==='set-theme'){document.documentElement.setAttribute('data-theme',e.data.theme)}})</script>
+</body></html>`
+
+/** 写一份设计系统令牌；`dual` 为真时用户端与管理端各自一份，触发双端门禁。 */
+function seedDesignSystem(spec: string, dual: boolean): void {
+  const tokens = ':root{--bg-canvas:#f5f6f8;--bg-surface:#fff;--accent:#006fee;--radius-card:16px}\n[data-theme="dark"]{--bg-canvas:#090b10}\n'
+  const portals = dual ? (['user', 'admin'] as const) : ([] as const)
+  for (const portal of portals) {
+    const dir = join(spec, 'design-system', portal)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'tokens.css'), tokens, 'utf8')
+  }
+  if (!dual) {
+    const dir = join(spec, 'design-system')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'tokens.css'), tokens, 'utf8')
+  }
+}
+
+describe('prototype_stage 按落盘的设计系统包追加质量门禁', () => {
+  it('双端规范存在但原型没有令牌、暗夜与双端视图时拦截，且不写暂存', async () => {
+    const { spec, id } = makeSpec()
+    seedDesignSystem(spec, true)
+
+    const result = await callStage(spec, {
+      requirementId: id,
+      html: HTML,
+      changeKind: 'visual',
+      summary: ['重新生成界面'],
+    })
+
+    expect(result.ok).toBe(false)
+    const codes = (result.failed as readonly { code: string }[]).map(item => item.code)
+    expect(codes).toEqual(expect.arrayContaining([
+      'DESIGN_SYSTEM_TOKENS_MISSING',
+      'DARK_THEME_MISSING',
+      'DUAL_PORTAL_MISSING',
+    ]))
+    expect(existsSync(join(spec, 'prototypes', id, 'staged.json'))).toBe(false)
+  })
+
+  it('复用令牌、暗夜主题与双端视图的 HTML 通过门禁并写入暂存', async () => {
+    const { spec, id } = makeSpec()
+    seedDesignSystem(spec, true)
+
+    const result = await callStage(spec, {
+      requirementId: id,
+      html: DESIGN_HTML,
+      changeKind: 'visual',
+      summary: ['补齐双端与暗夜主题'],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(readStagedPrototype(spec, id)?.html).toBe(DESIGN_HTML)
+  })
+
+  it('只有单端规范时不要求双端视图，历史单端原型照常通过', async () => {
+    const { spec, id } = makeSpec()
+    seedDesignSystem(spec, false)
+    const singlePortal = DESIGN_HTML.replace('<div id="portal-admin" hidden><aside>管理导航</aside><table><tr><th>条目</th></tr></table></div>', '')
+
+    const result = await callStage(spec, {
+      requirementId: id,
+      html: singlePortal,
+      changeKind: 'visual',
+      summary: ['单端界面'],
+    })
+
+    expect(result.ok).toBe(true)
+  })
+})

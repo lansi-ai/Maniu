@@ -13,8 +13,8 @@ import type { PrototypeStagedView, PrototypeStyleSummary, UnaryCall } from '../p
 import {
   adoptPrototype, clearPrototype, getStagedPrototype, prefetchStyle, readPrototypeHtml, uploadPrototypeRef,
 } from '../prototype/remote.ts'
-import { buildPrototypePrompt, PROTOTYPE_SECTIONS } from '../prototype/prompt.ts'
-import type { PrototypeRefView, PrototypeSection } from '../prototype/prompt.ts'
+import { buildPrototypePrompt } from '../prototype/prompt.ts'
+import type { PrototypeRefView } from '../prototype/prompt.ts'
 import { resolveLibraryCopy, resolvePrototypeLibrary, usePrototypeLibraryState } from '../prototype/libraries.ts'
 import { readImageBase64 } from '../chat/attachments.ts'
 import type { RequirementDocRow } from '../spec/rows.ts'
@@ -80,10 +80,8 @@ export function PrototypePanel(props: PrototypePanelProps): JSX.Element {
   const [previewError, setPreviewError] = useState<string | undefined>(undefined)
   /** 项目级统一活原型：需求详情展示同一份活原型，工作室仍带当前 REQ-xx 上下文。 */
   const [projectView, setProjectView] = useState<PrototypeStagedView | null>(null)
-  const [generatingSection, setGeneratingSection] = useState<PrototypeSection | undefined>(undefined)
-  const [lastRedone, setLastRedone] = useState<PrototypeSection | undefined>(undefined)
   /** 待确认的生成目标；null 表示没有打开确认框。 */
-  const [generateConfirmTarget, setGenerateConfirmTarget] = useState<{ readonly section?: PrototypeSection } | null>(null)
+  const [generateConfirmOpen, setGenerateConfirmOpen] = useState(false)
   /** 生成浮卡：发起后显示进度，结束按暂存是否落盘收口为完成或失败。 */
   const [regenCard, setRegenCard] = useState<PanelRegenCard | null>(null)
   const sawCardRunningRef = useRef(false)
@@ -91,9 +89,9 @@ export function PrototypePanel(props: PrototypePanelProps): JSX.Element {
   const cardSessionIds = regenCard !== null && regenCard.status === 'running' ? [regenCard.sessionId] : []
   const cardLiveFeeds = useOpLiveFeeds(cardSessionIds)
   const generateOverlay = useOverlayState({
-    isOpen: generateConfirmTarget !== null,
+    isOpen: generateConfirmOpen,
     onOpenChange: (open) => {
-      if (!open) setGenerateConfirmTarget(null)
+      if (!open) setGenerateConfirmOpen(false)
     },
   })
   const [selection, setSelection] = useState<PrototypeSelectionInfo | undefined>(undefined)
@@ -250,11 +248,9 @@ export function PrototypePanel(props: PrototypePanelProps): JSX.Element {
     }
   }
 
-  const doGenerate = async (section?: PrototypeSection): Promise<void> => {
-    if (props.running || busy !== null || generatingSection !== undefined) return
+  const doGenerate = async (): Promise<void> => {
+    if (props.running || busy !== null) return
     setGenError(undefined)
-    setLastRedone(undefined)
-    if (section !== undefined) setGeneratingSection(section)
     try {
       const prompt = buildPrototypePrompt({
         requirementId: props.row.id,
@@ -263,37 +259,30 @@ export function PrototypePanel(props: PrototypePanelProps): JSX.Element {
         summary,
         refs,
         library: { ...selectedLibrary, name: selectedLibraryCopy.name, summary: selectedLibraryCopy.summary },
-        ...(section === undefined ? {} : { section }),
       })
       const answer = await props.onGenerate(prompt)
       if (!answer.ok) setGenError(answer.message)
-      else {
-        if (section !== undefined) setLastRedone(section)
-        if (answer.sessionId !== undefined) {
-          sawCardRunningRef.current = false
-          cardBaselineGeneratedAtRef.current = registration?.generatedAt
-          setRegenCard({ sessionId: answer.sessionId, status: 'running', minimized: false })
-        }
+      else if (answer.sessionId !== undefined) {
+        sawCardRunningRef.current = false
+        cardBaselineGeneratedAtRef.current = registration?.generatedAt
+        setRegenCard({ sessionId: answer.sessionId, status: 'running', minimized: false })
       }
     } catch (cause: unknown) {
       setGenError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setGeneratingSection(undefined)
     }
   }
 
   /** 生成类入口统一先开确认框；运行中或忙时不再响应。 */
-  const askGenerate = (section?: PrototypeSection): void => {
-    if (props.running || busy !== null || generatingSection !== undefined) return
+  const askGenerate = (): void => {
+    if (props.running || busy !== null) return
     setGenError(undefined)
-    setGenerateConfirmTarget(section === undefined ? {} : { section })
+    setGenerateConfirmOpen(true)
   }
 
   /** 确认后才真正发起；取消由弹窗关闭处理，不调用 onGenerate。 */
   const confirmGenerate = (): void => {
-    const target = generateConfirmTarget
-    setGenerateConfirmTarget(null)
-    void doGenerate(target?.section)
+    setGenerateConfirmOpen(false)
+    void doGenerate()
   }
 
   const doOpenWindow = async (): Promise<void> => {
@@ -679,41 +668,6 @@ export function PrototypePanel(props: PrototypePanelProps): JSX.Element {
           </div>
         </div>
 
-        {registration !== undefined && (
-          <div className="prototype-section-tools" data-testid="prototype-section-tools">
-            <span className="prototype-subtitle">{t('prototype.regenerateSection')}</span>
-            <div className="prototype-section-chips" role="group" aria-label={t('prototype.regenerateSection')}>
-              {PROTOTYPE_SECTIONS.map((section) => {
-                const active = generatingSection === section
-                return (
-                  <Button
-                    key={section}
-                    size="sm"
-                    variant="outline"
-                    className="prototype-section-chip"
-                    data-testid="prototype-regenerate-section"
-                    data-section={section}
-                    data-state={active ? 'running' : 'idle'}
-                    isDisabled={props.running || busy !== null || generatingSection !== undefined}
-                    onPress={() => { askGenerate(section) }}
-                  >
-                    {active ? t('prototype.sectionRedoing') : section}
-                  </Button>
-                )
-              })}
-            </div>
-            {generatingSection !== undefined && (
-              <span className="prototype-hint-running" data-testid="prototype-section-status">
-                {t('prototype.sectionStatus', { section: generatingSection })}
-              </span>
-            )}
-            {generatingSection === undefined && lastRedone !== undefined && (
-              <span className="prototype-hint-done" data-testid="prototype-section-done">
-                {t('prototype.sectionDone', { section: lastRedone })}
-              </span>
-            )}
-          </div>
-        )}
       </div>
 
       {(localError !== undefined || genError !== undefined) && (
@@ -741,7 +695,7 @@ export function PrototypePanel(props: PrototypePanelProps): JSX.Element {
                     size="sm"
                     variant="ghost"
                     data-testid="prototype-generate-confirm-cancel"
-                    onPress={() => { setGenerateConfirmTarget(null) }}
+                    onPress={() => { setGenerateConfirmOpen(false) }}
                   >
                     {t('prototype.regenConfirmCancel')}
                   </Button>

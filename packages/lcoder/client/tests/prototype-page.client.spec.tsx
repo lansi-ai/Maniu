@@ -121,6 +121,25 @@ function pageCall(view: ViewState, snapshots: readonly typeof SNAPSHOT[] = [SNAP
     if (namespace === 'prototype' && method === 'restoreSnapshot') {
       return { ok: true as const, value: { restoredAt: '2026-11-24T00:00:00.000Z', html: SNAPSHOT_HTML } }
     }
+    if (namespace === 'prototype' && method === 'syncDesignSystem') {
+      return { ok: true as const, value: { dir: '.spec/design-system', files: ['tokens.css', 'base.css', 'DESIGN.md', 'manifest.json'] } }
+    }
+    if (namespace === 'prototype' && method === 'prefetch') {
+      return {
+        ok: true as const,
+        value: {
+          url: 'https://example.com',
+          title: '示例站点',
+          headings: [],
+          text: '参考正文',
+          colors: ['#111111'],
+          font: 'Inter',
+          layout: 'flex',
+          buttonStyle: '胶囊',
+          truncated: false,
+        },
+      }
+    }
     return { ok: true as const, value: {} }
   })
 }
@@ -397,12 +416,25 @@ describe('需求详情的原型快捷入口', () => {
 
 describe('原型页重新生成与增量补充', () => {
   const REQUIREMENTS: readonly RequirementDocRow[] = [
-    { ...ROW, id: 'REQ-01', title: '登录改造', text: '# 登录改造\n\n支持邮箱登录。', state: 'confirmed' },
+    {
+      ...ROW,
+      id: 'REQ-01',
+      title: '自营商城',
+      text: '# 自营商城\n\n商品列表、购物车、下单、支付、优惠券与促销活动。',
+      state: 'confirmed',
+    },
     { ...ROW, id: 'REQ-02', title: '报销审批', text: '# 报销审批\n\n支持差旅报销提交与审批。', state: 'draft' },
     { ...ROW, id: 'REQ-03', title: '已作废模块', text: '# 作废\n\n不再使用。', state: 'closed' },
   ]
 
-  it('全部有效需求重生成：排除 closed，支持切换是否包含草稿需求', async () => {
+  /** 取某个 Remote 方法的全部入参；用于断言设计系统落盘顺序。 */
+  function callsOf(call: ReturnType<typeof pageCall>, method: string): Record<string, unknown>[] {
+    return call.mock.calls
+      .filter(entry => entry[0] === 'prototype' && entry[1] === method)
+      .map(entry => entry[2])
+  }
+
+  it('全部有效需求重生成：默认展示自动推荐摘要，可展开微调草稿口径，提交时先落盘双端设计系统再发起会话', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onOpenSession = vi.fn()
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-1' }))
@@ -421,6 +453,16 @@ describe('原型页重新生成与增量补充', () => {
 
     await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
     expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
+    // 默认只展示推荐摘要：用户端柔和卡片、管理端经典规整、适配与主题一行说清。
+    expect(document.body.querySelector('[data-testid="prototype-regen-row-user"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-value-user"]')?.textContent).toContain('柔和卡片')
+    expect(document.body.querySelector('[data-testid="prototype-regen-value-admin"]')?.textContent).toContain('经典规整')
+    expect(document.body.querySelector('[data-testid="prototype-regen-value-fit"]')?.textContent)
+      .toContain('用户端 + 管理端')
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-user"]')).toBeNull()
+
+    // 点「生成方式」右侧图标才展开该行；草稿开关仍只影响纳入范围。
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-edit-mode"]'))
     expect(document.body.querySelector('[data-testid="prototype-regen-matched"]')?.textContent).toContain('REQ-01, REQ-02')
     expect(document.body.querySelector('[data-testid="prototype-regen-matched"]')?.textContent).not.toContain('REQ-03')
 
@@ -434,29 +476,25 @@ describe('原型页重新生成与增量补充', () => {
     expect(document.body.querySelector('[data-testid="prototype-regen-matched"]')?.textContent).toContain('REQ-01')
     expect(document.body.querySelector('[data-testid="prototype-regen-matched"]')?.textContent).not.toContain('REQ-02')
 
-    const libSelect = document.body.querySelector('[data-testid="prototype-regen-library-select"]') as HTMLSelectElement
-    await act(async () => {
-      libSelect.value = 'crisp-compact'
-      libSelect.dispatchEvent(new Event('change', { bubbles: true }))
-      await new Promise(resolve => setTimeout(resolve, 0))
-    })
-    await flush()
-
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    // 第一步只是确认框：真正发起前 onStartSession 一次都不能调。
-    expect(onStartSession).not.toHaveBeenCalled()
-    expect(document.body.querySelector('[data-testid="prototype-regen-confirm-text"]')?.textContent)
-      .toContain('当前正式版不会丢失')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-confirm"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     const [prompt, preset] = onStartSession.mock.calls[0] ?? []
     expect(preset).toBe('maniu-prototype')
     expect(prompt).toContain('REQ-01')
     expect(prompt).not.toContain('REQ-02')
     expect(prompt).not.toContain('REQ-03')
+    expect(prompt).toContain('柔和卡片')
     expect(prompt).toContain('经典规整')
+    expect(prompt).toContain('作用域 .portal-user')
+    expect(prompt).toContain('作用域 .portal-admin')
+    expect(prompt).toContain('#portal-admin')
     expect(prompt).toContain('prototype_stage')
+
+    // 双端设计系统按用户端 → 管理端顺序落盘，各自写入对应素材库的令牌。
+    const syncs = callsOf(call, 'syncDesignSystem')
+    expect(syncs.map(entry => (entry.input as { readonly portal: string }).portal)).toEqual(['user', 'admin'])
+    expect((syncs[0]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #e1251b')
+    expect((syncs[1]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #1d4ed8')
 
     // 发起后悬浮任务卡挂到 body，切页也不会被页面宿主隐藏。
     const card = document.body.querySelector('[data-testid="operation-cards"]')
@@ -475,6 +513,53 @@ describe('原型页重新生成与增量补充', () => {
     expect(onOpenSession).toHaveBeenCalledWith('gen-1')
   })
 
+  it('顶部一键展开同时打开全部配置行，再点一次全部收起', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML })
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-expand' }))
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
+    })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-user"]')).toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-expand"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-mode"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-user"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-admin"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-fit"]')).not.toBeNull()
+
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-expand"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-mode"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-user"]')).toBeNull()
+  })
+
+  it('「仅改当前端」锁定画布当前端并展开该端配置，提交只落盘一份默认设计系统', async () => {    const call = pageCall({ staged: null, committedHtml: HTML })
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-admin' }))
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
+    })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-portal-admin"]'))
+    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate-current"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')?.textContent).toContain('调整管理端原型')
+    expect(document.body.querySelector('[data-testid="prototype-regen-row-user"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-editor-admin"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-edit-fit"]'))
+    const scopeSelect = document.body.querySelector('[data-testid="prototype-regen-scope-select"] select') as HTMLSelectElement
+    expect(scopeSelect.disabled).toBe(true)
+
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    const [prompt] = onStartSession.mock.calls[0] ?? []
+    expect(prompt).toContain('经典规整')
+    expect(prompt).not.toContain('柔和卡片')
+    const syncs = callsOf(call, 'syncDesignSystem')
+    expect(syncs.map(entry => (entry.input as { readonly portal: string }).portal)).toEqual(['default'])
+    expect((syncs[0]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #1d4ed8')
+  })
+
   it('增量补充指定需求：把当前正式版 HTML 与目标需求正文一起发给后台，并在结束后自动切到待确认修改', async () => {
     const view: { staged: typeof STAGED | null; committedHtml: string | null } = { staged: null, committedHtml: HTML }
     const call = pageCall(view)
@@ -490,9 +575,10 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-edit-mode"]'))
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-mode-incremental"]'))
 
-    const select = document.body.querySelector('[data-testid="prototype-regen-target-select"]') as HTMLSelectElement
+    const select = document.body.querySelector('[data-testid="prototype-regen-target-select"] select') as HTMLSelectElement
     await act(async () => {
       select.value = 'REQ-02'
       select.dispatchEvent(new Event('change', { bubbles: true }))
@@ -501,7 +587,6 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-confirm"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     const [prompt] = onStartSession.mock.calls[0] ?? []
     expect(prompt).toContain('增量补充')
@@ -564,7 +649,6 @@ describe('原型页重新生成与增量补充', () => {
 
     await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-confirm"]'))
 
     await act(async () => {
       root.render(
@@ -589,5 +673,157 @@ describe('原型页重新生成与增量补充', () => {
     expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent).toContain('尚未产出待确认原型')
     await pressElement(container.querySelector('[data-testid="prototype-no-result-view-session"]'))
     expect(onOpenSession).toHaveBeenCalledWith('gen-empty')
+  })
+
+  it('参考网址抓取失败只给温和提示，不阻塞生成', async () => {
+    const baseCall = pageCall({ staged: null, committedHtml: HTML })
+    const call = vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
+      if (namespace === 'prototype' && method === 'prefetch') {
+        return { ok: false as const, error: { code: 'FETCH_FAILED', message: '目标站点不可达' } }
+      }
+      return baseCall(namespace, method, args)
+    }) as unknown as ReturnType<typeof pageCall>
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-warn' }))
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
+    })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-edit-user"]'))
+    const reference = document.body.querySelector('[data-testid="prototype-regen-reference-user"]') as HTMLInputElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要绑定到该输入框。
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(reference, 'https://unreachable.example')
+      reference.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent)
+      .toContain('参考网址没抓到样式')
+  })
+
+  it('设计系统落盘失败时给人话提示且不发起生成', async () => {
+    const baseCall = pageCall({ staged: null, committedHtml: HTML })
+    const call = vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
+      if (namespace === 'prototype' && method === 'syncDesignSystem') {
+        return { ok: false as const, error: { code: 'WRITE_FAILED', message: '规格目录只读' } }
+      }
+      return baseCall(namespace, method, args)
+    }) as unknown as ReturnType<typeof pageCall>
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-sync' }))
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
+    })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+
+    expect(onStartSession).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent)
+      .toContain('设计系统落盘失败')
+    expect(container.querySelector('[data-testid="prototype-page-notice"]')?.textContent).toContain('规格目录只读')
+  })
+})
+
+describe('画布双端、设备与管理端消息同步', () => {
+  const REQUIREMENTS_FOR_MISMATCH: readonly RequirementDocRow[] = [{
+    ...ROW,
+    id: 'REQ-01',
+    title: '自营商城',
+    text: '# 自营商城\n\n商品列表、购物车、下单、支付与促销活动。',
+    state: 'confirmed',
+  }]
+
+  it('业务端切换与主题变化都通过 postMessage 推给原型 iframe，加载完成后也补发一次', async () => {
+    document.documentElement.classList.remove('dark')
+    const call = pageCall({ staged: null, committedHtml: HTML }, [])
+    await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
+    await flush()
+
+    const frame = container.querySelector<HTMLIFrameElement>('iframe[data-testid="prototype-page-iframe"]')
+    expect(frame).not.toBeNull()
+    const target = frame?.contentWindow
+    expect(target).not.toBeNull()
+    const postMessage = vi.fn()
+    Object.defineProperty(target, 'postMessage', { configurable: true, value: postMessage })
+
+    await act(async () => {
+      frame?.dispatchEvent(new Event('load'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(postMessage).toHaveBeenCalledWith({ type: 'switch-portal', portal: 'user' }, '*')
+    expect(postMessage).toHaveBeenCalledWith({ type: 'set-theme', theme: 'light' }, '*')
+
+    postMessage.mockClear()
+    await pressElement(container.querySelector('[data-testid="prototype-portal-admin"]'))
+    expect(postMessage).toHaveBeenCalledWith({ type: 'switch-portal', portal: 'admin' }, '*')
+
+    postMessage.mockClear()
+    await act(async () => {
+      document.documentElement.classList.add('dark')
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(postMessage).toHaveBeenCalledWith({ type: 'set-theme', theme: 'dark' }, '*')
+  })
+
+  it('切到手机端套上手机外框，四种比例可切换并显示尺寸说明', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML }, [])
+    await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
+    await flush()
+    expect(container.querySelector('[data-testid="prototype-phone-caption"]')).toBeNull()
+
+    await pressElement(container.querySelector('[data-testid="prototype-device-mobile"]'))
+    const frame = container.querySelector('[data-testid="prototype-phone-frame"]')
+    expect(frame?.className).toContain('prototype-phone-frame-mobile')
+    expect(frame?.getAttribute('style')).toContain('390px')
+    expect(container.querySelector('[data-testid="prototype-phone-caption"]')?.textContent).toContain('390 × 844')
+
+    const ratioSelect = container.querySelector('[data-testid="prototype-phone-ratio"] select') as HTMLSelectElement
+    expect([...ratioSelect.options].map(option => option.value)).toEqual(
+      expect.arrayContaining(['small', 'standard', 'large', 'tall']),
+    )
+    await act(async () => {
+      ratioSelect.value = 'large'
+      ratioSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(container.querySelector('[data-testid="prototype-phone-caption"]')?.textContent).toContain('430 × 932')
+
+    await pressElement(container.querySelector('[data-testid="prototype-device-desktop"]'))
+    expect(container.querySelector('[data-testid="prototype-phone-caption"]')).toBeNull()
+  })
+
+  it('推荐错配时给出温和提示并可一键采用推荐', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML }, [])
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-mismatch' }))
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS_FOR_MISMATCH, onStartSession })} />)
+    })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-edit-user"]'))
+    const librarySelect = document.body.querySelector('[data-testid="prototype-regen-library-user"] select') as HTMLSelectElement
+    await act(async () => {
+      librarySelect.value = 'modern-glass'
+      librarySelect.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+
+    const tip = document.body.querySelector('[data-testid="prototype-regen-mismatch-user"]')
+    expect(tip?.textContent).toContain('不太匹配')
+    expect(tip?.textContent).toContain('柔和卡片')
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-adopt-user"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-value-user"]')?.textContent).toContain('柔和卡片')
+    expect(document.body.querySelector('[data-testid="prototype-regen-mismatch-user"]')).toBeNull()
   })
 })

@@ -1,12 +1,22 @@
-/** 原型生成提示词：把需求正文、样式摘要与参考图拼成给原型设计师的指令。 */
+/** 原型生成提示词：把需求正文、设计系统基础样式块与参考图拼成给原型设计师的指令。 */
 
 import type { StudioAnchorDraft } from '../prototype-studio/anchor-composer.tsx'
-import { DEFAULT_PROTOTYPE_LIBRARY, type PrototypeLibrary } from './libraries.ts'
+import { DEFAULT_PROTOTYPE_LIBRARY, SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
 
-/** 区块级重生成时可选的区块；与质量门禁的固定骨架一致。 */
-export const PROTOTYPE_SECTIONS = ['顶部导航', '主视觉区', '核心功能区', '内容列表区', '页脚'] as const
-export type PrototypeSection = (typeof PROTOTYPE_SECTIONS)[number]
+/** 一端原型生成配置：素材库、场景风格、参考摘要、设备与主题。 */
+export interface PrototypePortalPromptConfig {
+  /** 单端原型，或双端里的一端。 */
+  readonly portal: 'single' | 'user' | 'admin'
+  readonly library: PrototypeLibrary
+  /** 场景风格，例如「商城/零售」「管理后台」。 */
+  readonly scene: string
+  /** 网页样式摘要或用户给出的参考描述；可选。 */
+  readonly referenceText?: string | undefined
+  readonly device: 'desktop' | 'mobile'
+  /** 是否同时产出暗夜主题；用户明确取消时才为 false。 */
+  readonly darkTheme: boolean
+}
 
 /** 一条参考图的展示信息。 */
 export interface PrototypeRefView {
@@ -31,17 +41,17 @@ export interface PrototypePromptInput {
   readonly requirementText: string
   readonly summary: PrototypeStyleSummary | undefined
   readonly refs: readonly PrototypeRefView[]
-  /** 非空时只重做该区块，其它区块保持不变。 */
-  readonly section?: PrototypeSection | undefined
   /** 非空时进入元素修改模式，按选中的元素片段出 patch，而不是整页重生成。 */
   readonly patch?: PrototypePatchContext | undefined
   /** 选用的组件素材库；未传时保持向后兼容，默认使用 modern-glass 规范。 */
   readonly library?: PrototypeLibrary | undefined
+  /** 单端或双端配置（1 或 2 项）；传了就忽略 `library`。 */
+  readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
 }
 
 /** 把样式摘要折成给模型的可读文本，不回传任何网页 HTML 原文。 */
 export function styleSummaryText(summary: PrototypeStyleSummary | undefined): string {
-  if (summary === undefined) return '（没有网页样式参考，按产品 Glass 设计 token 自行设计）'
+  if (summary === undefined) return '（没有网页样式参考，按所选设计系统的令牌自行设计）'
   const lines = [
     `参考网页：${summary.url}`,
     `标题：${summary.title}`,
@@ -54,26 +64,277 @@ export function styleSummaryText(summary: PrototypeStyleSummary | undefined): st
   return lines.join('\n')
 }
 
+const SCOPE_ROOT_SELECTORS = new Set([':root', 'html', 'body'])
+
+/** 去掉 CSS 注释，避免注释正文被当作选择器前缀。 */
+function withoutComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '')
+}
+
+/** 找到与 `open` 处左花括号配对的右花括号。 */
+function matchingBrace(css: string, open: number): number {
+  let depth = 0
+  for (let index = open; index < css.length; index += 1) {
+    if (css[index] === '{') depth += 1
+    if (css[index] === '}') {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return css.length - 1
+}
+
+function scopedSelector(selector: string, scope: string): string {
+  if (SCOPE_ROOT_SELECTORS.has(selector)) return scope
+  if (selector === '*') return `${scope}, ${scope} *`
+  if (selector.startsWith('[data-theme')) {
+    const match = /^(\[[^\]]*\])\s*([\s\S]*)$/.exec(selector)
+    if (match !== null) {
+      const [, attribute = '', rest = ''] = match
+      return rest === '' ? `${attribute} ${scope}` : `${attribute} ${scope} ${rest}`
+    }
+  }
+  return `${scope} ${selector}`
+}
+
+function scopedSelectorList(prelude: string, scope: string): string {
+  return prelude
+    .split(',')
+    .map(part => part.trim())
+    .filter(part => part !== '')
+    .map(part => scopedSelector(part, scope))
+    .join(', ')
+}
+
 /**
- * 拼一条原型提示词。区块级重生成采用「整体重生成、只改目标区块、覆盖同一路径」，
- * 因为 prototype_draft 只写一个完整 HTML 文件；带 patch 时改走元素级修改，
+ * 给一套设计系统 CSS 的每个选择器加上作用域前缀，让双端各自持有完整令牌。
+ *
+ * `:root`、`html`、`body` 映射到作用域元素本身，`*` 覆盖作用域自身与后代，
+ * `[data-theme="dark"]` 变成「暗夜祖先下的作用域」；`@media` 递归处理，
+ * `@keyframes` 等自带作用域的规则原样保留。
+ * @param css - 一套设计系统的 `tokensCss + 基础层 + baseCss`。
+ * @param scope - 作用域选择器，如 `.portal-user`。
+ * @returns 全部选择器都已限定的 CSS。
+ */
+export function scopeDesignSystemCss(css: string, scope: string): string {
+  const source = withoutComments(css)
+  const output: string[] = []
+  let index = 0
+  while (index < source.length) {
+    const open = source.indexOf('{', index)
+    if (open === -1) {
+      const tail = source.slice(index).trim()
+      if (tail !== '') output.push(tail)
+      break
+    }
+    const prelude = source.slice(index, open).trim()
+    const close = matchingBrace(source, open)
+    const body = source.slice(open + 1, close)
+    if (prelude.startsWith('@media') || prelude.startsWith('@supports') || prelude.startsWith('@layer')) {
+      output.push(`${prelude} {${scopeDesignSystemCss(body, scope)}}`)
+    } else if (prelude.startsWith('@')) {
+      output.push(`${prelude} {${body}}`)
+    } else if (prelude !== '') {
+      output.push(`${scopedSelectorList(prelude, scope)} {${body}}`)
+    }
+    index = close + 1
+  }
+  return output.join('\n')
+}
+
+/**
+ * 拼一套设计系统的必用基础样式块：令牌源 + 统一基础层 + 风格增强。
+ * @param library - 选用的设计系统。
+ * @returns 可直接内联进 `<style>` 的 CSS。
+ */
+export function designSystemBaseCss(library: PrototypeLibrary): string {
+  return [
+    library.tokensCss.trim(),
+    SHARED_SPECIMEN_BASE_CSS.trim(),
+    library.baseCss.trim(),
+  ].filter(part => part !== '').join('\n')
+}
+
+interface ResolvedPortals {
+  readonly configs: readonly PrototypePortalPromptConfig[]
+  readonly dual: boolean
+}
+
+function singleConfig(library: PrototypeLibrary): PrototypePortalPromptConfig {
+  return {
+    portal: 'single',
+    library,
+    scene: library.summary,
+    device: 'desktop',
+    darkTheme: true,
+  }
+}
+
+function resolvePortals(
+  library: PrototypeLibrary | undefined,
+  portals: readonly PrototypePortalPromptConfig[] | undefined,
+): ResolvedPortals {
+  const configs = portals !== undefined && portals.length > 0
+    ? portals.slice(0, 2)
+    : [singleConfig(library ?? DEFAULT_PROTOTYPE_LIBRARY)]
+  return {
+    configs,
+    dual: configs.length > 1,
+  }
+}
+
+function portalLabel(config: PrototypePortalPromptConfig): string {
+  if (config.portal === 'admin') return '管理端'
+  if (config.portal === 'user') return '用户端'
+  return '单端'
+}
+
+function designSystemPaths(resolved: ResolvedPortals): string {
+  return resolved.dual
+    ? '`.spec/design-system/user/` 与 `.spec/design-system/admin/`（各含 tokens.css、base.css、DESIGN.md、manifest.json）'
+    : '`.spec/design-system/`（tokens.css、base.css、DESIGN.md、manifest.json）'
+}
+
+/**
+ * 必用基础样式块：单端直接内联，双端各包一层作用域类。
+ * @param resolved - 已解析的端配置。
+ * @returns 提示词里的样式块行。
+ */
+function styleBlocks(resolved: ResolvedPortals): string[] {
+  const blocks: string[] = []
+  for (const config of resolved.configs) {
+    const base = designSystemBaseCss(config.library)
+    const scope = resolved.dual && config.portal !== 'single' ? `.portal-${config.portal}` : undefined
+    const css = scope === undefined ? base : scopeDesignSystemCss(base, scope)
+    blocks.push(
+      '',
+      `【必用基础样式块 · ${portalLabel(config)} · ${config.library.name}${scope === undefined ? '' : `（作用域 ${scope}）`}】`,
+      `场景风格：${config.scene}`,
+      `设备形态：${config.device === 'mobile' ? '手机端' : '桌面端'}`,
+      '把下面这段 CSS 原样内联进 `<style>`；变量与 `.ui-*` 基础类必须保留原名并直接复用：',
+      '```css',
+      css,
+      '```',
+      '',
+      `【${portalLabel(config)}组件契约（DESIGN.md 摘录）】`,
+      config.library.componentGuidelines,
+    )
+    const reference = config.referenceText?.trim() ?? ''
+    if (reference !== '') {
+      blocks.push(`【${portalLabel(config)}参考样式摘要（仅摘要，不含网页原文）】`, reference)
+    }
+  }
+  return blocks
+}
+
+/**
+ * 设计系统的硬约束：原样复用、禁止改令牌、双端作用域隔离与落盘契约位置。
+ * @param resolved - 已解析的端配置。
+ * @returns 约束行。
+ */
+function designSystemRules(resolved: ResolvedPortals): string[] {
+  return [
+    '【设计系统硬约束】',
+    '- 上面的必用基础样式块是本次唯一的配色与组件规范：必须原样保留并复用其中的 CSS 变量与 `.ui-*` 基础类，不得改名、删减或另存一份。',
+    '- 禁止覆盖主色、圆角、边框、阴影与间距体系，禁止重新发明配色或组件形态；页面自有样式只负责排布与业务内容。',
+    resolved.dual
+      ? '- 两端各持一整套令牌：用户端样式只能写在 `.portal-user` 作用域内，管理端只能写在 `.portal-admin` 作用域内，禁止跨作用域泄漏或相互覆盖。'
+      : '- 页面所有颜色、圆角、控件高度都必须引用注入的变量，不出现裸色值与魔法数字。',
+    `- 完整契约已落盘在 ${designSystemPaths(resolved)}，可查阅其中的 DESIGN.md 确认组件语义与反模式禁令。`,
+  ]
+}
+
+/** 主题与双端交互的统一规则，领域无关。 */
+function behaviorRules(resolved: ResolvedPortals): string[] {
+  const wantsDark = resolved.configs.some(config => config.darkTheme)
+  const lines: string[] = []
+  if (wantsDark) {
+    lines.push(
+      '默认同时支持亮色与暗夜：根元素带 `data-theme` 属性，写出 `[data-theme="dark"]` 覆盖层，并监听 `window.addEventListener(\'message\', e => { if (e.data?.type === \'set-theme\') … })` 实时切换，不刷新页面。',
+    )
+  }
+  if (resolved.dual) {
+    lines.push(
+      '双端同屏：HTML 必须同时包含 `<div id="portal-user" class="portal-user">` 与 `<div id="portal-admin" class="portal-admin">` 两个完整视图，默认只显示用户端，另一侧隐藏。',
+      '监听 `{ type: \'switch-portal\', portal }` 消息切换 `portal-user` / `portal-admin`，并保留页面内置的切换入口；两端的渲染都必须使用同一份内存业务数据，用户端操作后管理端立即可见。',
+    )
+  }
+  lines.push(
+    '零外链：用内联 SVG、柔和渐变卡片与文字排版代替图片；禁止灰色占位框、破图 `<img>` 与任何 http(s) 资源。',
+    '所有提交、保存、删除与状态切换都要即时更新界面，并给出轻量 Toast 或行内提示反馈结果。',
+  )
+  return lines
+}
+
+/**
+ * 拼一条原型提示词。带 patch 时改走元素级修改，
  * 要求模型调用 prototype_patch 做受控替换。
- * @param input - 需求、摘要、参考图、可选区块或选中元素上下文。
+ * @param input - 需求、摘要、参考图、可选端配置或选中元素上下文。
  * @returns 发给 maniu-prototype 会话的提示词。
  */
-function commonDeliveryRules(library: PrototypeLibrary): readonly string[] {
+export function buildPrototypePrompt(input: PrototypePromptInput): string {
+  const resolved = resolvePortals(input.library, input.portals)
+
+  if (input.patch !== undefined) {
+    const config = resolved.configs[0] ?? singleConfig(DEFAULT_PROTOTYPE_LIBRARY)
+    return [
+      `请修改需求 ${input.requirementId}「${input.requirementTitle}」的现有 HTML 原型，只改选中的这一个元素。`,
+      '',
+      '【需求正文】',
+      input.requirementText.trim(),
+      '',
+      `【组件素材库约束（${config.library.name}）】`,
+      `风格定位：${config.library.summary}`,
+      'Design Tokens：',
+      config.library.designTokens,
+      '组件 HTML/CSS 规范：',
+      config.library.componentGuidelines,
+      '',
+      '【选中元素】',
+      `DOM 路径：${input.patch.domPath}`,
+      `元素 HTML：${input.patch.html}`,
+      `关键计算样式：${input.patch.css}`,
+      '',
+      '【修改指令】',
+      input.patch.instruction.trim(),
+      '',
+      '【交付要求】',
+      '1. 元素级修改：只改选中的元素，其它区块的内容与结构保持不变，不要整页重生成，样式需原样复用上面注入的设计系统变量与 `.ui-*` 基础类。',
+      `2. 调用 prototype_patch：requirement 填 ${input.requirementId}，domPath 填上面的 DOM 路径，instruction 填修改指令；改结构用 newHtml，只改样式用 newCss，二者只填一个。`,
+      '3. newHtml 是替换该元素的单个 HTML 片段：标签成对闭合、无脚本、无外链；newCss 写 CSS 声明，如 `color: #333; font-size: 16px`。',
+      '4. 若 prototype_patch 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
+    ].join('\n')
+  }
+
+  const refLines = input.refs.length === 0
+    ? '（没有参考图）'
+    : input.refs.map(ref => `- ${ref.path}（${ref.name}）`).join('\n')
+  const scopeLine = resolved.dual
+    ? `请为需求 ${input.requirementId}「${input.requirementTitle}」生成双端 HTML 原型：用户端与管理端在同一份单文件里，两端风格各自独立。`
+    : `请为需求 ${input.requirementId}「${input.requirementTitle}」生成 HTML 原型。`
+  const rules = deliveryRules(resolved)
+
   return [
-    '1. 产出完整单文件 HTML：内联 CSS + 自包含内联 `<script>` 交互逻辑，零外部依赖、无 `<script src>`、无 http(s) 外链、不调用 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`window.open`。',
-    '2. **真实多页面应用架构（单文件 SPA，严禁把所有功能堆在一个长页面里）**：',
-    '   - 必须提供清晰的左侧侧边栏或顶部导航栏，按真实软件信息架构拆分为多个独立页面视图（例如：概览/仪表盘、业务列表页、草稿/审批页等），同一时刻只展示当前激活的一个视图，其余视图隐藏，点击导航真实切换页面；',
-    '   - **表单与列表必须分离**：新建/编辑表单放在独立表单页、居中弹窗（Modal）或右侧抽屉（Drawer）中，点击「+ 新建」或「编辑」才打开/切换；点击记录行可查看详情抽屉/详情页，绝不把大录入表单、大数据表格和统计卡片全堆在同一屏上下滚动；',
-    '   - 业务应用不要强行堆砌官网式 Hero 广告横幅与营销页脚；**严禁把“需求要点 / 验收口径 / 背景与目标 / 状态机说明”等 PRD 文档文字画成软件界面卡片**，只呈现真实终端用户会看到的界面。',
-    `3. 严格遵循所选组件素材库「${library.name}」的 Design Tokens 与组件 HTML/CSS 规范，保持组件形态、圆角、边框与色彩语义一致。`,
-    '4. 必须实现真实可点击的前端假数据交互：页面切换、弹窗/抽屉开关、新建、编辑、删除、提交表单、搜索筛选等均须在内存态实时响应并更新界面，供用户在独立预览窗口直接试玩。',
-    '5. 脚本防错红线：所有 `getElementById`/`querySelector` 结果读写属性前必须先判空（如 `if (el) el.textContent = ...`）；严禁在表单 `reset` 事件监听里再次调用 `form.reset()` 引发死循环；确保脚本引用的每个 `id` 在 HTML 中都存在；避免表单默认整页刷新（使用 `event.preventDefault()`）。',
-    '6. 覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词。',
-    '7. 保持高效与精炼：需求正文与素材库规范已在上方完整给出，无需反复读取无关需求或旧原型文件，不要在思考过程里预写大段完整 HTML/CSS/JS 代码；将整份单文件原型控制在精炼紧凑的规模（约 250–450 行、3–6 条典型示例数据、复用通用样式类），确保单次输出就能完整落盘，避免超长被截断。',
-  ]
+    scopeLine,
+    '',
+    '【需求正文】',
+    input.requirementText.trim(),
+    '',
+    ...styleBlocks(resolved),
+    '',
+    ...designSystemRules(resolved),
+    '',
+    '【网页样式摘要（仅摘要，不含网页原文）】',
+    styleSummaryText(input.summary),
+    '',
+    '【参考图（已在规格库里）】',
+    refLines,
+    '',
+    '【交付要求】',
+    ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
+    `${String(rules.length + 1)}. 调用 prototype_draft：requirement 填 ${input.requirementId}，html 填完整 HTML，referenceSummary 填上面的样式摘要文本，referenceImages 填参考图相对路径数组。`,
+    `${String(rules.length + 2)}. 若 prototype_draft 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。`,
+  ].join('\n')
 }
 
 /** 项目级原型重新生成时的需求条目。 */
@@ -90,12 +351,14 @@ export type ProjectPrototypeRegenerateInput =
     readonly mode: 'all'
     readonly requirements: readonly ProjectPrototypeRequirementInput[]
     readonly library?: PrototypeLibrary | undefined
+    readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
   }
   | {
     readonly mode: 'single'
     readonly requirement: ProjectPrototypeRequirementInput
     readonly library?: PrototypeLibrary | undefined
+    readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
   }
   | {
@@ -103,6 +366,7 @@ export type ProjectPrototypeRegenerateInput =
     readonly requirement: ProjectPrototypeRequirementInput
     readonly currentHtml: string
     readonly library?: PrototypeLibrary | undefined
+    readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
     readonly extraInstruction?: string | undefined
   }
 
@@ -115,6 +379,26 @@ function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string 
 }
 
 /**
+ * 领域无关的交付要求；页面组装规则只在这里维护一份。
+ * @param resolved - 已解析的端配置。
+ * @returns 逐条交付要求，调用方按序号渲染。
+ */
+function deliveryRules(resolved: ResolvedPortals): readonly string[] {
+  const single = !resolved.dual
+  return [
+    '产出完整单文件 HTML：内联 CSS + 自包含内联 `<script>` 交互逻辑，零外部依赖、无 `<script src>`、无 http(s) 外链、不调用 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`window.open`。',
+    '**真实多页面应用架构（单文件 SPA，严禁把所有功能堆在一个长页面里）**：提供清晰的侧边栏或顶部导航，按真实信息架构拆分独立页面视图，同一时刻只展示当前激活的一个视图；表单与列表分离，新建/编辑放在独立视图、居中弹窗或右侧抽屉里，点击「+ 新建」或「编辑」才打开；不把大表单、大表格与统计卡片全堆在一屏上下滚动。',
+    '**严禁把「需求要点 / 验收口径 / 背景与目标 / 状态机说明」等 PRD 文档文字画成软件界面卡片**，只呈现真实终端用户会看到的界面；业务应用不硬塞官网式 Hero 广告横幅与营销页脚。',
+    ...behaviorRules(resolved),
+    '脚本防错红线：所有 `getElementById`/`querySelector` 结果读写属性前必须先判空（如 `if (el) el.textContent = ...`）；严禁在表单 `reset` 事件监听里再次调用 `form.reset()` 引发死循环；确保脚本引用的每个 `id` 在 HTML 中都存在；表单提交使用 `event.preventDefault()` 避免整页刷新。',
+    '覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词；示例数据真实可信，至少覆盖 3 到 6 条典型记录。',
+    single
+      ? '保持精炼：篇幅按需求复杂度决定，单端聚焦核心流程与关键交互，不写冗余注释与未使用样式，确保一次输出完整落盘；不要按行数裁剪已要求的功能。'
+      : '保持精炼：篇幅按需求复杂度与端数自适应，两端各自完整但共享业务数据与通用脚本，不复制粘贴两套重复逻辑，不写冗余注释与未使用样式，确保一次输出完整落盘。',
+  ]
+}
+
+/**
  * 为项目级统一活原型页构造「重新生成 / 增量补充」提示词。
  * 产出统一调用 `prototype_stage`（不传 requirementId）暂存到 `__project__`，
  * 让用户在原型页预览对比后再确认覆盖正式版，不直接改需求正文。
@@ -122,7 +406,7 @@ function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string 
  * @returns 发给 maniu-prototype 会话的提示词。
  */
 export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeRegenerateInput): string {
-  const library = input.library ?? DEFAULT_PROTOTYPE_LIBRARY
+  const resolved = resolvePortals(input.library, input.portals)
   const extra = input.extraInstruction?.trim() ?? ''
   const extraBlock = extra === '' ? [] : ['', '【用户补充要求】', extra]
 
@@ -157,87 +441,30 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
     : input.mode === 'single'
       ? `按 ${input.requirement.id} 重新生成项目原型`
       : `在现有原型上增量补充 ${input.requirement.id}`
+  const scopeLine = resolved.dual
+    ? '本次生成双端原型：用户端与管理端各有独立风格，HTML 同时包含 `#portal-user` 与 `#portal-admin` 两个视图，切换时只显示其一，两端共享同一份内存业务数据。'
+    : '本次生成单端原型：一个完整视图即可，不额外拆管理端。'
+
+  const rules = deliveryRules(resolved)
+  const stageRuleIndex = rules.length + 1
+  const retryRuleIndex = rules.length + 2
+  const reportRuleIndex = rules.length + 3
 
   return [
     ...headerAndScope,
     ...extraBlock,
     '',
-    `【组件素材库（${library.name}）】`,
-    `风格定位：${library.summary}`,
-    'Design Tokens：',
-    library.designTokens,
-    '组件 HTML/CSS 规范：',
-    library.componentGuidelines,
+    '【生成范围】',
+    scopeLine,
+    ...styleBlocks(resolved),
+    '',
+    ...designSystemRules(resolved),
     '',
     '【交付要求】',
-    ...commonDeliveryRules(library),
-    `8. 调用 prototype_stage 暂存结果：**不要传 requirementId**（留空即暂存为项目级统一活原型），html 填完整单文件 HTML，changeKind 填 'visual'，summary 填 1 到 4 条人话摘要（例如「${stageSummaryHint}」）。`,
-    '9. 若 prototype_stage 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
-    '10. 最后用 1 到 2 句人话总结本次生成或补充了哪些页面/模块，不复述内部工具细节或文件路径。',
-  ].join('\n')
-}
-
-export function buildPrototypePrompt(input: PrototypePromptInput): string {
-  const library = input.library ?? DEFAULT_PROTOTYPE_LIBRARY
-
-  if (input.patch !== undefined) {
-    return [
-      `请修改需求 ${input.requirementId}「${input.requirementTitle}」的现有 HTML 原型，只改选中的这一个元素。`,
-      '',
-      '【需求正文】',
-      input.requirementText.trim(),
-      '',
-      `【组件素材库约束（${library.name}）】`,
-      `风格定位：${library.summary}`,
-      'Design Tokens：',
-      library.designTokens,
-      '',
-      '【选中元素】',
-      `DOM 路径：${input.patch.domPath}`,
-      `元素 HTML：${input.patch.html}`,
-      `关键计算样式：${input.patch.css}`,
-      '',
-      '【修改指令】',
-      input.patch.instruction.trim(),
-      '',
-      '【交付要求】',
-      '1. 元素级修改：只改选中的元素，其它区块的内容与结构保持不变，不要整页重生成，样式需与当前组件素材库 Design Tokens 一致。',
-      `2. 调用 prototype_patch：requirement 填 ${input.requirementId}，domPath 填上面的 DOM 路径，instruction 填修改指令；改结构用 newHtml，只改样式用 newCss，二者只填一个。`,
-      '3. newHtml 是替换该元素的单个 HTML 片段：标签成对闭合、无脚本、无外链；newCss 写 CSS 声明，如 `color: #333; font-size: 16px`。',
-      '4. 若 prototype_patch 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
-    ].join('\n')
-  }
-  const sectionLine = input.section === undefined
-    ? '重新生成整份原型。'
-    : `区块级重生成：只重做「${input.section}」区块，其它区块的内容与结构保持不变，输出完整单文件 HTML。`
-  const refLines = input.refs.length === 0
-    ? '（没有参考图）'
-    : input.refs.map(ref => `- ${ref.path}（${ref.name}）`).join('\n')
-
-  return [
-    `请为需求 ${input.requirementId}「${input.requirementTitle}」生成 HTML 原型。`,
-    sectionLine,
-    '',
-    '【需求正文】',
-    input.requirementText.trim(),
-    '',
-    `【组件素材库（${library.name}）】`,
-    `风格定位：${library.summary}`,
-    'Design Tokens：',
-    library.designTokens,
-    '组件 HTML/CSS 规范：',
-    library.componentGuidelines,
-    '',
-    '【网页样式摘要（仅摘要，不含网页原文）】',
-    styleSummaryText(input.summary),
-    '',
-    '【参考图（已在规格库里）】',
-    refLines,
-    '',
-    '【交付要求】',
-    ...commonDeliveryRules(library),
-    `8. 调用 prototype_draft：requirement 填 ${input.requirementId}，html 填完整 HTML，referenceSummary 填上面的样式摘要文本，referenceImages 填参考图相对路径数组。`,
-    '9. 若 prototype_draft 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
+    ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
+    `${String(stageRuleIndex)}. 调用 prototype_stage 暂存结果：**不要传 requirementId**（留空即暂存为项目级统一活原型），html 填完整单文件 HTML，changeKind 填 'visual'，summary 填 1 到 4 条人话摘要（例如「${stageSummaryHint}」）。`,
+    `${String(retryRuleIndex)}. 若 prototype_stage 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。`,
+    `${String(reportRuleIndex)}. 最后用 1 到 2 句人话总结本次生成或补充了哪些页面/模块，不复述内部工具细节或文件路径。`,
   ].join('\n')
 }
 
@@ -289,6 +516,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const removeRule = '用户对某个选中元素填写「不需要 / 不要 / 去掉 / 删掉」等简短否定词时，代表「将该元素从界面上移除」，请直接删除该元素并暂存，切勿误解为「保持不变」。'
   const reportRule = '最后汇报只用 1 到 2 句人话说清最终改成了什么样；不复述工具调用与内部重试过程，也不要提 .spec/prototypes/ 这类内部文件路径。'
   const noAskRule = '暂存预览不会覆盖正式文件，因此除非指令完全空白，否则直接按最合理的界面设计调用 prototype_stage 产出暂存结果供用户看图确认，严禁调用 ask_user_question 反问打断。'
+  const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系。'
 
   const requirementLines = input.anchors.length === 0
     ? [
@@ -298,7 +526,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       `4. ${summaryRule}`,
       '5. changedDomPaths 填本轮实际改动区域的 DOM 路径；只改样式也要填。',
       `6. ${kindRule}`,
-      '7. 改动要落在目标元素的既有结构上，保持与当前组件素材库一致的样式语义；不引入外链与脚本。',
+      `7. ${tokenRule}`,
       `8. ${retryRule}`,
       `9. ${removeRule}`,
       `10. ${noAskRule}`,
@@ -310,7 +538,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       `3. ${summaryRule}`,
       '4. changedDomPaths 填本轮实际改动区域的 DOM 路径，优先取上面点选锚点的 domPath；只改样式也要填。',
       `5. ${kindRule}`,
-      '6. 改动要落在锚点元素的既有结构上，保持与当前组件素材库一致的样式语义；不引入外链与脚本。',
+      `6. ${tokenRule}`,
       `7. ${retryRule}`,
       `8. ${removeRule}`,
       `9. ${noAskRule}`,

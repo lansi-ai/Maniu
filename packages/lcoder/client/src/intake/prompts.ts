@@ -27,9 +27,17 @@ export const REQUIREMENT_PRD_STANDARD = `统一 6 段式 Spec-Driven PRD 标准�
 - 每章节开头最多一句概述，其余内容进入列表。
 - 排版只调整组织方式，不改变业务含义，也不放宽上面的红线。`
 
+/**
+ * 视觉单一真相源：架构、开发与评审三条链路共用同一段硬约束，避免各处口径漂移。
+ * 设计系统包由原型页在生成前落盘，跨框架时要求把令牌映射到该框架的主题配置。
+ */
+export const DESIGN_SYSTEM_GUARD = `视觉单一真相源（涉及 UI 的设计、实现与评审都必须遵守）：
+- 开工前必须先用 file_read 读取 \`.spec/design-system/tokens.css\` 与 \`.spec/design-system/DESIGN.md\`；双端产品分别读取 \`.spec/design-system/user/\` 与 \`.spec/design-system/admin/\` 下的同名文件。
+- 同时读取 \`.spec/prototypes/__project__/index.html\`（需求级原型在 \`.spec/prototypes/<需求编号>/index.html\`），以活原型核对页面结构、交互状态与暗夜主题。
+- 跨框架（React / Vue / Tailwind / Flutter / 小程序 / 桌面端）时，把设计令牌映射到该框架的主题配置或 CSS 变量；禁止硬编码魔法色值与圆角，禁止私自发明与设计系统冲突的样式。`
+
 /** 立项项目事实。 */
-export interface IntakeProject {
-  readonly name: string
+export interface IntakeProject {  readonly name: string
   readonly path: string
   readonly branch: string
   readonly docs: { readonly product: string; readonly architecture: string; readonly tests: string }
@@ -208,6 +216,8 @@ export function buildArchitectPlanPrompt(
 
 【已有方案参考】
 ${existingBlock}
+
+${DESIGN_SYSTEM_GUARD}
 
 【需求正文（${requirement.id}）】
 """
@@ -534,6 +544,9 @@ ${acceptanceLines}
 【必跑检查项】
 ${evidenceLines}
 
+【视觉单一真相源】
+${DESIGN_SYSTEM_GUARD}
+
 【执行要求】
 1. 先用 task_read 与 file_read 查看现有代码结构，严格在允许范围内完成实现，并遵循项目已有编码与样式规范。
 2. 完成开发后运行上述必跑检查项，并用 evidence_attach 挂载真实执行结果。
@@ -626,9 +639,12 @@ ${REQUIREMENT_PRD_STANDARD}
     - category（可选）：评审维度（文档完备性 / 合理性 / 需求角度 / 技术实现角度）
   - dismissed（可选）：经 ask_user_question 与用户确认属于「非本期 / 刻意不做」的排除项数组，每条包含 title 与 reason
 - 控制篇幅：单轮待改项聚焦最关键的问题，一般不超过 10 条，合并同类项、不凑数；每条 problem 与 suggestion 各控制在 1–2 句内，避免单次工具调用过长导致流式中断。
+- 视觉一致性检查项：需求涉及界面、交互或视觉时，按下面的视觉单一真相源逐项核对，并把“令牌遵守、反模式禁令、页面结构与交互状态、暗夜主题与活原型一致”作为独立评审维度写入报告。
 - 只读查看需求正文与仓库事实；不改需求正文、不改状态、不签契约、不推进任务、不调用过审命令。
 - 全程必须使用简体中文进行思考、提问与输出。
 - 输出完停下，不自行改稿，也不自行过审。
+
+${DESIGN_SYSTEM_GUARD}
 
 《需求正文》：
 """

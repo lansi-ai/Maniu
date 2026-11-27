@@ -123,3 +123,71 @@ describe('validatePrototypeHtml', () => {
     expect(validatePrototypeHtml(existingTarget, REQ).ok).toBe(true)
   })
 })
+
+/** 复用设计系统令牌与双端视图的合格样例；暗夜令牌与主题消息同时存在。 */
+const DESIGN_SYSTEM_HTML = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><title>登录页改造</title>
+<style>:root{--bg-canvas:#f5f6f8;--bg-surface:#ffffff;--accent:#006fee;--radius-card:16px}
+[data-theme="dark"]{--bg-canvas:#090b10;--bg-surface:#18181e}
+.ui-card{background:var(--bg-surface);border-radius:var(--radius-card);color:var(--accent)}</style></head><body>
+<div id="portal-user" class="ui-card"><nav>导航</nav><h1>登录页改造</h1>
+<section class="features"><ul><li>邮箱登录与验证码入口</li><li>记住登录状态</li></ul></section></div>
+<div id="portal-admin" hidden><nav>管理导航</nav><table><tr><th>账号</th></tr></table></div>
+<script>window.addEventListener('message',(e)=>{if(e.data&&e.data.type==='set-theme'){document.documentElement.setAttribute('data-theme',e.data.theme)}})</script>
+</body></html>`
+
+describe('validatePrototypeHtml 设计系统附加门禁', () => {
+  it('不传 options 时与历史两参调用完全一致，不产生新增失败项', () => {
+    const legacy = validatePrototypeHtml(GOOD, REQ)
+    const explicit = validatePrototypeHtml(GOOD, REQ, {})
+    expect(explicit.failed).toEqual(legacy.failed)
+    expect(explicit.passed).toEqual(legacy.passed)
+    expect(legacy.failed.map(issue => issue.code)).not.toContain('DESIGN_SYSTEM_TOKENS_MISSING')
+  })
+
+  it('designSystemRequired 要求核心变量：缺失报 DESIGN_SYSTEM_TOKENS_MISSING，齐备则通过', () => {
+    const missing = validatePrototypeHtml(GOOD, REQ, { designSystemRequired: true })
+    const issue = missing.failed.find(item => item.code === 'DESIGN_SYSTEM_TOKENS_MISSING')
+    expect(issue).toBeDefined()
+    expect(issue?.message).toContain('--bg-canvas')
+    expect(issue?.message).toContain('--radius-card')
+
+    const pass = validatePrototypeHtml(DESIGN_SYSTEM_HTML, REQ, { designSystemRequired: true })
+    expect(pass.failed.map(item => item.code)).not.toContain('DESIGN_SYSTEM_TOKENS_MISSING')
+    expect(pass.passed).toContain('design-system-tokens')
+  })
+
+  it('requiredTokens 逐项校验指定变量，避免把变量写在行内样式里冒充', () => {
+    const inlineOnly = GOOD.replace('<body>', '<body style="--accent: #006fee">')
+    const report = validatePrototypeHtml(inlineOnly, REQ, { requiredTokens: ['--accent'] })
+    expect(report.failed.map(item => item.code)).toContain('DESIGN_SYSTEM_TOKENS_MISSING')
+  })
+
+  it('requireDarkTheme 同时要求暗夜样式与 set-theme 消息监听，缺失报 DARK_THEME_MISSING', () => {
+    const noDarkStyle = DESIGN_SYSTEM_HTML.replace('[data-theme="dark"]{--bg-canvas:#090b10;--bg-surface:#18181e}', '')
+    expect(validatePrototypeHtml(noDarkStyle, REQ, { requireDarkTheme: true }).failed.map(item => item.code))
+      .toContain('DARK_THEME_MISSING')
+
+    const noListener = DESIGN_SYSTEM_HTML.replace("e.data.type==='set-theme'", "e.data.type==='other-message'")
+    expect(validatePrototypeHtml(noListener, REQ, { requireDarkTheme: true }).failed.map(item => item.code))
+      .toContain('DARK_THEME_MISSING')
+
+    const pass = validatePrototypeHtml(DESIGN_SYSTEM_HTML, REQ, { requireDarkTheme: true })
+    expect(pass.failed.map(item => item.code)).not.toContain('DARK_THEME_MISSING')
+    expect(pass.passed).toContain('dark-theme')
+  })
+
+  it('requireDualPortal 要求 portal-user 与 portal-admin 同时存在，缺失报 DUAL_PORTAL_MISSING', () => {
+    const singlePortal = DESIGN_SYSTEM_HTML.replace('<div id="portal-admin" hidden><nav>管理导航</nav><table><tr><th>账号</th></tr></table></div>', '')
+    const issue = validatePrototypeHtml(singlePortal, REQ, { requireDualPortal: true })
+      .failed.find(item => item.code === 'DUAL_PORTAL_MISSING')
+    expect(issue?.message).toContain('portal-admin')
+
+    const bothMissing = validatePrototypeHtml(GOOD, REQ, { requireDualPortal: true })
+    expect(bothMissing.failed.find(item => item.code === 'DUAL_PORTAL_MISSING')?.message)
+      .toContain('portal-user')
+
+    const pass = validatePrototypeHtml(DESIGN_SYSTEM_HTML, REQ, { requireDualPortal: true })
+    expect(pass.failed.map(item => item.code)).not.toContain('DUAL_PORTAL_MISSING')
+    expect(pass.passed).toContain('dual-portal')
+  })
+})
