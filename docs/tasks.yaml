@@ -3949,6 +3949,18 @@ tracks:
       inferred: false
       note: "A 级 client 与 kernel 工单，来源用户 2026-11-27 工单与已确认原型 tmp/ui-prototypes/prototype-library.html（不入源码）。目标：素材库升级为平台无关可执行设计系统包，含亮暗双主题 tokens.css、base.css、DESIGN.md 契约与 suitability 元数据；重构为七套纯视觉语言命名内置库（modern-glass 兼容 heroui-glass 并默认、crisp-compact 兼容 enterprise-admin、minimal-linear、soft-card 兼容 mobile-card 且移除 390px 锁死、retro-winform、pixel-8bit、rpg-fantasy）；页面升级为统一组件展板加三段式资产视图（预览 / DESIGN.md / CSS）加亮暗实时切换加渐进披露新建微调弹窗加 JSON 导入导出；宿主新增 prototype/syncDesignSystem Remote 原子落盘 .spec/design-system（单端默认或双端 user 与 admin 子目录）供后续原型生成与编码开发共用。libraries.ts 扩展 tokensCss、baseCss、designSpec、densityLabel、suitability 并兼容保留 designTokens 与 componentGuidelines 与 previewHtml 派生；导出 LEGACY_LIBRARY_ID_ALIASES、SHARED_SPECIMEN_BASE_CSS、buildSpecimenPreviewHtml、buildDesignSystemFiles 四文件、serializeLibraryPack 与 parseLibraryPackJson、generateQuickTokensCss。kernel 在 prototype/paths.ts 增加 portal 为 default 或 user 或 admin 的路径解析与穿越校验，store.ts 新增 writeDesignSystemPack 复用 writeAtomic 写 tokens.css 与 base.css 与 DESIGN.md 与 manifest.json，controller.ts 新增 @Remote syncDesignSystem 返回裸 { dir, files } 且无工作区抛 PROTOTYPE/NO_WORKSPACE，desktop link.ts 的 UNARY_ALLOWED 加入 prototype/syncDesignSystem，client prototype/remote.ts 增加 syncDesignSystem 封装参数包 { input }。UI 全部使用 @heroui/react 组件并沿用 index.css 的 Glass 皮肤，文案走 t 中英同步。测试：client 覆盖七套库均含 :root 与 [data-theme=dark]、旧 ID 别名、展板渲染、四文件输出、JSON 往返与非法输入拦截；kernel 覆盖三种 portal 落盘与非法 portal 拦截。门禁依次 fast-check kernel、rebuild kernel、fast-check desktop、rebuild desktop、fast-check client、verify-client-ui-i18n、rebuild client。目视验收亮暗与原型一致。"
 
+    - id: T-354
+      title: 打通素材库到活原型与编码研发的视觉一致性闭环
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-11-27'
+      date: '2026-11-27'
+      dep: [T-353]
+      inferred: false
+      note: "A 级 client 与 kernel 与 profile 工单，来源用户 2026-11-27 工单 2，依赖 T-353 的设计系统包与 syncDesignSystem。目标三条链路：原型生成前把所选素材库原子落盘 design-system（单端 default 双端 user 与 admin）并把 tokensCss 与 SHARED_SPECIMEN_BASE_CSS 与 baseCss 硬注入提示词，双端用 portal-user 与 portal-admin 作用域隔离，默认暗夜并监听 set-theme，双端共享内存状态并监听 switch-portal，零外链下用内联 SVG 替代灰框，操作有 Toast；quality.ts 增加 DESIGN_SYSTEM_TOKENS_MISSING 与 DARK_THEME_MISSING 与 DUAL_PORTAL_MISSING 三项机械门禁并向后兼容缺省；原型页顶栏加用户端与管理端切换、桌面端与手机端加四种手机比例与手机外框、仅改当前端、亮暗主题 postMessage 同步；重新生成弹窗改 HeroUI 渐进披露极简版，默认展示推荐摘要卡与两行补充说明，点编辑展开单端素材库与风格与参考网址与适配暗夜，错配给温和提示与一键采用推荐，生成时先 prefetchStyle 再 syncDesignSystem 再发起 maniu-prototype 会话；新建 recommend.ts 纯函数做自动推荐与错配检测；profile 收敛 preset-maniu-prototype 只留角色与工作流与铁律，具体规则留在 prompt.ts，删除过时章节与写死行数；架构与开发执行与评审提示词追加视觉单一真相源硬约束，要求先读 design-system 的 tokens.css 与 DESIGN.md 与正式活原型，跨框架映射令牌禁止硬编码；评审增加视觉一致性检查项。测试覆盖 recommend 与 prompt 作用域注入与生成前 sync 与 postMessage，以及 quality 三项门禁通过与拦截。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
+
     - id: T-333
       title: 需求详情评审处理只读视图优化
       status: done
