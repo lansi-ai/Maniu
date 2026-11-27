@@ -359,7 +359,7 @@ describe('任务卡里的待回答入口', () => {
     expect(element('pending-fallback')?.textContent).toContain('有 1 条提问待处理')
     expect(document.body.textContent).not.toContain('来源会话不可用')
     await press('pending-fallback')
-    expect(document.querySelector('[data-testid="pending-dialog"]')?.getAttribute('aria-label')).toBe('待处理提问')
+    expect(document.querySelector('[data-testid="pending-dialog"]')?.getAttribute('aria-label')).toBe('需要你确认')
   })
 
   it('事件撤回时移除对应提问，卡片待回答入口消失', async () => {

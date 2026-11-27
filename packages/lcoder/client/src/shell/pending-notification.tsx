@@ -1,26 +1,20 @@
-/** 待处理交互的作答弹窗：会话历史与答题卡，打开状态由 App 提升到任务卡入口统一控制。 */
+/** 待处理交互的作答弹窗：题目正文与吸底提交栏，打开状态由 App 提升到任务卡入口统一控制。 */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { createPortal } from 'react-dom'
+import { Button } from '@heroui/react'
 import { X } from 'lucide-react'
 import type { EventOutcome } from '../contract.ts'
 import type { Translate } from '../locale.ts'
 import type { SessionSummary } from '../store.ts'
-import type { SessionMessage } from '../discussion/history.ts'
-import { readMessages } from '../discussion/history.ts'
-import { renderMarkdown } from '../markdown/markdown.tsx'
-import { sessionOfInteraction, type PendingInteraction, type QuestionDrafts } from '../chat/pending.ts'
+import {
+  emptyDrafts, questionOutcome, questionsOf, sessionOfInteraction, type PendingInteraction, type QuestionDrafts,
+} from '../chat/pending.ts'
 import { sessionLabel } from './chat-view.tsx'
 import { PendingCards, type AnswerResult } from './pending-cards.tsx'
 
 export type { AnswerResult } from './pending-cards.tsx'
-
-/** 历史加载状态。 */
-type HistoryState =
-  | { readonly state: 'ready'; readonly messages: readonly SessionMessage[] }
-  | { readonly state: 'loading' }
-  | { readonly state: 'failed'; readonly message: string }
 
 /** 作答弹窗属性。 */
 export interface PendingLayerProps {
@@ -37,11 +31,6 @@ export interface PendingLayerProps {
   readonly titles: Readonly<Record<string, string>>
   /** 关闭弹窗；由 App 清空打开状态。 */
   readonly onClose: () => void
-}
-
-function promptSummary(text: string): string {
-  const firstLine = text.split(/\r?\n/u).map(line => line.trim()).find(line => line !== '') ?? ''
-  return firstLine.length > 100 ? `${firstLine.slice(0, 100)}...` : firstLine
 }
 
 /**
@@ -62,11 +51,17 @@ function titleOf(
   return session === undefined ? null : sessionLabel(session, titles)
 }
 
+/** 一道题是否已有作答：选了选项或自定义输入非空。 */
+function isAnswered(draft: QuestionDrafts[string] | undefined): boolean {
+  if (draft === undefined) return false
+  return draft.selected.length > 0 || draft.custom.trim() !== ''
+}
+
 /**
  * 受控的作答弹窗；不再画右下角通知浮层，提问入口只出现在对应任务卡或中性兜底入口。
  *
  * 弹窗经 portal 铺满整个视口、盖住标题栏与左右拖拽条；只加查看态，不切页面、不换会话、
- * 不改运行状态。草稿按交互 id 存在组件内，关闭重开不丢。
+ * 不改运行状态。草稿按交互 id 存在组件内，关闭重开不丢；题目提交由底部操作栏统一发起。
  * @param props - 显示条件、交互、会话事实与回执回调。
  * @returns 挂载到 document.body 的弹窗；未打开时为空。
  */
@@ -74,7 +69,8 @@ export function PendingLayer({
   visible, t, items, answerIds, onAnswer, sessions, titles, onClose,
 }: PendingLayerProps): JSX.Element | null {
   const [draftStore, setDraftStore] = useState<Readonly<Record<string, QuestionDrafts>>>({})
-  const [history, setHistory] = useState<HistoryState>({ state: 'ready', messages: [] })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDivElement | null>(null)
 
   const answerSet = useMemo(() => new Set(answerIds ?? []), [answerIds])
@@ -82,15 +78,48 @@ export function PendingLayer({
     () => items.filter(item => answerSet.has(item.id)),
     [items, answerSet],
   )
-  // 同一批交互都来自一个会话才读历史；中性兜底可能混着多个来源，此时只显示答题卡。
+  // 同一批交互都来自一个会话才显示该会话标题；中性兜底可能混着多个来源，此时只画题目。
   const sessionIds = useMemo(
     () => [...new Set(answerItems.map(sessionOfInteraction).filter((id): id is string => id !== null))],
     [answerItems],
   )
-  const historySessionId = sessionIds.length === 1 ? sessionIds[0] ?? null : null
+  const contextSessionId = sessionIds.length === 1 ? sessionIds[0] ?? null : null
   const open = visible && answerIds !== null && answerItems.length > 0
 
+  // 每道题的草稿快照：外层没有写入时按空草稿计，草稿持有者仍是 draftStore。
+  const questionPlans = useMemo(
+    () => answerItems.flatMap((interaction) => {
+      if (interaction.kind !== 'question') return []
+      const questions = questionsOf(interaction.request)
+      const drafts = draftStore[interaction.id] ?? emptyDrafts(questions)
+      return [{ interaction, questions, drafts, outcome: questionOutcome(questions, drafts) }]
+    }),
+    [answerItems, draftStore],
+  )
+  const answered = questionPlans.reduce(
+    (total, plan) => total + plan.questions.filter(question => isAnswered(plan.drafts[question.id])).length,
+    0,
+  )
+  const total = questionPlans.reduce((sum, plan) => sum + plan.questions.length, 0)
+  const ready = questionPlans.every(plan => plan.outcome !== null)
+
   const closeView = useCallback((): void => { onClose() }, [onClose])
+
+  const submit = useCallback((): void => {
+    if (busy || !ready) return
+    setBusy(true)
+    setError(null)
+    void (async () => {
+      for (const plan of questionPlans) {
+        if (plan.outcome === null) continue
+        const result = await onAnswer(plan.interaction, plan.outcome)
+        if (!result.ok) {
+          setError(result.message)
+          break
+        }
+      }
+    })().finally(() => { setBusy(false) })
+  }, [busy, ready, questionPlans, onAnswer])
 
   useEffect(() => {
     if (!visible && answerIds !== null) onClose()
@@ -110,30 +139,16 @@ export function PendingLayer({
   }, [open, closeView])
 
   useEffect(() => {
-    if (open) dialogRef.current?.focus()
+    if (!open) return
+    setError(null)
+    dialogRef.current?.focus()
   }, [open])
-
-  useEffect(() => {
-    if (historySessionId === null) {
-      setHistory({ state: 'ready', messages: [] })
-      return
-    }
-    let cancelled = false
-    setHistory({ state: 'loading' })
-    void readMessages(historySessionId).then((result) => {
-      if (cancelled) return
-      setHistory(result === null
-        ? { state: 'failed', message: '' }
-        : { state: 'ready', messages: result })
-    })
-    return () => { cancelled = true }
-  }, [historySessionId])
 
   if (!open) return null
 
-  const title = historySessionId === null
+  const contextTitle = contextSessionId === null
     ? null
-    : titleOf(historySessionId, sessions, titles)
+    : titleOf(contextSessionId, sessions, titles)
 
   return createPortal(
     <div
@@ -145,13 +160,22 @@ export function PendingLayer({
         className="pending-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={title ?? t('pending.dialogTitleGeneric')}
+        aria-label={t('pending.dialogTitleConfirm')}
         data-testid="pending-dialog"
         ref={dialogRef}
         tabIndex={-1}
       >
         <header className="pending-dialog-head">
-          <h2>{title === null ? t('pending.dialogTitleGeneric') : t('pending.dialogTitle', { session: title })}</h2>
+          <div className="head-title-wrap">
+            <h2>{t('pending.dialogTitleConfirm')}</h2>
+            {contextTitle === null
+              ? null
+              : (
+                <span className="pending-dialog-context" data-testid="pending-dialog-context" title={contextTitle}>
+                  {contextTitle}
+                </span>
+              )}
+          </div>
           <button
             type="button"
             className="pending-dialog-close"
@@ -162,61 +186,45 @@ export function PendingLayer({
             <X size={18} aria-hidden="true" />
           </button>
         </header>
-        <div className="pending-dialog-history" data-testid="pending-dialog-history">
-          {history.state === 'loading'
-            ? <p className="pending-hint" data-testid="pending-history-loading">{t('pending.historyLoading')}</p>
-            : null}
-          {history.state === 'failed'
-            ? <p className="pending-error" data-testid="pending-history-error">{t('pending.historyFailed')}</p>
-            : null}
-          {history.state === 'ready'
-            ? history.messages.slice(-20).map((message, index) => (
-              <div
-                key={index}
-                className={`history-row history-${message.role}`}
-                data-testid="history-row"
-                data-role={message.role}
-              >
-                <span className="history-role">
-                  {message.role === 'user'
-                    ? t('pending.historyUser')
-                    : message.role === 'assistant'
-                      ? t('pending.historyAssistant')
-                      : t('pending.historyContext')}
-                </span>
-                {message.reasoning !== undefined && message.reasoning !== ''
-                  ? (
-                    <details className="history-thinking" data-testid="history-thinking">
-                      <summary>{t('chat.processThought')}</summary>
-                      <div className="history-thinking-body">{message.reasoning}</div>
-                    </details>
-                  )
-                  : null}
-                {message.role === 'user' && message.text.length > 260
-                  ? (
-                    <details className="history-prompt-fold" data-testid="history-prompt-fold">
-                      <summary>{promptSummary(message.text)}</summary>
-                      <div className="history-text markdown-body">{renderMarkdown(message.text)}</div>
-                    </details>
-                  )
-                  : message.text !== ''
-                    ? <div className="history-text markdown-body">{renderMarkdown(message.text)}</div>
-                    : null}
-              </div>
-            ))
-            : null}
-        </div>
         <div className="pending-dialog-answers" data-testid="pending-dialog-answers">
           <PendingCards
             t={t}
             items={answerItems}
             onAnswer={onAnswer}
             drafts={draftStore}
+            submitPlacement="external"
             onDraftsChange={(id, next) => {
               setDraftStore(current => ({ ...current, [id]: next }))
             }}
           />
         </div>
+        {total === 0
+          ? null
+          : (
+            <footer className="pending-dialog-foot" data-testid="pending-dialog-foot">
+              <span className="foot-progress" data-testid="pending-answered">
+                {t('pending.answeredProgress', { answered, total })}
+              </span>
+              <div className="foot-actions">
+                {error === null
+                  ? null
+                  : (
+                    <p className="pending-error" data-testid="pending-dialog-submit-error">
+                      {t('chat.questionFailed', { detail: error })}
+                    </p>
+                  )}
+                <Button
+                  size="sm"
+                  variant="primary"
+                  data-testid="question-submit"
+                  isDisabled={!ready || busy}
+                  onPress={submit}
+                >
+                  {busy ? t('chat.answering') : t('chat.questionSubmit')}
+                </Button>
+              </div>
+            </footer>
+          )}
       </div>
     </div>,
     document.body,

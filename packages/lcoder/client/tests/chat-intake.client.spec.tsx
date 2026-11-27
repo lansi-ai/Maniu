@@ -204,7 +204,7 @@ describe('非对话页作答弹窗', () => {
     render(layer(true, ['q1']))
     expect(document.querySelector('[data-testid="pending-dialog"]')).not.toBeNull()
     expect(document.querySelector('[data-testid="question-card"]')).not.toBeNull()
-    expect(document.querySelector('[data-testid="pending-dialog"]')?.getAttribute('aria-label')).toBe('待处理提问')
+    expect(document.querySelector('[data-testid="pending-dialog"]')?.getAttribute('aria-label')).toBe('需要你确认')
   })
 
   it('对话页传 false 时即使受控打开也不渲染弹窗', () => {
