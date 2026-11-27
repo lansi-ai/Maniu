@@ -219,8 +219,8 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
   return (
     <Modal.Root state={overlayState}>
       <Modal.Backdrop isDismissable variant="transparent" className="glass-modal-backdrop">
-        <Modal.Container placement="center" size="md" className="glass-modal intake-modal-container">
-          <Modal.Dialog className="glass-modal-panel" data-testid="intake-wizard">
+        <Modal.Container placement="center" size="md" className="glass-modal">
+          <Modal.Dialog className="glass-modal-panel intake-modal-panel" data-testid="intake-wizard">
             <Modal.Header>
               <div className="intake-head-row">
                 <Modal.Heading>{t('intake.title')}</Modal.Heading>

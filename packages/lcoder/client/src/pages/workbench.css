@@ -1824,7 +1824,7 @@
 .talent-bento [data-slot='card-footer'] { padding: 12px 16px 16px; border-top: 1px solid var(--separator); }
 
 /* ── T-257 批次 2 / T-276：HeroUI v3 启动项目向导（纯白/半透精简版） ── */
-.intake-modal-container { width: min(560px, calc(100vw - 32px)); max-width: 560px; }
+.glass-modal .glass-modal-panel.intake-modal-panel { width: min(92vw, 560px); max-width: min(92vw, 560px); }
 .intake-head-row { display: inline-flex; align-items: center; gap: 8px; }
 .intake-role-chip { padding-inline: 10px; font-weight: 500; white-space: nowrap; }
 .intake-container { width: 100%; display: flex; flex-direction: column; gap: 14px; padding-top: 2px; }
