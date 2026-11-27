@@ -3,9 +3,16 @@ import { describe, expect, it } from 'vitest'
 
 import { BUILTIN_PROTOTYPE_LIBRARIES } from '../src/prototype/libraries.ts'
 import {
+  ADMIN_BIAS_PRESETS,
+  biasMismatch,
+  biasRuleFor,
+  inferBias,
   portalMismatch,
+  rankLibraries,
   recommendPrototype,
   sceneLabelKey,
+  USER_BIAS_PRESETS,
+  type PrototypeBiasId,
   type PrototypeRecommendationRequirement,
 } from '../src/prototype/recommend.ts'
 
@@ -117,5 +124,100 @@ describe('portalMismatch 错配提示与一键修复', () => {
       libraries: LIBS,
       recommendation: mall,
     })).toBeNull()
+  })
+})
+
+describe('业务偏向规则、稳定排序与动态错配', () => {
+  it('用户端四个预设与管理端三个预设各自提供可选项', () => {
+    expect(USER_BIAS_PRESETS.map(preset => preset.id)).toEqual(['mall', 'community', 'tool', 'dashboard'])
+    expect(ADMIN_BIAS_PRESETS.map(preset => preset.id)).toEqual(['admin', 'dashboard', 'tool'])
+  })
+
+  it('按确认口径给出各偏向的推荐库与不推荐库', () => {
+    const cases: readonly (readonly [PrototypeBiasId, string, readonly string[]])[] = [
+      ['mall', 'soft-card', ['crisp-compact', 'retro-winform', 'rpg-fantasy']],
+      ['community', 'soft-card', ['crisp-compact', 'retro-winform']],
+      ['tool', 'minimal-linear', ['soft-card', 'rpg-fantasy', 'pixel-8bit']],
+      ['dashboard', 'modern-glass', ['soft-card', 'retro-winform', 'rpg-fantasy']],
+      ['admin', 'crisp-compact', ['soft-card', 'pixel-8bit', 'rpg-fantasy']],
+    ]
+    for (const [id, recommended, avoid] of cases) {
+      const rule = biasRuleFor('user', { kind: 'preset', id })
+      expect(rule.recommendedLibraryId).toBe(recommended)
+      expect(rule.avoidLibraryIds).toEqual(avoid)
+      expect(rule.device).toBe(id === 'tool' ? 'desktop' : 'responsive')
+    }
+  })
+
+  it('自定义偏向按端兜底：用户端现代微光无禁令，管理端避开柔和卡片与 RPG', () => {
+    const user = biasRuleFor('user', { kind: 'custom', text: '高端酒旅营销页' })
+    expect(user.id).toBe('custom')
+    expect(user.customText).toBe('高端酒旅营销页')
+    expect(user.recommendedLibraryId).toBe('modern-glass')
+    expect(user.avoidLibraryIds).toEqual([])
+    expect(user.device).toBe('responsive')
+
+    const admin = biasRuleFor('admin', { kind: 'custom', text: '内部审批台' })
+    expect(admin.recommendedLibraryId).toBe('crisp-compact')
+    expect(admin.avoidLibraryIds).toEqual(['soft-card', 'rpg-fantasy'])
+    expect(admin.device).toBe('desktop')
+
+    // 自定义文本清空后回落到该端默认预设。
+    expect(biasRuleFor('admin', { kind: 'custom', text: '   ' }).id).toBe('admin')
+  })
+
+  it('排序稳定且只依赖推荐清单：同档保持输入顺序，重复计算不漂移', () => {
+    const rule = biasRuleFor('user', { kind: 'preset', id: 'mall' })
+    const first = rankLibraries(LIBS, rule).map(library => library.id)
+    const second = rankLibraries(LIBS, rule).map(library => library.id)
+    expect(second).toEqual(first)
+    expect(first).toEqual([
+      'soft-card', 'modern-glass', 'minimal-linear', 'pixel-8bit',
+      'crisp-compact', 'retro-winform', 'rpg-fantasy',
+    ])
+
+    // 换成倒序输入时，同档仍按新输入顺序排列，不会因为推荐库被选中而重排。
+    const reversed = rankLibraries([...LIBS].reverse(), rule).map(library => library.id)
+    expect(reversed[0]).toBe('soft-card')
+    expect(reversed.slice(-3)).toEqual(['rpg-fantasy', 'retro-winform', 'crisp-compact'])
+  })
+
+  it('错配提示跟随当前偏向即时计算，修复目标就是推荐库', () => {
+    const mallRule = biasRuleFor('user', { kind: 'preset', id: 'mall' })
+    const mismatch = biasMismatch({ rule: mallRule, libraryId: 'crisp-compact', libraries: LIBS })
+    expect(mismatch).toMatchObject({
+      messageKey: 'prototypePage.regenMismatch',
+      libraryId: 'crisp-compact',
+      recommendedLibraryId: 'soft-card',
+      biasLabelKey: 'prototypePage.biasMall',
+      biasLabelText: '',
+    })
+    expect(biasMismatch({ rule: mallRule, libraryId: 'soft-card', libraries: LIBS })).toBeNull()
+
+    const adminRule = biasRuleFor('admin', { kind: 'preset', id: 'admin' })
+    expect(biasMismatch({ rule: adminRule, libraryId: 'rpg-fantasy', libraries: LIBS })?.recommendedLibraryId)
+      .toBe('crisp-compact')
+    expect(biasMismatch({ rule: adminRule, libraryId: 'not-exists', libraries: LIBS })).toBeNull()
+
+    const customRule = biasRuleFor('user', { kind: 'custom', text: '极简叙事' })
+    const customMismatch = biasMismatch({ rule: customRule, libraryId: 'modern-glass', libraries: LIBS })
+    expect(customMismatch).toBeNull()
+  })
+
+  it('需求文本只用于推断初始偏向：商城需求在两端分别落到商城与企业后台', () => {
+    const requirements: readonly PrototypeRecommendationRequirement[] = [{
+      title: '自营商城',
+      text: '商品列表、购物车、下单、支付与优惠券。',
+    }]
+    expect(inferBias('user', requirements)).toBe('mall')
+    expect(inferBias('admin', requirements)).toBe('admin')
+
+    const dashboard: readonly PrototypeRecommendationRequirement[] = [{ title: '经营看板', text: '指标卡与报表分析。' }]
+    expect(inferBias('user', dashboard)).toBe('dashboard')
+    expect(inferBias('admin', dashboard)).toBe('dashboard')
+
+    const tool: readonly PrototypeRecommendationRequirement[] = [{ title: '文档工作台', text: '知识库与协作编辑器。' }]
+    expect(inferBias('user', tool)).toBe('tool')
+    expect(inferBias('admin', tool)).toBe('tool')
   })
 })

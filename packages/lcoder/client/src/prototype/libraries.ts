@@ -1131,6 +1131,199 @@ ${SPECIMEN_BODY}
 </html>`
 }
 
+/**
+ * 右侧实时预览的精简展板基础层：按钮语义、输入与状态、进度条、两行表格。
+ * 高度撑满 iframe 且禁止滚动，换库只靠令牌与 baseCss。
+ */
+export const SHARED_MINI_SPECIMEN_BASE_CSS = `* { box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  margin: 0;
+  padding: 11px;
+  background: var(--bg-canvas);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  -webkit-font-smoothing: antialiased;
+}
+.mini-card {
+  flex: 1 1 0;
+  min-height: 0;
+  background: var(--bg-surface);
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.mini-title {
+  margin: 0;
+  font-family: var(--font-display, var(--font-ui));
+  font-size: 12.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mini-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: min(var(--control-h), 30px);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: var(--border-width, 1px) solid transparent;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.mini-btn-primary { background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-btn, none); }
+.mini-btn-secondary { background: var(--bg-subtle); color: var(--fg); border-color: var(--border); }
+.mini-btn-danger { background: var(--danger); color: #fff; }
+.mini-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: var(--border-width, 1px) solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mini-chip-accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.mini-chip-success { background: var(--success-soft); color: var(--success); border-color: transparent; }
+.mini-input {
+  flex: 1;
+  min-width: 0;
+  height: min(var(--control-h), 30px);
+  padding: 0 9px;
+  border-radius: var(--radius-control);
+  border: var(--border-width, 1px) solid var(--border);
+  background: var(--bg-input);
+  color: var(--fg);
+  font: inherit;
+  outline: none;
+}
+.mini-progress {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  border: var(--border-width, 1px) solid var(--border-subtle);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.mini-progress > i { display: block; height: 100%; width: 68%; background: var(--accent); }
+.mini-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11.5px; }
+.mini-table th, .mini-table td {
+  text-align: left;
+  padding: 4px 6px;
+  border-bottom: var(--border-width, 1px) solid var(--border-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini-table th { background: var(--bg-subtle); color: var(--fg-muted); font-weight: 600; }
+`
+
+/** 精简展板的 DOM：与完整展板共用同一套语义类名。 */
+const MINI_SPECIMEN_BODY = `<section class="mini-card">
+  <h3 class="mini-title"><span>操作与状态</span><span class="mini-chip mini-chip-accent">示例</span></h3>
+  <div class="mini-row">
+    <button type="button" class="mini-btn mini-btn-primary">主要操作</button>
+    <button type="button" class="mini-btn mini-btn-secondary">次要操作</button>
+    <button type="button" class="mini-btn mini-btn-danger">删除</button>
+  </div>
+  <div class="mini-row">
+    <input class="mini-input" value="搜索或输入内容…" aria-label="示例输入" />
+    <span class="mini-chip mini-chip-success">已生效</span>
+  </div>
+  <div class="mini-progress"><i></i></div>
+</section>
+<section class="mini-card">
+  <h3 class="mini-title"><span>数据列表密度</span></h3>
+  <table class="mini-table">
+    <thead><tr><th>条目</th><th>数值</th><th>状态</th></tr></thead>
+    <tbody>
+      <tr><td>核心业务流程</td><td>98.5%</td><td><span class="mini-chip mini-chip-success">正常</span></td></tr>
+      <tr><td>待审单据</td><td>12 笔</td><td><span class="mini-chip mini-chip-accent">处理中</span></td></tr>
+    </tbody>
+  </table>
+</section>`
+
+/**
+ * 生成弹窗右侧的紧凑组件预览；单文件、零外链、无脚本。
+ * @param library - 提供 `tokensCss` 与 `baseCss` 的设计系统。
+ * @param theme - 预览主题。
+ * @returns 可直接写入 iframe `srcDoc` 的 HTML。
+ */
+export function buildMiniSpecimenPreviewHtml(
+  library: DesignSystemThemeSource,
+  theme: 'light' | 'dark',
+): string {
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="${theme}">
+<head>
+<meta charset="utf-8">
+<title>素材库组件预览</title>
+<style>
+${library.tokensCss}
+${SHARED_MINI_SPECIMEN_BASE_CSS}
+${library.baseCss}
+</style>
+</head>
+<body>
+${MINI_SPECIMEN_BODY}
+</body>
+</html>`
+}
+
+const SWATCH_TOKENS = ['--accent', '--fg', '--bg-surface'] as const
+
+function tokenValue(tokensCss: string, variable: string): string | undefined {
+  const match = new RegExp(`${escapeRegExp(variable)}\\s*:\\s*([^;]+);`).exec(tokensCss)
+  const value = match?.[1]?.trim() ?? ''
+  return value === '' ? undefined : value
+}
+
+/**
+ * 取素材库的 3 个色点；自定义库缺色板时从 `tokensCss` 解析强调色、前景与表面色。
+ * @param library - 素材库或任意令牌来源。
+ * @returns 恰好 3 个可直接用作背景色的 CSS 颜色。
+ */
+export function librarySwatches(
+  library: DesignSystemThemeSource & { readonly palette?: readonly string[] },
+): readonly string[] {
+  const fromPalette = (library.palette ?? [])
+    .map(color => color.trim())
+    .filter(color => color !== '')
+    .slice(0, 3)
+  const swatches = [...fromPalette]
+  for (const token of SWATCH_TOKENS) {
+    if (swatches.length >= 3) break
+    const value = tokenValue(library.tokensCss, token)
+    if (value !== undefined) swatches.push(value)
+  }
+  while (swatches.length < 3) {
+    swatches.push(DEFAULT_FALLBACK_PALETTE[swatches.length] ?? '#94A3B8')
+  }
+  return swatches.slice(0, 3)
+}
+
 function isMessageKey(value: string): value is MessageKey {
   return Object.hasOwn(ZH, value)
 }

@@ -6,6 +6,7 @@ import { translate } from '../src/locale.ts'
 import {
   BUILTIN_PROTOTYPE_LIBRARIES,
   buildDesignSystemFiles,
+  buildMiniSpecimenPreviewHtml,
   buildSpecimenPreviewHtml,
   createCustomLibrary,
   DEFAULT_PROTOTYPE_LIBRARY,
@@ -16,6 +17,7 @@ import {
   effectivePreviewHtml,
   generateQuickTokensCss,
   LEGACY_LIBRARY_ID_ALIASES,
+  librarySwatches,
   loadPrototypeLibraryState,
   parseLibraryPackJson,
   PROTOTYPE_DEFAULT_LIBRARY_STORAGE_KEY,
@@ -24,6 +26,7 @@ import {
   saveCustomLibraries,
   serializeLibraryPack,
   setDefaultPrototypeLibraryId,
+  SHARED_MINI_SPECIMEN_BASE_CSS,
   SHARED_SPECIMEN_BASE_CSS,
   updateCustomLibrary,
   type LibraryStorage,
@@ -561,5 +564,128 @@ describe('单端与双端提示词的作用域 CSS 注入', () => {
       }],
     })
     expect(prompt).not.toContain('set-theme')
+  })
+
+  it('双端各自注入设备形态与业务偏向，自适应文案覆盖桌面与手机', () => {
+    if (softCard === undefined || crispCompact === undefined) throw new Error('缺少内置库')
+    const prompt = buildProjectPrototypeRegeneratePrompt({
+      mode: 'all',
+      requirements: [{ id: 'REQ-01', title: '商城', state: '已确认', text: '商品与订单。' }],
+      portals: [
+        {
+          portal: 'user',
+          library: softCard,
+          scene: '商城零售',
+          device: 'responsive',
+          darkTheme: true,
+        },
+        {
+          portal: 'admin',
+          library: crispCompact,
+          scene: '企业后台',
+          device: 'desktop',
+          darkTheme: true,
+        },
+      ],
+    })
+    expect(prompt).toContain('业务偏向：商城零售\n设备形态：自适应（桌面与手机都要可用）')
+    expect(prompt).toContain('业务偏向：企业后台\n设备形态：桌面端')
+  })
+
+  it('自定义业务偏向原文覆盖场景标签，并逐端注入手机端设备约束', () => {
+    if (softCard === undefined) throw new Error('缺少 soft-card')
+    const prompt = buildPrototypeProjectPromptForTest(softCard)
+    expect(prompt).toContain('业务偏向：沉浸式叙事营销页')
+    expect(prompt).not.toContain('业务偏向：商城零售')
+    expect(prompt).toContain('设备形态：手机端')
+  })
+
+  it('补齐缺失端时注入保留已存在端与共享内存数据的硬指令', () => {
+    if (softCard === undefined || crispCompact === undefined) throw new Error('缺少内置库')
+    const portals = [
+      {
+        portal: 'user' as const,
+        library: softCard,
+        scene: '商城零售',
+        device: 'responsive' as const,
+        darkTheme: true,
+      },
+      {
+        portal: 'admin' as const,
+        library: crispCompact,
+        scene: '企业后台',
+        device: 'desktop' as const,
+        darkTheme: true,
+      },
+    ]
+    const requirement = { id: 'REQ-01', title: '商城', state: '已确认', text: '商品与订单。' }
+    const addAdmin = buildProjectPrototypeRegeneratePrompt({
+      mode: 'incremental',
+      requirement,
+      currentHtml: '<div id="portal-user" class="portal-user"></div>',
+      portals,
+      supplement: { portal: 'admin' },
+    })
+    expect(addAdmin).toContain('现有原型只包含用户端')
+    expect(addAdmin).toContain('只新增缺失的管理端')
+    expect(addAdmin).toContain('保留已存在端')
+    expect(addAdmin).toContain('共享内存数据')
+
+    const addUser = buildProjectPrototypeRegeneratePrompt({
+      mode: 'incremental',
+      requirement,
+      currentHtml: '<div id="portal-admin" class="portal-admin"></div>',
+      portals,
+      supplement: { portal: 'user' },
+    })
+    expect(addUser).toContain('现有原型只包含管理端')
+    expect(addUser).toContain('只新增缺失的用户端')
+    expect(addUser).toContain('保留已存在端')
+    expect(addUser).toContain('共享内存数据')
+  })
+})
+
+function buildPrototypeProjectPromptForTest(library: (typeof BUILTIN_PROTOTYPE_LIBRARIES)[number]): string {
+  return buildProjectPrototypeRegeneratePrompt({
+    mode: 'single',
+    requirement: { id: 'REQ-01', title: '商城', state: '草稿', text: '商品列表。' },
+    portals: [{
+      portal: 'single',
+      library,
+      scene: '商城零售',
+      businessStyle: '沉浸式叙事营销页',
+      device: 'mobile',
+      darkTheme: true,
+    }],
+  })
+}
+
+describe('精简组件预览与色点', () => {
+  it('7 套内置库的精简预览只内联令牌与统一基础层，无外链、无脚本、禁止滚动', () => {
+    for (const library of BUILTIN_PROTOTYPE_LIBRARIES) {
+      const html = buildMiniSpecimenPreviewHtml(library, 'dark')
+      expect(html).toContain(library.tokensCss.trim())
+      expect(html).toContain(SHARED_MINI_SPECIMEN_BASE_CSS.trim())
+      expect(html).toContain('data-theme="dark"')
+      expect(html).toContain('html, body { height: 100%; overflow: hidden; }')
+      expect(html).toContain('class="mini-btn mini-btn-primary"')
+      expect(html).toContain('class="mini-table"')
+      expect(html).not.toContain('http://')
+      expect(html).not.toContain('https://')
+      expect(html).not.toContain('<script')
+    }
+  })
+
+  it('内置库取色板前 3 色；缺色板的自定义库从令牌解析强调色、前景与表面色', () => {
+    const softCard = BUILTIN_PROTOTYPE_LIBRARIES.find(library => library.id === 'soft-card')
+    if (softCard === undefined) throw new Error('缺少 soft-card')
+    expect(librarySwatches(softCard)).toEqual(['#E1251B', '#F97316', '#F5F5F7'])
+
+    const custom = {
+      palette: [],
+      tokensCss: ':root {\n  --accent: #123456;\n  --fg: #101010;\n  --bg-surface: #fefefe;\n}',
+      baseCss: '',
+    }
+    expect(librarySwatches(custom)).toEqual(['#123456', '#101010', '#fefefe'])
   })
 })
