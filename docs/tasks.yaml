@@ -3927,7 +3927,7 @@ tracks:
 
     - id: T-352
       title: 对齐操作卡重设计后的六个客户端基线测试
-      status: todo
+      status: done
       face: 工程
       type: 缺陷
       owner: lance
@@ -3935,7 +3935,7 @@ tracks:
       date: '2026-11-27'
       dep: []
       inferred: false
-      note: "B 级 client 测试工单，来源 2026-11-27 基线红灯排查。并行线提交 5b6d5f7698 重设计操作卡：op-step-progress 不再拼「第 N 步 / 共 M 步 · …」只显示当前步骤名或岗位名，完整步骤移入 op-steps-popover，并移除该节点上的 title 属性；悬浮卡标题改为会话主题而非固定动作名。六个测试文件仍断言旧文案与旧属性，共十一例失败：requirements-intake-confirm 三例期望 第 2 步 / 共 4 步 · 岗位工作中；requirements-flow 两例期望 第 1 步 / 共 3 步、一例依赖 op-step-progress 的 title 含岗位与自定义来源；app-launch-route 两例分别期望步骤前缀与浮卡标题含需求评审；prototype-page 与 prototype-panel 各一例期望 第 2 步 / 共 3 步；change-triage-modal 一例期望浮卡标题含 S 级轻量微调。要求只改 packages/lcoder/client 的测试与必要的非可视 data 属性：进度断言改读当前步骤名或 op-steps-popover 的步骤项，标题断言改按会话主题匹配，岗位与来源断言改用新增 data-role 与 data-source（若加属性保持无样式与无行为影响），不放宽到无意义断言；每个改动文件保持原有覆盖意图。门禁 fast-check -Scope client 必须全绿（十一例清零），另跑 git diff --check。不合入任何产品文案变更。"
+      note: "B 级 client 测试工单，来源 2026-11-27 基线红灯排查。并行线提交 5b6d5f7698 重设计操作卡：op-step-progress 不再拼「第 N 步 / 共 M 步 · …」只显示当前步骤名或岗位名，完整步骤移入 op-steps-popover，并移除该节点上的 title 属性；悬浮卡标题改为会话主题而非固定动作名。六个测试文件仍断言旧文案与旧属性，共十一例失败：requirements-intake-confirm 三例期望 第 2 步 / 共 4 步 · 岗位工作中；requirements-flow 两例期望 第 1 步 / 共 3 步、一例依赖 op-step-progress 的 title 含岗位与自定义来源；app-launch-route 两例分别期望步骤前缀与浮卡标题含需求评审；prototype-page 与 prototype-panel 各一例期望 第 2 步 / 共 3 步；change-triage-modal 一例期望浮卡标题含 S 级轻量微调。要求只改 packages/lcoder/client 的测试与必要的非可视 data 属性：进度断言改读当前步骤名或 op-steps-popover 的步骤项，标题断言改按会话主题匹配，岗位与来源断言改用新增 data-role 与 data-source（若加属性保持无样式与无行为影响），不放宽到无意义断言；每个改动文件保持原有覆盖意图。门禁 fast-check -Scope client 必须全绿（十一例清零），另跑 git diff --check。不合入任何产品文案变更。 2026-11-27 监督窗口收口。实现线七文件改动：operation-cards 的 op-step-progress 补非可视 data-role 与 data-source（取自既有 roleLabel 与 sourceLabel，无视觉与行为影响）；requirements-intake-confirm 新增 popoverSteps 辅助，三处断言改为步骤行等于当前步骤名（岗位工作中）并逐项断言 op-steps-popover 四步的标签与 done/active/pending 状态；requirements-flow 两处改断言当前岗（项目经理与副项目经理）加三步骤清单与状态，manual 暂停态断言首岗 done 其余 pending，岗位来源用例改断言 data-role 含副项目经理与 data-source 含自定义岗位；app-launch-route 评审浮卡标题改断言 h3 等于夹具派生的草稿需求的评审，立项浮卡改断言岗位工作中加四步清单；prototype-page 与 prototype-panel 各一例改断言 AI 编写原型加三步骤清单；change-triage-modal 浮卡标题改断言 h3 等于夹具确认需求标题派生的报销管理的微调。所有断言保持原有覆盖意图，未放宽为存在性判断，未恢复旧文案，未改产品文案与样式。门禁实现线六文件局部由 6 failed 与 11 failed 变为 6 passed 与 59 passed 零失败；fast-check -Scope client 退出码 0（八十文件八百五十用例全过，含 rebuild auto），git diff check 0；监督复核 diff 后合入主线无冲突 HEAD 8f6eccde93。基线红灯清零。未验：未跑整仓 typecheck 与 lint 与非 client scope。未 push。AOCI 物理卸载后无 AOCI 收尾。"
 
     - id: T-333
       title: 需求详情评审处理只读视图优化
