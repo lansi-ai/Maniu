@@ -3951,7 +3951,7 @@ tracks:
 
     - id: T-354
       title: 打通素材库到活原型与编码研发的视觉一致性闭环
-      status: todo
+      status: done
       face: 用户端
       type: 开发
       owner: lance
@@ -3959,7 +3959,7 @@ tracks:
       date: '2026-11-27'
       dep: [T-353]
       inferred: false
-      note: "A 级 client 与 kernel 与 profile 工单，来源用户 2026-11-27 工单 2，依赖 T-353 的设计系统包与 syncDesignSystem。目标三条链路：原型生成前把所选素材库原子落盘 design-system（单端 default 双端 user 与 admin）并把 tokensCss 与 SHARED_SPECIMEN_BASE_CSS 与 baseCss 硬注入提示词，双端用 portal-user 与 portal-admin 作用域隔离，默认暗夜并监听 set-theme，双端共享内存状态并监听 switch-portal，零外链下用内联 SVG 替代灰框，操作有 Toast；quality.ts 增加 DESIGN_SYSTEM_TOKENS_MISSING 与 DARK_THEME_MISSING 与 DUAL_PORTAL_MISSING 三项机械门禁并向后兼容缺省；原型页顶栏加用户端与管理端切换、桌面端与手机端加四种手机比例与手机外框、仅改当前端、亮暗主题 postMessage 同步；重新生成弹窗改 HeroUI 渐进披露极简版，默认展示推荐摘要卡与两行补充说明，点编辑展开单端素材库与风格与参考网址与适配暗夜，错配给温和提示与一键采用推荐，生成时先 prefetchStyle 再 syncDesignSystem 再发起 maniu-prototype 会话；新建 recommend.ts 纯函数做自动推荐与错配检测；profile 收敛 preset-maniu-prototype 只留角色与工作流与铁律，具体规则留在 prompt.ts，删除过时章节与写死行数；架构与开发执行与评审提示词追加视觉单一真相源硬约束，要求先读 design-system 的 tokens.css 与 DESIGN.md 与正式活原型，跨框架映射令牌禁止硬编码；评审增加视觉一致性检查项。测试覆盖 recommend 与 prompt 作用域注入与生成前 sync 与 postMessage，以及 quality 三项门禁通过与拦截。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
+      note: "A 级 client 与 kernel 与 profile 工单，来源用户 2026-11-27 工单 2，依赖 T-353 的设计系统包与 syncDesignSystem。目标三条链路：原型生成前把所选素材库原子落盘 design-system（单端 default 双端 user 与 admin）并把 tokensCss 与 SHARED_SPECIMEN_BASE_CSS 与 baseCss 硬注入提示词，双端用 portal-user 与 portal-admin 作用域隔离，默认暗夜并监听 set-theme，双端共享内存状态并监听 switch-portal，零外链下用内联 SVG 替代灰框，操作有 Toast；quality.ts 增加 DESIGN_SYSTEM_TOKENS_MISSING 与 DARK_THEME_MISSING 与 DUAL_PORTAL_MISSING 三项机械门禁并向后兼容缺省；原型页顶栏加用户端与管理端切换、桌面端与手机端加四种手机比例与手机外框、仅改当前端、亮暗主题 postMessage 同步；重新生成弹窗改 HeroUI 渐进披露极简版，默认展示推荐摘要卡与两行补充说明，点编辑展开单端素材库与风格与参考网址与适配暗夜，错配给温和提示与一键采用推荐，生成时先 prefetchStyle 再 syncDesignSystem 再发起 maniu-prototype 会话；新建 recommend.ts 纯函数做自动推荐与错配检测；profile 收敛 preset-maniu-prototype 只留角色与工作流与铁律，具体规则留在 prompt.ts，删除过时章节与写死行数；架构与开发执行与评审提示词追加视觉单一真相源硬约束，要求先读 design-system 的 tokens.css 与 DESIGN.md 与正式活原型，跨框架映射令牌禁止硬编码；评审增加视觉一致性检查项。测试覆盖 recommend 与 prompt 作用域注入与生成前 sync 与 postMessage，以及 quality 三项门禁通过与拦截。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。 2026-11-27 监督窗口收口。实现线十八文件净增二千零一十七行：prompt 删除旧 PROTOTYPE_SECTIONS 与区块重做分支和固定行数限制，新增 PrototypePortalPromptConfig 与 portals 入参，单端原样内联 tokensCss 加 SHARED_SPECIMEN_BASE_CSS 加 baseCss，双端生成 .portal-user 与 .portal-admin 作用域样式并要求两个视图与共享内存数据；补齐默认暗夜与 set-theme 监听、switch-portal 监听、内联 SVG 替代灰框、操作 Toast 等通用规则；profile 的 preset-maniu-prototype 收敛为角色工作流与铁律；quality 增加 requiredTokens 与 requireDarkTheme 与 requireDualPortal 选项与三个新 code，缺省行为不变；prototype_stage 落盘前从 .spec/design-system 机械派生期望（有 tokens 要求令牌、双端目录要求双视图、声明暗夜要求暗夜支持），无规范目录不附加要求；新增 recommend.ts 纯函数做场景推断与素材库推荐与 suitability 错配检测及一键采用；原型页顶栏加用户端与管理端切换、桌面与手机切换与四种手机比例与纯 CSS 手机外框、仅改当前端，主题与业务端变化及 iframe onLoad 都 postMessage 同步；重新生成弹窗改 HeroUI 渐进披露，默认推荐摘要卡与两行补充说明，按行展开素材库与场景与参考网址与错配提示与采用推荐，适配与暗夜折叠；提交顺序为先 prefetchStyle（失败温和降级）再 syncDesignSystem（单端 default 双端 user 后 admin）再发起会话，同步失败不发起；intake prompts 新增 DESIGN_SYSTEM_GUARD 追加到架构与开发与评审，评审增加四项视觉一致性检查，profile 的实施与架构与评审三处同步硬约束。监督复核提示词作用域与门禁机械性与暂存派生与页面同步顺序到位。门禁实现线全绿：fast-check kernel 0（七十五文件九百一十二通过一跳过）与 rebuild kernel 0 与 fast-check client 0（八十一文件八百七十八通过）与 i18n 0 与 rebuild client 0 与 diff check 0。合入主线无冲突 HEAD 657aa7b921。需披露：实现期间一次参数被引号展开误触发整仓 vitest，结果未作为证据，随后规定的包级门禁单独重跑全过。未验：桌面真机目视（双端切换、四种手机比例、暗夜跟随、错配提示与采用推荐）交由监督；真实模型按新双端提示词生成的成品质量需实跑生成验证；profile 变更需重启实例生效。未 push。AOCI 物理卸载后无 AOCI 收尾。"
 
     - id: T-333
       title: 需求详情评审处理只读视图优化
