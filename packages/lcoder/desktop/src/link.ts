@@ -92,6 +92,7 @@ const FORWARDED_WATERFALLS = new Set(['approval/request', 'user-questions/reques
 
 /** 工作台主动作允许的人机命令；其余命令不透传。 */
 const COMMAND_ALLOWED = new Set([
+  'requirement_import',
   'requirement_approve',
   'requirement_release',
   'requirement_close',

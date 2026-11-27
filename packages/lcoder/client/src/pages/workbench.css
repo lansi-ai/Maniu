@@ -1924,6 +1924,37 @@
 .intake-doc-file-name { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .intake-doc-file-chars { color: var(--muted); font-size: 11px; flex: 0 0 auto; }
 .intake-doc-file-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.intake-doc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 128px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.intake-doc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+}
+.intake-doc-item-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.intake-doc-item-remove:hover { color: var(--foreground); }
 .intake-doc-title-input { width: 100%; }
 .intake-footer { display: flex; justify-content: flex-end; padding-top: 2px; }
 @media (max-width: 560px) {

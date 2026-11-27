@@ -203,10 +203,10 @@ describe('档位切换与立项发送', () => {
   })
 })
 
-async function selectDocFile(file: File): Promise<void> {
+async function selectDocFiles(files: readonly File[]): Promise<void> {
   const input = element('intake-doc-file-input') as HTMLInputElement
   expect(input).not.toBeNull()
-  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  Object.defineProperty(input, 'files', { configurable: true, value: files })
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -214,7 +214,7 @@ async function selectDocFile(file: File): Promise<void> {
 }
 
 describe('全新项目上传需求文档', () => {
-  it('切到上传需求文档后隐藏想法输入，未选文件前禁用导入按钮', async () => {
+  it('切到上传需求文档后隐藏想法输入，未选文件前禁用开始按钮', async () => {
     stub({ ok: true, value: { presets: [] } })
     const onImportDocument = vi.fn(async () => ({ ok: true, message: 'ok', requirementId: 'REQ-01' }))
     await render({ onImportDocument })
@@ -226,7 +226,7 @@ describe('全新项目上传需求文档', () => {
     expect((element('intake-start') as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('选择有效 .md 文档后自动提取标题，点击导入提交载荷', async () => {
+  it('支持多选需求文档与图片附件，自动提取标题并提交完整载荷', async () => {
     stub({ ok: true, value: { presets: [] } })
     let received: IntakeDocumentPayload | undefined
     const onImportDocument = vi.fn(async (payload: IntakeDocumentPayload) => {
@@ -236,10 +236,12 @@ describe('全新项目上传需求文档', () => {
     await render({ onImportDocument })
 
     act(() => { (element('intake-source-document') as HTMLElement).click() })
-    const file = new File(['# 订单风控中心\n\n支持规则配置。'], 'risk.md', { type: 'text/markdown' })
-    await selectDocFile(file)
+    const docFile = new File(['# 订单风控中心\n\n支持规则配置。'], 'risk.md', { type: 'text/markdown' })
+    const imgFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'home.png', { type: 'image/png' })
+    await selectDocFiles([docFile, imgFile])
 
     expect(element('intake-doc-file')).not.toBeNull()
+    expect(document.querySelectorAll('[data-testid="intake-doc-item"]').length).toBe(2)
     expect((element('intake-doc-title') as HTMLInputElement).value).toBe('订单风控中心')
     expect((element('intake-start') as HTMLButtonElement).disabled).toBe(false)
 
@@ -250,24 +252,34 @@ describe('全新项目上传需求文档', () => {
     expect(onImportDocument).toHaveBeenCalledTimes(1)
     expect(received).toEqual({
       title: '订单风控中心',
-      content: '# 订单风控中心\n\n支持规则配置。',
-      sourceFile: 'risk.md',
+      documents: [{ name: 'risk.md', content: '# 订单风控中心\n\n支持规则配置。' }],
+      attachments: [{ name: 'home.png', mediaType: 'image/png', dataBase64: 'iVBORw==' }],
     })
   })
 
-  it('空文件或不支持的格式给出错误提示并保持按钮禁用', async () => {
+  it('空文本文档给出错误提示并保持按钮禁用，支持单条移除与清空', async () => {
     stub({ ok: true, value: { presets: [] } })
     const onImportDocument = vi.fn(async () => ({ ok: true, message: 'ok' }))
     await render({ onImportDocument })
 
     act(() => { (element('intake-source-document') as HTMLElement).click() })
 
-    await selectDocFile(new File(['   '], 'empty.md', { type: 'text/markdown' }))
+    await selectDocFiles([new File(['   '], 'empty.md', { type: 'text/markdown' })])
     expect(element('intake-error')?.textContent).toContain('为空')
     expect((element('intake-start') as HTMLButtonElement).disabled).toBe(true)
 
-    await selectDocFile(new File(['%PDF-1.4'], 'spec.pdf', { type: 'application/pdf' }))
-    expect(element('intake-error')?.textContent).toContain('.md')
+    await selectDocFiles([
+      new File(['# 需求一'], 'a.md', { type: 'text/markdown' }),
+      new File(['# 需求二'], 'b.md', { type: 'text/markdown' }),
+    ])
+    expect(document.querySelectorAll('[data-testid="intake-doc-item"]').length).toBe(2)
+
+    const removeButtons = document.querySelectorAll('[data-testid="intake-doc-item-remove"]')
+    await act(async () => { (removeButtons[0] as HTMLElement).click() })
+    expect(document.querySelectorAll('[data-testid="intake-doc-item"]').length).toBe(1)
+
+    await act(async () => { (element('intake-doc-remove') as HTMLElement).click() })
+    expect(element('intake-doc-dropzone')).not.toBeNull()
     expect((element('intake-start') as HTMLButtonElement).disabled).toBe(true)
   })
 })

@@ -1,13 +1,14 @@
-/** 启动项目向导与结果页：选择档位、想法或上传需求文档导入草稿，并在结果里查看新需求。 */
+/** 启动项目向导与结果页：选择档位、想法或上传多份需求文档与图片附件导入草稿，并在结果里查看新需求。 */
 
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent, JSX } from 'react'
 import { Button, Card, Chip, Input, Modal, Separator, Tabs, useOverlayState } from '@heroui/react'
-import { Check, FileSearch, FileText, Rocket, Sparkles, Upload } from 'lucide-react'
+import { Check, FileSearch, FileText, Image as ImageIcon, Plus, Rocket, Sparkles, Upload, X } from 'lucide-react'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import type { SpecProjection } from '../spec/load.ts'
 import { buildIntakePrompt, type IntakeMode } from '../intake/prompts.ts'
 import { hasIntakeWork } from '../intake/eligibility.ts'
+import { readImageBase64 } from '../chat/attachments.ts'
 import { BUILTIN_PERSON_INFO } from '../shell/session-groups.ts'
 import { loadBuiltinPresets } from '../talents/api.ts'
 import { translate, type Translate } from '../locale.ts'
@@ -18,18 +19,20 @@ const INTAKE_PRESET = 'maniu-intake'
 /** 工作台页面尚未全面接入词典，未传取词函数时沿用中文；新客户端可传入自己的取词函数。 */
 const zhText: Translate = (key, params) => translate('zh', key, params)
 
-/** 全新项目下的创建方式：想法访谈或直接上传已有需求文档。 */
+/** 全新项目下的创建方式：想法访谈或直接上传已有需求文档与参考图。 */
 type FreshSource = 'idea' | 'document'
 
-const SUPPORTED_DOC_EXT = /\.(md|markdown|txt)$/i
+const TEXT_DOC_EXT = /\.(md|markdown|txt)$/i
+const IMAGE_FILE_EXT = /\.(png|jpe?g|webp|gif|bmp|svg)$/i
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
 /**
- * 判断文件名是否为支持的需求文档文本格式（`.md` / `.markdown` / `.txt`）。
+ * 判断文件名是否为文本需求文档格式（`.md` / `.markdown` / `.txt`）。
  * @param fileName - 原始文件名。
- * @returns 支持时为 true。
+ * @returns 为文本需求文档时为 true。
  */
 export function isSupportedDocFile(fileName: string): boolean {
-  return SUPPORTED_DOC_EXT.test(fileName.trim())
+  return TEXT_DOC_EXT.test(fileName.trim())
 }
 
 /**
@@ -43,7 +46,7 @@ export function deriveDocumentTitle(content: string, fileName?: string): string 
   if (heading !== undefined && heading !== '') return heading
   if (fileName !== undefined) {
     const base = fileName.split(/[\\/]/).pop() ?? fileName
-    const stripped = base.replace(/\.(md|markdown|txt)$/i, '').trim()
+    const stripped = base.replace(/\.(md|markdown|txt|png|jpe?g|webp|gif|bmp|svg|pdf)$/i, '').trim()
     if (stripped !== '') return stripped
   }
   const firstLine = content.split(/\r?\n/).map(line => line.trim()).find(line => line !== '')
@@ -51,12 +54,48 @@ export function deriveDocumentTitle(content: string, fileName?: string): string 
   return firstLine.length > 40 ? `${firstLine.slice(0, 40)}…` : firstLine
 }
 
-/** 上传需求文档导入为草稿的载荷。 */
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`
+  if (bytes < 1024 * 1024) return `${String(Math.max(1, Math.round(bytes / 1024)))} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** 一份文本需求文档条目。 */
+export interface IntakeDocumentItem {
+  readonly name: string
+  readonly content: string
+}
+
+/** 一份非文本附件条目（图片或其他参考资料）。 */
+export interface IntakeAttachmentItem {
+  readonly name: string
+  readonly mediaType: string
+  readonly dataBase64: string
+}
+
+/** 上传需求文档与附件导入为草稿的载荷。 */
 export interface IntakeDocumentPayload {
   readonly title: string
-  readonly content: string
-  readonly sourceFile?: string
+  readonly documents: readonly IntakeDocumentItem[]
+  readonly attachments: readonly IntakeAttachmentItem[]
 }
+
+type UploadEntry =
+  | {
+    readonly id: string
+    readonly kind: 'doc'
+    readonly name: string
+    readonly content: string
+  }
+  | {
+    readonly id: string
+    readonly kind: 'attachment'
+    readonly name: string
+    readonly mediaType: string
+    readonly dataBase64: string
+    readonly sizeBytes: number
+    readonly isImage: boolean
+  }
 
 /** 一次立项发送的结果；提到 App 级，供向导卸载后回看。 */
 export interface IntakeResult {
@@ -97,14 +136,14 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
   const [mode, setMode] = useState<IntakeMode>('fresh')
   const [freshSource, setFreshSource] = useState<FreshSource>('idea')
   const [idea, setIdea] = useState('')
-  const [docFileName, setDocFileName] = useState('')
+  const [docItems, setDocItems] = useState<readonly UploadEntry[]>([])
   const [docTitle, setDocTitle] = useState('')
-  const [docContent, setDocContent] = useState('')
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [rosterName, setRosterName] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const nextEntrySeq = useRef(0)
 
   // 显示名以人才库名册为准；读不到时回退词典，不把角色名写死在界面里。
   useEffect(() => {
@@ -117,46 +156,91 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
     return () => { live = false }
   }, [])
 
-  const clearDocument = (): void => {
-    setDocFileName('')
+  const clearDocuments = (): void => {
+    setDocItems([])
     setDocTitle('')
-    setDocContent('')
   }
 
-  const readFile = async (file: File): Promise<void> => {
+  const removeItem = (id: string): void => {
+    setDocItems((current) => {
+      const next = current.filter(item => item.id !== id)
+      if (next.length === 0) setDocTitle('')
+      return next
+    })
+  }
+
+  const readFiles = async (fileList: FileList | readonly File[]): Promise<void> => {
+    const incoming = Array.from(fileList)
+    if (incoming.length === 0) return
     setFailure(null)
-    if (!isSupportedDocFile(file.name)) {
-      clearDocument()
-      setFailure(t('intake.docUnsupportedError'))
-      return
-    }
-    try {
-      const content = await file.text()
-      if (content.trim() === '') {
-        clearDocument()
-        setFailure(t('intake.docEmptyError'))
-        return
+
+    const added: UploadEntry[] = []
+    for (const file of incoming) {
+      try {
+        if (isSupportedDocFile(file.name)) {
+          const content = await file.text()
+          if (content.trim() === '') {
+            setFailure(t('intake.docEmptyError'))
+            continue
+          }
+          nextEntrySeq.current += 1
+          added.push({
+            id: `doc-${String(nextEntrySeq.current)}`,
+            kind: 'doc',
+            name: file.name,
+            content,
+          })
+        } else {
+          if (file.size > MAX_ATTACHMENT_BYTES) {
+            setFailure(t('intake.docTooLargeError', { name: file.name }))
+            continue
+          }
+          const dataBase64 = await readImageBase64(file)
+          nextEntrySeq.current += 1
+          const isImage = file.type.startsWith('image/') || IMAGE_FILE_EXT.test(file.name)
+          added.push({
+            id: `att-${String(nextEntrySeq.current)}`,
+            kind: 'attachment',
+            name: file.name,
+            mediaType: file.type === '' ? 'application/octet-stream' : file.type,
+            dataBase64,
+            sizeBytes: file.size,
+            isImage,
+          })
+        }
+      } catch (error: unknown) {
+        setFailure(t('intake.docReadError', { detail: error instanceof Error ? error.message : String(error) }))
       }
-      setDocFileName(file.name)
-      setDocContent(content)
-      setDocTitle(deriveDocumentTitle(content, file.name))
-    } catch (error: unknown) {
-      clearDocument()
-      setFailure(t('intake.docReadError', { detail: error instanceof Error ? error.message : String(error) }))
     }
+
+    if (added.length === 0) return
+    setDocItems(current => [...current, ...added])
+    setDocTitle((current) => {
+      if (current.trim() !== '') return current
+      const firstDoc = added.find((item): item is Extract<UploadEntry, { kind: 'doc' }> => item.kind === 'doc')
+      if (firstDoc !== undefined) return deriveDocumentTitle(firstDoc.content, firstDoc.name)
+      const first = added[0]
+      return first === undefined ? '' : deriveDocumentTitle('', first.name)
+    })
   }
 
   const onFileInputChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0]
+    const files = event.target.files
+    if (files !== null && files.length > 0) {
+      const snapshot = Array.from(files)
+      event.target.value = ''
+      void readFiles(snapshot)
+      return
+    }
     event.target.value = ''
-    if (file !== undefined) void readFile(file)
   }
 
-  const onDropFile = (event: DragEvent<HTMLElement>): void => {
+  const onDropFiles = (event: DragEvent<HTMLElement>): void => {
     event.preventDefault()
     setDragging(false)
-    const file = event.dataTransfer.files[0]
-    if (file !== undefined) void readFile(file)
+    if (event.dataTransfer.files.length > 0) {
+      void readFiles(event.dataTransfer.files)
+    }
   }
 
   const start = async (): Promise<void> => {
@@ -181,17 +265,28 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
   }
 
   const importDoc = async (): Promise<void> => {
-    if (busy || props.onImportDocument === undefined || docContent.trim() === '') return
+    if (busy || props.onImportDocument === undefined || docItems.length === 0) return
     setBusy(true)
     setFailure(null)
     try {
+      const documents: IntakeDocumentItem[] = []
+      const attachments: IntakeAttachmentItem[] = []
+      for (const item of docItems) {
+        if (item.kind === 'doc') {
+          documents.push({ name: item.name, content: item.content })
+        } else {
+          attachments.push({ name: item.name, mediaType: item.mediaType, dataBase64: item.dataBase64 })
+        }
+      }
+      const firstDoc = documents[0]
+      const fallbackName = firstDoc?.name ?? attachments[0]?.name
       const resolvedTitle = docTitle.trim() !== ''
         ? docTitle.trim()
-        : deriveDocumentTitle(docContent, docFileName)
+        : deriveDocumentTitle(firstDoc?.content ?? '', fallbackName)
       const answer = await props.onImportDocument({
         title: resolvedTitle,
-        content: docContent,
-        ...(docFileName === '' ? {} : { sourceFile: docFileName }),
+        documents,
+        attachments,
       })
       if (!answer.ok) setFailure(answer.message)
     } finally {
@@ -214,7 +309,6 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
   const started = props.result
   const blocked = hasIntakeWork(props.projection)
   const latest = props.projection.requirements[props.projection.requirements.length - 1]
-  const previewText = docContent.trim()
 
   return (
     <Modal.Root state={overlayState}>
@@ -325,24 +419,28 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
                         )}
 
                         {freshSource === 'document' && (
-                          <div className="intake-flat-block" data-testid="intake-doc-section">
+                          <div
+                            className="intake-flat-block"
+                            data-testid="intake-doc-section"
+                            onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
+                            onDragLeave={() => { setDragging(false) }}
+                            onDrop={onDropFiles}
+                          >
                             <input
                               ref={fileInputRef}
                               type="file"
-                              accept=".md,.markdown,.txt,text/markdown,text/plain"
+                              multiple
+                              accept=".md,.markdown,.txt,.png,.jpg,.jpeg,.webp,.gif,.pdf,image/*,text/markdown,text/plain"
                               className="intake-doc-hidden-input"
                               data-testid="intake-doc-file-input"
                               onChange={onFileInputChange}
                             />
-                            {docContent === '' ? (
+                            {docItems.length === 0 ? (
                               <button
                                 type="button"
                                 data-testid="intake-doc-dropzone"
                                 className={dragging ? 'intake-doc-dropzone dragging' : 'intake-doc-dropzone'}
                                 onClick={() => { fileInputRef.current?.click() }}
-                                onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
-                                onDragLeave={() => { setDragging(false) }}
-                                onDrop={onDropFile}
                               >
                                 <Upload size={18} aria-hidden="true" />
                                 <span className="intake-doc-drop-title">{t('intake.docDropTitle')}</span>
@@ -351,32 +449,55 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
                             ) : (
                               <div className="intake-doc-loaded" data-testid="intake-doc-file">
                                 <div className="intake-doc-file-bar">
-                                  <div className="intake-doc-file-meta">
-                                    <FileText size={15} aria-hidden="true" />
-                                    <span className="intake-doc-file-name mono">{docFileName}</span>
-                                    <span className="intake-doc-file-chars">
-                                      {t('intake.docChars', { count: previewText.length })}
-                                    </span>
-                                  </div>
+                                  <span className="intake-doc-file-chars">
+                                    {t('intake.docSelectedCount', { count: docItems.length })}
+                                  </span>
                                   <div className="intake-doc-file-actions">
                                     <Button
                                       size="sm"
                                       variant="ghost"
-                                      data-testid="intake-doc-replace"
+                                      data-testid="intake-doc-add"
                                       onPress={() => { fileInputRef.current?.click() }}
                                     >
-                                      {t('intake.docReplace')}
+                                      <Plus size={13} aria-hidden="true" />
+                                      {t('intake.docAddMore')}
                                     </Button>
                                     <Button
                                       size="sm"
                                       variant="ghost"
                                       data-testid="intake-doc-remove"
-                                      onPress={() => { clearDocument(); setFailure(null) }}
+                                      onPress={() => { clearDocuments(); setFailure(null) }}
                                     >
-                                      {t('intake.docRemove')}
+                                      {t('intake.docClearAll')}
                                     </Button>
                                   </div>
                                 </div>
+                                <ul className="intake-doc-list" data-testid="intake-doc-list">
+                                  {docItems.map(item => (
+                                    <li key={item.id} className="intake-doc-item" data-testid="intake-doc-item">
+                                      <div className="intake-doc-file-meta">
+                                        {item.kind === 'attachment' && item.isImage
+                                          ? <ImageIcon size={14} aria-hidden="true" />
+                                          : <FileText size={14} aria-hidden="true" />}
+                                        <span className="intake-doc-file-name mono">{item.name}</span>
+                                        <span className="intake-doc-file-chars">
+                                          {item.kind === 'doc'
+                                            ? t('intake.docChars', { count: item.content.trim().length })
+                                            : formatFileSize(item.sizeBytes)}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        className="intake-doc-item-remove"
+                                        data-testid="intake-doc-item-remove"
+                                        aria-label={t('intake.docRemove')}
+                                        onClick={() => { removeItem(item.id) }}
+                                      >
+                                        <X size={13} aria-hidden="true" />
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
                                 <Input
                                   className="intake-doc-title-input"
                                   data-testid="intake-doc-title"
@@ -399,7 +520,7 @@ export function IntakeWizard(props: IntakeWizardProps): JSX.Element {
                         variant="primary"
                         data-testid="intake-start"
                         isDisabled={isDocMode
-                          ? (busy || docContent.trim() === '' || props.onImportDocument === undefined)
+                          ? (busy || docItems.length === 0 || props.onImportDocument === undefined)
                           : (busy || (mode === 'fresh' && idea.trim() === ''))}
                         onPress={() => { void (isDocMode ? importDoc() : start()) }}
                       >

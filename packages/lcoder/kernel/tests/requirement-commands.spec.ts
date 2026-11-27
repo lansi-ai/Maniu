@@ -471,4 +471,34 @@ describe('需求文档导入命令', () => {
     expect(importDoc(root, '{not-json')).toMatchObject({ kind: 'error' })
     expect(importDoc(root, JSON.stringify({ content: '   ' }))).toMatchObject({ kind: 'error' })
   })
+
+  it('支持多文档合并与图片附件落盘，并在正文末尾附加附件索引', () => {
+    const root = makeSpec()
+    const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')
+
+    const res = importDoc(root, JSON.stringify({
+      title: '多文档合并需求',
+      documents: [
+        { name: 'main.md', content: '# 主需求\n\n核心流程说明。' },
+        { name: 'extra.md', content: '# 补充规则\n\n佣金比例说明。' },
+      ],
+      attachments: [
+        { name: '首页参考图.png', mediaType: 'image/png', dataBase64: pngBase64 },
+      ],
+    }))
+    expect(res).toMatchObject({ kind: 'success' })
+
+    const req = loadRequirement(root, 'REQ-01')
+    expect(req.state).toBe('draft')
+    expect(req.title).toBe('多文档合并需求')
+
+    const body = readFileSync(join(root, 'requirements', 'REQ-01.md'), 'utf8')
+    expect(body).toContain('核心流程说明。')
+    expect(body).toContain('佣金比例说明。')
+    expect(body).toContain('## 附件与参考图')
+    expect(body).toContain('![首页参考图.png](attachments/首页参考图.png)')
+
+    const savedPng = readFileSync(join(root, 'requirements', 'REQ-01', 'attachments', '首页参考图.png'))
+    expect(savedPng.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBe(true)
+  })
 })
