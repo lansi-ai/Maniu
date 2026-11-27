@@ -85,6 +85,14 @@ function element(testId: string): Element | null {
   return document.querySelector(`[data-testid="${testId}"]`)
 }
 
+/** 浮卡步骤清单：悬浮 popover 里每步的完成态与步骤名。 */
+function popoverSteps(): { readonly state: string; readonly label: string }[] {
+  return [...document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')].map(node => ({
+    state: ['done', 'active', 'pending', 'failed'].find(state => node.classList.contains(`op-popover-${state}`)) ?? '',
+    label: node.lastElementChild?.textContent ?? '',
+  }))
+}
+
 async function press(testId: string): Promise<void> {
   const node = element(testId)
   expect(node).not.toBeNull()
@@ -146,10 +154,14 @@ describe('auto 节点内自动衔接', () => {
     expect(h.started).toHaveLength(1)
     expect(h.started[0]?.preset).toBe('maniu-pm')
     expect(document.querySelectorAll('.op-card')).toHaveLength(1)
-    // 多岗卡按配置条目显示当前岗步骤与总步数。
-    const firstProgress = element('op-step-progress')?.textContent ?? ''
-    expect(firstProgress).toContain('第 1 步 / 共 3 步')
-    expect(firstProgress).toContain('项目经理')
+    // 多岗卡步骤行只显示当前岗，完整岗位清单在悬浮步骤列表里。
+    expect(element('op-step-progress')?.textContent).toBe('项目经理')
+    expect(document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(3)
+    expect(popoverSteps()).toEqual([
+      { state: 'active', label: '项目经理' },
+      { state: 'pending', label: '副项目经理' },
+      { state: 'pending', label: '完成' },
+    ])
     expect(element('op-progress-bar')?.getAttribute('aria-valuemax')).toBe('3')
 
     h.render(projectionOf([review(1), review(2, 'maniu-pm')], TWO_ROLES_AUTO))
@@ -160,9 +172,13 @@ describe('auto 节点内自动衔接', () => {
     expect(document.querySelectorAll('.op-card')).toHaveLength(1)
     expect(element('requirement-op-running')).not.toBeNull()
     expect(element('op-next-role')).toBeNull()
-    const progress = element('op-step-progress')?.textContent ?? ''
-    expect(progress).toContain('第 2 步 / 共 3 步')
-    expect(progress).toContain('副项目经理')
+    expect(element('op-step-progress')?.textContent).toBe('副项目经理')
+    expect(document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(3)
+    expect(popoverSteps()).toEqual([
+      { state: 'done', label: '项目经理' },
+      { state: 'active', label: '副项目经理' },
+      { state: 'pending', label: '完成' },
+    ])
     expect(element('op-progress-bar')?.getAttribute('aria-valuenow')).toBe('1')
 
     h.render(projectionOf([review(1), review(2, 'maniu-pm'), review(3, 'maniu-pm')], TWO_ROLES_AUTO))
@@ -207,9 +223,13 @@ describe('manual 节点内等人点下一岗位', () => {
     await settle()
     expect(h.started).toHaveLength(1)
     expect(element('op-next-role')).not.toBeNull()
-    const pausedProgress = element('op-step-progress')?.textContent ?? ''
-    expect(pausedProgress).toContain('第 1 步 / 共 3 步')
-    expect(pausedProgress).toContain('项目经理')
+    expect(element('op-step-progress')?.textContent).toBe('项目经理')
+    expect(document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(3)
+    expect(popoverSteps()).toEqual([
+      { state: 'done', label: '项目经理' },
+      { state: 'pending', label: '副项目经理' },
+      { state: 'pending', label: '完成' },
+    ])
     expect((element('requirement-op-review') as HTMLButtonElement).disabled).toBe(true)
 
     await press('op-next-role')
@@ -232,8 +252,9 @@ describe('岗位到 preset 的折算', () => {
     await press('requirement-op-review')
     expect(h.started).toHaveLength(1)
     expect(h.started[0]?.preset).toBe('maniu-pm')
-    expect(element('op-step-progress')?.getAttribute('title')).toContain('副项目经理')
-    expect(element('op-step-progress')?.getAttribute('title')).toContain('自定义岗位')
+    // 岗位与来源改由非可视属性承载，步骤行只显示当前步骤名。
+    expect(element('op-step-progress')?.getAttribute('data-role')).toContain('副项目经理')
+    expect(element('op-step-progress')?.getAttribute('data-source')).toContain('自定义岗位')
   })
 
   it('无 flow.yaml 时评审仍走预制 maniu-pm，无署名增轮即完成', async () => {

@@ -146,6 +146,14 @@ function element(testId: string): Element | null {
   return document.querySelector(`[data-testid="${testId}"]`)
 }
 
+/** 浮卡步骤清单：悬浮 popover 里每步的完成态与步骤名。 */
+function popoverSteps(): { readonly state: string; readonly label: string }[] {
+  return [...document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')].map(node => ({
+    state: ['done', 'active', 'pending', 'failed'].find(state => node.classList.contains(`op-popover-${state}`)) ?? '',
+    label: node.lastElementChild?.textContent ?? '',
+  }))
+}
+
 async function flush(): Promise<void> {
   for (let index = 0; index < 6; index += 1) {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
@@ -205,7 +213,7 @@ describe('评审后台发起', () => {
     expect(localStorage.getItem(SESSION_KEY)).toBeNull()
     expect(element('page-requirements')).not.toBeNull()
     expect(element('session-list')).toBeNull()
-    expect(element('requirement-op-running')?.textContent).toContain('需求评审')
+    expect(element('requirement-op-running')?.querySelector('h3')?.textContent).toBe('草稿需求的评审')
 
     // 从总览快捷入口进入对话页：会话已从空白壳转成运行中，不再被 visibleSessionsOf 过滤，并自动打开。
     await press('nav-dashboard')
@@ -241,7 +249,14 @@ describe('立项后台发起不跳转', () => {
     expect(followOpens()).toHaveLength(0)
     expect(element('intake-wizard')).toBeNull()
     expect(element('requirement-op-running')?.textContent).toContain('需求调研')
-    expect(element('op-step-progress')?.textContent).toContain('第 2 步 / 共 4 步')
+    expect(element('op-step-progress')?.textContent).toBe('岗位工作中')
+    expect(document.querySelectorAll('[data-testid="op-steps-popover"] .op-popover-step')).toHaveLength(4)
+    expect(popoverSteps()).toEqual([
+      { state: 'done', label: '会话已发起' },
+      { state: 'active', label: '岗位工作中' },
+      { state: 'pending', label: '产物落盘' },
+      { state: 'pending', label: '完成' },
+    ])
   })
 })
 

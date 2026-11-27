@@ -294,7 +294,8 @@ describe('需求页与详情页统一入口与三级通道路由', () => {
     expect(started[0]?.prompt).toContain('escalateTo')
     expect(started[0]?.prompt).toContain('T-01')
     expect(element('change-triage-modal')).toBeNull()
-    expect(element('requirement-op-running')?.textContent).toContain('S 级轻量微调')
+    // 浮卡标题是这次微调的会话主题（取自目标需求名），不再固定写动作级别。
+    expect(element('requirement-op-running')?.querySelector('h3')?.textContent).toBe('报销管理的微调')
 
     // 投影 amendCount 从 2 变为 3 后，S 级后台浮卡自动收口为完成卡
     act(() => {
