@@ -3985,6 +3985,18 @@ tracks:
       inferred: false
       note: "A 级 client 与 kernel 与 profile 收口工单，来源 2026-11-27 实机问题。原型页移除顶部蓝色生成进度横幅及 livePhaseText 拼接，生成过程只保留悬浮进度卡；空态文案改为直接引导点生成原型，生成中且无原型时不显示空态卡而显示居中等待占位。regen-card 步骤按 liveFeed 真实推进：标题统一生成原型，三步改为人话 理解需求与风格 / 绘制交互原型 / 检查并准备预览；connecting 或 thinking 或 retrying 或只读工具时第 1 步 active，streaming 或 tool-streaming 时第 2 步 active，tool-running 且工具为 prototype_stage 或 prototype_draft 或 prototype_patch 时第 3 步 active，done 全完成，failed 标当前步失败；新增 estimatePrototypeProgress 平滑百分比（第一步 8 或 15，流式按 18 加 74 乘 1 减 e 的负 chars 除 target 次方，单端 18000 双端 32000，锁定 18 到 92，校验暂存 95，完成 100），statusText 显示百分比且严禁暴露内部工具名与字符数。profile 的 preset-maniu-prototype 过程播报与回复统一简洁中文。kernel writeDesignSystemPack 在写 default 门户时删除旧的 design-system/user 与 admin 目录，修复双端切单端后 designSystemQualityOptions 仍按双端要求导致 DUAL_PORTAL_MISSING 误拦；补 store 与 regen-card 单测。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。 2026-11-27 监督窗口收口。实现线十四文件净增二百九十六行：原型页删除顶部生成横幅与 livePhaseText 及其词典键，保留 notice 与 warning 条；空态文案改为直接引导点生成原型，生成中且无原型时只显示居中等待占位而不渲染空态卡与去需求页按钮；regen-card 标题统一生成原型，三步改为人话理解需求与风格与绘制交互原型与检查并准备预览，stepStates 按 liveFeed 的 phase 与 toolName 真实推进并在 failed 时标记当前步；新增 estimatePrototypeProgress 指数曲线（单端 18000 双端 32000，第一步 8 或 15，第二步 18 到 92，暂存 95，完成 100），OperationCardView 增加可选 progressPercent 覆盖进度条宽度；statusText 全为人话百分比且不含工具名与字符数；profile 的 preset-maniu-prototype 增加简洁中文播报要求；store 的 writeDesignSystemPack 在写 default 后删除旧的 design-system/user 与 admin，修复双端切单端后质量门禁仍要求双端导致 DUAL_PORTAL_MISSING。测试新增 regen-card 各 phase 与曲线用例、operation-cards 的 progressPercent、页面生成态与空态更新、store 双端转单端清理与单端暂存不再要求管理端。监督复核删横幅与本位与曲线与清理到位。门禁实现线全绿：fast-check kernel 0（九百一十四通过）与 rebuild kernel 0 与 fast-check client 0（八十三文件九百一十九通过）与 i18n 0 与 rebuild client 0 与 diff check 0。合入主线无冲突 HEAD b3a787b1b5。监督实机复验（重建并重启后，种子先处于 user 与 admin 双端设计系统）：点仅用户端生成后 6 秒内顶部横幅 `prototype-generating-bar` 已不存在，`.spec/design-system/user` 与 `admin` 两个旧目录被删除、只剩 default 四文件，证明双端切单端的清理与门禁修复生效；悬浮卡标题为「生成原型」、步骤行「理解需求与风格」、状态「理解需求中…」、进度条 8%，卡片文本不含 prototype_stage 或 KB 或字符数。本次模型在思考与读文件阶段停留约两分钟未进入流式，第 2/3 步与百分比只由单测的 phase 样例覆盖，实机未观察到流式阶段后取消会话；随后 `seed --force` 已将种子恢复到无 design-system 的标准态。另观察到悬浮卡的思考原文可能显示模型的英文推理，不属本单过程播报文案，未在本次处理。未 push。AOCI 物理卸载后无 AOCI 收尾。未 push。AOCI 物理卸载后无 AOCI 收尾。"
 
+    - id: T-357
+      title: 设备预览等比缩放与平板横竖屏及原型内体验修复
+      status: todo
+      face: 用户端
+      type: 缺陷
+      owner: lance
+      created: '2026-11-27'
+      date: '2026-11-27'
+      dep: [T-356]
+      inferred: false
+      note: "A 级 client 与 kernel 工单，来源 2026-11-27 实机问题。设备预览改三档 desktop 与 tablet 与 mobile：手机预设 375x667 与 390x844 默认与 430x932 与 360x800 与自定义，平板预设 iPad Mini 744x1133 与 iPad Air 820x1180 默认与 iPad Pro 1024x1366 与安卓 800x1280 与自定义；平板与手机支持横竖屏互换，自定义宽高 280 到 2560；尺寸选择用 HeroUI 磨砂浮层禁止原生 select。严格等比缩放：W 与 H 含状态栏与指示条，不在 H 外再叠加 58px，外框严格 W+20 与 H+20（上下左右各 10px）；ResizeObserver 测舞台可用宽高，scale=min(1,(availW-32)/frameW,(availH-48)/frameH)，外层占位按 frame 乘 scale，内层真实像素 transform scale 且 origin top left，保证媒体查询真实宽度；设备下方小字 标签 · W × H，scale 小于 1 时追加百分比。移除顶部常驻淡蓝待确认横幅。libraries 的 SHARED_SPECIMEN_BASE_CSS 增加 overflow-x hidden 与 4px 细滚动条默认透明滚动或悬停轻显。prompt.ts 增加嵌入态 window.self 不等于 window.top 时隐藏内置悬浮切换胶囊且禁止 position fixed 浮条遮挡；给出标准 postMessage 监听模板（switch-portal 与 set-theme，hidden 控制 portal 显隐）；手机底部导航 4 到 5 个等分 Tab 且无横向溢出且不出现 undefined；登录与认证页规则（需求含登录时必须实现登录页与关键子流程，默认已登录直达主界面，退出登录可回登录页）。quality.ts 新增 RENDERED_UNDEFINED：剥离 script 与 style 后可见正文含裸 undefined 或 NaN 则拦截。测试覆盖缩放计算含状态栏计入与 scale 上限、平板预设、横竖互换、自定义范围，以及 quality 拦截正文 undefined 但不误杀脚本内 undefined。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
+
     - id: T-333
       title: 需求详情评审处理只读视图优化
       status: done
