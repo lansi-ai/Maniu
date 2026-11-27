@@ -1871,7 +1871,7 @@
 .intake-mode-check { position: absolute; top: 10px; right: 10px; color: var(--foreground); opacity: 0; transition: opacity 160ms ease; }
 .intake-mode-card.selected .intake-mode-check { opacity: 1; }
 .intake-fresh-panel { display: flex; flex-direction: column; gap: 10px; }
-.intake-source-tabs { align-self: flex-start; }
+.intake-source-tabs { align-self: flex-start; width: fit-content; max-width: 100%; }
 .intake-flat-block { display: flex; flex-direction: column; }
 .intake-idea-input {
   width: 100%;
@@ -1991,7 +1991,8 @@
 .requirements-toolbar { gap: 8px; flex-wrap: wrap; min-width: 0; }
 .req-search { flex: 0 1 180px; max-width: 100%; }
 .req-state-tabs { max-width: 100%; }
-.req-state-tabs [role='tablist'] {
+.req-state-tabs [role='tablist'],
+.intake-source-tabs [role='tablist'] {
   display: inline-flex;
   flex-wrap: nowrap;
   width: auto;
@@ -2004,17 +2005,19 @@
 }
 /* 覆盖 HeroUI .tabs__tab 的 w-full/h-8/px-4，避免标签被撑成竖排椭圆；选中项是浮起胶囊而非强调实色块。 */
 .req-state-tabs [role='tab'],
-.toolbar-tabs [role='tab'] {
+.toolbar-tabs [role='tab'],
+.intake-source-tabs [role='tab'] {
   width: auto;
   flex: 0 0 auto;
   height: 28px;
-  padding-inline: 10px;
+  padding-inline: 12px;
   border-radius: 999px;
   font-size: 12px;
   white-space: nowrap;
 }
 .req-state-tabs [role='tab'][data-selected='true'],
-.toolbar-tabs [role='tab'][data-selected='true'] {
+.toolbar-tabs [role='tab'][data-selected='true'],
+.intake-source-tabs [role='tab'][data-selected='true'] {
   background: var(--glass-slot-active-bg);
   color: var(--glass-slot-active-fg);
   box-shadow: var(--glass-slot-active-shadow);
