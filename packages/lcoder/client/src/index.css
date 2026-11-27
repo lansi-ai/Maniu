@@ -124,15 +124,20 @@
   font-weight: 600;
 }
 
-/* 全局细滚动条：直接用官方滚动条 token，去掉原生粗灰条。 */
+/* 全局细滚动条：默认透明隐藏，滚动中或悬停时浮现；显隐只改颜色，不改宽度，页面不会因滚动条出现而抖动。 */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
+  background: transparent;
   border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--scrollbar-thumb) 70%, var(--foreground)); }
-* { scrollbar-width: thin; scrollbar-color: var(--scrollbar-color); }
+.is-scrolling::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb:hover,
+:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.is-scrolling { scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent; }
 
 /* 自托管 Inter：字体偏好仍可用。 */
 @font-face {

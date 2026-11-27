@@ -30,15 +30,20 @@ html body {
   background: color-mix(in srgb, var(--accent) 42%, transparent);
 }
 
-::-webkit-scrollbar { width: 10px; height: 10px; }
+/* 细滚动条与 index.css 同一套显隐：默认透明，滚动或悬停才浮现，显隐不改宽度。 */
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border: 3px solid transparent;
-  background-clip: content-box;
+  background: transparent;
   border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb); background-clip: content-box; }
+.is-scrolling::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb:hover,
+:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.is-scrolling { scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent; }
 
 .app {
   position: relative;
@@ -676,13 +681,7 @@ html body {
   contain: paint;
   transform: translateZ(0);
   backface-visibility: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
-.messages::-webkit-scrollbar { width: 8px; }
-.messages::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
-.messages.is-scrolling { scrollbar-color: color-mix(in oklab, var(--foreground) 24%, transparent) transparent; }
-.messages.is-scrolling::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--foreground) 24%, transparent); }
 
 .messages-inner {
   width: 100%;

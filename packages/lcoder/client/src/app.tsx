@@ -86,6 +86,8 @@ const PROJECT_KEY = 'lcoder.m2.project'
 const SESSION_KEY = 'lcoder.s1.session'
 /** 会话结束到重读看板的防抖间隔：等任务文件写完再读，避免读到收口中。 */
 const SESSION_END_RELOAD_DELAY_MS = 300
+/** 停止滚动多久后收起滚动条；显隐只改颜色，不影响布局宽度。 */
+const SCROLL_IDLE_MS = 900
 
 function savedProject(): ProjectScope | null {
   try {
@@ -395,6 +397,37 @@ export function App(): JSX.Element {
   }, [])
 
   useEffect(() => window.lcoder.onCloseRequest(setCloseRequest), [])
+
+  // 全应用统一滚动条显隐：捕获阶段监听所有可滚动元素，停止滚动 900ms 后收起。
+  // 每个元素独立计时，连续滚动只重置自己的那一份；WeakMap 不可遍历，另用 Set 记下触达元素供卸载清理。
+  useEffect(() => {
+    const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
+    const touched = new Set<Element>()
+    const onScroll = (event: Event): void => {
+      const target = event.target instanceof Element
+        ? event.target
+        : event.target === document ? document.documentElement : null
+      if (target === null) return
+      target.classList.add('is-scrolling')
+      touched.add(target)
+      const pending = timers.get(target)
+      if (pending !== undefined) clearTimeout(pending)
+      timers.set(target, setTimeout(() => {
+        timers.delete(target)
+        target.classList.remove('is-scrolling')
+      }, SCROLL_IDLE_MS))
+    }
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    return () => {
+      document.removeEventListener('scroll', onScroll, { capture: true })
+      for (const element of touched) {
+        const pending = timers.get(element)
+        if (pending !== undefined) clearTimeout(pending)
+        element.classList.remove('is-scrolling')
+      }
+      touched.clear()
+    }
+  }, [])
 
   useEffect(() => {
     const off = window.lcoder.onStreamFrame((streamId, frame) => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Card, ListBox, Select, Separator, Switch } from '@heroui/react'
+import { Button, Card, ListBox, Select } from '@heroui/react'
 import { Globe, Info, Palette, RefreshCw, Type } from 'lucide-react'
 import type { LocaleId, MessageKey, Translate } from '../locale.ts'
 import { APPEARANCES, FONTS, type AppearanceId, type FontId, type PreferencesHandle } from '../prefs.ts'
@@ -35,33 +35,17 @@ const LOCALE_KEY: Readonly<Record<LocaleId, MessageKey>> = {
 }
 
 /**
- * 取宿主地址的基础地址，去掉查询串中的令牌。
- * @param value - 宿主 IPC 返回的地址。
- * @returns 仅含协议、主机与端口的地址。
- */
-function hostOriginOf(value: string): string {
-  try {
-    return new URL(value).origin
-  } catch {
-    // 地址不是合法绝对 URL 时退回去掉查询串的原值，不显示令牌。
-    return value.split('?')[0] ?? value
-  }
-}
-
-/**
  * 设置页。
  * @param props - 词典与偏好。
  * @returns Bento 分组卡片；外观、字体与语言直接写回 prefs。
  */
 export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
   const [version, setVersion] = useState<string | null>(null)
-  const [hostUrl, setHostUrl] = useState<string | null>(null)
   const chatDisplay = useChatDisplayPrefs()
 
   useEffect(() => {
     void window.lcoder.appInfo().then((info) => {
       setVersion(info.version)
-      setHostUrl(info.hostUrl ?? null)
     }).catch(() => undefined)
   }, [])
 
@@ -70,14 +54,11 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
     prefs.setFont(key)
   }
 
-  const hostOrigin = hostUrl === null ? null : hostOriginOf(hostUrl)
-
   return (
     <section className="page settings-page" data-testid="page-settings">
       <header className="page-head">
         <div>
           <h2>{t('settings.title')}</h2>
-          <p className="page-sub">{t('settings.subtitle')}</p>
         </div>
       </header>
 
@@ -89,10 +70,8 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
             <span className="bento-icon bento-icon-accent" aria-hidden="true"><Palette /></span>
             <div className="bento-heading">
               <Card.Title>{t('settings.appearance')}</Card.Title>
-              <Card.Description>{t('settings.skinHint')}</Card.Description>
             </div>
           </Card.Header>
-          <Separator className="bento-divider" />
           <Card.Content className="bento-card-body">
             <div className="bento-row">
               <span className="settings-label">{t('settings.skin')}</span>
@@ -112,18 +91,6 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
                 ))}
               </div>
             </div>
-            <div className="bento-row">
-              <span className="settings-label">{t('settings.appearanceSystem')}</span>
-              <Switch
-                className="bento-switch"
-                size="lg"
-                isSelected={prefs.skin === 'system'}
-                onChange={(selected) => { prefs.setSkin(selected ? 'system' : 'dark') }}
-              >
-                <Switch.Control><Switch.Thumb /></Switch.Control>
-                <Switch.Content data-testid="settings-follow-system" aria-label={t('settings.appearanceSystem')} />
-              </Switch>
-            </div>
           </Card.Content>
         </Card>
 
@@ -132,10 +99,8 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
             <span className="bento-icon bento-icon-violet" aria-hidden="true"><Type /></span>
             <div className="bento-heading">
               <Card.Title>{t('settings.font')}</Card.Title>
-              <Card.Description>{t('settings.fontHint')}</Card.Description>
             </div>
           </Card.Header>
-          <Separator className="bento-divider" />
           <Card.Content className="bento-card-body">
             <div className="bento-row">
               <span className="settings-label">{t('settings.interfaceFont')}</span>
@@ -165,110 +130,110 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
           </Card.Content>
         </Card>
 
-        <Card className="bento-card" data-testid="settings-chat-display">
+        <Card className="bento-card bento-chat-display" data-testid="settings-chat-display">
           <Card.Header className="bento-card-head">
             <span className="bento-icon bento-icon-accent" aria-hidden="true"><Type /></span>
             <div className="bento-heading">
               <Card.Title>{t('settings.chatDisplay')}</Card.Title>
-              <Card.Description>{t('settings.chatDisplayHint')}</Card.Description>
             </div>
           </Card.Header>
-          <Separator className="bento-divider" />
           <Card.Content className="bento-card-body">
-            <div className="bento-row">
-              <span className="settings-label">{t('chat.widthLabel')}</span>
-              <div className="bento-segments" role="group" aria-label={t('chat.widthLabel')}>
-                {(
-                  [
-                    ['narrow', 'chat.widthNarrow'],
-                    ['medium', 'chat.widthMedium'],
-                    ['wide', 'chat.widthWide'],
-                  ] as const
-                ).map(([val, key]) => (
-                  <Button
-                    key={val}
-                    className={chatDisplay.width === val ? 'bento-segment active' : 'bento-segment'}
-                    data-testid={`settings-chat-width-${val}`}
-                    aria-pressed={chatDisplay.width === val}
-                    variant={chatDisplay.width === val ? 'primary' : 'secondary'}
-                    size="sm"
-                    onPress={() => { writeChatDisplayPrefs({ width: val }) }}
-                  >
-                    {t(key)}
-                  </Button>
-                ))}
+            <div className="bento-chat-grid">
+              <div className="bento-row">
+                <span className="settings-label">{t('chat.widthLabel')}</span>
+                <div className="bento-segments" role="group" aria-label={t('chat.widthLabel')}>
+                  {(
+                    [
+                      ['narrow', 'chat.widthNarrow'],
+                      ['medium', 'chat.widthMedium'],
+                      ['wide', 'chat.widthWide'],
+                    ] as const
+                  ).map(([val, key]) => (
+                    <Button
+                      key={val}
+                      className={chatDisplay.width === val ? 'bento-segment active' : 'bento-segment'}
+                      data-testid={`settings-chat-width-${val}`}
+                      aria-pressed={chatDisplay.width === val}
+                      variant={chatDisplay.width === val ? 'primary' : 'secondary'}
+                      size="sm"
+                      onPress={() => { writeChatDisplayPrefs({ width: val }) }}
+                    >
+                      {t(key)}
+                    </Button>
+                  ))}
+                </div>
               </div>
-            </div>
-            <div className="bento-row">
-              <span className="settings-label">{t('chat.fontSizeLabel')}</span>
-              <div className="bento-segments" role="group" aria-label={t('chat.fontSizeLabel')}>
-                {(
-                  [
-                    ['sm', 'chat.fontSmall'],
-                    ['md', 'chat.fontMedium'],
-                    ['lg', 'chat.fontLarge'],
-                  ] as const
-                ).map(([val, key]) => (
-                  <Button
-                    key={val}
-                    className={chatDisplay.fontSize === val ? 'bento-segment active' : 'bento-segment'}
-                    data-testid={`settings-chat-size-${val}`}
-                    aria-pressed={chatDisplay.fontSize === val}
-                    variant={chatDisplay.fontSize === val ? 'primary' : 'secondary'}
-                    size="sm"
-                    onPress={() => { writeChatDisplayPrefs({ fontSize: val }) }}
-                  >
-                    {t(key)}
-                  </Button>
-                ))}
+              <div className="bento-row">
+                <span className="settings-label">{t('chat.fontSizeLabel')}</span>
+                <div className="bento-segments" role="group" aria-label={t('chat.fontSizeLabel')}>
+                  {(
+                    [
+                      ['sm', 'chat.fontSmall'],
+                      ['md', 'chat.fontMedium'],
+                      ['lg', 'chat.fontLarge'],
+                    ] as const
+                  ).map(([val, key]) => (
+                    <Button
+                      key={val}
+                      className={chatDisplay.fontSize === val ? 'bento-segment active' : 'bento-segment'}
+                      data-testid={`settings-chat-size-${val}`}
+                      aria-pressed={chatDisplay.fontSize === val}
+                      variant={chatDisplay.fontSize === val ? 'primary' : 'secondary'}
+                      size="sm"
+                      onPress={() => { writeChatDisplayPrefs({ fontSize: val }) }}
+                    >
+                      {t(key)}
+                    </Button>
+                  ))}
+                </div>
               </div>
-            </div>
-            <div className="bento-row">
-              <span className="settings-label">{t('chat.fontWeightLabel')}</span>
-              <div className="bento-segments" role="group" aria-label={t('chat.fontWeightLabel')}>
-                {(
-                  [
-                    ['light', 'chat.weightLight'],
-                    ['normal', 'chat.weightNormal'],
-                    ['medium', 'chat.weightMedium'],
-                  ] as const
-                ).map(([val, key]) => (
-                  <Button
-                    key={val}
-                    className={chatDisplay.fontWeight === val ? 'bento-segment active' : 'bento-segment'}
-                    data-testid={`settings-chat-weight-${val}`}
-                    aria-pressed={chatDisplay.fontWeight === val}
-                    variant={chatDisplay.fontWeight === val ? 'primary' : 'secondary'}
-                    size="sm"
-                    onPress={() => { writeChatDisplayPrefs({ fontWeight: val }) }}
-                  >
-                    {t(key)}
-                  </Button>
-                ))}
+              <div className="bento-row">
+                <span className="settings-label">{t('chat.fontWeightLabel')}</span>
+                <div className="bento-segments" role="group" aria-label={t('chat.fontWeightLabel')}>
+                  {(
+                    [
+                      ['light', 'chat.weightLight'],
+                      ['normal', 'chat.weightNormal'],
+                      ['medium', 'chat.weightMedium'],
+                    ] as const
+                  ).map(([val, key]) => (
+                    <Button
+                      key={val}
+                      className={chatDisplay.fontWeight === val ? 'bento-segment active' : 'bento-segment'}
+                      data-testid={`settings-chat-weight-${val}`}
+                      aria-pressed={chatDisplay.fontWeight === val}
+                      variant={chatDisplay.fontWeight === val ? 'primary' : 'secondary'}
+                      size="sm"
+                      onPress={() => { writeChatDisplayPrefs({ fontWeight: val }) }}
+                    >
+                      {t(key)}
+                    </Button>
+                  ))}
+                </div>
               </div>
-            </div>
-            <div className="bento-row">
-              <span className="settings-label">{t('chat.spacingLabel')}</span>
-              <div className="bento-segments" role="group" aria-label={t('chat.spacingLabel')}>
-                {(
-                  [
-                    ['compact', 'chat.spacingCompact'],
-                    ['comfy', 'chat.spacingComfy'],
-                    ['relaxed', 'chat.spacingRelaxed'],
-                  ] as const
-                ).map(([val, key]) => (
-                  <Button
-                    key={val}
-                    className={chatDisplay.spacing === val ? 'bento-segment active' : 'bento-segment'}
-                    data-testid={`settings-chat-spacing-${val}`}
-                    aria-pressed={chatDisplay.spacing === val}
-                    variant={chatDisplay.spacing === val ? 'primary' : 'secondary'}
-                    size="sm"
-                    onPress={() => { writeChatDisplayPrefs({ spacing: val }) }}
-                  >
-                    {t(key)}
-                  </Button>
-                ))}
+              <div className="bento-row">
+                <span className="settings-label">{t('chat.spacingLabel')}</span>
+                <div className="bento-segments" role="group" aria-label={t('chat.spacingLabel')}>
+                  {(
+                    [
+                      ['compact', 'chat.spacingCompact'],
+                      ['comfy', 'chat.spacingComfy'],
+                      ['relaxed', 'chat.spacingRelaxed'],
+                    ] as const
+                  ).map(([val, key]) => (
+                    <Button
+                      key={val}
+                      className={chatDisplay.spacing === val ? 'bento-segment active' : 'bento-segment'}
+                      data-testid={`settings-chat-spacing-${val}`}
+                      aria-pressed={chatDisplay.spacing === val}
+                      variant={chatDisplay.spacing === val ? 'primary' : 'secondary'}
+                      size="sm"
+                      onPress={() => { writeChatDisplayPrefs({ spacing: val }) }}
+                    >
+                      {t(key)}
+                    </Button>
+                  ))}
+                </div>
               </div>
             </div>
           </Card.Content>
@@ -279,10 +244,8 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
             <span className="bento-icon bento-icon-teal" aria-hidden="true"><Globe /></span>
             <div className="bento-heading">
               <Card.Title>{t('settings.language')}</Card.Title>
-              <Card.Description>{t('settings.languageHint')}</Card.Description>
             </div>
           </Card.Header>
-          <Separator className="bento-divider" />
           <Card.Content className="bento-card-body">
             <div className="bento-row">
               <span className="settings-label">{t('settings.language')}</span>
@@ -310,17 +273,15 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
             <span className="bento-icon bento-icon-amber" aria-hidden="true"><RefreshCw /></span>
             <div className="bento-heading">
               <Card.Title>{t('settings.update')}</Card.Title>
-              <Card.Description>{t('settings.updateHint')}</Card.Description>
             </div>
           </Card.Header>
-          <Separator className="bento-divider" />
           <Card.Content className="bento-card-body">
             <div className="bento-row">
               <span className="settings-label" data-testid="settings-version">
                 {version === null ? t('settings.loading') : t('settings.updateCurrent', { version })}
               </span>
             </div>
-            <p className="settings-muted" data-testid="settings-update-state">{t('settings.updateManual')}</p>
+            <p className="settings-muted" data-testid="settings-update-state">{t('settings.updateLatestHint')}</p>
           </Card.Content>
         </Card>
 
@@ -329,14 +290,12 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
             <span className="bento-icon bento-icon-slate" aria-hidden="true"><Info /></span>
             <div className="bento-heading">
               <Card.Title>{t('settings.about')}</Card.Title>
-              <Card.Description>{version === null ? t('settings.loading') : t('settings.aboutVersion', { version })}</Card.Description>
             </div>
           </Card.Header>
-          <Separator className="bento-divider" />
           <Card.Content className="bento-card-body">
-            {hostOrigin === null ? null : (
-              <p className="settings-muted" data-testid="settings-about-host">{t('settings.aboutHost', { url: hostOrigin })}</p>
-            )}
+            <p className="settings-muted" data-testid="settings-about-product">
+              {version === null ? t('settings.loading') : t('settings.aboutProduct', { version })}
+            </p>
           </Card.Content>
         </Card>
       </div>
