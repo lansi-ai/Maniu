@@ -81,14 +81,20 @@ describe('设置页外观三态', () => {
     expect(document.documentElement.dataset.skin).toBe('dark')
   })
 
-  it('跟随系统 Switch 反映 system 状态并可由胶囊切换', async () => {
+  it('跟随系统：经三态胶囊切换为 system 并落盘', async () => {
     await render()
     await click('settings-appearance-system')
     expect(localStorage.getItem('lcoder.skin')).toBe('system')
     expect(writes.at(-1)).toEqual({ skin: 'system' })
     expect(document.documentElement.dataset.skin).toBe('system')
     expect(document.documentElement.classList.contains('dark') || document.documentElement.classList.contains('light')).toBe(true)
-    const sw = container.querySelector<HTMLElement>('[data-testid="settings-follow-system"]')
-    expect(sw?.getAttribute('data-selected')).toBe('true')
+    const pill = container.querySelector<HTMLElement>('[data-testid="settings-appearance-system"]')
+    expect(pill?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('对话阅读排版卡占满整行网格', async () => {
+    await render()
+    const card = container.querySelector('[data-testid="settings-chat-display"]')
+    expect(card?.classList.contains('bento-chat-display')).toBe(true)
   })
 })

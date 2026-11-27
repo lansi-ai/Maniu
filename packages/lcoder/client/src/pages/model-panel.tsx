@@ -24,9 +24,9 @@ function defaultLabelOf(snapshot: ModelSnapshot): string | undefined {
 }
 
 /**
- * 模型服务面板：服务列表默认折叠，展开后按官方/其他分组列出 provider 明细。
+ * 模型服务面板：服务列表默认折叠，展开后先给出默认模型明细，再按官方/其他分组列出 provider。
  * @param props - 词典。
- * @returns 默认模型摘要与可折叠的分组行表。
+ * @returns 折叠时只有标题、当前模型胶囊与操作按钮；展开后追加明细与分组行表。
  */
 export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
   const [snapshot, setSnapshot] = useState<ModelSnapshot | null>(null)
@@ -105,7 +105,6 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
         <span className="bento-icon bento-icon-accent" aria-hidden="true"><Cpu /></span>
         <div className="bento-heading">
           <Card.Title>{t('settings.models')}</Card.Title>
-          <Card.Description>{t('settings.modelsHintShort')}</Card.Description>
         </div>
         <div className="bento-head-actions">
           <Chip size="sm" variant="soft" color="accent" data-testid="settings-default-model-chip">{currentText}</Chip>
@@ -139,7 +138,7 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
           </Button>
         </div>
       </Card.Header>
-      <Separator className="bento-divider" />
+      {expanded ? <Separator className="bento-divider" /> : null}
       <Card.Content className="bento-card-body">
         {loadError !== null ? <p className="notice" data-testid="settings-models-error">{t('settings.loadError', { detail: loadError })}</p> : null}
         {snapshot === null && loadError === null ? <p className="settings-muted">{t('settings.loading')}</p> : null}
@@ -152,15 +151,13 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
             {snapshot.cloudFallback === true ? (
               <p className="settings-muted" data-testid="settings-cloud-fallback">{t('settings.cloudModelsFallback')}</p>
             ) : null}
-            <p className="settings-muted" data-testid="settings-models-readonly">{t('settings.readOnly')}</p>
-
-            <div className="model-default" data-testid="settings-default-model">
-              <h4>{t('settings.defaultModel')}</h4>
-              <p className="settings-muted">{currentText}</p>
-            </div>
 
             {expanded ? (
               <>
+                <div className="model-default" data-testid="settings-default-model">
+                  <h4>{t('settings.defaultModel')}</h4>
+                  <p className="settings-muted">{currentText}</p>
+                </div>
                 {groups.length === 0 ? <p className="settings-muted" data-testid="settings-no-providers">{t('settings.noProviders')}</p> : null}
                 {groups.map(group => (
                   <div key={group.id} className="model-group">

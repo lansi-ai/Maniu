@@ -109,26 +109,31 @@ function isDisabled(button: HTMLButtonElement): boolean {
 }
 
 describe('模型服务卡折叠', () => {
-  it('默认折叠：只显示默认模型摘要，不渲染 provider 明细行', async () => {
+  it('默认折叠：只显示当前模型胶囊与展开入口，不渲染默认模型明细与 provider 行', async () => {
     await render()
     expect(query('settings-models')).not.toBeNull()
-    expect(query('settings-models-readonly')).not.toBeNull()
-    expect(query('settings-default-model')?.textContent).toContain('DeepSeek · DeepSeek Chat')
+    expect(query('settings-models-readonly')).toBeNull()
+    expect(query('settings-default-model')).toBeNull()
+    expect(query('settings-default-model-chip')?.textContent).toContain('DeepSeek · DeepSeek Chat')
+    expect(query('settings-models-toggle')).not.toBeNull()
+    expect(refreshButton()).not.toBeNull()
     expect(rows()).toHaveLength(0)
   })
 
-  it('点击展开后渲染全部 provider 行，再点收起后隐藏', async () => {
+  it('点击展开后先显示默认模型明细，再渲染全部 provider 行，再点收起后隐藏', async () => {
     await render()
     const toggle = query('settings-models-toggle')
     expect(toggle).not.toBeNull()
     expect(toggle?.textContent).toContain('展开服务列表（2）')
 
     await act(async () => { toggle?.click() })
+    expect(query('settings-default-model')?.textContent).toContain('DeepSeek · DeepSeek Chat')
     expect(rows()).toHaveLength(2)
     expect(rows().map(row => row.getAttribute('data-provider'))).toEqual(['deepseek-official', 'openai'])
     expect(query('settings-models-toggle')?.textContent).toContain('收起')
 
     await act(async () => { query('settings-models-toggle')?.click() })
+    expect(query('settings-default-model')).toBeNull()
     expect(rows()).toHaveLength(0)
   })
 })
@@ -260,10 +265,10 @@ describe('云端模型列表', () => {
     await render()
 
     expect(query('settings-default-model-chip')?.textContent).toContain('慢牛云 · HY4-Flash-Free')
-    expect(query('settings-default-model')?.textContent).toContain('慢牛云 · HY4-Flash-Free')
     expect(query('settings-cloud-fallback')).toBeNull()
 
     const row = await expandProviderRow('lcoder-cloud')
+    expect(query('settings-default-model')?.textContent).toContain('慢牛云 · HY4-Flash-Free')
     expect(row.textContent).toContain('1 个模型')
     expect(row.textContent).toContain('HY4-Flash-Free')
     expect(row.textContent).toContain('hy4-flash-free')
