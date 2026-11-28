@@ -84,14 +84,28 @@ describe('蓝图 / 外壳 / 分片提示词', () => {
     text: '# 自营商城\n\n商品列表、购物车与订单。',
   }]
 
-  it('蓝图提示词只梳理功能清单，要求 keyRules 且不写界面', () => {
+  it('蓝图提示词只梳理功能清单，要求 keyRules 且不写界面；需求只给编号与路径', () => {
     const prompt = buildBlueprintPrompt(requirements)
     expect(prompt).toContain('prototype_blueprint')
     expect(prompt).toContain('keyRules')
     expect(prompt).toContain('portals.user')
     expect(prompt).toContain('REQ-01')
+    expect(prompt).toContain('.spec/requirements/REQ-01.md')
+    expect(prompt).not.toContain('商品列表、购物车与订单。')
     expect(prompt).toContain('不画界面')
     expect(prompt).not.toContain('data-feature')
+  })
+
+  it('增量模式不再内联当前整份 HTML，只给项目原型路径', () => {
+    const html = '<!doctype html><html><body><div id="portal-user">独特基线标记</div></body></html>'
+    const prompt = buildProjectPrototypeRegeneratePrompt({
+      mode: 'incremental',
+      requirement: requirements[0] ?? { id: 'REQ-01', title: '商城', state: '已确认', text: '' },
+      currentHtml: html,
+    })
+    expect(prompt).toContain('.spec/prototypes/__project__/index.html')
+    expect(prompt).not.toContain('独特基线标记')
+    expect(prompt).not.toContain('商品列表、购物车与订单。')
   })
 
   it('外壳提示词要求导航、视图容器与路由注册，并禁止预写 data-feature 模块', () => {

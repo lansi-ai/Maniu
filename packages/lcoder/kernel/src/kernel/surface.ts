@@ -28,9 +28,11 @@ import type { BuiltinRoleId } from '../schema/roles.js'
  * 签署是人机命令（`ctx.commands`，不经过模型回合），见 docs/cookbook/adding-a-tool.md。
  */
 export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
-  drafting: ['file_read', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'],
+  drafting: ['file_read', 'file_outline', 'file_search', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'],
   contracted: [
     'file_read',
+    'file_outline',
+    'file_search',
     'file_list',
     'project_draft',
     'env_command_upsert',
@@ -65,6 +67,8 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
   ],
   implementing: [
     'file_read',
+    'file_outline',
+    'file_search',
     'file_list',
     'project_draft',
     'env_command_upsert',
@@ -99,6 +103,8 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
   ],
   verifying: [
     'file_read',
+    'file_outline',
+    'file_search',
     'file_list',
     'project_draft',
     'env_command_upsert',
@@ -133,7 +139,7 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
     'role_draft',
   ],
   // 终态只读：能复核，不能动手。
-  closed: ['file_read', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff'],
+  closed: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff'],
 }
 
 /**
@@ -163,6 +169,8 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
  */
 export const UNSCOPEED_SURFACE: readonly string[] = [
   'file_read',
+  'file_outline',
+  'file_search',
   'file_list',
   'project_draft',
   'env_command_upsert',
@@ -213,14 +221,16 @@ export const ROLES: readonly RoleId[] = BUILTIN_ROLES
  */
 export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
   /** 立项/需求分析师：读产品文档、列目录、读规格、读任务，起草需求、按评审报告改稿、出需求变更提案，以及对已确认需求执行 S 级轻量修补。 */
-  intake: ['file_read', 'file_list', 'project_draft', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_amend'],
+  intake: ['file_read', 'file_outline', 'file_search', 'file_list', 'project_draft', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_amend'],
   /** 架构/契约：加上给规格条目绑落点、出技术方案和起草契约，仍然动不了代码。 */
-  architect: ['file_read', 'file_list', 'spec_query', 'spec_bind', 'task_read', 'task_draft', 'proposal_draft', 'contract_draft', 'deliverable_draft'],
+  architect: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'spec_bind', 'task_read', 'task_draft', 'proposal_draft', 'contract_draft', 'deliverable_draft'],
   /** 项目经理：谈需求、出方案、拆任务并出评审报告；不给改稿、不给契约、不给改代码。 */
-  pm: ['file_read', 'file_list', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_review_draft'],
+  pm: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_review_draft'],
   /** 实施：除只对特定角色开放的写入口外，状态说了算。 */
   dev: [
     'file_read',
+    'file_outline',
+    'file_search',
     'file_list',
     'project_draft',
     'env_command_upsert',
@@ -241,21 +251,21 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
     'task_close',
   ],
   /** Git：看状态与差异，把指定路径提交到本地仓库；没有编辑能力，也没有 push。 */
-  git: ['file_read', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff', 'git_commit'],
+  git: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff', 'git_commit'],
   /** 运维：写与维护部署脚本、跑登记过的命令、挂证据；收口与提交不归它。 */
-  ops: ['file_read', 'file_list', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'file_edit', 'cmd_run', 'evidence_attach', 'deliverable_draft'],
+  ops: ['file_read', 'file_outline', 'file_search', 'file_list', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'file_edit', 'cmd_run', 'evidence_attach', 'deliverable_draft'],
   /** 评审：只读复核，外加挂证据与收口；永远不给改代码与跑命令。 */
-  review: ['file_read', 'file_list', 'spec_query', 'task_read', 'evidence_attach', 'task_close'],
+  review: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'evidence_attach', 'task_close'],
   /**
    * 智能调度：只看任务与规格，负责把任务分给合适的会话。
    * 分配判定由 `scheduling.ts` 算出，这一角色没有写盘与执行能力，连任务消息也不发。
    */
-  scheduler: ['file_read', 'file_list', 'spec_query', 'task_read'],
+  scheduler: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read'],
   /**
    * 流程控制：只看任务与规格，负责说明下一步、理由与挡住原因。
    * 它不推进状态、不签契约、不收口；那些仍走人机命令或后续执行器。
    */
-  flow: ['file_read', 'file_list', 'spec_query', 'task_read'],
+  flow: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read'],
   /**
    * 研发经理：需求与任务拆完之后，给每条任务定岗位，并可对需求出评审报告。
    * 它按技术维度拆任务（`task_draft`）、把逐条岗位建议写成拆分计划（`requirement_split_plan`），
@@ -263,12 +273,12 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
    * 评审用 `requirement_review_draft` 只出报告，不改需求正文与状态；过审由人做。
    * 没有任何改代码或跑命令的能力。
    */
-  manager: ['file_read', 'file_list', 'spec_query', 'task_read', 'task_draft', 'role_draft', 'requirement_split_plan', 'requirement_review_draft'],
+  manager: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'task_draft', 'role_draft', 'requirement_split_plan', 'requirement_review_draft'],
   /**
    * 草稿修改：只读需求与规格，生成「修改当前草稿」提案，不能写正文、不能改需求本体。
    * 只给 requirement_patch_propose 这一条写入口，宿主执行层据此拒绝直接改稿与其它写入口。
    */
-  'requirement-editor': ['file_read', 'file_list', 'spec_query', 'task_read', 'requirement_patch_propose'],
+  'requirement-editor': ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'requirement_patch_propose'],
   /**
    * 原型设计师：只读需求与规格，产出单文件 HTML 原型并调用 prototype_draft，
    * 按点选上报调用 prototype_patch 做元素级修改，或用 prototype_stage 暂存多轮打磨；
@@ -276,7 +286,7 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
    * 仅放行读取与原型暂存/落盘；没有 file_edit / cmd_run / 签署 / 过审 / 拆分类能力。
    * `ask_user_question` 由 preset 的 ask-user 工具提供，不在本包掩码里，列出仅作口径。
    */
-  prototype: ['file_read', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question'],
+  prototype: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question'],
 }
 
 /**

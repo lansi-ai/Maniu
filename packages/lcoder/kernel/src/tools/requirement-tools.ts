@@ -39,6 +39,7 @@ import { listProposals, nextProposalId, saveProposal } from '../kernel/proposal-
 import { resolveRole, rolesPath } from '../kernel/role-store.js'
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
+import { ensureStandardDocs } from '../kernel/standards-store.js'
 import { listTasks } from '../kernel/task-store.js'
 import { collectWorkspaceChangedFiles } from '../kernel/workspace-changes.js'
 
@@ -54,6 +55,115 @@ const PROPOSE_PENDING_NOTE = '提案已落盘，需求本体没有写。把提�
 
 /** 草稿修改提案落盘后的口径：应用也只在原地更新当前草稿，不增版本、不处置评审。 */
 const PATCH_PENDING_NOTE = '修改提案已落盘，需求正文一个字都没改。把新正文与分析结论讲给用户，等人在界面对比后点「应用修改」（/proposal_approve）才会更新当前草稿；关闭或拒绝（/proposal_reject）都不改正文。应用不增加版本号、不写快照、不处置评审、不改状态。本工具不提供正文落盘与过审。'
+
+/** 一条正文局部替换；`old_text` 必须在当前正文里唯一命中。 */
+export interface RequirementTextEdit {
+  readonly old_text: string
+  readonly new_text: string
+}
+
+/** 缩水护栏只对达到这个去空白长度的原文生效。 */
+const SHRINK_GUARD_MIN_CHARS = 3000
+
+/** 新稿去空白长度低于原文的这个比例即视为大幅删减。 */
+const SHRINK_GUARD_RATIO = 0.7
+
+/** 去掉全部空白后的字符数：排版换行不算内容，缩水判定只看正文信息量。 */
+function contentLengthOf(text: string): number {
+  return text.replace(/\s+/gu, '').length
+}
+
+/**
+ * 按 `old_text` 唯一命中把局部替换应用到正文。
+ *
+ * 先归一化 CRLF，避免同一段原文因换行风格不同而匹配不上。`old_text` 命中 0 次或
+ * 多处都直接报错，不猜模型指的是哪一段。
+ * @param baseContent - 当前正文。
+ * @param edits - 按顺序应用的局部替换。
+ * @returns 替换后的正文。
+ */
+export function applyRequirementTextEdits(
+  baseContent: string,
+  edits: readonly RequirementTextEdit[],
+): string {
+  let text = baseContent.replace(/\r\n/g, '\n')
+  edits.forEach((edit, index) => {
+    const where = `第 ${String(index + 1)} 条 edits`
+    const oldText = edit.old_text.replace(/\r\n/g, '\n')
+    if (oldText === '') throw new Error(`${where} 的 old_text 不能为空：请给出要替换的原文`)
+    const first = text.indexOf(oldText)
+    if (first === -1) throw new Error(`${where} 未找到匹配原文，请先 file_read 核对`)
+    if (text.indexOf(oldText, first + oldText.length) !== -1) {
+      throw new Error(`${where} 匹配到多处，请补充前后文使其唯一`)
+    }
+    const newText = edit.new_text.replace(/\r\n/g, '\n')
+    text = `${text.slice(0, first)}${newText}${text.slice(first + oldText.length)}`
+  })
+  return text
+}
+
+/**
+ * 全量正文模式的缩水护栏：原文够长且新稿删掉超过三成内容时拒绝写盘。
+ * @param original - 当前正文。
+ * @param next - 准备写入的新正文。
+ * @param confirmShrink - 用户是否已明确确认大幅删减。
+ * @param tool - 工具名，用于错误信息。
+ * @throws 未确认的大幅删减。
+ */
+function assertNotShrinking(
+  original: string,
+  next: string,
+  confirmShrink: boolean | undefined,
+  tool: string,
+): void {
+  const before = contentLengthOf(original)
+  const after = contentLengthOf(next)
+  if (before < SHRINK_GUARD_MIN_CHARS || after >= before * SHRINK_GUARD_RATIO) return
+  if (confirmShrink === true) return
+  throw new Error(
+    `检测到新正文比原文缩水超过 30%（原文 ${String(before)} 字 → 新稿 ${String(after)} 字）：${tool} 已拒绝写盘，原正文一个字都没改。请先核对本轮要删减的章节确实是用户要求；若确需大幅删减章节，请显式传 confirm_shrink: true 重试。`,
+  )
+}
+
+/** 三个正文写入口共用的参数：完整正文或局部替换二选一。 */
+interface RequirementContentInput {
+  readonly content?: string | undefined
+  readonly edits?: readonly RequirementTextEdit[] | undefined
+  readonly confirm_shrink?: boolean | undefined
+}
+
+/**
+ * 解析本次要写入的正文：`content` 与 `edits` 必须且只能传其一。
+ * @param current - 当前正文；不存在时局部替换无法定位。
+ * @param input - 工具参数。
+ * @param tool - 工具名，用于错误信息。
+ * @returns 准备写入的完整正文。
+ */
+function resolveRequirementContent(
+  current: string | undefined,
+  input: RequirementContentInput,
+  tool: string,
+): string {
+  const hasContent = input.content !== undefined
+  const hasEdits = input.edits !== undefined
+  if (hasContent === hasEdits) {
+    throw new Error(`${tool} 的 content 与 edits 必须且只能传其一：content 是完整新正文，edits 是按 old_text 唯一命中的局部替换数组`)
+  }
+  if (hasContent) {
+    const content = input.content ?? ''
+    if (content.trim() === '') throw new Error(`${tool} 需要非空的 content：新正文去空白后不能为空`)
+    if (current !== undefined) assertNotShrinking(current, content, input.confirm_shrink, tool)
+    return content
+  }
+  const edits = input.edits ?? []
+  if (edits.length === 0) {
+    throw new Error(`${tool} 的 edits 不能为空数组：不传 edits 就传 content 完整正文`)
+  }
+  if (current === undefined) {
+    throw new Error(`${tool} 的 edits 模式需要已有正文；当前需求正文不存在，请先用 file_read 核对或改用 content 传完整正文`)
+  }
+  return applyRequirementTextEdits(current, edits)
+}
 
 /**
  * 从正文推导提案标题：取第一个 Markdown 标题，其次第一个非空行（超长截断），都取不到用兜底标题。
@@ -386,6 +496,8 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
           ...(recommendation === undefined ? {} : { recommendation }),
           opened_at: new Date().toISOString(),
         })
+        // 第一条需求落盘后规格库已成型：补齐团队规范文档，提示词只引用路径。
+        ensureStandardDocs(root)
 
         return {
           requirement_id: draft.requirement.id,
@@ -507,19 +619,29 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'requirement_revise',
       description:
-        '改写一条起草态需求的正文，并把新正文记成下一个版本；版本快照写在 `.spec/requirements/<编号>/versions/v<版本号>.md`。参数 id 是需求编号，content 是新的完整 Markdown 正文；要求需求 state 为 draft 且正文已存在。旧需求还没有版本表时先补录 v1，再写新版本。本工具不改需求状态，过审由人完成。',
+        '改写一条起草态需求的正文，并把新正文记成下一个版本；版本快照写在 `.spec/requirements/<编号>/versions/v<版本号>.md`。参数 id 是需求编号；正文用 content（完整 Markdown 新正文）或 edits（按 old_text 唯一命中的局部替换数组）二选一。要求需求 state 为 draft 且正文已存在。旧需求还没有版本表时先补录 v1，再写新版本。新正文比原文缩水超过三成时会拒绝写盘，确需大幅删减才传 confirm_shrink: true。本工具不改需求状态，过审由人完成。',
       parameters: {
         id: { type: 'string', required: true, description: '需求编号，如 REQ-01' },
-        content: { type: 'string', required: true, description: '新的完整需求正文，Markdown；去空白后必须非空' },
+        content: { type: 'string', description: '新的完整需求正文，Markdown；与 edits 二选一，去空白后必须非空' },
+        edits: {
+          type: 'array',
+          description: '按 old_text 唯一命中的局部替换；与 content 二选一。改大文档时优先用它，避免整篇重写',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              old_text: { type: 'string', required: true, description: '要替换的原文，必须在当前正文里唯一命中；先用 file_read 核对' },
+              new_text: { type: 'string', required: true, description: '替换后的文本；删除该段时传空字符串' },
+            },
+          },
+        },
+        confirm_shrink: { type: 'boolean', description: '确认允许新正文比原文删减超过三成；只在全量 content 模式生效' },
       },
       output: { schema: { type: 'json' }, render: renderJson },
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
       async execute(args, exec) {
         const root = resolveRoot(rootInput, exec)
         const id = assertRequirementId(args.id.trim())
-        if (args.content.trim() === '') {
-          throw new Error('requirement_revise 需要非空的 content：新正文去空白后不能为空')
-        }
 
         let requirement
         try {
@@ -530,9 +652,10 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
         if (requirement.state !== 'draft') {
           throw new Error(`${id} 现在在「${requirement.state}」，只有起草态需求能改稿`)
         }
+        const content = resolveRequirementContent(readRequirementDocument(root, id), args, 'requirement_revise')
 
         const revision = reviseRequirement(root, id, {
-          content: args.content,
+          content,
           at: new Date().toISOString(),
         })
 
@@ -542,7 +665,7 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
           path: revision.documentPath,
           snapshot_path: revision.snapshotPath,
           backfilled: revision.backfilled,
-          characters: args.content.trim().length,
+          characters: content.trim().length,
           state: revision.requirement.state,
           note: '新正文已落盘并记为新的版本；本工具不改需求状态，过审仍由人机命令完成。',
         }
@@ -648,18 +771,29 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'requirement_patch_propose',
       description:
-        '把一条起草态需求正文的修改写成待确认提案 `.spec/proposals/P-<编号>.yaml`（requirement_change 的 patch 载荷），不写需求本体。target 是需求编号，content 是按用户说明改好的完整 Markdown 正文，analysis 是改动说明。宿主会把提案绑定到调用时实际读到的草稿正文作为基线，不接受模型给的版本号或摘要；目标必须是起草态且已有正文。落盘后由人在界面对比：只有点「应用修改」（/proposal_approve）才在原地更新当前草稿——不增版本、不写快照、不处置评审、不改状态；拒绝走 /proposal_reject。本工具不能写正文、不能过审。',
+        '把一条起草态需求正文的修改写成待确认提案 `.spec/proposals/P-<编号>.yaml`（requirement_change 的 patch 载荷），不写需求本体。target 是需求编号；正文用 content（按用户说明改好的完整 Markdown 正文）或 edits（按 old_text 唯一命中的局部替换数组）二选一，analysis 是改动说明。宿主会把提案绑定到调用时实际读到的草稿正文作为基线，不接受模型给的版本号或摘要；目标必须是起草态且已有正文。新正文比原文缩水超过三成时会拒绝生成提案，确需大幅删减才传 confirm_shrink: true。落盘后由人在界面对比：只有点「应用修改」（/proposal_approve）才在原地更新当前草稿——不增版本、不写快照、不处置评审、不改状态；拒绝走 /proposal_reject。本工具不能写正文、不能过审。',
       parameters: {
         target: { type: 'string', required: true, description: '要修改的起草态需求编号，如 REQ-01' },
-        content: { type: 'string', required: true, description: '按用户说明改好的完整新正文，Markdown；去空白后必须非空' },
+        content: { type: 'string', description: '按用户说明改好的完整新正文，Markdown；与 edits 二选一，去空白后必须非空' },
+        edits: {
+          type: 'array',
+          description: '按 old_text 唯一命中的局部替换；与 content 二选一。只改局部时优先用它，避免整篇重写',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              old_text: { type: 'string', required: true, description: '要替换的原文，必须在当前正文里唯一命中；先用 file_read 核对' },
+              new_text: { type: 'string', required: true, description: '替换后的文本；删除该段时传空字符串' },
+            },
+          },
+        },
+        confirm_shrink: { type: 'boolean', description: '确认允许新正文比原文删减超过三成；只在全量 content 模式生效' },
         analysis: { type: 'string', required: true, description: '这次改了什么、为什么；不写代码层判断' },
       },
       output: { schema: { type: 'json' }, render: renderJson },
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
       async execute(args, exec) {
         const root = resolveRoot(rootInput, exec)
-        const content = args.content
-        if (content.trim() === '') throw new Error('requirement_patch_propose 需要非空的 content：完整新正文不能为空')
         const analysis = args.analysis.trim()
         if (analysis === '') throw new Error('requirement_patch_propose 需要非空的 analysis：说明这次改了什么与为什么')
         const target = args.target.trim()
@@ -680,6 +814,7 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
         if (baseContent === undefined) {
           throw new Error(`${id} 还没有正文（${requirementDocPath(root, id)} 不存在或为空）；先补正文再修改`)
         }
+        const content = resolveRequirementContent(baseContent, args, 'requirement_patch_propose')
 
         // 基线由宿主读盘绑定，不信任模型给的版本号或摘要；change 里只放宿主确认过的正文。
         const change: RequirementChange = {
@@ -776,11 +911,24 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'requirement_amend',
       description:
-        '对已确认（confirmed）需求执行 S 级轻量修补：保持 state 为 confirmed 不变、不重走评审、不新建 REQ-xx，直接更新 `.spec/requirements/<编号>.md` 正文并在文末 `## 变更记录` 区追加一行 `[S级微调]`（带日期与摘要），同时累加补丁计数。非 confirmed 状态或缺少正文一律拒绝。运行前校验 S 级升级护栏：涉及不可逆变更（irreversible 非空）、影响文件超过 3 个、核心权限/数据 schema 破坏性变更（schema_or_permission_change）、引入新轨（new_track）或跨端架构变更（architecture_change）时，拒绝写盘并返回结构化拒绝原因与 escalateTo（M 或 L）升级建议。判断影响文件数时，affected_files 会与工作区实际改动（git status，排除 `.spec/`）取并集；读不到工作区时只看自报。累计补丁达到 5 次时返回一致性核对提醒（needsConsistencyCheck: true）。',
+        '对已确认（confirmed）需求执行 S 级轻量修补：保持 state 为 confirmed 不变、不重走评审、不新建 REQ-xx，直接更新 `.spec/requirements/<编号>.md` 正文并在文末 `## 变更记录` 区追加一行 `[S级微调]`（带日期与摘要），同时累加补丁计数。正文用 content（完整新正文）或 edits（按 old_text 唯一命中的局部替换数组）二选一；新正文比原文缩水超过三成时会拒绝写盘，确需大幅删减才传 confirm_shrink: true。非 confirmed 状态或缺少正文一律拒绝。运行前校验 S 级升级护栏：涉及不可逆变更（irreversible 非空）、影响文件超过 3 个、核心权限/数据 schema 破坏性变更（schema_or_permission_change）、引入新轨（new_track）或跨端架构变更（architecture_change）时，拒绝写盘并返回结构化拒绝原因与 escalateTo（M 或 L）升级建议。判断影响文件数时，affected_files 会与工作区实际改动（git status，排除 `.spec/`）取并集；读不到工作区时只看自报。累计补丁达到 5 次时返回一致性核对提醒（needsConsistencyCheck: true）。',
       parameters: {
         id: { type: 'string', required: true, description: '需求编号，如 REQ-01；必须处于 confirmed 状态' },
         summary: { type: 'string', required: true, description: '一句话摘要，说明本次 S 级微调改了什么（如：报销表单新增发票号字段）' },
-        content: { type: 'string', required: true, description: '更新后的完整需求正文，Markdown；去空白后必须非空' },
+        content: { type: 'string', description: '更新后的完整需求正文，Markdown；与 edits 二选一，去空白后必须非空' },
+        edits: {
+          type: 'array',
+          description: '按 old_text 唯一命中的局部替换；与 content 二选一。只改局部时优先用它，避免整篇重写',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              old_text: { type: 'string', required: true, description: '要替换的原文，必须在当前正文里唯一命中；先用 file_read 核对' },
+              new_text: { type: 'string', required: true, description: '替换后的文本；删除该段时传空字符串' },
+            },
+          },
+        },
+        confirm_shrink: { type: 'boolean', description: '确认允许新正文比原文删减超过三成；只在全量 content 模式生效' },
         affected_files: {
           type: 'array',
           description: '本次微调预计触及的文件路径列表；与工作区实际改动（排除 `.spec/`）合并后按 S 级上限 3 个文件判定，超出将触发升级 M 级护栏',
@@ -813,9 +961,6 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
         if (summary === '') {
           throw new Error('requirement_amend 需要非空的 summary：写明本次 S 级微调的一句话摘要')
         }
-        if (args.content.trim() === '') {
-          throw new Error('requirement_amend 需要非空的 content：更新后的需求正文去空白后不能为空')
-        }
 
         let requirement
         try {
@@ -826,9 +971,11 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
         if (requirement.state !== 'confirmed') {
           throw new Error(`${id} 现在在「${requirement.state}」，只有已确认（confirmed）的需求才能执行 S 级轻量修补`)
         }
-        if (readRequirementDocument(root, id) === undefined) {
+        const current = readRequirementDocument(root, id)
+        if (current === undefined) {
           throw new Error(`${id} 还没有正文（${requirementDocPath(root, id)} 不存在或为空）；先补正文再修补`)
         }
+        const content = resolveRequirementContent(current, args, 'requirement_amend')
 
         const declaredFiles = [...new Set(
           (args.affected_files ?? []).map(item => item.trim()).filter(item => item !== ''),
@@ -876,7 +1023,7 @@ export function createRequirementTools(rootInput: RootInput): ToolDefinition[] {
 
         const actor = exec.agent?.session.header.agentPreset
         const result = amendRequirement(root, id, {
-          content: args.content,
+          content,
           summary,
           at: new Date().toISOString(),
           ...(affectedFiles.length > 0 ? { files: affectedFiles } : {}),

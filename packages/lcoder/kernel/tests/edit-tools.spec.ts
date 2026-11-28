@@ -79,9 +79,11 @@ function call(
 }
 
 describe('签约态工具集', () => {
-  it('提供五个工具（列目录 + 读取 + 写入 + 命令 + 证据）', () => {
+  it('提供七个工具（列目录 + 读取 + 大纲 + 检索 + 写入 + 命令 + 证据）', () => {
     expect(createEditTools(makeRoot()).map(t => t.name)).toEqual([
       'file_read',
+      'file_outline',
+      'file_search',
       'file_list',
       'file_edit',
       'cmd_run',
@@ -226,6 +228,148 @@ describe('签约态工具集', () => {
 
     expect(r.total_lines).toBe(3)
     expect(r.content).toBe('第一行\n第二行\n第三行')
+  })
+
+  it('file_read 未传 limit 时默认只返回 2000 行，并给 next_offset 与中文续读提示', async () => {
+    const root = makeRoot()
+    const lines = Array.from({ length: 2600 }, (_unused, index) => `第 ${String(index + 1)} 行`)
+    writeFileSync(join(root, 'long.md'), lines.join('\n'), 'utf8')
+
+    const first = await call('file_read', root, { path: 'long.md' })
+    expect(first.total_lines).toBe(2600)
+    expect(first.offset).toBe(1)
+    expect(String(first.content).split('\n')).toHaveLength(2000)
+    expect(first.truncated).toBe(true)
+    expect(first.next_offset).toBe(2001)
+    expect(String(first.hint)).toContain('文件共 2600 行，本次返回 1–2000 行')
+    expect(String(first.hint)).toContain('file_read(offset: 2001)')
+    expect(String(first.hint)).toContain('file_outline')
+    expect(String(first.hint)).toContain('file_search')
+
+    const second = await call('file_read', root, { path: 'long.md', offset: 2001 })
+    expect(second.offset).toBe(2001)
+    expect(String(second.content).split('\n')[0]).toBe('第 2001 行')
+    expect(second.truncated).toBe(false)
+  })
+
+  it('file_read 显式 limit 再大也不越过 128KB，按完整行截断', async () => {
+    const root = makeRoot()
+    const line = 'a'.repeat(200)
+    writeFileSync(join(root, 'wide.txt'), Array.from({ length: 800 }, () => line).join('\n'), 'utf8')
+
+    const r = await call('file_read', root, { path: 'wide.txt', limit: 2000 })
+    expect(Buffer.byteLength(String(r.content), 'utf8')).toBeLessThanOrEqual(128 * 1024)
+    expect(r.truncated).toBe(true)
+    for (const entry of String(r.content).split('\n')) expect(entry).toBe(line)
+  })
+
+  it('file_read 的超长单行按 8192 字符截断并标记，不撑爆上下文', async () => {
+    const root = makeRoot()
+    const line = 'b'.repeat(40 * 1024)
+    writeFileSync(join(root, 'huge.txt'), line, 'utf8')
+
+    const r = await call('file_read', root, { path: 'huge.txt' })
+    expect(String(r.content)).toBe(`${'b'.repeat(8192)}…[行过长已截断]`)
+    expect(r.truncated).toBe(false)
+  })
+
+  it('file_outline 返回标题层级、起止行与字数，并跳过围栏代码块里的 #', async () => {
+    const root = makeRoot()
+    const document = [
+      '# 需求',
+      '',
+      '概述一句。',
+      '',
+      '```md',
+      '# 这不是标题',
+      '```',
+      '',
+      '## 背景与目标',
+      '第一段。',
+      '',
+      '### 子项',
+      '细节。',
+      '',
+      '## 验收标准',
+      '- AC-1',
+    ].join('\n')
+    writeFileSync(join(root, 'guide.md'), document, 'utf8')
+
+    const r = await call('file_outline', root, { path: 'guide.md' })
+    expect(r.path).toBe('guide.md')
+    expect(r.total_lines).toBe(16)
+    expect(r.total_chars).toBe(document.length)
+    const sections = r.sections as Array<Record<string, unknown>>
+    expect(sections.map(section => [section.level, section.title, section.start_line, section.end_line])).toEqual([
+      [1, '需求', 1, 16],
+      [2, '背景与目标', 9, 14],
+      [3, '子项', 12, 14],
+      [2, '验收标准', 15, 16],
+    ])
+    expect(sections[0]?.chars).toBe(document.length)
+    expect(Number(sections[2]?.chars)).toBeGreaterThan(0)
+  })
+
+  it('file_outline 与 file_read 同口径拒读敏感文件', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.spec/local.yaml', 'token: secret')
+    seed(repo, '.env', 'KEY=1')
+
+    await expect(call('file_outline', spec, { path: '.spec/local.yaml' }, undefined, repo)).rejects.toThrow(/一律拒绝/)
+    await expect(call('file_outline', spec, { path: '.env' }, undefined, repo)).rejects.toThrow(/一律拒绝/)
+  })
+
+  it('file_search 大小写不敏感地返回命中行号、命中行与上下文', async () => {
+    const root = makeRoot()
+    const document = [
+      '# 引言',
+      '',
+      '当订单金额超过 100 元时，系统应提示。',
+      '第二段。',
+      'OTHER CASE',
+    ].join('\n')
+    writeFileSync(join(root, 'guide.md'), document, 'utf8')
+
+    const r = await call('file_search', root, { path: 'guide.md', query: '订单金额' })
+    expect(r.path).toBe('guide.md')
+    expect(r.total_matches).toBe(1)
+    expect(r.truncated).toBe(false)
+    const matches = r.matches as Array<Record<string, unknown>>
+    expect(matches[0]).toMatchObject({ line: 3, text: '当订单金额超过 100 元时，系统应提示。' })
+    expect(String(matches[0]?.context)).toContain('# 引言')
+    expect(String(matches[0]?.context)).toContain('第二段。')
+
+    const insensitive = await call('file_search', root, { path: 'guide.md', query: 'other case' })
+    expect(insensitive.total_matches).toBe(1)
+    expect((insensitive.matches as Array<Record<string, unknown>>)[0]?.line).toBe(5)
+  })
+
+  it('file_search 的 max_matches 截断并标记，context_lines 控制上下文范围', async () => {
+    const root = makeRoot()
+    const lines = Array.from({ length: 10 }, (_unused, index) => `命中 ${String(index + 1)}`)
+    writeFileSync(join(root, 'many.txt'), lines.join('\n'), 'utf8')
+
+    const r = await call('file_search', root, {
+      path: 'many.txt',
+      query: '命中',
+      max_matches: 3,
+      context_lines: 0,
+    })
+    expect(r.total_matches).toBe(10)
+    expect(r.matches).toHaveLength(3)
+    expect(r.truncated).toBe(true)
+    expect((r.matches as Array<Record<string, unknown>>)[0]?.context).toBe('命中 1')
+  })
+
+  it('file_search 与 file_read 同口径拒读敏感文件', async () => {
+    const { repo, spec } = makeRepo()
+    seed(repo, '.spec/local.yaml', 'token: secret')
+    seed(repo, '.env', 'KEY=1')
+
+    await expect(call('file_search', spec, { path: '.spec/local.yaml', query: 'token' }, undefined, repo))
+      .rejects.toThrow(/一律拒绝/)
+    await expect(call('file_search', spec, { path: '.env', query: 'KEY' }, undefined, repo))
+      .rejects.toThrow(/一律拒绝/)
   })
 
   it('cmd_run 拒绝未登记的命令，并列出可用命令', async () => {

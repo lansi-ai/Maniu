@@ -92,6 +92,26 @@ export const LIST_MAX_ENTRIES = 500
 /** `file_list` 允许向下展开的最大层数（1 表示只看目录本身的一层）。 */
 export const LIST_MAX_DEPTH = 3
 
+/** `file_read` 未显式传 limit 时的默认行数；覆盖绝大多数 PRD，同时给误读日志留下熔断。 */
+export const DEFAULT_READ_MAX_LINES = 2000
+
+/** `file_read` 单次返回正文的字节上限；按完整行截断，至少保留 1 行。 */
+export const DEFAULT_READ_MAX_BYTES = 128 * 1024
+
+/** 单行超过这个字符数就截断并标记，防止压缩成一行的大文本撑爆上下文。 */
+export const DEFAULT_READ_MAX_LINE_CHARS = 8192
+
+/** 超长单行被截断后追加的标记。 */
+const LINE_TRUNCATED_MARK = '…[行过长已截断]'
+
+/** `file_search` 上下文行数的默认值与上限。 */
+export const SEARCH_DEFAULT_CONTEXT_LINES = 2
+export const SEARCH_MAX_CONTEXT_LINES = 5
+
+/** `file_search` 命中条数的默认值与上限。 */
+export const SEARCH_DEFAULT_MAX_MATCHES = 20
+export const SEARCH_MAX_MAX_MATCHES = 50
+
 /**
  * 把相对目录解析到仓库内部；空串与 `.` 表示仓库根。
  * @param root - 仓库根绝对路径。
@@ -136,6 +156,75 @@ export const SENSITIVE_READ_FILES = {
   spec: ['local.yaml'],
   repo: ['.env', '.env.*'],
 } as const
+
+/** `file_outline` 识别的一级到四级标题。 */
+const OUTLINE_MAX_LEVEL = 4
+
+/** 文档大纲里的一节。 */
+export type DocumentSection = {
+  readonly level: number
+  readonly title: string
+  /** 标题所在行号，从 1 开始。 */
+  readonly start_line: number
+  /** 本节最后一行（含）；下一同级或更高级标题前一行。 */
+  readonly end_line: number
+  /** 本节正文（含标题行）的字符数。 */
+  readonly chars: number
+}
+
+/** 文档大纲：总行数、总字符数与逐节标题。 */
+export type DocumentOutline = {
+  readonly total_lines: number
+  readonly total_chars: number
+  readonly sections: DocumentSection[]
+}
+
+/**
+ * 解析 Markdown 标题大纲；围栏代码块内的 `#` 不是标题。
+ *
+ * 一节的结束行是下一个层级不高于它的标题之前一行，所以节与节不重叠。
+ * @param text - 文件原文；CRLF 会先归一化。
+ * @returns 行数、字符数与标题节。
+ */
+export function outlineOf(text: string): DocumentOutline {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const headings: Array<{ level: number; title: string; index: number }> = []
+  let fence: string | null = null
+  for (const [index, line] of lines.entries()) {
+    const trimmed = line.trim()
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      const marker = trimmed.startsWith('```') ? '```' : '~~~'
+      if (fence === null) fence = marker
+      else if (fence === marker) fence = null
+      continue
+    }
+    if (fence !== null) continue
+    const match = /^(#{1,4})\s+(.+?)(?:\s+#+)?\s*$/u.exec(line)
+    if (match === null) continue
+    const level = match[1]?.length ?? 0
+    const title = match[2]?.trim() ?? ''
+    if (level === 0 || level > OUTLINE_MAX_LEVEL || title === '') continue
+    headings.push({ level, title, index })
+  }
+
+  const sections = headings.map((heading, position): DocumentSection => {
+    const next = headings.slice(position + 1).find(candidate => candidate.level <= heading.level)
+    const end = next === undefined ? lines.length : next.index
+    return {
+      level: heading.level,
+      title: heading.title,
+      start_line: heading.index + 1,
+      end_line: end,
+      chars: lines.slice(heading.index, end).join('\n').length,
+    }
+  })
+
+  return {
+    total_lines: lines.length,
+    total_chars: lines.join('\n').length,
+    sections,
+  }
+}
 
 /** 文件系统是否大小写不敏感；Linux 上 `.SPEC` 与 `.spec` 是两个目录。 */
 const CASE_INSENSITIVE_FS = process.platform === 'win32' || process.platform === 'darwin'
@@ -256,11 +345,11 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
     defineTool({
       name: 'file_read',
       description:
-        '读取仓库内的文本文件。支持按行偏移与上限分段读取。只读，不改变任何文件；不读规格根的本机凭据 local.yaml 与仓库根的环境变量文件 .env / .env.*。',
+        `读取仓库内的文本文件。支持按行偏移与上限分段读取。未传 limit 时默认最多 ${DEFAULT_READ_MAX_LINES} 行；无论 limit 多大，单次正文都不超过 ${DEFAULT_READ_MAX_BYTES} 字节，并按完整行截断；单行超过 ${DEFAULT_READ_MAX_LINE_CHARS} 字符会截断并标记「…[行过长已截断]」。返回 truncated 时用 next_offset 续读；超长 Markdown 可先用 file_outline 看章节行号，或用 file_search 检索关键词。只读，不改变任何文件；不读规格根的本机凭据 local.yaml 与仓库根的环境变量文件 .env / .env.*。`,
       parameters: {
         path: { type: 'string', required: true, description: '仓库内相对路径' },
         offset: { type: 'integer', description: '起始行号，从 1 开始' },
-        limit: { type: 'integer', description: '最多读取的行数' },
+        limit: { type: 'integer', description: `最多读取的行数；默认 ${DEFAULT_READ_MAX_LINES}` },
       },
       output: { schema: { type: 'json' }, render: renderJson },
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
@@ -271,15 +360,110 @@ export function createEditTools(rootInput: RootInput, deps: EditToolDeps = {}): 
         const raw = readFileSync(abs, 'utf8')
         // Windows 桌面端的文件多半是 CRLF，先归一化再分行，行号与内容才稳定。
         const lines = raw.replace(/\r\n/g, '\n').split('\n')
-        const start = Math.max(0, (args.offset ?? 1) - 1)
-        const end = args.limit === undefined ? lines.length : start + args.limit
+        const start = Math.min(lines.length, Math.max(0, (args.offset ?? 1) - 1))
+        const limit = Math.max(1, args.limit ?? DEFAULT_READ_MAX_LINES)
+        const requestedEnd = Math.min(lines.length, start + limit)
 
+        // 单行先截断再计字节：压缩成一行的大文本不能靠字节熔断整段吞掉。
+        const clippedLine = (line: string): string =>
+          line.length > DEFAULT_READ_MAX_LINE_CHARS
+            ? `${line.slice(0, DEFAULT_READ_MAX_LINE_CHARS)}${LINE_TRUNCATED_MARK}`
+            : line
+
+        // 字节上限按完整行累计；第一条超限行仍保留，避免大段落永远读不到。
+        let end = start
+        let bytes = 0
+        for (let index = start; index < requestedEnd; index += 1) {
+          const lineBytes = Buffer.byteLength(clippedLine(lines[index] ?? ''), 'utf8') + (index > start ? 1 : 0)
+          if (end > start && bytes + lineBytes > DEFAULT_READ_MAX_BYTES) break
+          bytes += lineBytes
+          end = index + 1
+        }
+
+        const truncated = end < lines.length
         return {
           path: args.path,
           total_lines: lines.length,
           offset: start + 1,
-          content: lines.slice(start, end).join('\n'),
-          truncated: end < lines.length,
+          content: lines.slice(start, end).map(clippedLine).join('\n'),
+          truncated,
+          ...(truncated
+            ? {
+              next_offset: end + 1,
+              hint: `文件共 ${String(lines.length)} 行，本次返回 ${String(start + 1)}–${String(end)} 行；继续阅读请调用 file_read(offset: ${String(end + 1)})，超长 Markdown 可先用 file_outline 查看章节行号或 file_search 检索关键词`,
+            }
+            : {}),
+        }
+      },
+    }),
+
+    defineTool({
+      name: 'file_outline',
+      description:
+        '读取仓库内 Markdown 文档的章节大纲：返回总行数、总字符数与每个一至四级标题的层级、标题、起止行号与本节字符数；围栏代码块内的 # 不算标题。只读；用于长文档先看目录，再用 file_read(offset, limit) 分段精读。同样不读规格根的本机凭据 local.yaml 与仓库根的环境变量文件。',
+      parameters: {
+        path: { type: 'string', required: true, description: '仓库内相对路径' },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
+      async execute(args, exec) {
+        const root = resolveRoot(fileRootInput, exec)
+        const abs = resolveInsideRoot(root, args.path)
+        assertReadable(root, resolveRoot(rootInput, exec), abs, args.path)
+        const outline = outlineOf(readFileSync(abs, 'utf8'))
+        return { path: args.path, ...outline }
+      },
+    }),
+
+    defineTool({
+      name: 'file_search',
+      description:
+        `在仓库内单个文本文件里做大小写不敏感的子串检索，返回命中行号、命中行与上下文片段。context_lines 默认 ${SEARCH_DEFAULT_CONTEXT_LINES}、上限 ${SEARCH_MAX_CONTEXT_LINES}；max_matches 默认 ${SEARCH_DEFAULT_MAX_MATCHES}、上限 ${SEARCH_MAX_MAX_MATCHES}，超出标记 truncated。只读；用于超大文档先定位条款，再用 file_read 精读。同样不读规格根的本机凭据 local.yaml 与仓库根的环境变量文件。`,
+      parameters: {
+        path: { type: 'string', required: true, description: '仓库内相对路径' },
+        query: { type: 'string', required: true, description: '要检索的子串，大小写不敏感' },
+        context_lines: { type: 'integer', description: `命中行前后各带几行上下文，0 到 ${SEARCH_MAX_CONTEXT_LINES}，默认 ${SEARCH_DEFAULT_CONTEXT_LINES}` },
+        max_matches: { type: 'integer', description: `最多返回多少条命中，1 到 ${SEARCH_MAX_MAX_MATCHES}，默认 ${SEARCH_DEFAULT_MAX_MATCHES}` },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
+      async execute(args, exec) {
+        const root = resolveRoot(fileRootInput, exec)
+        const abs = resolveInsideRoot(root, args.path)
+        assertReadable(root, resolveRoot(rootInput, exec), abs, args.path)
+        const query = args.query
+        if (query === '') throw new Error('file_search 的 query 不能为空：给一个要检索的子串')
+        const contextLines = Math.min(
+          SEARCH_MAX_CONTEXT_LINES,
+          Math.max(0, Math.trunc(args.context_lines ?? SEARCH_DEFAULT_CONTEXT_LINES)),
+        )
+        const maxMatches = Math.min(
+          SEARCH_MAX_MAX_MATCHES,
+          Math.max(1, Math.trunc(args.max_matches ?? SEARCH_DEFAULT_MAX_MATCHES)),
+        )
+        const lines = readFileSync(abs, 'utf8').replace(/\r\n/g, '\n').split('\n')
+        const needle = query.toLowerCase()
+
+        const matches: Array<{ line: number; text: string; context: string }> = []
+        let total = 0
+        for (const [index, line] of lines.entries()) {
+          if (!line.toLowerCase().includes(needle)) continue
+          total += 1
+          if (matches.length >= maxMatches) continue
+          const from = Math.max(0, index - contextLines)
+          const to = Math.min(lines.length, index + contextLines + 1)
+          matches.push({
+            line: index + 1,
+            text: line,
+            context: lines.slice(from, to).join('\n'),
+          })
+        }
+
+        return {
+          path: args.path,
+          total_matches: total,
+          truncated: total > matches.length,
+          matches,
         }
       },
     }),

@@ -32,7 +32,9 @@ const TOOL_NAMES = [
   'evidence_attach',
   'file_edit',
   'file_list',
+  'file_outline',
   'file_read',
+  'file_search',
   'git_commit',
   'git_diff',
   'git_status',
@@ -303,12 +305,12 @@ describe('插件装配', () => {
     expect(shown).toContain('task_read')
   })
 
-  it('角色与状态同时收：起草态的评审只剩四个读工具', () => {
+  it('角色与状态同时收：起草态的评审只剩六个只读工具', () => {
     const { repo, spec } = makeRepo()
     const harness = makeHarness()
     const registrations = mounted(harness, { root: spec, role: 'review', selfCheck: false })
 
-    expect(visible(registrations, sessionAt(repo))).toEqual(['file_list', 'file_read', 'spec_query', 'task_read'])
+    expect(visible(registrations, sessionAt(repo))).toEqual(['file_list', 'file_outline', 'file_read', 'file_search', 'spec_query', 'task_read'])
   })
 
   it('不配角色时状态表原样生效，保持单维旧行为', () => {
@@ -457,7 +459,7 @@ describe('插件装配', () => {
     expect(logged.mock.calls.map(call => String(call[0])).join('\n')).toContain('读任务状态失败')
   })
 
-  it('启动自检报出注册的三十三个工具，且没有掩码缺口', () => {
+  it('启动自检报出注册的三十五个工具，且没有掩码缺口', () => {
     const { spec } = makeRepo()
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const harness = makeHarness()
@@ -465,7 +467,7 @@ describe('插件装配', () => {
     harness.runEffects()
 
     const text = logged.mock.calls.map(call => String(call[0])).join('\n')
-    expect(text).toContain('已注册 33 个工具')
+    expect(text).toContain('已注册 35 个工具')
     expect(text).not.toContain('掩码声明了但未注册')
     expect(text).not.toContain('任何状态都看不到')
   })

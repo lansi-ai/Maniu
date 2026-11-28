@@ -52,6 +52,7 @@ import {
 } from './kernel/max-tokens-recovery.js'
 import { hasSpecRoot, resolveRoot, sessionSpecRoot } from './kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from './kernel/spec-root.js'
+import { ensureStandardDocs } from './kernel/standards-store.js'
 import { listTasks, pickTaskForSession } from './kernel/task-store.js'
 import type { Task, TaskState } from './schema/spec.js'
 
@@ -136,6 +137,8 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
   const rootInput: RootInput = context => sessionSpecRoot(context, fallbackRoot)
   const taskId = config.taskId
   const reportedRoots = new Set<string>()
+  /** 本进程已补齐过规范文档的规格根；补齐只做一次，避免每次工具面求值都扫盘。 */
+  const ensuredStandardRoots = new Set<string>()
   /**
    * 每次求值都重读磁盘：契约签了、任务转移了，工具面与写入范围立刻跟着变。
    * 返回 null 表示这条会话没有可依据的任务：没有 `.spec`、`tasks/` 是空的，
@@ -150,6 +153,16 @@ export function apply(ctx: PluginContext, config: LcoderConfig = {}): void {
       }
       // 没有规格根 = 这个仓库还没立项，走空看板最小面。
       if (!hasSpecRoot(root)) return null
+      // 规格库第一次出现时补齐团队规范文档；已存在的文件由 ensureStandardDocs 跳过。
+      if (!ensuredStandardRoots.has(root)) {
+        ensuredStandardRoots.add(root)
+        try {
+          ensureStandardDocs(root)
+        } catch (error: unknown) {
+          // 规范文档只是提示词引用目标，补不上不该把工具面整条关掉。
+          console.error(`[lcoder] 补齐 .spec/standards 失败，继续按现有工具面装配：${String(error)}`)
+        }
+      }
       const tasks = listTasks(root)
       return pickTaskForSession(tasks, context?.agent?.session.header.id, taskId) ?? null
     } catch (error) {

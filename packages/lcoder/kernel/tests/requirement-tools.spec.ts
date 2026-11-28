@@ -776,6 +776,89 @@ describe('需求改稿', () => {
     expect(readFileSync(join(spec, 'requirements', 'REQ-01.md'), 'utf8')).toBe(CONTENT)
   })
 
+  it('edits 局部替换唯一命中时只改那一段，其余正文原样保留', async () => {
+    const { spec } = makeRepo()
+    await call(spec, { title: '佣金改造', content: CONTENT })
+
+    const result = await callTool(spec, 'requirement_revise', {
+      id: 'REQ-01',
+      edits: [{ old_text: '代发订单保持现状。', new_text: '代发订单也按新费率结算。' }],
+    })
+
+    expect(result).toMatchObject({ requirement_id: 'REQ-01', version: 2 })
+    const doc = readFileSync(join(spec, 'requirements', 'REQ-01.md'), 'utf8')
+    expect(doc).toContain('# 佣金改造')
+    expect(doc).toContain('自营订单不该按下限兜底，代发订单也按新费率结算。')
+    expect(doc).not.toContain('代发订单保持现状。')
+    expect(readFileSync(requirementVersionPath(spec, 'REQ-01', 2), 'utf8')).toBe(doc)
+  })
+
+  it('edits 未命中或多处命中都拒绝写盘，并指出第几条', async () => {
+    const { spec } = makeRepo()
+    await call(spec, { title: '佣金改造', content: '同一句\n\n同一句' })
+
+    await expect(callTool(spec, 'requirement_revise', {
+      id: 'REQ-01',
+      edits: [{ old_text: '不存在的原文', new_text: 'x' }],
+    })).rejects.toThrow('第 1 条 edits 未找到匹配原文，请先 file_read 核对')
+
+    await expect(callTool(spec, 'requirement_revise', {
+      id: 'REQ-01',
+      edits: [{ old_text: '同一句', new_text: 'x' }],
+    })).rejects.toThrow('第 1 条 edits 匹配到多处，请补充前后文使其唯一')
+
+    expect(readFileSync(join(spec, 'requirements', 'REQ-01.md'), 'utf8')).toBe('同一句\n\n同一句')
+  })
+
+  it('content 与 edits 必须且只能传其一', async () => {
+    const { spec } = makeRepo()
+    await call(spec, { title: '佣金改造', content: CONTENT })
+
+    await expect(callTool(spec, 'requirement_revise', { id: 'REQ-01' }))
+      .rejects.toThrow(/content 与 edits 必须且只能传其一/)
+    await expect(callTool(spec, 'requirement_revise', {
+      id: 'REQ-01',
+      content: REVISED,
+      edits: [{ old_text: '佣金', new_text: '费率' }],
+    })).rejects.toThrow(/content 与 edits 必须且只能传其一/)
+  })
+
+  it('全量正文缩水超过三成时拒绝写盘，confirm_shrink 才放行', async () => {
+    const { spec } = makeRepo()
+    const long = `# 长需求\n\n${'甲'.repeat(4000)}`
+    await call(spec, { title: '长需求', content: long })
+    const shrunk = `# 长需求\n\n${'乙'.repeat(1000)}`
+
+    await expect(callTool(spec, 'requirement_revise', { id: 'REQ-01', content: shrunk }))
+      .rejects.toThrow(/缩水超过 30%/)
+    expect(readFileSync(join(spec, 'requirements', 'REQ-01.md'), 'utf8')).toBe(long)
+
+    const result = await callTool(spec, 'requirement_revise', {
+      id: 'REQ-01',
+      content: shrunk,
+      confirm_shrink: true,
+    })
+    expect(result).toMatchObject({ version: 2 })
+    expect(readFileSync(join(spec, 'requirements', 'REQ-01.md'), 'utf8')).toBe(shrunk)
+  })
+
+  it('草稿修改提案支持 edits 局部替换，提案基线仍是当前正文', async () => {
+    const { spec } = makeRepo()
+    await call(spec, { title: '佣金改造', content: CONTENT })
+
+    const result = await callTool(spec, 'requirement_patch_propose', {
+      target: 'REQ-01',
+      edits: [{ old_text: '代发订单保持现状。', new_text: '代发订单同步调整。' }],
+      analysis: '只调整代发口径',
+    })
+
+    expect(result).toMatchObject({ mode: 'patch', target: 'REQ-01' })
+    const proposal = readFileSync(join(spec, 'proposals', 'P-01.yaml'), 'utf8')
+    expect(proposal).toContain('代发订单同步调整。')
+    expect(proposal).toContain('代发订单保持现状。')
+    expect(readFileSync(join(spec, 'requirements', 'REQ-01.md'), 'utf8')).toBe(CONTENT)
+  })
+
   it('改稿把待处理评审标为采纳并关联新版本，已终态轮次不动', async () => {
     const { spec } = makeRepo()
     await call(spec, { title: '佣金改造', content: CONTENT })

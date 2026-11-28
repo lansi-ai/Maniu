@@ -12,6 +12,7 @@ import {
   buildRequirementPatchPrompt,
   buildReviewPrompt,
   buildRevisePrompt,
+  largeDocHint,
   REQUIREMENT_PRD_STANDARD,
   type IntakeProject,
 } from '../src/intake/prompts.ts'
@@ -71,7 +72,7 @@ describe('立项提示词', () => {
 })
 
 describe('研发经理拆分提示词', () => {
-  it('先按技术维度建任务，再写逐条岗位建议，明确不分配不改状态', () => {
+  it('先按技术维度建任务，再写逐条岗位建议；正文只给路径，不内联全文', () => {
     const prompt = buildManagerSplitPrompt({ id: 'REQ-02', title: '待拆分需求' }, '# 正文\n\n内容', ['api（接口）', 'h5（H5 前端）'])
     expect(prompt).toContain('需求拆分：请把需求 REQ-02（待拆分需求）')
     expect(prompt).toContain('task_draft')
@@ -79,31 +80,34 @@ describe('研发经理拆分提示词', () => {
     expect(prompt).toContain('api（接口）')
     expect(prompt).toContain('requirement_split_plan')
     expect(prompt).toContain('.spec/requirements/REQ-02/split-plan.yaml')
+    expect(prompt).toContain('.spec/requirements/REQ-02.md')
+    expect(prompt).toContain('.spec/standards/task-design-standard.md')
     expect(prompt).toContain('不分配岗位')
     expect(prompt).toContain('不改任务状态')
-    expect(prompt).toContain('# 正文')
+    expect(prompt).not.toContain('# 正文')
   })
 })
 
 describe('需求评审提示词', () => {
-  it('身份岗位中性：pm 与 manager 会话都收同一份，不写死项目经理', () => {
+  it('身份岗位中性：pm 与 manager 会话都收同一份，不写死项目经理；正文只给路径', () => {
     const prompt = buildReviewPrompt({ id: 'REQ-01', title: '待评审需求' }, '# 正文\n\n内容')
     expect(prompt).toContain('需求评审：请对需求 REQ-01（待评审需求）')
     expect(prompt).toContain('执行身份：你是这条需求的评审岗位')
     expect(prompt).not.toContain('项目经理')
     expect(prompt).toContain('requirement_review_draft')
+    expect(prompt).toContain('.spec/requirements/REQ-01.md')
+    expect(prompt).toContain('.spec/standards/review-standard.md')
     expect(prompt).toContain('不改需求正文、不改状态')
     expect(prompt).toContain('不自行改稿，也不自行过审')
-    expect(prompt).toContain('# 正文')
+    expect(prompt).not.toContain('# 正文')
   })
 
-  it('四角度要求完整保留，不能合并或省略', () => {
+  it('评审口径外置到规范文档，提示词只保留轮次与落盘参数摘要', () => {
     const prompt = buildReviewPrompt({ id: 'REQ-01', title: '待评审需求' }, '# 正文\n\n内容')
-    expect(prompt).toContain('四个角度都要写到，不能合并或省略')
-    expect(prompt).toContain('1. 文档完备性：')
-    expect(prompt).toContain('2. 合理性：')
-    expect(prompt).toContain('3. 需求角度：')
-    expect(prompt).toContain('4. 技术实现角度：')
+    expect(prompt).toContain('评审口径以 `.spec/standards/review-standard.md` 为准')
+    expect(prompt).toContain('四个评审维度、初评/复评口径、防范围蔓延、收敛门槛')
+    expect(prompt).toContain('本轮为第 R1 轮初评')
+    expect(prompt).toContain('按评审标准的四个维度完整过一遍，不能合并或省略')
   })
 
   it('指导用结构化 requirement_review_draft 落盘（含 summary、conclusion 与 items 各必填字段）', () => {
@@ -125,15 +129,14 @@ describe('需求评审提示词', () => {
     expect(prompt).toContain('dismissed')
   })
 
-  it('锁定初始边界与交付颗粒度，严禁把 Non-Goals 当缺失并执行收敛门槛与交互确认', () => {
-    expect(REQUIREMENT_PRD_STANDARD).toContain('交付颗粒度定位（如轻量可用版 / 完整生产级）')
-    expect(REQUIREMENT_PRD_STANDARD).toContain('本期不做（Non-Goals，把容易被评审追问但本期不做的边缘项写清楚）')
+  it('收敛门槛与交互确认保留动态口径：无 high 硬伤给可以确认，排除项写入 dismissed', () => {
+    expect(REQUIREMENT_PRD_STANDARD).toContain('.spec/standards/prd-standard.md')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('6 段式')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('EARS')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('AC-n')
 
     const prompt = buildReviewPrompt({ id: 'REQ-01', title: '待评审需求' }, '# 正文\n\n内容')
-    expect(prompt).toContain('严禁把《需求正文》中「本期不做（Non-Goals）」明确列出的边缘项当作缺失或待改项提出')
-    expect(prompt).toContain('严禁突破需求既定的初始边界与交付颗粒度定位')
-    expect(prompt).toContain('无高优硬伤必给「可以确认」')
-    expect(prompt).toContain("`conclusion` 必须为 `'可以确认'`")
+    expect(prompt).toContain('无 `high` 级硬伤时必须为')
     expect(prompt).toContain('ask_user_question')
     expect(prompt).toContain('改写入 `dismissed`')
     expect(prompt).toContain('REQ-xx.yaml')
@@ -148,10 +151,10 @@ describe('需求评审提示词', () => {
         { title: '导出 PDF 报表', reason: 'Non-Goals 明确排除' },
       ],
     })
-    expect(prompt).toContain('回归核验模式（第 R3 轮复评）')
+    expect(prompt).toContain('本轮为第 R3 轮复评（回归核验模式）')
     expect(prompt).toContain('.spec/requirements/REQ-01/reviews/R2.md')
     expect(prompt).toContain('严禁重提上一轮已被拒绝/排除的问题')
-    expect(prompt).not.toContain('四个角度都要写到，不能合并或省略')
+    expect(prompt).not.toContain('按评审标准的四个维度完整过一遍')
     expect(prompt).toContain('《已确认非本期 / 永久排除清单（严禁再次提出）》')
     expect(prompt).toContain('1. 支持多租户隔离（排除原因：本期仅单租户内部使用）')
     expect(prompt).toContain('2. 导出 PDF 报表（排除原因：Non-Goals 明确排除）')
@@ -233,7 +236,9 @@ describe('需求改稿提示词（直出新版本）', () => {
     expect(prompt).not.toContain('mode 为 revise')
     expect(prompt).not.toContain('待确认提案')
     expect(prompt).toContain('不改其他需求')
-    expect(prompt).toContain('# 当前正文')
+    expect(prompt).toContain('.spec/requirements/REQ-01.md')
+    expect(prompt).toContain('.spec/standards/prd-standard.md')
+    expect(prompt).not.toContain('# 当前正文')
   })
 
   it('没有评审报告时不编造意见；旧需求没有版本表按 v1 出 v2', () => {
@@ -349,7 +354,9 @@ describe('T-305 三级通道提示词构造', () => {
     expect(prompt).toContain('T-01（报销表单，implementing）')
     expect(prompt).toContain('C 级快修任务')
     expect(prompt).toContain('needsConsistencyCheck')
-    expect(prompt).toContain('# 报销管理')
+    expect(prompt).toContain('.spec/requirements/REQ-01.md')
+    expect(prompt).toContain('局部修改优先使用 edits 精确替换')
+    expect(prompt).not.toContain('# 报销管理')
   })
 
   it('M 级增量修订提示词只围绕差异章节起草修订提案且不推翻老任务', () => {
@@ -387,58 +394,57 @@ describe('T-305 三级通道提示词构造', () => {
   })
 })
 
-describe('统一 6 段式 Spec-Driven PRD 标准固化', () => {
-  const REQUIRED_SECTIONS = [
-    '## 背景与目标',
-    '## 适用角色与范围边界',
-    '## 核心用户流程',
-    '## 功能与业务规则',
-    '## 权限、空态与异常边界',
-    '## 验收标准',
-  ] as const
+describe('规范文档路径引用与大文档提示', () => {
+  const LONG_DOC = `# 长文档\n\n${'正文段落。\n'.repeat(2200)}`
 
-  const assertPrdStandard = (prompt: string): void => {
-    for (const section of REQUIRED_SECTIONS) {
-      expect(prompt).toContain(section)
-    }
-    expect(prompt).toContain('EARS')
-    expect(prompt).toContain('当 <触发> 时，系统应 <响应>')
-    expect(prompt).toContain('AC-1')
-    expect(prompt).toContain('评审意见回应表')
-    expect(prompt).toContain('正文纯净')
-    expect(prompt).toContain('零模糊词')
-    expect(prompt).toContain('What ≠ How')
-    expect(prompt).toContain('排版规则')
-    expect(prompt).toContain('一条一行')
-  }
-
-  it('导出 REQUIREMENT_PRD_STANDARD 并完整包含 6 段式、EARS、AC 编号与三条红线', () => {
-    assertPrdStandard(REQUIREMENT_PRD_STANDARD)
+  it('导出 REQUIREMENT_PRD_STANDARD，只引用 prd-standard.md 并保留一行空仓兜底', () => {
+    expect(REQUIREMENT_PRD_STANDARD).toContain('.spec/standards/prd-standard.md')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('6 段式')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('EARS')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('AC-n')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('正文纯净')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('零模糊词')
+    expect(REQUIREMENT_PRD_STANDARD).toContain('What ≠ How')
+    expect(REQUIREMENT_PRD_STANDARD).not.toContain('## 背景与目标')
   })
 
-  it('排版规则要求列表化、范围边界分条、流程编号与字段表格', () => {
-    expect(REQUIREMENT_PRD_STANDARD).toContain('每条约 40 字以内')
-    expect(REQUIREMENT_PRD_STANDARD).toContain('步骤用有序列表')
-    expect(REQUIREMENT_PRD_STANDARD).toContain('字段 / 含义 / 取值与限制')
-    expect(REQUIREMENT_PRD_STANDARD).toContain('「场景 → 表现」')
-    expect(REQUIREMENT_PRD_STANDARD).toContain('每条 `AC-n` 单独一行')
-    expect(REQUIREMENT_PRD_STANDARD).toContain('每章节开头最多一句概述')
-  })
-
-  it('立项、新建、评审、修订、补丁、增量与里程碑提示词均固化 6 段式标准与正文纯净红线', () => {
+  it('立项、新建、评审、修订、补丁、增量与里程碑提示词都引用规范路径，不再内联整篇正文', () => {
+    const body = '# 独特正文标记\n\n不应出现在提示词里的内容。'
     const prompts = [
       buildIntakePrompt(PROJECT, 'fresh'),
       buildIntakePrompt(PROJECT, 'onboarding'),
       buildRequirementCreatePrompt('支持导出 CSV'),
-      buildReviewPrompt({ id: 'REQ-01', title: '需求一' }, '# 正文'),
-      buildRevisePrompt({ id: 'REQ-01', title: '需求一' }, '# 正文', 'requirements/REQ-01/reviews/R1.md', 1),
-      buildRequirementPatchPrompt({ id: 'REQ-01', title: '需求一' }, '# 正文', '补充空态提示'),
-      buildRequirementDeltaPrompt({ id: 'REQ-01', title: '需求一', version: 2 }, '# 正文', '新增导出字段'),
+      buildReviewPrompt({ id: 'REQ-01', title: '需求一' }, body),
+      buildRevisePrompt({ id: 'REQ-01', title: '需求一' }, body, 'requirements/REQ-01/reviews/R1.md', 1),
+      buildRequirementPatchPrompt({ id: 'REQ-01', title: '需求一' }, body, '补充空态提示'),
+      buildRequirementDeltaPrompt({ id: 'REQ-01', title: '需求一', version: 2 }, body, '新增导出字段'),
       buildRequirementMilestonePrompt('新增桌面端'),
     ]
     for (const prompt of prompts) {
-      assertPrdStandard(prompt)
+      expect(prompt).toMatch(/\.spec\/standards\/(?:prd|review)-standard\.md/u)
+      expect(prompt).not.toContain('独特正文标记')
     }
+  })
+
+  it('largeDocHint 区分全局读完与局部定位两种口径', () => {
+    expect(largeDocHint(undefined)).toBe('')
+    expect(largeDocHint('短文档')).toBe('')
+    expect(largeDocHint(LONG_DOC, 'global')).toContain('truncated: false')
+    expect(largeDocHint(LONG_DOC, 'global')).toContain('严禁只读前半段就下结论')
+    expect(largeDocHint(LONG_DOC, 'local')).toContain('file_search')
+    expect(largeDocHint(LONG_DOC, 'local')).toContain('edits 局部精确替换')
+    expect(largeDocHint(LONG_DOC, 'local')).not.toContain('truncated: false')
+  })
+
+  it('长文档在评审提示词里要求连续读完，在改稿提示词里要求先定位再局部替换', () => {
+    const review = buildReviewPrompt({ id: 'REQ-01', title: '需求一' }, LONG_DOC)
+    expect(review).toContain('file_outline')
+    expect(review).toContain('truncated: false')
+
+    const revise = buildRevisePrompt({ id: 'REQ-01', title: '需求一' }, LONG_DOC, 'r.md', 1)
+    expect(revise).toContain('file_search')
+    expect(revise).toContain('局部修改优先使用 edits 精确替换')
+    expect(revise).not.toContain('正文段落。')
   })
 
   it('修订提示词明确禁止把评审意见回应表或修改过程写进正文', () => {

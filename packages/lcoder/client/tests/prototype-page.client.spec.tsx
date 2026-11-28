@@ -1147,8 +1147,11 @@ describe('原型页重新生成与增量补充', () => {
     const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('增量补充')
     expect(prompt).toContain('REQ-02')
-    expect(prompt).toContain('支持差旅报销提交与审批')
-    expect(prompt).toContain(HTML)
+    expect(prompt).toContain('报销审批')
+    expect(prompt).toContain('.spec/requirements/REQ-02.md')
+    expect(prompt).not.toContain('支持差旅报销提交与审批')
+    expect(prompt).toContain('.spec/prototypes/__project__/index.html')
+    expect(prompt).not.toContain(HTML)
 
     await act(async () => {
       root.render(
@@ -1316,7 +1319,8 @@ describe('单端 / 双端对称闭环', () => {
     expect(prompt).toContain('增量补充')
     expect(prompt).toContain('保留已存在端')
     expect(prompt).toContain('宿主会把两端装配')
-    expect(prompt).toContain(USER_ONLY_HTML)
+    expect(prompt).toContain('.spec/prototypes/__project__/index.html')
+    expect(prompt).not.toContain(USER_ONLY_HTML)
     const syncs = callsOf(call, 'syncDesignSystem')
     expect(syncs.map(entry => (entry.input as { readonly portal: string }).portal)).toEqual(['user', 'admin'])
   })
@@ -1344,7 +1348,8 @@ describe('单端 / 双端对称闭环', () => {
     const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('保留已存在端')
     expect(prompt).toContain('宿主会把两端装配')
-    expect(prompt).toContain(ADMIN_ONLY_HTML)
+    expect(prompt).toContain('.spec/prototypes/__project__/index.html')
+    expect(prompt).not.toContain(ADMIN_ONLY_HTML)
     expect(callsOf(call, 'syncDesignSystem').map(entry => (entry.input as { readonly portal: string }).portal))
       .toEqual(['user', 'admin'])
   })

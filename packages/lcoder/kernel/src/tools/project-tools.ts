@@ -19,6 +19,7 @@ import { upsertEnvCommand } from '../kernel/env-store.js'
 import { hasProject, loadProject, newProjectId, projectPath, saveProject } from '../kernel/project-store.js'
 import { resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
+import { ensureStandardDocs } from '../kernel/standards-store.js'
 import { resolveInsideDir } from './edit-tools.js'
 
 const OPS_SHELL_DEFAULT_TIMEOUT_S = 15
@@ -152,6 +153,8 @@ export function createProjectTools(rootInput: RootInput): ToolDefinition[] {
           tracks,
         })
         const written = saveProject(root, info)
+        // 项目身份刚落地：顺手补齐团队规范文档，后续提示词只引用路径。
+        ensureStandardDocs(root)
 
         return {
           created: true,

@@ -35,7 +35,7 @@ describe('工具面', () => {
   })
 
   it('终态只读', () => {
-    expect(SURFACE.closed).toEqual(['file_read', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff'])
+    expect(SURFACE.closed).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff'])
     expect(SURFACE.closed).not.toContain('file_edit')
     expect(SURFACE.closed).not.toContain('task_close')
   })
@@ -118,7 +118,7 @@ describe('掩码自检', () => {
 
 describe('未归属工具面', () => {
   it('只放开立项需要的读取、建任务与立项落盘能力，外加出方案、起草与改写需求', () => {
-    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'])
+    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'])
     expect(UNSCOPEED_SURFACE).not.toContain('file_edit')
     expect(UNSCOPEED_SURFACE).not.toContain('cmd_run')
     expect(UNSCOPEED_SURFACE).not.toContain('spec_bind')
@@ -177,6 +177,19 @@ describe('未归属工具面', () => {
 })
 
 describe('角色天花板', () => {
+  it('file_outline 与 file_search 跟着 file_read 出现在所有状态与角色工具面', () => {
+    for (const tool of ['file_outline', 'file_search']) {
+      for (const state of STATES) expect(SURFACE[state], state).toContain(tool)
+      expect(UNSCOPEED_SURFACE).toContain(tool)
+      for (const role of ROLES) {
+        expect(ROLE_TOOLS[role], role).toContain(tool)
+        for (const state of [...STATES, null] as const) {
+          expect(allowedTools(state, role), `${role}@${String(state)}`).toContain(tool)
+        }
+      }
+    }
+  })
+
   it('实施角色等于全集去掉只对特定角色开放的工具', () => {
     const roleOnly = ['ops_shell', 'role_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk']
     expect([...ROLE_TOOLS.dev].sort()).toEqual(
@@ -187,7 +200,7 @@ describe('角色天花板', () => {
   it('原型设计师只拿到读取与原型工具，没有代码、签署、过审与拆分类能力', () => {
     expect(ROLES).toContain('prototype')
     expect(ROLE_TOOLS.prototype).toEqual([
-      'file_read', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question',
+      'file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question',
     ])
     for (const tool of ['file_edit', 'cmd_run', 'contract_sign', 'task_close', 'requirement_approve', 'requirement_split_plan']) {
       expect(ROLE_TOOLS.prototype).not.toContain(tool)
@@ -322,7 +335,7 @@ describe('角色天花板', () => {
   })
 
   it('草稿修改提案只进需求修改角色，该角色拿不到直接写正文的工具', () => {
-    expect(ROLE_TOOLS['requirement-editor']).toEqual(['file_read', 'file_list', 'spec_query', 'task_read', 'requirement_patch_propose'])
+    expect(ROLE_TOOLS['requirement-editor']).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'requirement_patch_propose'])
     for (const role of ROLES) {
       if (role === 'requirement-editor') continue
       expect(ROLE_TOOLS[role]).not.toContain('requirement_patch_propose')
@@ -334,7 +347,7 @@ describe('角色天花板', () => {
         expect(tools).not.toContain(write)
       }
     }
-    expect(allowedTools('closed', 'requirement-editor')).toEqual(['file_read', 'file_list', 'spec_query', 'task_read'])
+    expect(allowedTools('closed', 'requirement-editor')).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read'])
   })
 
   it('开始开发、提交验收、退回开发永远不在模型工具面：任何状态任何角色都拿不到', () => {
@@ -425,7 +438,7 @@ describe('角色天花板', () => {
     expect(ROLE_TOOLS.git).not.toContain('cmd_run')
     expect(allowedTools('closed', 'git')).not.toContain('git_commit')
     expect(allowedTools('closed', 'git')).toContain('git_status')
-    expect(allowedTools('implementing', 'git')).toEqual(['file_read', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff', 'git_commit'])
+    expect(allowedTools('implementing', 'git')).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'git_status', 'git_diff', 'git_commit'])
   })
 
   it('运维能写脚本与跑登记过的命令，但不能收口、不能提交；deploy 永远不在工具面', () => {
@@ -443,7 +456,7 @@ describe('角色天花板', () => {
   })
 
   it('role_draft 只对研发经理可见，且研发经理没有任何代码或命令工具', () => {
-    expect(ROLE_TOOLS.manager).toEqual(['file_read', 'file_list', 'spec_query', 'task_read', 'task_draft', 'role_draft', 'requirement_split_plan', 'requirement_review_draft'])
+    expect(ROLE_TOOLS.manager).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'task_draft', 'role_draft', 'requirement_split_plan', 'requirement_review_draft'])
     for (const tool of ['file_edit', 'cmd_run', 'git_commit', 'contract_draft', 'task_close', 'evidence_attach']) {
       expect(ROLE_TOOLS.manager).not.toContain(tool)
     }
@@ -459,7 +472,7 @@ describe('角色天花板', () => {
   })
 
   it('智能调度与流程控制只有四件只读工具，任何状态都拿不到编辑、命令、契约与收口', () => {
-    const readOnly = ['file_list', 'file_read', 'spec_query', 'task_read']
+    const readOnly = ['file_list', 'file_outline', 'file_read', 'file_search', 'spec_query', 'task_read']
     for (const role of ['scheduler', 'flow'] as const) {
       expect([...ROLE_TOOLS[role]].sort()).toEqual(readOnly)
       for (const state of [...STATES, null] as const) {
@@ -478,7 +491,7 @@ describe('角色天花板', () => {
 
   it('签了约的评审拿不到编辑，验证态的评审能收口', () => {
     expect(allowedTools('contracted', 'review')).not.toContain('file_edit')
-    expect(allowedTools('verifying', 'review')).toEqual(['file_read', 'file_list', 'spec_query', 'task_read', 'evidence_attach', 'task_close'])
+    expect(allowedTools('verifying', 'review')).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'evidence_attach', 'task_close'])
   })
 
   it('不配角色时保持只有状态一维的旧行为', () => {

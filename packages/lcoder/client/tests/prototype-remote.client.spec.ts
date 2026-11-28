@@ -80,7 +80,7 @@ describe('原型 Remote', () => {
 })
 
 describe('原型提示词', () => {
-  it('把需求正文、样式摘要与参考图拼进提示词', () => {
+  it('需求正文只给路径，样式摘要与参考图仍拼进提示词', () => {
     const prompt = buildPrototypePrompt({
       requirementId: 'REQ-01',
       requirementTitle: '登录改造',
@@ -91,11 +91,25 @@ describe('原型提示词', () => {
       },
       refs: [{ path: 'prototypes/REQ-01/refs/a.png', name: 'a.png' }],
     })
-    expect(prompt).toContain('邮箱登录与验证码入口')
+    expect(prompt).toContain('.spec/requirements/REQ-01.md')
+    expect(prompt).toContain('.spec/standards/prototype-standard.md')
+    expect(prompt).not.toContain('邮箱登录与验证码入口')
     expect(prompt).toContain('prototypes/REQ-01/refs/a.png')
     expect(prompt).toContain('自包含内联 `<script>`')
     expect(prompt).toContain('prototype_draft')
     expect(styleSummaryText(undefined)).toContain('没有网页样式参考')
+  })
+
+  it('超长需求文档附 file_outline 分段读取提示', () => {
+    const prompt = buildPrototypePrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '登录改造',
+      requirementText: '段落。\n'.repeat(2100),
+      summary: undefined,
+      refs: [],
+    })
+    expect(prompt).toContain('file_outline')
+    expect(prompt).toContain('file_read(offset, limit)')
   })
 
   it('元素修改模式带 domPath、元素 HTML/CSS 与指令，要求调用 prototype_patch', () => {

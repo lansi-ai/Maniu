@@ -10,6 +10,7 @@ import { basename, join } from 'node:path'
 import { createRequirement } from '../kernel/requirement-store.js'
 import { resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput, SpecRootContext } from '../kernel/spec-root.js'
+import { ensureStandardDocs } from '../kernel/standards-store.js'
 
 const MAX_TEXT_CHARS = 512 * 1024
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
@@ -127,6 +128,8 @@ function importDocument(
         writeFileSync(join(attDir, attachment.safeName), attachment.buffer)
       }
     }
+    // 导入后规格库已成型：补齐团队规范文档，后续评审与改稿提示词只引用路径。
+    ensureStandardDocs(root)
     return {
       kind: 'success',
       text: `已导入草稿需求 ${draft.requirement.id}（${draft.requirement.title}），请完成一轮评审后再确认定稿。`,

@@ -1277,6 +1277,8 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'chat.fileViewerEmpty': 'File is empty',
   'chat.tool.generic': 'Run action',
   'chat.tool.read': 'Read file',
+  'chat.tool.fileOutline': 'Inspect outline',
+  'chat.tool.fileSearch': 'Search file',
   'chat.tool.edit': 'Edit file',
   'chat.tool.search': 'Search repository',
   'chat.tool.web': 'Web lookup',

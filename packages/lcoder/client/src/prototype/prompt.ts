@@ -55,6 +55,34 @@ export interface PrototypePromptInput {
   readonly portals?: readonly PrototypePortalPromptConfig[] | undefined
 }
 
+/** 原型通用铁律的文档位置；提示词只引用，不重复整段规范。 */
+const PROTOTYPE_STANDARD_REF = '`.spec/standards/prototype-standard.md`'
+
+/** 需求文档超过这个行数或字节数就提示先看大纲、再分段精读。 */
+const LARGE_DOC_LINES = 2000
+const LARGE_DOC_BYTES = 128 * 1024
+
+/**
+ * 长文档提示：只依据调用方传入的正文判断长度，不额外读盘。
+ * @param text - 当前需求正文。
+ * @returns 需要分段精读时的提示；短文档返回空串。
+ */
+function largeDocHint(text: string | undefined): string {
+  if (text === undefined || text.trim() === '') return ''
+  const lines = text.split(/\r?\n/u).length
+  if (lines <= LARGE_DOC_LINES && new TextEncoder().encode(text).length <= LARGE_DOC_BYTES) return ''
+  return `\n注意：该需求文档较长（共 ${String(lines)} 行），请先调用 file_outline 或 file_search 定位章节，再按 file_read(offset, limit) 分段精读，切勿遗漏后半部分。`
+}
+
+/**
+ * 需求正文的读取口径：只给路径，正文由模型按需读取。
+ * @param requirementId - 需求编号。
+ * @returns 路径与读取要求。
+ */
+function requirementDocRef(requirementId: string): string {
+  return `需求正文路径：\`.spec/requirements/${requirementId}.md\`（请用 file_read 读取最新正文；请勿凭记忆猜测）`
+}
+
 /** 把样式摘要折成给模型的可读文本，不回传任何网页 HTML 原文。 */
 export function styleSummaryText(summary: PrototypeStyleSummary | undefined): string {
   if (summary === undefined) return '（没有网页样式参考，按所选设计系统的令牌自行设计）'
@@ -347,8 +375,8 @@ export function buildPrototypePrompt(input: PrototypePromptInput): string {
     return [
       `请修改需求 ${input.requirementId}「${input.requirementTitle}」的现有 HTML 原型，只改选中的这一个元素。`,
       '',
-      '【需求正文】',
-      input.requirementText.trim(),
+      requirementDocRef(input.requirementId),
+      largeDocHint(input.requirementText),
       '',
       `【组件素材库约束（${config.library.name}）】`,
       `风格定位：${config.library.summary}`,
@@ -384,8 +412,8 @@ export function buildPrototypePrompt(input: PrototypePromptInput): string {
   return [
     scopeLine,
     '',
-    '【需求正文】',
-    input.requirementText.trim(),
+    requirementDocRef(input.requirementId),
+    largeDocHint(input.requirementText),
     '',
     ...styleBlocks(resolved),
     '',
@@ -460,10 +488,7 @@ export type ProjectPrototypeRegenerateInput =
 
 function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string {
   const title = item.title.trim() === '' ? item.id : `${item.id}「${item.title.trim()}」`
-  return [
-    `### ${title}（状态：${item.state}）`,
-    item.text.trim(),
-  ].join('\n')
+  return `- ${title}（状态：${item.state}）路径：\`.spec/requirements/${item.id}.md\`${largeDocHint(item.text)}`
 }
 
 /**
@@ -475,12 +500,8 @@ function deliveryRules(resolved: ResolvedPortals): readonly string[] {
   const single = !resolved.dual
   return [
     '产出完整单文件 HTML：内联 CSS + 自包含内联 `<script>` 交互逻辑，零外部依赖、无 `<script src>`、无 http(s) 外链、不调用 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`window.open`。',
-    '**真实多页面应用架构（单文件 SPA，严禁把所有功能堆在一个长页面里）**：提供清晰的侧边栏或顶部导航，按真实信息架构拆分独立页面视图，同一时刻只展示当前激活的一个视图；表单与列表分离，新建/编辑放在独立视图、居中弹窗或右侧抽屉里，点击「+ 新建」或「编辑」才打开；不把大表单、大表格与统计卡片全堆在一屏上下滚动。',
-    '**严禁把「需求要点 / 验收口径 / 背景与目标 / 状态机说明」等 PRD 文档文字画成软件界面卡片**，只呈现真实终端用户会看到的界面；业务应用不硬塞官网式 Hero 广告横幅与营销页脚。',
+    `开工前先 file_read ${PROTOTYPE_STANDARD_REF}：单文件 SPA 多视图与表单/列表分离、禁止把 PRD 元信息画成界面卡片、手机端 4 到 5 个等分底栏、登录态与退出入口、脚本判空、分片 \`window.__lcoderStore\` / \`window.__lcoderModules\` 契约、严禁空壳占位，全部以该标准为准；视觉令牌与作用域以 \`.spec/design-system/\` 为准。`,
     ...behaviorRules(resolved),
-    '手机端底部导航严格使用 4 到 5 个等分 Tab（`grid-template-columns: repeat(N, 1fr)`），禁止横向溢出滚动，严禁渲染出 `undefined` 文本占位。',
-    '需求包含登录、找回密码或账号认证（以及带权限管理的后台端）时，必须完整实现登录页与关键子流程：首屏默认进入已登录态，顶部或个人中心提供「退出登录 / 查看登录页」入口，登录页支持一键体验登录并返回主界面。',
-    '脚本防错红线：所有 `getElementById`/`querySelector` 结果读写属性前必须先判空（如 `if (el) el.textContent = ...`）；严禁在表单 `reset` 事件监听里再次调用 `form.reset()` 引发死循环；确保脚本引用的每个 `id` 在 HTML 中都存在；表单提交使用 `event.preventDefault()` 避免整页刷新。',
     '覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词；示例数据真实可信，至少覆盖 3 到 6 条典型记录。',
     resolved.focused !== undefined
       ? '保持精炼：只写本次这一端，但该端功能必须完整；篇幅按需求复杂度决定，不写冗余注释与未使用样式，确保一次输出完整落盘。'
@@ -557,18 +578,16 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
       ? [
         `请仅依据需求 ${input.requirement.id}「${input.requirement.title}」重新生成项目级 HTML 原型的${focused === undefined ? '完整页面' : focusedLabel}。`,
         '',
-        '【目标需求正文】',
+        '【目标需求】',
         formatRequirementBlock(input.requirement),
       ]
       : [
         `请在现有项目原型基础上，增量补充融入需求 ${input.requirement.id}「${input.requirement.title}」的功能与界面。`,
         '保留现有原型已有的导航、页面模块、数据结构与样式风格，不要推倒重做或删除既有功能；按需求正文新增或扩展对应的导航入口、视图、表单或列表交互。',
+        '现有正式版原型路径：`.spec/prototypes/__project__/index.html`（先 file_read 读取当前版本作为增量基线，不要凭记忆猜测现有结构）。',
         '',
-        '【待融入需求正文】',
+        '【待融入需求】',
         formatRequirementBlock(input.requirement),
-        '',
-        '【当前正式版原型 HTML（增量基线）】',
-        input.currentHtml,
       ]
 
   const stageSummaryHint = input.mode === 'all'

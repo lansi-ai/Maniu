@@ -1275,6 +1275,8 @@ export const ZH = {
   'chat.fileViewerEmpty': '文件为空',
   'chat.tool.generic': '执行操作',
   'chat.tool.read': '读取文件',
+  'chat.tool.fileOutline': '查看文档大纲',
+  'chat.tool.fileSearch': '检索文件内容',
   'chat.tool.edit': '编辑文件',
   'chat.tool.search': '搜索仓库',
   'chat.tool.web': '联网检索',

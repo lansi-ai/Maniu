@@ -225,6 +225,26 @@ describe('工具时间线', () => {
     expect(document.querySelector('[data-testid="chat-file-viewer"]')).toBeNull()
   })
 
+  it('file_outline 与 file_search 的行内路径同样可点击打开文件预览', async () => {
+    fileText = '# 大纲'
+    render(toolChat(
+      'file_search',
+      JSON.stringify({ matches: [], total_matches: 0, truncated: false }),
+      '{"path":".spec/requirements/REQ-01.md","query":"AC-1"}',
+    ))
+    openGroup()
+    expect(element('process-step').textContent).toContain('检索文件内容')
+    await act(async () => {
+      element('process-path-link').click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(readCall).toHaveBeenCalledWith('workspaceFiles', 'read', expect.objectContaining({
+      workspaceFileScopeId: 's1',
+      path: '.spec/requirements/REQ-01.md',
+    }))
+  })
+
   it('file_list 展开为干净的目录清单', () => {
     render(toolChat(
       'file_list',
@@ -250,6 +270,8 @@ describe('工具时间线', () => {
 
   it('工具名映射到语义名称与图标，未命中时保留清晰工具名', () => {
     expect(toolMeta('file_read', t).label).toBe('读取文件')
+    expect(toolMeta('file_outline', t).label).toBe('查看文档大纲')
+    expect(toolMeta('file_search', t).label).toBe('检索文件内容')
     expect(toolMeta('file_list', t).label).toBe('列出目录')
     expect(toolMeta('cmd_run', t).label).toBe('执行命令')
     expect(toolMeta('prototype_stage_chunk', t).label).toBe('写入原型分片')
@@ -257,6 +279,8 @@ describe('工具时间线', () => {
     expect(toolMeta('git_diff', t).label).toBe('查看代码差异')
     expect(toolMeta('custom_tool', t).label).toBe('custom_tool')
     expect(toolMeta('file_read', t).Icon).toBeDefined()
+    expect(toolMeta('file_outline', t).Icon).toBeDefined()
+    expect(toolMeta('file_search', t).Icon).toBeDefined()
   })
 })
 

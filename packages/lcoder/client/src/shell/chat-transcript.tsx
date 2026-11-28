@@ -5,7 +5,7 @@ import type { JSX, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Check, CheckSquare, ClipboardCheck, Copy, FilePenLine, FileText, FolderOpen, GitBranch, Layers,
-  MessageCircleQuestion, Sparkles, Terminal, Wrench, X, type LucideIcon,
+  ListTree, MessageCircleQuestion, Search, Sparkles, Terminal, Wrench, X, type LucideIcon,
 } from 'lucide-react'
 import type { MessageKey, Translate } from '../locale.ts'
 import { renderMarkdown } from '../markdown/markdown.tsx'
@@ -41,6 +41,8 @@ interface ToolMeta {
 const TOOL_META: Readonly<Record<string, { readonly key: MessageKey; readonly Icon: LucideIcon }>> = {
   file_list: { key: 'chat.tool.fileList', Icon: FolderOpen },
   file_read: { key: 'chat.tool.read', Icon: FileText },
+  file_outline: { key: 'chat.tool.fileOutline', Icon: ListTree },
+  file_search: { key: 'chat.tool.fileSearch', Icon: Search },
   file_edit: { key: 'chat.tool.edit', Icon: FilePenLine },
   file_write: { key: 'chat.tool.write', Icon: FilePenLine },
   cmd_run: { key: 'chat.tool.terminal', Icon: Terminal },
@@ -62,6 +64,12 @@ const TOOL_META: Readonly<Record<string, { readonly key: MessageKey; readonly Ic
   git_status: { key: 'chat.tool.gitStatus', Icon: GitBranch },
   git_diff: { key: 'chat.tool.gitDiff', Icon: GitBranch },
 }
+
+/**
+ * 只读文件工具：行内路径可点击打开现有文件预览弹窗。
+ * 写入类工具不在此列，避免把「将要写的位置」当成可预览文件。
+ */
+const READ_ONLY_FILE_TOOLS: ReadonlySet<string> = new Set(['file_read', 'file_outline', 'file_search'])
 
 /**
  * 工具名到语义名称与图标的映射；未命中时保留清晰工具名。
@@ -383,7 +391,7 @@ function ToolItem({ item, outcome, t, onOpenFile }: {
   const textLines = text === '' ? [] : text.split('\n')
   const clipped = textLines.length > 12 && !showAll ? textLines.slice(0, 12).join('\n') : text
   const hasDetail = !isFileRead && (fileLines.length > 0 || rows.length > 0 || text !== '')
-  const targetIsPath = isWorkspacePath(target)
+  const targetIsPath = READ_ONLY_FILE_TOOLS.has(item.name) && isWorkspacePath(target)
   return (
     <li className="process-tool" data-testid="process-tool" data-tool={item.name} data-call-id={item.callId}>
       <div className="process-step-row">
