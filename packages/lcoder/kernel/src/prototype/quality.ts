@@ -3,9 +3,11 @@
  *
  * 校验项全部是机械可判定的：可解析、必需区块、可见正文占位、零脚本零外链、体积与路径、
  * 需求关键词命中；传入可选要求时再校验设计系统令牌、暗夜主题与双端视图。
+ * 功能蓝图存在时逐项校验 `data-feature` 模块覆盖，并拒绝「敬请期待」这类空壳占位文案。
  * 模型按失败项修正后可重试 1 到 2 次。
  */
 import { Script } from 'node:vm'
+import type { BlueprintFeature } from './blueprint.js'
 import { MAX_HTML_BYTES } from './paths.js'
 
 /** 一条失败项；`code` 稳定，`message` 给人读。 */
@@ -41,6 +43,9 @@ const REQUIRED_SECTIONS: readonly { readonly id: string; readonly label: string;
 /** 设计系统的基础样式块必须携带的核心变量；缺少任一即判定没有复用落盘的规范。 */
 export const DESIGN_SYSTEM_CORE_TOKENS = ['--bg-canvas', '--bg-surface', '--accent', '--radius-card'] as const
 
+/** 空壳占位文案；命中任一即判定界面没有实现真实功能。 */
+const STUB_PLACEHOLDER = /敬请期待|功能开发中|暂未实现|\bTODO\b|\bcoming\s+soon\b/i
+
 /** 质量门禁的可选附加要求；缺省时不启用，与历史两参调用完全一致。 */
 export interface PrototypeQualityOptions {
   /** 逐项要求出现的 CSS 变量名；与 `designSystemRequired` 合并去重。 */
@@ -51,6 +56,8 @@ export interface PrototypeQualityOptions {
   readonly requireDarkTheme?: boolean
   /** 要求同屏包含 `portal-user` 与 `portal-admin` 两个视图。 */
   readonly requireDualPortal?: boolean
+  /** 逐项要求出现的功能模块；每个模块以 `data-feature` 容器或 `window.__lcoderModules` 注册为准。 */
+  readonly requiredFeatures?: readonly BlueprintFeature[]
 }
 
 /** 关键词命中率下限；低于它判定需求覆盖不足。 */
@@ -227,6 +234,28 @@ function escapeRegExp(text: string): string {
 }
 
 /**
+ * 判定一个功能模块是否在 HTML 里声明：模块容器带 `data-feature`，或脚本向
+ * `window.__lcoderModules` 注册了同 id 的渲染函数。
+ * @param html - 完整 HTML 或分片脚本。
+ * @param id - 功能标识。
+ * @returns 已声明时为 true。
+ */
+export function hasFeatureModule(html: string, id: string): boolean {
+  const escaped = escapeRegExp(id)
+  if (new RegExp(`data-feature\\s*=\\s*(["'])${escaped}\\1`).test(html)) return true
+  return new RegExp(`__lcoderModules\\s*\\[\\s*(["'])${escaped}\\1\\s*\\]`).test(html)
+}
+
+/**
+ * 找出一段 HTML 或脚本里的空壳占位文案。
+ * @param text - 待检查的正文或脚本。
+ * @returns 命中的占位词；没有命中时返回 undefined。
+ */
+export function stubPlaceholderIn(text: string): string | undefined {
+  return STUB_PLACEHOLDER.exec(text)?.[0]
+}
+
+/**
  * 运行全部质量校验；不修改 HTML。
  * @param html - 完整单文件 HTML。
  * @param requirementText - 需求正文，用于关键词命中。
@@ -333,6 +362,21 @@ export function validatePrototypeHtml(
       message: `双端原型缺少视图标识：${missingPortals.join('、')}；HTML 必须同时包含 id 为 portal-user 与 portal-admin 的两个视图`,
     })
   }
+
+  const requiredFeatures = options?.requiredFeatures ?? []
+  if (requiredFeatures.length > 0) {
+    const missing = requiredFeatures.filter(feature => !hasFeatureModule(html, feature.id))
+    add(missing.length === 0, 'required-features', {
+      code: 'MISSING_FEATURES',
+      message: `原型缺少必需功能模块：${missing.map(feature => `${feature.id}（${feature.name}）`).join('、')}；每个模块容器必须带 data-feature="<id>"，或由 window.__lcoderModules['<id>'] 注册渲染函数`,
+    })
+  }
+
+  const stubWord = stubPlaceholderIn(html)
+  add(stubWord === undefined, 'no-stub-placeholder', {
+    code: 'STUB_PLACEHOLDER_DETECTED',
+    message: `原型含空壳占位文案「${stubWord ?? ''}」：相关模块必须实现真实内容，不能用「敬请期待 / 功能开发中 / 暂未实现 / TODO / coming soon」占位`,
+  })
 
   return { ok: failed.length === 0, passed, failed, keywords, bytes }
 }

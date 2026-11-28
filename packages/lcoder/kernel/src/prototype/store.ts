@@ -23,7 +23,8 @@ import type { RequirementPrototype } from '../schema/spec.js'
 import { PrototypeError } from './summary.js'
 import {
   designSystemDir, isProjectScopeDir, MAX_SNAPSHOTS, PROJECT_SCOPE_DIR, prototypeHistoryDir, prototypePath,
-  prototypePortalPath, prototypeSnapshotPath, prototypeStagedPath,
+  prototypePortalChunkPath, prototypePortalChunksDir, prototypePortalPath, prototypePortalShellPath,
+  prototypeSnapshotPath, prototypeStagedPath,
 } from './paths.js'
 import type { DesignSystemPortal, PrototypePortalSlot } from './paths.js'
 import { StagedPrototypeSchema } from './types.js'
@@ -61,7 +62,7 @@ const SNAPSHOT_FILE = /^\d{13}-\d{1,4}\.html$/
  * @param target - 目标绝对路径。
  * @param content - UTF-8 文本。
  */
-function writeAtomic(target: string, content: string): void {
+export function writeAtomic(target: string, content: string): void {
   mkdirSync(dirname(target), { recursive: true })
   const temp = `${target}.tmp-${String(process.pid)}-${Date.now().toString(36)}`
   try {
@@ -329,6 +330,65 @@ export function writePrototypePortalHtml(specRoot: string, portal: PrototypePort
 export function readPrototypePortalHtml(specRoot: string, portal: PrototypePortalSlot): string | undefined {
   const path = prototypePortalPath(specRoot, portal)
   return existsSync(path) ? readFileSync(path, 'utf8') : undefined
+}
+
+/**
+ * 原子写一端的外壳 `portals/<portal>/shell.html`；不碰装配产物与分片。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @param html - 该端外壳 HTML。
+ */
+export function writePortalShell(specRoot: string, portal: PrototypePortalSlot, html: string): void {
+  writeAtomic(prototypePortalShellPath(specRoot, portal), html)
+}
+
+/**
+ * 读一端的外壳。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @returns HTML 原文，或 undefined。
+ */
+export function readPortalShell(specRoot: string, portal: PrototypePortalSlot): string | undefined {
+  const path = prototypePortalShellPath(specRoot, portal)
+  return existsSync(path) ? readFileSync(path, 'utf8') : undefined
+}
+
+/**
+ * 原子写一个分片脚本 `portals/<portal>/chunks/<chunkId>.js`。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @param chunkId - 分片编号，路径规则会再校验一次。
+ * @param content - 分片脚本正文；只向 `window.__lcoderModules` 注册模块。
+ */
+export function writePortalChunk(
+  specRoot: string,
+  portal: PrototypePortalSlot,
+  chunkId: string,
+  content: string,
+): void {
+  writeAtomic(prototypePortalChunkPath(specRoot, portal, chunkId), content)
+}
+
+/** 一个已落盘分片的编号与正文。 */
+export interface PortalChunkFile {
+  readonly id: string
+  readonly content: string
+}
+
+/**
+ * 按编号自然顺序列出一端的全部已落盘分片。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @returns 分片列表；目录不存在时为空数组。
+ */
+export function listPortalChunks(specRoot: string, portal: PrototypePortalSlot): PortalChunkFile[] {
+  const dir = prototypePortalChunksDir(specRoot, portal)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter(name => name.endsWith('.js'))
+    .map(name => name.slice(0, -3))
+    .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }))
+    .map(id => ({ id, content: readFileSync(join(dir, `${id}.js`), 'utf8') }))
 }
 
 /**

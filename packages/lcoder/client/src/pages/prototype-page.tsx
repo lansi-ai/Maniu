@@ -16,7 +16,7 @@ import { ChevronDown, Loader2, Monitor, Moon, RotateCcw, Smartphone, Sun, Tablet
 import type { SessionSummary } from '../store.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
-import { prototypeRegenCardKey, prototypeRegenCardView } from '../prototype/regen-card.ts'
+import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase } from '../prototype/regen-card.ts'
 import type { Translate } from '../locale.ts'
 import type { PrototypeSnapshotMeta, PrototypeStagedView, UnaryCall } from '../prototype/remote.ts'
 import {
@@ -30,10 +30,22 @@ import {
   syncDesignSystem,
 } from '../prototype/remote.ts'
 import {
+  buildBlueprintPrompt,
+  buildPortalChunkPrompt,
+  buildPortalShellPrompt,
   buildProjectPrototypeRegeneratePrompt,
   styleSummaryText,
   type PrototypePortalPromptConfig,
 } from '../prototype/prompt.ts'
+import {
+  BLUEPRINT_RELATIVE_PATH,
+  needsBlueprintSharding,
+  parseBlueprintText,
+  partitionBlueprintFeatures,
+  type PrototypeBlueprint,
+  type PrototypeBlueprintFeature,
+} from '../prototype/blueprint.ts'
+import { WORKSPACE_READ_LINES } from '../spec/files.ts'
 import {
   buildDesignSystemFiles,
   buildMiniSpecimenPreviewHtml,
@@ -216,13 +228,39 @@ interface PrototypeRegenCard {
   readonly isDual: boolean
   /** 双端拆分生成时的当前端与序号；单端生成时不带。 */
   readonly portalStep?: { readonly portal: PrototypePortal; readonly index: number; readonly total: number }
+  /** 当前阶段：梳理功能清单、绘制界面或收尾检查。 */
+  readonly phase?: PrototypeRegenPhase
 }
 
-/** 一次拆分生成要顺序发起的端；每端一个独立会话，失败即停在当前端。 */
-interface PortalRunPlan {
-  readonly portals: readonly PrototypePortal[]
-  readonly prompts: readonly string[]
+/** 一次生成里的一步：蓝图、整端、外壳或分片。 */
+type RunStep =
+  | { readonly kind: 'blueprint'; readonly prompt: string }
+  | {
+    readonly kind: 'portal' | 'shell' | 'chunk'
+    readonly portal: PrototypePortal
+    readonly prompt: string
+    /** 该步在本端内的序号与总数，用于「绘制用户端（2/3）」。 */
+    readonly index: number
+    readonly total: number
+    readonly chunkId?: string
+  }
+
+/** 非蓝图步骤：整端、外壳或分片。 */
+type PortalRunStep = Exclude<RunStep, { readonly kind: 'blueprint' }>
+
+/** 一次生成按顺序跑完的步骤；失败即停在当前步。 */
+interface RunPlan {
+  readonly steps: readonly RunStep[]
   readonly index: number
+  readonly isDual: boolean
+}
+
+/** 蓝图完成后逐端/逐片建步骤所需的本轮输入。 */
+interface PendingRun {
+  readonly portals: readonly PrototypePortal[]
+  readonly references: Partial<Record<PrototypePortal, string>>
+  readonly extraInstruction: string
+  readonly dualProduct: boolean
 }
 
 function formatLocalTimestamp(iso: string): string {
@@ -231,6 +269,28 @@ function formatLocalTimestamp(iso: string): string {
   const d = new Date(ms)
   const pad = (n: number): string => String(n).padStart(2, '0')
   return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/**
+ * 取宿主文件回执里的正文。
+ * @param value - `workspaceFiles.read` 的 value 字段。
+ * @returns 正文；字段缺失时返回 null。
+ */
+function fileTextOf(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null) return null
+  const text = (value as { readonly text?: unknown }).text
+  return typeof text === 'string' ? text : null
+}
+
+/**
+ * 外壳/分片步骤落盘产物在 `.spec` 下的相对路径；用于确认这一步真的写了东西。
+ * @param step - 当前生成步骤。
+ * @returns 相对路径；整端与蓝图步骤返回 null。
+ */
+function stepArtifactPath(step: RunStep): string | null {
+  if (step.kind === 'shell') return `.spec/prototypes/__project__/portals/${step.portal}/shell.html`
+  if (step.kind === 'chunk') return `.spec/prototypes/__project__/portals/${step.portal}/chunks/${step.chunkId ?? ''}.js`
+  return null
 }
 
 function defaultSelectionOf(
@@ -301,8 +361,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [opCard, setOpCard] = useState<PrototypeRegenCard | null>(null)
   const sawGeneratingRunningRef = useRef(false)
   const baselineStagedAtRef = useRef<string | null>(null)
-  // 一次双端拆分生成要顺序跑完的端；换新生成任务时整体替换。
-  const portalRunRef = useRef<PortalRunPlan | null>(null)
+  // 一次生成要顺序跑完的步骤（蓝图 → 各端/各片）；换新生成任务时整体替换。
+  const runPlanRef = useRef<RunPlan | null>(null)
+  // 蓝图完成后建步骤所需的本轮输入；蓝图读取失败时用它退回整端生成。
+  const pendingRunRef = useRef<PendingRun | null>(null)
+  // 步骤构建器取最新闭包：生成方式、补充端与业务偏向变化后仍按最终选择建步骤。
+  const buildRunPlanRef = useRef<((pending: PendingRun, blueprint: PrototypeBlueprint | null) => RunPlan) | null>(null)
   const finishingRef = useRef(false)
 
   // 画布交互：业务端、预览设备、设备尺寸与锁定端。
@@ -512,23 +576,22 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const isGenerating = generatingSessionId !== null
 
   /**
-   * 发起拆分计划里当前端的一个生成会话，并把浮卡切到该端。
-   * 第一端启动失败标失败；后续端启动失败保留已完成的卡片，只给温和提示。
-   * @param plan - 已准备好的端、提示词与当前序号。
+   * 发起计划里当前步骤的生成会话，并按阶段切换浮卡。
+   * 第一步启动失败标失败；后续步骤启动失败保留已完成的卡片，只给温和提示。
+   * @param plan - 已准备好的步骤、提示词与当前序号。
    * @returns 会话是否成功发起。
    */
-  const startPortalSession = useCallback(async (plan: PortalRunPlan): Promise<boolean> => {
-    const portal = plan.portals[plan.index]
-    const prompt = plan.prompts[plan.index]
-    if (portal === undefined || prompt === undefined || props.onStartSession === undefined) {
-      portalRunRef.current = null
+  const startStep = useCallback(async (plan: RunPlan): Promise<boolean> => {
+    const step = plan.steps[plan.index]
+    if (step === undefined || props.onStartSession === undefined) {
+      runPlanRef.current = null
       return false
     }
-    portalRunRef.current = plan
+    runPlanRef.current = plan
     sawGeneratingRunningRef.current = false
-    const result = await props.onStartSession(prompt, PROTOTYPE_PRESET_ID)
+    const result = await props.onStartSession(step.prompt, PROTOTYPE_PRESET_ID)
     if (!result.ok || result.sessionId === undefined) {
-      portalRunRef.current = null
+      runPlanRef.current = null
       if (plan.index === 0) {
         setOpCard(current => current === null ? current : { ...current, status: 'failed' })
       }
@@ -540,13 +603,59 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       sessionId: result.sessionId,
       status: 'running',
       minimized: false,
-      isDual: false,
-      ...(plan.portals.length > 1
-        ? { portalStep: { portal, index: plan.index + 1, total: plan.portals.length } }
-        : {}),
+      isDual: plan.isDual,
+      ...(step.kind === 'blueprint'
+        ? { phase: 'blueprint' as const }
+        : { portalStep: { portal: step.portal, index: step.index, total: step.total } }),
     })
     return true
   }, [props.onStartSession, t])
+
+  /**
+   * 读宿主文件通道里的一段文本。
+   * @param path - `.spec` 下的相对路径。
+   * @param limit - 最多读取的行数。
+   * @returns 正文；读不到时返回 null。
+   */
+  const readWorkspaceText = useCallback(async (path: string, limit: number): Promise<string | null> => {
+    if (scopeSessionId === null) return null
+    try {
+      const answer = await invoke('workspaceFiles', 'read', {
+        workspaceFileScopeId: scopeSessionId,
+        path,
+        range: { offset: 1, limit },
+      })
+      return answer.ok ? fileTextOf(answer.value) : null
+    } catch {
+      // 宿主文件通道偶发失败时按「这一步没有产物」处理：停在本步并用人话提示，不继续下一步。
+      return null
+    }
+  }, [invoke, scopeSessionId])
+
+  /** 读回本轮生成的功能蓝图；读不到或字段不合法时返回 null，页面降级为整端生成。 */
+  const readBlueprintText = useCallback(async (): Promise<PrototypeBlueprint | null> => {
+    const text = await readWorkspaceText(BLUEPRINT_RELATIVE_PATH, WORKSPACE_READ_LINES)
+    return text === null ? null : parseBlueprintText(text)
+  }, [readWorkspaceText])
+
+  /** 把失败收口：停住整个计划，按触发原因给一句人话提示。 */
+  const failRun = useCallback((
+    turnEnd?: OpLiveFeed['turnEnd'],
+    reason: 'no-result' | 'step-missing' = 'step-missing',
+  ): void => {
+    runPlanRef.current = null
+    pendingRunRef.current = null
+    setOpCard(current => current === null ? current : { ...current, status: 'failed' })
+    if (turnEnd?.kind === 'error') {
+      setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
+      return
+    }
+    if (turnEnd?.kind === 'max-tokens') {
+      setWarningNotice(t('prototypePage.regenTruncated'))
+      return
+    }
+    setWarningNotice(t(reason === 'no-result' ? 'prototypePage.regenNoResult' : 'prototypePage.regenStepMissing'))
+  }, [t])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     if (finishingRef.current) return
@@ -554,36 +663,80 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     try {
       sawGeneratingRunningRef.current = false
       setGeneratingSessionId(null)
-      const nextView = await load(true)
-      const hasNewStaged = nextView?.staged !== null && nextView?.staged !== undefined
-        && nextView.staged.createdAt !== baselineStagedAtRef.current
-      if (!hasNewStaged) {
-        portalRunRef.current = null
-        setOpCard(current => current === null ? current : { ...current, status: 'failed' })
-        if (turnEnd?.kind === 'error') {
-          setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
-          return
-        }
-        if (turnEnd?.kind === 'max-tokens') {
-          setWarningNotice(t('prototypePage.regenTruncated'))
-          return
-        }
-        setWarningNotice(t('prototypePage.regenNoResult'))
+      const plan = runPlanRef.current
+      const step = plan?.steps[plan.index]
+      if (plan === null || step === undefined) return
+      if (turnEnd?.kind === 'max-tokens') {
+        failRun(turnEnd)
         return
       }
-      const plan = portalRunRef.current
-      if (plan !== null && plan.index + 1 < plan.portals.length) {
+
+      if (step.kind === 'blueprint') {
+        const pending = pendingRunRef.current
+        const blueprint = await readBlueprintText()
+        if (pending === null) {
+          failRun(turnEnd)
+          return
+        }
+        // 蓝图缺失或非法时优雅降级：只提示一句，回到整端生成。
+        if (blueprint === null) setWarningNotice(t('prototypePage.blueprintFallback'))
+        const baselineView = await load()
+        baselineStagedAtRef.current = baselineView?.staged?.createdAt ?? null
+        const plan = buildRunPlanRef.current
+        if (plan === null) {
+          failRun(turnEnd)
+          return
+        }
+        const next = plan(pending, blueprint)
+        if (next.steps.length === 0) {
+          failRun(turnEnd)
+          return
+        }
+        await startStep(next)
+        return
+      }
+
+      if (step.kind === 'portal') {
+        const nextView = await load(true)
+        const hasNewStaged = nextView?.staged !== null && nextView?.staged !== undefined
+          && nextView.staged.createdAt !== baselineStagedAtRef.current
+        if (!hasNewStaged) {
+          failRun(turnEnd, 'no-result')
+          return
+        }
         // 这一端已落盘：以它的 createdAt 作为下一段的基线，避免下一端被当成没有产出。
         baselineStagedAtRef.current = nextView.staged.createdAt
-        await startPortalSession({ ...plan, index: plan.index + 1 })
+      } else {
+        // 外壳与分片各自落一个文件；文件读不到就是这一步没产出，停在当前步。
+        const artifact = stepArtifactPath(step)
+        if (artifact === null || await readWorkspaceText(artifact, 1) === null) {
+          failRun(turnEnd)
+          return
+        }
+      }
+
+      if (plan.index + 1 < plan.steps.length) {
+        await startStep({ ...plan, index: plan.index + 1 })
         return
       }
-      portalRunRef.current = null
+
+      setOpCard(current => current === null ? current : { ...current, phase: 'finalizing' })
+      if (step.kind !== 'portal') {
+        const finalView = await load(true)
+        const hasNewStaged = finalView?.staged !== null && finalView?.staged !== undefined
+          && finalView.staged.createdAt !== baselineStagedAtRef.current
+        if (!hasNewStaged) {
+          failRun(turnEnd, 'no-result')
+          return
+        }
+      }
+      runPlanRef.current = null
+      pendingRunRef.current = null
       setOpCard(current => current === null ? current : { ...current, status: 'done' })
     } finally {
       finishingRef.current = false
     }
-  }, [load, startPortalSession, t])
+  }, [failRun, load, readBlueprintText, readWorkspaceText, startStep, t])
 
   useEffect(() => {
     if (generatingSessionId === null || activeFeed?.turnEnd === undefined) return
@@ -711,12 +864,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     references: Partial<Record<PrototypePortal, string>>,
     extraInstruction: string,
     targetPortal?: PrototypePortal,
+    featureChecklist?: readonly PrototypeBlueprintFeature[],
   ): string | null => {
     const portals = targetPortal === undefined
       ? portalConfigs(references)
       : [{ ...configFor(targetPortal, references), portal: targetPortal }]
     const target = targetPortal === undefined ? {} : { targetPortal }
     const supplement = supplementPortal === null ? {} : { supplement: { portal: supplementPortal } }
+    const features = featureChecklist === undefined || featureChecklist.length === 0
+      ? {}
+      : { featureChecklist }
     if (regenMode === 'all') {
       if (activeRequirements.length === 0) return null
       return buildProjectPrototypeRegeneratePrompt({
@@ -731,6 +888,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         extraInstruction,
         ...supplement,
         ...target,
+        ...features,
       })
     }
     if (selectedTargetRequirement === undefined) return null
@@ -748,6 +906,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         extraInstruction,
         ...supplement,
         ...target,
+        ...features,
       })
     }
     const baseline = activeHtml ?? committedHtml
@@ -760,8 +919,64 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       extraInstruction,
       ...supplement,
       ...target,
+      ...features,
     })
   }
+
+  /**
+   * 蓝图读回后把本轮生成拆成步骤：功能多的一端先外壳再分片，少的一端一次画完。
+   * 蓝图不可用时退回整端生成，行为与升级前一致。
+   * @param pending - 本轮生成的端、参考摘要与补充要求。
+   * @param blueprint - 已读回的功能蓝图；不可用时为 null。
+   * @returns 按顺序执行的动作计划。
+   */
+  const buildRunPlan = (pending: PendingRun, blueprint: PrototypeBlueprint | null): RunPlan => {
+    const steps: RunStep[] = []
+    for (const portal of pending.portals) {
+      const features = blueprint === null ? [] : blueprint[portal]
+      const config = configFor(portal, pending.references)
+      const portalSteps: PortalRunStep[] = []
+      if (blueprint !== null && needsBlueprintSharding(features)) {
+        portalSteps.push({
+          kind: 'shell',
+          portal,
+          prompt: buildPortalShellPrompt(portal, features, config),
+          index: 0,
+          total: 0,
+        })
+        const chunks = partitionBlueprintFeatures(features)
+        for (const [chunkIndex, chunk] of chunks.entries()) {
+          portalSteps.push({
+            kind: 'chunk',
+            portal,
+            prompt: buildPortalChunkPrompt(
+              portal,
+              { chunkId: chunk.chunkId, index: chunkIndex + 1, total: chunks.length },
+              chunk.features,
+              config,
+            ),
+            index: 0,
+            total: 0,
+            chunkId: chunk.chunkId,
+          })
+        }
+      } else {
+        const prompt = regenPrompt(
+          pending.references,
+          pending.extraInstruction,
+          pending.dualProduct ? portal : undefined,
+          features,
+        )
+        if (prompt === null) continue
+        portalSteps.push({ kind: 'portal', portal, prompt, index: 0, total: 0 })
+      }
+      for (const [stepIndex, step] of portalSteps.entries()) {
+        steps.push({ ...step, index: stepIndex + 1, total: portalSteps.length })
+      }
+    }
+    return { steps, index: 0, isDual: pending.portals.length > 1 }
+  }
+  buildRunPlanRef.current = buildRunPlan
 
   /** 把各端设计系统包落盘成研发阶段的单一真相源；双端按用户端、管理端顺序写。 */
   const syncDesignSystems = async (dualProduct: boolean): Promise<void> => {
@@ -806,7 +1021,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     }
   }
 
-  /** 最终提交：抓样式 → 落盘设计系统 → 按端顺序发起生成会话。 */
+  /** 最终提交：抓样式 → 落盘设计系统 → 先梳理功能清单，再按端/分片顺序生成。 */
   const confirmRegenerate = async (): Promise<void> => {
     if (props.onStartSession === undefined || submittingRegen || isGenerating) return
     setSubmittingRegen(true)
@@ -820,20 +1035,25 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       const portals: readonly PrototypePortal[] = supplementPortal !== null
         ? [supplementPortal]
         : portalScope === 'both' ? ['user', 'admin'] : [portalScope]
-      const prompts: string[] = []
-      for (const portal of portals) {
-        const prompt = regenPrompt(references, extraInstruction, dualProduct ? portal : undefined)
-        if (prompt === null) return
-        prompts.push(prompt)
-      }
       try {
         await syncDesignSystems(dualProduct)
       } catch (cause: unknown) {
         setWarningNotice(t('prototypePage.regenSyncFailed', { detail: causeText(cause) }))
         return
       }
+      pendingRunRef.current = { portals, references, extraInstruction, dualProduct }
       baselineStagedAtRef.current = staged?.createdAt ?? null
-      const started = await startPortalSession({ portals, prompts, index: 0 })
+      const blueprintPrompt = buildBlueprintPrompt(activeRequirements.map(row => ({
+        id: row.id,
+        title: row.title ?? row.id,
+        state: requirementStateLabel(row.state, t),
+        text: row.text,
+      })))
+      const started = await startStep({
+        steps: [{ kind: 'blueprint', prompt: blueprintPrompt }],
+        index: 0,
+        isDual: portals.length > 1,
+      })
       if (!started) return
       setRegenOpen(false)
       if (warning !== undefined) {
@@ -1812,6 +2032,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             isDual: opCard.isDual,
             t,
             ...(opCard.portalStep === undefined ? {} : { portalStep: opCard.portalStep }),
+            ...(opCard.phase === undefined ? {} : { phase: opCard.phase }),
             ...(liveFeeds[opCard.sessionId] === undefined ? {} : { liveFeed: liveFeeds[opCard.sessionId] }),
           })]}
         onToggleMinimize={(key) => {

@@ -1,6 +1,8 @@
 /** 原型生成提示词：把需求正文、设计系统基础样式块与参考图拼成给原型设计师的指令。 */
 
 import type { StudioAnchorDraft } from '../prototype-studio/anchor-composer.tsx'
+import { describeBlueprintFeature } from './blueprint.ts'
+import type { PrototypeBlueprintFeature } from './blueprint.ts'
 import { DEFAULT_PROTOTYPE_LIBRARY, SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
 import type { PrototypeDevice } from './recommend.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
@@ -426,6 +428,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly supplement?: ProjectPrototypeSupplement | undefined
     /** 只生成其中一端；装配与运行时由宿主负责。 */
     readonly targetPortal?: 'user' | 'admin' | undefined
+    /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
+    readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
   }
   | {
     readonly mode: 'single'
@@ -436,6 +440,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly supplement?: ProjectPrototypeSupplement | undefined
     /** 只生成其中一端；装配与运行时由宿主负责。 */
     readonly targetPortal?: 'user' | 'admin' | undefined
+    /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
+    readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
   }
   | {
     readonly mode: 'incremental'
@@ -447,6 +453,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly supplement?: ProjectPrototypeSupplement | undefined
     /** 只生成其中一端；装配与运行时由宿主负责。 */
     readonly targetPortal?: 'user' | 'admin' | undefined
+    /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
+    readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
   }
 
 function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string {
@@ -577,6 +585,17 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
   const stageRuleIndex = rules.length + 1
   const retryRuleIndex = rules.length + 2
   const reportRuleIndex = rules.length + 3
+  const featureBlock = input.featureChecklist === undefined || input.featureChecklist.length === 0
+    ? []
+    : [
+      '',
+      '【功能清单（逐项实现，缺一不可）】',
+      ...input.featureChecklist.map(describeBlueprintFeature),
+      '',
+      '【模块标识硬约束】',
+      '- 每个功能的主容器必须带 `data-feature="<功能id>"`（id 原样使用上面清单里的标识），或由 `window.__lcoderModules["<功能id>"]` 注册该功能的渲染函数；缺任一模块都会被自动校验拦下。',
+      '- 严禁用「敬请期待 / 功能开发中 / 暂未实现 / TODO / coming soon」占位，每个模块都要有真实数据与可点击的交互。',
+    ]
   const stageRule = focused === undefined
     ? `${String(stageRuleIndex)}. 调用 prototype_stage 暂存结果：**不要传 requirementId**（留空即暂存为项目级统一活原型），html 填完整单文件 HTML，changeKind 填 'visual'，summary 填 1 到 4 条人话摘要（例如「${stageSummaryHint}」）。`
     : `${String(stageRuleIndex)}. 调用 prototype_stage 暂存结果：**不要传 requirementId**（留空即暂存为项目级统一活原型），portal 填 '${focused}'，html 只填${focused === 'admin' ? '管理端' : '用户端'}的完整页面，changeKind 填 'visual'，summary 填 1 到 4 条人话摘要（例如「${stageSummaryHint}」）。`
@@ -592,12 +611,164 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
     '',
     ...designSystemRules(resolved),
     ...focusedRules(resolved),
+    ...featureBlock,
     '',
     '【交付要求】',
     ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
     stageRule,
     `${String(retryRuleIndex)}. 若 prototype_stage 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。`,
     `${String(reportRuleIndex)}. 最后用 1 到 2 句人话总结本次生成或补充了哪些页面/模块，不复述内部工具细节或文件路径。`,
+  ].join('\n')
+}
+
+/**
+ * 只梳理功能的蓝图提示词：不画界面，只把需求整理成端 → 功能模块清单。
+ *
+ * 分片生成的第一步用它；模型只调用 `prototype_blueprint`，5 到 10 秒内完成。
+ * @param requirements - 全部有效需求。
+ * @returns 发给原型会话的蓝图提示词。
+ */
+export function buildBlueprintPrompt(requirements: readonly ProjectPrototypeRequirementInput[]): string {
+  return [
+    '请把下面这些需求整理成一份功能清单（功能蓝图）。这一步只梳理功能，不画界面、不写 HTML，5 到 10 秒内完成。',
+    '',
+    '【有效需求列表】',
+    requirements.map(formatRequirementBlock).join('\n\n'),
+    '',
+    '【梳理要求】',
+    '1. 每个功能给五项：id、name、navGroup、mustHave、keyRules。',
+    '2. 按端拆分：用户端功能 id 用 `user.<英文短名>`，管理端用 `admin.<英文短名>`；同一端内 id 不能重复。',
+    '3. navGroup 是导航分组（如「账号」「商品」「订单」「审核」），同类功能放在同一分组。',
+    '4. mustHave 只填确实需要的交互形态：form、table、modal、filter、action。',
+    '5. keyRules 写 2 到 4 条可判定的业务规则（必填项、状态流转、权限、数量限制等），分片生成时按它逐条实现。',
+    '6. 每条有效需求至少落 1 个功能；只有需求包含后台管理、审核、配置或数据维护时才建管理端功能。',
+    '7. 覆盖需求里的全部核心流程；登录、找回密码等认证子流程各自单独成一个功能。',
+    '',
+    '【交付要求】',
+    '1. 直接调用 prototype_blueprint：blueprint 填完整功能蓝图对象（version 填 1，generatedAt 填当前时间，portals.user 与 portals.admin 放功能数组）。',
+    '2. 只调用这一个工具，不要写 HTML、不要调用其它工具。',
+    '3. 工具返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实说明，不要编造已完成的界面。',
+    '4. 最后只用 1 句话说明整理出多少条功能，不复述工具名与内部字段。',
+  ].join('\n')
+}
+
+/**
+ * 把一端配置收成只写这一端的解析结果。
+ * @param portal - 本次的端。
+ * @param config - 界面选定的单端配置；缺省时用默认素材库与桌面端。
+ * @returns 只含该端的解析结果。
+ */
+function focusedResolved(
+  portal: 'user' | 'admin',
+  config: PrototypePortalPromptConfig | undefined,
+): ResolvedPortals {
+  const base = config ?? singleConfig(DEFAULT_PROTOTYPE_LIBRARY)
+  return resolvePortals(base.library, [{ ...base, portal }], portal)
+}
+
+/** 端的中文名。 */
+function portalLabelOf(portal: 'user' | 'admin'): string {
+  return portal === 'admin' ? '管理端' : '用户端'
+}
+
+/**
+ * 分片生成的第一步：只写一端的外壳。
+ *
+ * 外壳负责导航、`#app-view` 视图容器、`window.__lcoderStore` Mock 种子与
+ * `window.__lcoderModules = {}` 路由注册；明确禁止预先写 `data-feature` 模块容器，
+ * 否则缺少分片时覆盖率门禁会被骨架蒙混过去。
+ * @param portal - 本次的端。
+ * @param features - 该端全部功能，用于组织导航与路由入口。
+ * @param config - 界面选定的单端配置；可选。
+ * @returns 发给原型会话的外壳提示词。
+ */
+export function buildPortalShellPrompt(
+  portal: 'user' | 'admin',
+  features: readonly PrototypeBlueprintFeature[],
+  config?: PrototypePortalPromptConfig,
+): string {
+  const label = portalLabelOf(portal)
+  const resolved = focusedResolved(portal, config)
+  const groups = [...new Set(features.map(feature => feature.navGroup))]
+  const rules = [
+    '完整单文件 HTML：内联 CSS 与内联 `<script>`，零外部依赖、无 `<script src>`、无 http(s) 外链、不调用 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`window.open`。',
+    `导航按分组组织：${groups.length === 0 ? '按功能清单分组' : groups.join('、')}；每个功能在导航里有入口，点击调用 \`window.__lcoderRoute('<功能id>')\`。`,
+    '主视图区放一个 `#app-view` 容器；脚本里定义 `window.__lcoderStore`（至少 3 条 Mock 业务数据）、`window.__lcoderModules = {}` 与 `window.__lcoderRoute = function (featureId) { ... }`：从 `window.__lcoderModules` 取渲染函数挂到 `#app-view`，取不到时显示中性的「请选择左侧功能」提示。',
+    '**绝对不要写带 `data-feature` 的模块容器，也不要实现任何功能页**：外壳只有导航、视图容器、Mock 数据与路由，功能内容由后续分片提交。',
+    ...behaviorRules(resolved),
+    '手机端底部导航严格使用 4 到 5 个等分 Tab（`grid-template-columns: repeat(N, 1fr)`），禁止横向溢出滚动。',
+    `调用 prototype_stage_chunk：portal 填 '${portal}'，kind 填 'shell'，content 填完整 HTML，summary 填 1 到 4 条人话摘要。`,
+    '工具返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
+  ]
+  return [
+    `请只编写${label}的界面骨架：这是分片生成的第 1 步，先搭导航、视图容器与路由注册，功能页由后续分片提交。`,
+    '',
+    '【本端功能清单（只用于导航与路由分组，这一步不实现内容）】',
+    features.length === 0 ? '（本端没有功能模块）' : features.map(feature => `- ${feature.id} ${feature.name}（导航分组：${feature.navGroup}）`).join('\n'),
+    '',
+    ...styleBlocks(resolved),
+    '',
+    ...designSystemRules(resolved),
+    '',
+    '【交付要求】',
+    ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
+  ].join('\n')
+}
+
+/** 分片在一端内的位置：编号、第几片、共几片。 */
+export interface PrototypeBlueprintChunkPlan {
+  readonly chunkId: string
+  readonly index: number
+  readonly total: number
+}
+
+/**
+ * 分片生成的一步：只实现这一片的 3 到 4 个功能模块。
+ *
+ * 每片输出 15–20KB 以内，按 keyRules 逐条实现交互；模块容器必须带
+ * `data-feature`，或由 `window.__lcoderModules` 注册渲染函数。
+ * @param portal - 本次的端。
+ * @param chunk - 分片编号与在一端内的序号。
+ * @param features - 本片的功能模块。
+ * @param config - 界面选定的单端配置；可选。
+ * @returns 发给原型会话的分片提示词。
+ */
+export function buildPortalChunkPrompt(
+  portal: 'user' | 'admin',
+  chunk: PrototypeBlueprintChunkPlan,
+  features: readonly PrototypeBlueprintFeature[],
+  config?: PrototypePortalPromptConfig,
+): string {
+  const label = portalLabelOf(portal)
+  const resolved = focusedResolved(portal, config)
+  const featureIds = features.map(feature => feature.id)
+  const rules = [
+    '只写这一片的 JavaScript：每个功能用 `window.__lcoderModules[\'<功能id>\'] = function () { ... }` 注册渲染函数，渲染出的模块容器必须带 `data-feature="<功能id>"`。',
+    '不要重新定义 `window.__lcoderModules = {}`（会覆盖其他分片），只往这个对象上加自己的功能。',
+    '复用外壳里的 `window.__lcoderStore`；数据改动直接写回该对象，切到其他功能或另一端时能看到同一份数据。',
+    '逐条实现上面列出的 keyRules：表单要有必填与格式校验，列表要能筛选，弹窗要能开关并回写数据，操作按钮要有结果反馈（Toast 或行内提示）。',
+    'Mock 数据真实可信，每个列表至少 3 条记录；禁止在界面上渲染 `undefined` / `NaN` 文本。',
+    '单次输出控制在 15–20KB 以内，只写这一片的功能，不写导航与整体样式。',
+    '严禁空壳占位（敬请期待、功能开发中、暂未实现、TODO、coming soon），每个模块都要有真实内容与可点击的交互。',
+    `调用 prototype_stage_chunk：portal 填 '${portal}'，kind 填 'chunk'，chunkId 填 '${chunk.chunkId}'，content 填这段脚本，featureIds 填 ${JSON.stringify(featureIds)}，summary 填 1 到 4 条人话摘要。`,
+    '工具返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告。',
+  ]
+  return [
+    `请只实现${label}的第 ${String(chunk.index)}/${String(chunk.total)} 片功能（分片 ${chunk.chunkId}），共 ${String(features.length)} 个模块：外壳已经提交，你只补这一片的渲染与交互。`,
+    '',
+    '【本片功能清单（逐项实现，缺一不可）】',
+    features.map(describeBlueprintFeature).join('\n'),
+    '',
+    '【外壳契约（已存在，不要重写）】',
+    '- `#app-view` 是主视图容器；导航点击时由外壳调用 `window.__lcoderRoute(featureId)`。',
+    '- `window.__lcoderStore` 是共享 Mock 数据；`window.__lcoderModules` 是功能渲染函数注册表。',
+    '- 渲染函数负责把本功能的 DOM 写进 `#app-view`（或返回节点），事件统一用 `addEventListener` 绑定。',
+    '- 整体样式与设计令牌已在外壳里：只复用 `.ui-*` 基础类与 CSS 变量，不要另起一套配色。',
+    '',
+    ...designSystemRules(resolved),
+    '',
+    '【交付要求】',
+    ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
   ].join('\n')
 }
 

@@ -1,6 +1,8 @@
 /**
  * 原型产物工具：`prototype_draft` 是模型把完整单文件 HTML 落盘的唯一入口。
  *
+ * 大项目先由 `prototype_blueprint` 落功能蓝图，再用 `prototype_stage_chunk`
+ * 按端提交外壳与分片；该工具落盘后自动重建端产物并在两端齐全时装配双端。
  * 它只写 `.spec/prototypes/<需求编号>/index.html`，并把路径、生成时刻与参考
  * 信息登记进该需求 YAML 的可选 `prototype` 字段。`prototype_stage` 另有项目级
  * 作用域：不传需求编号时暂存到 `.spec/prototypes/__project__/`，服务项目级统一
@@ -10,6 +12,7 @@
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { Script } from 'node:vm'
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -18,14 +21,22 @@ import { assertRequirementId, listRequirementIds, loadRequirement, readRequireme
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
 import {
-  assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, MAX_HTML_BYTES, prototypePath, prototypeScopeDir,
+  assertChunkId, assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, MAX_HTML_BYTES, prototypePath,
+  prototypeScopeDir,
 } from '../prototype/paths.js'
 import type { PrototypePortalSlot } from '../prototype/paths.js'
-import { describeFailures, validatePrototypeHtml } from '../prototype/quality.js'
-import type { PrototypeQualityOptions } from '../prototype/quality.js'
-import { assembleDualPortalHtml, injectPrototypeRuntimeShell } from '../prototype/runtime-shell.js'
 import {
-  readPrototypeHtml, readPrototypePortalHtml, readStagedPrototype, writePrototypePortalHtml, writeStagedPrototype,
+  blueprintFeaturesOf, needsSharding, parseBlueprint, partitionFeatures, readBlueprint, writeBlueprint,
+} from '../prototype/blueprint.js'
+import type { BlueprintFeature } from '../prototype/blueprint.js'
+import { describeFailures, hasFeatureModule, stubPlaceholderIn, validatePrototypeHtml } from '../prototype/quality.js'
+import type { PrototypeQualityOptions } from '../prototype/quality.js'
+import {
+  assembleDualPortalHtml, assemblePortalModules, injectPrototypeRuntimeShell,
+} from '../prototype/runtime-shell.js'
+import {
+  listPortalChunks, readPrototypeHtml, readPrototypePortalHtml, readPortalShell, readStagedPrototype,
+  writePortalChunk, writePortalShell, writePrototypePortalHtml, writeStagedPrototype,
 } from '../prototype/store.js'
 import type { StagedPrototype } from '../prototype/types.js'
 import type { RequirementPrototype } from '../schema/spec.js'
@@ -378,26 +389,41 @@ function prototypeScopeText(root: string, scopeDir: string): string {
 }
 
 /**
+ * 读蓝图里的全部功能；没有蓝图时为空数组，质量要求保持历史行为。
+ * @param root - 规格根。
+ * @returns 两端功能合并后的列表。
+ * @throws 蓝图文件存在但内容非法。
+ */
+function blueprintQualityFeatures(root: string): readonly BlueprintFeature[] {
+  const blueprint = readBlueprint(root)
+  if (blueprint === undefined) return []
+  return [...blueprintFeaturesOf(blueprint, 'user'), ...blueprintFeaturesOf(blueprint, 'admin')]
+}
+
+/**
  * 从已落盘的设计系统包推导质量门禁的附加要求。
  *
  * 有 `tokens.css` 就要求原型复用核心变量；`user/` 与 `admin/` 同时存在说明是双端产品，
  * 要求同屏两个视图；任一规范声明了 `[data-theme="dark"]` 就要求原型同样支持暗夜主题。
- * 没有落盘规范时返回空要求，历史行为不变。
+ * 有蓝图时追加两端全部功能的模块覆盖要求；没有落盘规范与蓝图时返回空要求，历史行为不变。
  * @param root - 规格根。
  * @returns 附加质量要求。
  */
 function designSystemQualityOptions(root: string): PrototypeQualityOptions {
+  const features = blueprintQualityFeatures(root)
+  const featureOption: PrototypeQualityOptions = features.length === 0 ? {} : { requiredFeatures: features }
   const portalTokens = (['user', 'admin'] as const)
     .map(portal => join(designSystemDir(root, portal), 'tokens.css'))
     .filter(path => existsSync(path))
   const sharedTokens = join(designSystemDir(root, 'default'), 'tokens.css')
   const tokenFiles = [...(existsSync(sharedTokens) ? [sharedTokens] : []), ...portalTokens]
-  if (tokenFiles.length === 0) return {}
+  if (tokenFiles.length === 0) return featureOption
   const declaresDark = tokenFiles.some(path => /\[data-theme\s*=\s*["']dark["']\]/.test(readFileSync(path, 'utf8')))
   return {
     designSystemRequired: true,
     ...(portalTokens.length === 2 ? { requireDualPortal: true } : {}),
     ...(declaresDark ? { requireDarkTheme: true } : {}),
+    ...featureOption,
   }
 }
 
@@ -405,26 +431,101 @@ function designSystemQualityOptions(root: string): PrototypeQualityOptions {
  * 单端质量门禁的要求：只认该端自己的设计系统包，缺该端时退回默认包。
  *
  * 不要求单端里同时出现两个端标识；端容器由宿主装配时补上，模型只写这一端。
+ * 有蓝图时只要求该端自己的功能，不会因为另一端少模块而误判。
  * @param root - 规格根。
  * @param portal - 本次生成的端。
  * @returns 附加质量要求。
  */
 function portalQualityOptions(root: string, portal: PrototypePortalSlot): PrototypeQualityOptions {
+  const blueprint = readBlueprint(root)
+  const features = blueprint === undefined ? [] : blueprintFeaturesOf(blueprint, portal)
+  const featureOption: PrototypeQualityOptions = features.length === 0 ? {} : { requiredFeatures: features }
   const portalTokens = join(designSystemDir(root, portal), 'tokens.css')
   const sharedTokens = join(designSystemDir(root, 'default'), 'tokens.css')
   const tokensPath = existsSync(portalTokens) ? portalTokens : existsSync(sharedTokens) ? sharedTokens : undefined
-  if (tokensPath === undefined) return {}
+  if (tokensPath === undefined) return featureOption
   const declaresDark = /\[data-theme\s*=\s*["']dark["']\]/.test(readFileSync(tokensPath, 'utf8'))
   return {
     designSystemRequired: true,
     ...(declaresDark ? { requireDarkTheme: true } : {}),
+    ...featureOption,
   }
+}
+
+/** 分片工具拒绝的引用与调用；命中即不落盘。 */
+const CHUNK_FORBIDDEN: readonly { readonly pattern: RegExp; readonly label: string }[] = [
+  { pattern: /https?:\/\//i, label: 'http(s) 外链' },
+  { pattern: /<iframe\b/i, label: '<iframe>' },
+  { pattern: /<object\b|<embed\b/i, label: '<object>/<embed>' },
+  { pattern: /<script\b[^>]*\bsrc\s*=/i, label: '外部 <script src>' },
+  { pattern: /@import\b|<link\b[^>]*rel\s*=\s*["']stylesheet/i, label: '外部样式' },
+  { pattern: /\balert\s*\(/i, label: '原生 alert(' },
+]
+
+/**
+ * 校验一段分片正文没有外链、内嵌框架与原生弹窗。
+ * @param content - 外壳 HTML 或分片脚本。
+ * @throws 命中任一禁止项时点名拒绝。
+ */
+function assertChunkSafety(content: string): void {
+  const hit = CHUNK_FORBIDDEN.find(entry => entry.pattern.test(content))
+  if (hit !== undefined) {
+    throw new Error(`prototype_stage_chunk：content 不能含${hit.label}；只允许自包含的内联样式与脚本`)
+  }
+}
+
+/**
+ * 校验端外壳至少是一段 HTML：纯文本或没有闭合的完整文档都拒收。
+ *
+ * 外壳不写模块内容：出现 `data-feature` 说明把模块容器提前写进了骨架，
+ * 会让覆盖率门禁在缺少分片时误判通过，直接拒收。
+ * @param content - 外壳正文。
+ * @throws 没有标签、完整文档缺 `</html>`，或提前写了 `data-feature` 模块容器。
+ */
+function assertShellHtml(content: string): void {
+  if (!/<[a-zA-Z][^>]*>/.test(content)) {
+    throw new Error('prototype_stage_chunk：kind 为 shell 时 content 必须是 HTML 片段或完整文档，含导航与视图容器')
+  }
+  if (/^<!doctype\s+html\b|^<html\b/i.test(content) && !/<\/html\s*>/i.test(content)) {
+    throw new Error('prototype_stage_chunk：content 是完整文档但缺少 </html>，请补齐后重试')
+  }
+  if (/data-feature\s*=/i.test(content)) {
+    throw new Error('prototype_stage_chunk：kind 为 shell 时不要写 data-feature 模块容器；功能模块只能由分片提交，外壳只放导航与视图容器')
+  }
+}
+
+/**
+ * 校验分片脚本语法。
+ * @param content - 分片脚本正文。
+ * @throws 语法错误时给出位置与原因。
+ */
+function assertChunkScript(content: string): void {
+  try {
+    new Script(content, { filename: 'prototype-chunk.js' })
+  } catch (cause: unknown) {
+    throw new Error(`prototype_stage_chunk：content 不是合法的 JavaScript：${cause instanceof Error ? cause.message : String(cause)}`)
+  }
+}
+
+/**
+ * 解析 1 到 4 条人话摘要。
+ * @param raw - 工具入参里的 summary。
+ * @param tool - 报错时指名的工具。
+ * @returns 去空白后的摘要。
+ * @throws 不是 1 到 4 条非空字符串。
+ */
+function readSummary(raw: unknown, tool: string): string[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4
+    || raw.some(item => typeof item !== 'string' || item.trim() === '')) {
+    throw new Error(`${tool} 的 summary 必须是 1 到 4 条非空的人话摘要`)
+  }
+  return raw.map((item: string) => item.trim())
 }
 
 /**
  * 建原型工具；可见性由 `surface.ts` 白名单决定，新增默认不可见。
  * @param rootInput - 规格根解析（按会话工作区）。
- * @returns `prototype_draft`、`prototype_patch` 与 `prototype_stage` 工具定义。
+ * @returns 原型落盘、暂存、功能蓝图与分片生成的工具定义。
  */
 export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
   return [
@@ -811,6 +912,209 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
             ? {}
             : { requirement_diff: { baseLength: baseContent.length, proposedLength: proposed.length } }),
           note: '暂存已写入 staged.json；正式版 index.html 与需求正文未改动，确认后由宿主受控提交。',
+        }
+      },
+    }),
+    defineTool({
+      name: 'prototype_blueprint',
+      description:
+        '把项目需求梳理成功能蓝图并落盘到 `.spec/prototypes/__project__/blueprint.json`，供后续按端分片生成界面。blueprint 必须含 version: 1、generatedAt 与 portals（键只能取 user、admin）；每个功能给 id、name、navGroup、mustHave 与 keyRules：id 在本端唯一（建议 user.login / admin.member 形态），name 与 navGroup 非空，mustHave 只能取 form、table、modal、filter、action，keyRules 是业务规则字符串数组。两端合计至少 1 个功能。返回各端功能数、是否需要分片与建议分片清单（chunkId 与 featureIds）。这一步只整理功能清单，不写任何界面与 HTML。',
+      parameters: {
+        blueprint: { type: 'json', required: true, description: '功能蓝图对象：version、generatedAt、portals.user / portals.admin 的功能数组' },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
+      async execute(args, exec) {
+        const root = resolveRoot(rootInput, exec)
+        if (!hasSpecRoot(root)) {
+          throw new Error('这个仓库还没有 .spec 规格库；先起草一条需求，功能蓝图才有落点')
+        }
+        const blueprint = parseBlueprint(args.blueprint)
+        writeBlueprint(root, blueprint)
+        const plan = (features: readonly BlueprintFeature[]): { chunkId: string; featureIds: string[] }[] =>
+          features.length === 0
+            ? []
+            : partitionFeatures(features).map(chunk => ({
+              chunkId: chunk.chunkId,
+              featureIds: chunk.features.map(feature => feature.id),
+            }))
+        const user = blueprintFeaturesOf(blueprint, 'user')
+        const admin = blueprintFeaturesOf(blueprint, 'admin')
+        return {
+          ok: true,
+          path: '.spec/prototypes/__project__/blueprint.json',
+          generated_at: blueprint.generatedAt,
+          portals: { user: user.length, admin: admin.length },
+          needs_sharding: { user: needsSharding(user), admin: needsSharding(admin) },
+          chunks: { user: plan(user), admin: plan(admin) },
+          note: '功能蓝图已落盘。接下来按端生成：先提交该端外壳，再按 chunkId 逐片实现功能模块，每片都要让模块容器带 data-feature 或在 window.__lcoderModules 注册渲染函数。',
+        }
+      },
+    }),
+    defineTool({
+      name: 'prototype_stage_chunk',
+      description:
+        '按功能蓝图分片生成一端界面。kind 为 shell 时提交该端骨架：导航、`#app-view` 视图容器、`window.__lcoderStore` Mock 数据与 `window.__lcoderModules = {}` 路由注册，不要预先写带 data-feature 的模块内容；kind 为 chunk 时提交一片脚本（chunkId 必填），只实现本片 3 到 4 个功能，每个模块渲染容器必须带 `data-feature="<功能id>"`，或由 `window.__lcoderModules["<功能id>"]` 注册渲染函数与事件。featureIds 是本片段覆盖的功能 id，缺任一都会被点名拒收。content 不得含 http(s) 外链、iframe、object/embed、外部脚本样式与原生 alert(，也不得出现「敬请期待 / 功能开发中 / 暂未实现 / TODO / coming soon」这类空壳占位。落盘后自动重建 `portals/<端>.html`：该端蓝图功能齐全时装配成单端，两端齐全时再装配双端并写入暂存。返回覆盖率报告（covered / missing）。',
+      parameters: {
+        portal: { type: 'string', enum: ['user', 'admin'], required: true, description: '本次提交的端：user 用户端或 admin 管理端' },
+        kind: { type: 'string', enum: ['shell', 'chunk'], required: true, description: 'shell 提交端骨架；chunk 提交一片功能脚本' },
+        chunkId: { type: 'string', description: 'kind 为 chunk 时必填的分片编号，如 c1；shell 不要传' },
+        content: { type: 'string', required: true, description: 'shell 的 HTML 骨架，或 chunk 的 JavaScript 正文；≤512KB' },
+        featureIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '本片段覆盖的功能 id；每个都必须在 content 里以 data-feature 或 window.__lcoderModules 出现',
+        },
+        summary: { type: 'array', items: { type: 'string' }, required: true, description: '1 到 4 条人话摘要' },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
+      async execute(args, exec) {
+        const root = resolveRoot(rootInput, exec)
+        if (!hasSpecRoot(root)) {
+          throw new Error('这个仓库还没有 .spec 规格库；先起草一条需求，分片界面才有落点')
+        }
+        const portal = args.portal
+        const kind = args.kind
+        const summary = readSummary(args.summary, 'prototype_stage_chunk')
+        const content = typeof args.content === 'string' ? args.content.trim() : ''
+        if (content === '') throw new Error('prototype_stage_chunk 需要非空 content')
+        if (Buffer.byteLength(content, 'utf8') > MAX_HTML_BYTES) {
+          throw new Error(`prototype_stage_chunk 的 content 超过 ${String(MAX_HTML_BYTES)} 字节上限`)
+        }
+        const rawChunkId = typeof args.chunkId === 'string' ? args.chunkId.trim() : ''
+        if (kind === 'shell' && rawChunkId !== '') {
+          throw new Error('prototype_stage_chunk：kind 为 shell 时不要传 chunkId')
+        }
+        if (kind === 'chunk' && rawChunkId === '') {
+          throw new Error('prototype_stage_chunk：kind 为 chunk 时必须给 chunkId（如 c1）')
+        }
+        const chunkId = kind === 'chunk' ? assertChunkId(rawChunkId) : undefined
+        const rawFeatureIds = args.featureIds ?? []
+        if (!Array.isArray(rawFeatureIds) || rawFeatureIds.some(item => typeof item !== 'string')) {
+          throw new Error('prototype_stage_chunk 的 featureIds 必须是字符串数组')
+        }
+        const featureIds = [...new Set(rawFeatureIds.map(item => item.trim()).filter(item => item !== ''))]
+
+        assertChunkSafety(content)
+        if (kind === 'shell') assertShellHtml(content)
+        else assertChunkScript(content)
+        const placeholder = stubPlaceholderIn(content)
+        if (placeholder !== undefined) {
+          throw new Error(`prototype_stage_chunk：content 含空壳占位文案「${placeholder}」；本片功能必须真实可交互，不能留占位`)
+        }
+        for (const featureId of featureIds) {
+          if (!hasFeatureModule(content, featureId)) {
+            throw new Error(`prototype_stage_chunk：content 里找不到功能模块「${featureId}」；每个功能都要有 data-feature="${featureId}" 的容器，或在 window.__lcoderModules["${featureId}"] 注册渲染函数`)
+          }
+        }
+
+        if (kind === 'shell') writePortalShell(root, portal, content)
+        else if (chunkId !== undefined) writePortalChunk(root, portal, chunkId, content)
+
+        const blueprint = readBlueprint(root)
+        const features = blueprint === undefined ? [] : blueprintFeaturesOf(blueprint, portal)
+        const shell = readPortalShell(root, portal)
+        const chunks = listPortalChunks(root, portal)
+        // 覆盖率只认分片：外壳不得预写模块容器，缺片时不能靠骨架蒙混过关。
+        const covered = features
+          .filter(feature => chunks.some(chunk => hasFeatureModule(chunk.content, feature.id)))
+          .map(feature => feature.id)
+        const missing = features.filter(feature => !covered.includes(feature.id)).map(feature => feature.id)
+        const coverage = { required: features.map(feature => feature.id), covered, missing }
+        const complete = shell !== undefined && (features.length === 0 ? chunks.length > 0 : missing.length === 0)
+        const base = {
+          portal,
+          kind,
+          ...(chunkId === undefined ? {} : { chunk_id: chunkId }),
+          summary,
+          shell_present: shell !== undefined,
+          chunk_count: chunks.length,
+          coverage,
+          complete,
+        }
+
+        if (!complete) {
+          return {
+            ok: true,
+            ...base,
+            assembled: false,
+            note: missing.length === 0
+              ? '这一片已落盘；继续提交其余分片，或先补该端外壳。'
+              : `这一片已落盘；该端还缺 ${String(missing.length)} 个功能模块：${missing.slice(0, 8).join('、')}。`,
+          }
+        }
+
+        const assembled = assemblePortalModules(shell, chunks)
+        const shelled = injectPrototypeRuntimeShell(assembled)
+        const contentText = prototypeScopeText(root, '__project__')
+        const quality = validatePrototypeHtml(shelled, contentText, portalQualityOptions(root, portal))
+        if (!quality.ok) {
+          return {
+            ok: false,
+            ...base,
+            assembled: false,
+            failed: quality.failed.map(issue => ({ code: issue.code, message: issue.message })),
+            retry: '按 failed 里的失败项修正本片或外壳后重试；本次未更新装配产物与暂存。',
+            reason: describeFailures(quality),
+          }
+        }
+        writePrototypePortalHtml(root, portal, assembled)
+
+        const other: PrototypePortalSlot = portal === 'user' ? 'admin' : 'user'
+        const otherHtml = readPrototypePortalHtml(root, other)
+        const createdAt = new Date().toISOString()
+        const stagedOf = (html: string): StagedPrototype => ({
+          requirementId: '__project__',
+          html,
+          changeKind: 'visual',
+          summary,
+          changedDomPaths: [],
+          createdAt,
+        })
+        if (otherHtml === undefined) {
+          writeStagedPrototype(root, '__project__', stagedOf(shelled))
+          return {
+            ok: true,
+            ...base,
+            assembled: true,
+            staged: true,
+            portal_path: `.spec/prototypes/__project__/portals/${portal}.html`,
+            note: '这一端已装配为自包含单端并暂存；另一端的界面落盘后会自动装配成双端。',
+          }
+        }
+
+        const dual = assembleDualPortalHtml(
+          portal === 'user' ? assembled : otherHtml,
+          portal === 'admin' ? assembled : otherHtml,
+        )
+        const dualQuality = validatePrototypeHtml(dual, contentText, {
+          ...designSystemQualityOptions(root),
+          requireDualPortal: true,
+        })
+        if (!dualQuality.ok) {
+          return {
+            ok: false,
+            ...base,
+            assembled: true,
+            staged: false,
+            portal_path: `.spec/prototypes/__project__/portals/${portal}.html`,
+            failed: dualQuality.failed.map(issue => ({ code: issue.code, message: issue.message })),
+            retry: '这一端已重建并通过校验；双端暂存因另一端的质量问题未更新，请先补齐另一端。',
+            reason: describeFailures(dualQuality),
+          }
+        }
+        writeStagedPrototype(root, '__project__', stagedOf(dual))
+        return {
+          ok: true,
+          ...base,
+          assembled: true,
+          staged: true,
+          dual: true,
+          portal_path: `.spec/prototypes/__project__/portals/${portal}.html`,
+          staged_path: '.spec/prototypes/__project__/staged.json',
+          created_at: createdAt,
+          note: '两端已齐全：已装配成一份双端单文件并写入暂存；正式版 index.html 与需求正文未改动。',
         }
       },
     }),
