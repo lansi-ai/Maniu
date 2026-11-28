@@ -1100,7 +1100,7 @@ export function App(): JSX.Element {
       {...(gateKind === 'booting' ? {} : { 'data-lcoder-state': gateKind })}
       data-running={busy ? 'true' : 'false'}
     >
-      <WindowGutter maximized={windowState.maximized} titlebar={gateKind === 'ready'} />
+      <WindowGutter maximized={windowState.maximized} titlebar={gateKind === 'ready'} leading={page === 'chat'} />
 
       {gateKind !== 'ready' && (
         <GateChrome t={t} windowState={windowState} />

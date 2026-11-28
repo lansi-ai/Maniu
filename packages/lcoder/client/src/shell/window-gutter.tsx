@@ -13,6 +13,8 @@ export interface WindowGutterProps {
   readonly maximized: boolean
   /** 已登录主界面才有标题栏；门禁态没有拖拽垫。 */
   readonly titlebar: boolean
+  /** 当前页面标题栏是否有左侧控件（对话页的「返回」与「会话列表」）。 */
+  readonly leading: boolean
 }
 
 /** 标题栏拖拽垫的视口几何。 */
@@ -28,10 +30,12 @@ const EDGES: readonly GutterEdge[] = ['top', 'left', 'right']
 /** 拖拽垫右边界与工具区左缘的间隙，账号与窗口按钮不落入拖拽区。 */
 const TOOLS_GAP = 2
 
-function padOf(bar: DOMRect, tools: DOMRect): TitlebarPad | null {
-  const width = tools.left - TOOLS_GAP - bar.left
+function padOf(bar: DOMRect, leading: DOMRect | null, tools: DOMRect): TitlebarPad | null {
+  // 左侧从控件区之后开始：垫子挂在 body 上，盖到「返回」「会话列表」就会吞掉点击。
+  const left = leading === null ? bar.left : Math.max(bar.left, leading.right)
+  const width = tools.left - TOOLS_GAP - left
   if (width <= 0 || bar.height <= 0) return null
-  return { top: bar.top, left: bar.left, width, height: bar.height }
+  return { top: bar.top, left, width, height: bar.height }
 }
 
 function samePad(left: TitlebarPad | null, right: TitlebarPad | null): boolean {
@@ -40,12 +44,17 @@ function samePad(left: TitlebarPad | null, right: TitlebarPad | null): boolean {
     && left.width === right.width && left.height === right.height
 }
 
-/** 原生拖拽区在标题栏中段被裁断，按标题栏与工具区的实际矩形补一条固定层。 */
+/** 原生拖拽区在标题栏中段被裁断，按标题栏、控件区与工具区的实际矩形补一条固定层。 */
 function measurePad(): TitlebarPad | null {
   const bar = document.querySelector<HTMLElement>('.titlebar')
   const tools = document.querySelector<HTMLElement>('.titlebar-tools')
   if (bar === null || tools === null) return null
-  return padOf(bar.getBoundingClientRect(), tools.getBoundingClientRect())
+  const leading = document.querySelector<HTMLElement>('.titlebar-leading')
+  return padOf(
+    bar.getBoundingClientRect(),
+    leading?.getBoundingClientRect() ?? null,
+    tools.getBoundingClientRect(),
+  )
 }
 
 /**
@@ -55,10 +64,10 @@ function measurePad(): TitlebarPad | null {
  * 最大化态把顶部与左右都扩到窗口最外缘。标题栏垫在门禁态不渲染，右边界
  * 停在工具区左缘前 2px；标题栏、工具区尺寸变化与最大化切换时重算。
  * 垫子挂在 body 上：与应用根内的标题栏重叠时，原生拖拽区会被裁断。
- * @param props - 最大化与标题栏存在性。
+ * @param props - 最大化、标题栏存在性与左侧控件存在性。
  * @returns 只有 `-webkit-app-region` 命中区域、无文案无控件的拖拽层。
  */
-export function WindowGutter({ maximized, titlebar }: WindowGutterProps): JSX.Element {
+export function WindowGutter({ maximized, titlebar, leading }: WindowGutterProps): JSX.Element {
   const [pad, setPad] = useState<TitlebarPad | null>(null)
 
   useLayoutEffect(() => {
@@ -72,12 +81,14 @@ export function WindowGutter({ maximized, titlebar }: WindowGutterProps): JSX.El
     }
     remeasure()
     const bar = document.querySelector<HTMLElement>('.titlebar')
+    const leadingNode = document.querySelector<HTMLElement>('.titlebar-leading')
     const tools = document.querySelector<HTMLElement>('.titlebar-tools')
     const observer = new ResizeObserver(remeasure)
     if (bar !== null) observer.observe(bar)
+    if (leadingNode !== null) observer.observe(leadingNode)
     if (tools !== null) observer.observe(tools)
     return () => { observer.disconnect() }
-  }, [maximized, titlebar])
+  }, [leading, maximized, titlebar])
 
   return (
     <>

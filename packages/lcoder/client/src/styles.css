@@ -82,12 +82,12 @@ html body {
   background-color: transparent;
 }
 
-.window-gutter[data-edge='top'] { top: 5px; left: 0; right: 0; height: 7px; }
+.window-gutter[data-edge='top'] { top: 5px; left: 0; right: 0; height: 4px; }
 .window-gutter[data-edge='left'] { top: 12px; left: 5px; width: 7px; height: 46px; }
 .window-gutter[data-edge='right'] { top: 12px; right: 5px; width: 7px; height: 46px; }
 
-/* 最大化态没有可用的顶部缩放边：三条轨道都铺到窗口最外缘。 */
-.window-gutter.is-maximized[data-edge='top'] { top: 0; height: 12px; }
+/* 最大化态没有可用的顶部缩放边：顶部轨道铺到窗口最外缘，但仍停在标题栏控件上方。 */
+.window-gutter.is-maximized[data-edge='top'] { top: 0; height: 8px; }
 .window-gutter.is-maximized[data-edge='left'] { left: 0; width: 12px; }
 .window-gutter.is-maximized[data-edge='right'] { right: 0; width: 12px; }
 
