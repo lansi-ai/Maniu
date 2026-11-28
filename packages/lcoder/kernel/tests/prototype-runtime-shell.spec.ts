@@ -24,8 +24,13 @@ interface FakeElement {
   textContent: string
   innerText: string
   className: string
+  scrollWidth: number
+  /** 模拟布局：0 表示 iframe 还没拿到尺寸，Chrome 这时会把 `innerText` 退化成 `textContent`。 */
+  rects: number
   readonly children: FakeElement[]
   appendChild(child: FakeElement): void
+  getClientRects(): { readonly length: number }
+  getBoundingClientRect(): { readonly left: number; readonly right: number; readonly width: number; readonly height: number }
 }
 
 /** 只实现外壳脚本用到的 DOM 表面。 */
@@ -49,8 +54,12 @@ function fakeElement(): FakeElement {
     textContent: '',
     innerText: '',
     className: '',
+    scrollWidth: 0,
+    rects: 1,
     children: [],
     appendChild: (child) => { element.children.push(child) },
+    getClientRects: () => ({ length: element.rects }),
+    getBoundingClientRect: () => ({ left: 0, right: 0, width: 0, height: 0 }),
   }
   return element
 }
@@ -109,8 +118,8 @@ function runShell(html: string, embedded: boolean): ShellHarness {
       remove: (name) => { elementNames.delete(name) },
       contains: name => elementNames.has(name),
     },
-    scrollWidth: 0,
-    clientWidth: 0,
+    scrollWidth: 1024,
+    clientWidth: 1024,
     setAttribute: (name, value) => { attributes.set(name, value) },
     getAttribute: name => attributes.get(name) ?? null,
     removeAttribute: (name) => { attributes.delete(name) },
@@ -340,6 +349,43 @@ describe('运行期自检探针', () => {
     const [onMessage] = harness.messages
     onMessage?.({ data: { type: 'lcoder-run-audit' } })
     expect(harness.posted).toHaveLength(0)
+  })
+
+  it('body.scrollWidth 超出视口时也判为横向溢出（外壳把 html 与 body 设了 overflow-x: hidden）', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.body.innerText = '商品列表'
+    harness.documentElement.scrollWidth = 1024
+    harness.documentElement.clientWidth = 1024
+    harness.body.scrollWidth = 1200
+    const [onMessage] = harness.messages
+    onMessage?.({ data: { type: 'lcoder-run-audit', auditId: 'audit-body' } })
+    const result = harness.posted.at(-1) as AuditPayload
+    const overflow = result.issues.find(issue => issue.kind === 'overflow')
+    expect(overflow?.delta).toBe(176)
+    expect(overflow?.message).toContain('超出 176 像素')
+  })
+
+  it('iframe 还没布局时不把退化文本当正文，拿到尺寸后再补扫', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.body.rects = 0
+    harness.documentElement.clientWidth = 0
+    // 未布局时 Chrome 的 innerText 会退化成 textContent，脚本源码里的 undefined 不能算正文问题。
+    harness.body.innerText = "var label = 'undefined'"
+    const [onMessage] = harness.messages
+    onMessage?.({ data: { type: 'lcoder-run-audit', auditId: 'audit-layout' } })
+    expect(harness.posted).toHaveLength(0)
+    expect([...harness.timers.values()].some(timer => timer.delay === 100)).toBe(true)
+
+    harness.body.rects = 1
+    harness.documentElement.clientWidth = 1024
+    harness.body.innerText = '商品列表'
+    harness.flushTimers()
+    expect(harness.posted.at(-1)).toEqual({
+      type: 'lcoder-audit-result',
+      auditId: 'audit-layout',
+      ok: true,
+      issues: [],
+    })
   })
 })
 

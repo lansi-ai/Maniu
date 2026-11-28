@@ -121,8 +121,9 @@ const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
     }
     var bodyText = function () {
       if (document.body === null || document.body === undefined) return ''
-      if (typeof document.body.innerText === 'string') return document.body.innerText
-      return typeof document.body.textContent === 'string' ? document.body.textContent : ''
+      // innerText 只在已渲染时可信；iframe 尚未布局时它会退化成 textContent，把脚本源码误当正文。
+      if (document.body.getClientRects().length === 0) return ''
+      return typeof document.body.innerText === 'string' ? document.body.innerText : ''
     }
     var user = portalNode('user') || null
     var admin = portalNode('admin') || null
@@ -140,25 +141,33 @@ const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
     } else {
       scanText(bodyText())
     }
-    if (root && typeof root.scrollWidth === 'number' && typeof root.clientWidth === 'number'
-      && root.scrollWidth > root.clientWidth + 2) {
-      var delta = root.scrollWidth - root.clientWidth
+    var viewport = root && typeof root.clientWidth === 'number' ? root.clientWidth : 0
+    var widest = root && typeof root.scrollWidth === 'number' ? root.scrollWidth : 0
+    if (document.body && typeof document.body.scrollWidth === 'number' && document.body.scrollWidth > widest) {
+      // 运行时外壳给 html 与 body 设了 overflow-x: hidden，documentElement.scrollWidth 会退化成视口宽；
+      // body.scrollWidth 仍能反映被裁切的真实内容宽度。
+      widest = document.body.scrollWidth
+    }
+    if (viewport > 0 && widest > viewport + 2) {
       var selector = ''
+      var widestRight = viewport
       var nodes = document.querySelectorAll ? document.querySelectorAll('*') : []
       for (var nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
         var node = nodes[nodeIndex]
         if (node === root || node === document.body) continue
         var rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null
-        if (rect !== null && rect.right > root.clientWidth + 2) {
+        if (rect === null || rect.width <= 0 || rect.height <= 0) continue
+        // 屏外辅助节点（left: -9999px 之类）不算横向溢出。
+        if (rect.left < viewport && rect.right > widestRight) {
+          widestRight = rect.right
           selector = auditSelector(node)
-          break
         }
       }
       issues.push({
         kind: 'overflow',
-        message: '页面宽度存在横向溢出（超出 ' + delta + ' 像素）',
+        message: '页面宽度存在横向溢出（超出 ' + (widest - viewport) + ' 像素）',
         selector: selector,
-        delta: delta
+        delta: widest - viewport
       })
     }
     var previousTheme = root && typeof root.getAttribute === 'function' ? root.getAttribute('data-theme') : null
@@ -193,6 +202,38 @@ const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
     }
     return issues
   }
+  function respondAudit(auditId) {
+    var issues
+    try {
+      issues = runRuntimeAudit()
+    } catch (cause) {
+      issues = [{
+        kind: 'js-error',
+        message: '运行检查本身出错：' + String(cause && cause.message ? cause.message : cause)
+      }]
+    }
+    var receiver = window.parent || window
+    if (receiver && typeof receiver.postMessage === 'function') {
+      receiver.postMessage({
+        type: 'lcoder-audit-result',
+        auditId: auditId,
+        ok: issues.length === 0,
+        issues: issues
+      }, '*')
+    }
+  }
+  function awaitLayoutAndAudit(auditId, attempt) {
+    // 宿主在 iframe onLoad 后立即发起自检，此时首屏可能还没完成布局；等布局就绪再扫描，避免漏报正文问题。
+    var body = document.body
+    var rendered = body !== null && body !== undefined
+      && (typeof body.getClientRects !== 'function' || body.getClientRects().length > 0)
+      && root !== null && typeof root.clientWidth === 'number' && root.clientWidth > 0
+    if (!rendered && attempt < 30) {
+      window.setTimeout(function () { awaitLayoutAndAudit(auditId, attempt + 1) }, 100)
+      return
+    }
+    respondAudit(auditId)
+  }
   if (window.self !== window.top) {
     if (document.body !== null) document.body.classList.add('lcoder-embedded')
   }
@@ -210,24 +251,7 @@ const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
       return
     }
     if (data.type === 'lcoder-run-audit' && typeof data.auditId === 'string' && data.auditId !== '') {
-      var issues
-      try {
-        issues = runRuntimeAudit()
-      } catch (cause) {
-        issues = [{
-          kind: 'js-error',
-          message: '运行检查本身出错：' + String(cause && cause.message ? cause.message : cause)
-        }]
-      }
-      var receiver = window.parent || window
-      if (receiver && typeof receiver.postMessage === 'function') {
-        receiver.postMessage({
-          type: 'lcoder-audit-result',
-          auditId: data.auditId,
-          ok: issues.length === 0,
-          issues: issues
-        }, '*')
-      }
+      awaitLayoutAndAudit(data.auditId, 0)
     }
   })
   var toastNode = null

@@ -861,6 +861,22 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setRuntimeAudit(null)
   }, [activeSelection?.kind])
 
+  // 启动时画布可能先是 0 尺寸，iframe 在无布局阶段跑自检会漏掉正文与溢出；拿到真实尺寸后补一次。
+  useEffect(() => {
+    const node = stageRef.current
+    if (node === null || typeof ResizeObserver === 'undefined') return
+    let sized = node.clientWidth > 0 && node.clientHeight > 0
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect
+      if (rect === undefined || rect.width <= 0 || rect.height <= 0) return
+      if (sized) return
+      sized = true
+      requestRuntimeAudit()
+    })
+    observer.observe(node)
+    return () => { observer.disconnect() }
+  }, [requestRuntimeAudit])
+
   const availableLibraryId = useCallback((preferred: string): string => {
     if (libraryState.libraries.some(library => library.id === preferred)) return preferred
     return libraryState.libraries[0]?.id ?? preferred

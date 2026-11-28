@@ -1602,6 +1602,41 @@ describe('画布运行期自检与一键修复', () => {
     expect(container.querySelector('[data-testid="prototype-runtime-audit-bar"]')).toBeNull()
   })
 
+  it('画布从 0 尺寸拿到真实尺寸时补发一次自检', async () => {
+    interface SizedEntry { readonly contentRect: { readonly width: number; readonly height: number } }
+    const created: { callback: (entries: readonly SizedEntry[]) => void }[] = []
+    const original = globalThis.ResizeObserver
+    Object.defineProperty(globalThis, 'ResizeObserver', {
+      configurable: true,
+      value: class {
+        constructor(callback: (entries: readonly SizedEntry[]) => void) {
+          created.push({ callback })
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    })
+    try {
+      const call = pageCall({ staged: STAGED, committedHtml: HTML })
+      const { postMessage } = await startAudit(pageProps(call))
+      const audits = (): number => postMessage.mock.calls
+        .filter(([message]) => (message as { type?: string }).type === 'lcoder-run-audit')
+        .length
+      const before = audits()
+      const observer = created.at(-1)
+      expect(observer).toBeDefined()
+      await act(async () => {
+        observer?.callback([{ contentRect: { width: 800, height: 600 } }])
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+      await waitFor(180)
+      expect(audits()).toBe(before + 1)
+    } finally {
+      Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: original })
+    }
+  })
+
   it('当前正式版加载后不主动自检，只同步端与主题', async () => {
     document.documentElement.classList.remove('dark')
     const call = pageCall({ staged: null, committedHtml: HTML })
