@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/app.tsx'
 import { ChatView, type ChatViewProps } from '../src/shell/chat-view.tsx'
+import { ChatSidebar } from '../src/shell/chat-sidebar.tsx'
 import { writeChatDisplayPrefs } from '../src/chat/display-prefs.ts'
 import { translate, type Translate } from '../src/locale.ts'
 import { emptyChat, type ChatRow, type ChatState, type SessionSummary } from '../src/store.ts'
@@ -83,8 +84,6 @@ function viewProps(overrides: Partial<ChatViewProps> = {}): ChatViewProps {
     talentNames: {},
     pending: [],
     onAnswer: vi.fn(async () => ({ ok: true as const })),
-    onSelect: vi.fn(),
-    onCreate: vi.fn(),
     onSend: vi.fn(async () => true),
     onStop: vi.fn(),
     onRename: vi.fn(async () => true),
@@ -105,26 +104,30 @@ describe('对话页会话分组', () => {
     row('flow-2', { updatedAt: 1, agentPreset: 'maniu-intake', running: true }),
   ]
 
-  it('默认收起左侧会话列表，点「会话列表」打开抽屉并支持按岗位/人员/任务分类与搜索', () => {
-    render(<ChatView {...viewProps({
-      sessions,
-      active: 'chat-1',
-      titles: { 'chat-1': '普通对话', 'flow-1': '需求评审' },
-      talentNames: { 'maniu-pm': '文轩', 'maniu-intake': '子墨' },
-    })} />)
-    expect(query('session-list')).toBeNull()
-    expect(element('active-session').textContent).toBe('普通对话')
-    expect(element('messages')).not.toBeNull()
-
-    act(() => { element('chat-drawer-toggle').click() })
+  it('唯一侧栏按岗位/人员/任务分组与搜索，新会话入口是单色加号', () => {
+    render(
+      <ChatSidebar
+        t={t}
+        sessions={sessions}
+        active="chat-1"
+        titles={{ 'chat-1': '普通对话', 'flow-1': '需求评审' }}
+        talentNames={{ 'maniu-pm': '文轩', 'maniu-intake': '子墨' }}
+        tasks={[]}
+        onSelect={vi.fn()}
+        onCreate={vi.fn()}
+        onBack={vi.fn()}
+        onCollapse={vi.fn()}
+      />,
+    )
     expect(element('session-list')).not.toBeNull()
     expect(items().map(node => node.getAttribute('data-session-id'))).toEqual(['chat-1', 'flow-1', 'flow-2'])
     expect(items()[2]?.getAttribute('data-running')).toBe('true')
     expect(element('new-session')).not.toBeNull()
+    expect(element('session-list').textContent).toContain('项目经理 · 文轩')
 
     act(() => { element('session-group-mode-person').click() })
     expect(query('session-group-mode-person')?.getAttribute('aria-selected')).toBe('true')
-    expect(element('session-list').textContent).toContain('文轩（项目经理）')
+    expect(element('session-list').textContent).toContain('项目经理 · 文轩')
 
     act(() => { element('session-group-mode-task').click() })
     expect(query('session-group-mode-task')?.getAttribute('aria-selected')).toBe('true')
@@ -161,9 +164,22 @@ describe('对话页会话分组', () => {
     expect(section?.getAttribute('data-chat-spacing')).toBe('relaxed')
   })
 
-  it('点击返回按钮触发 onBack 回到上一页', () => {
+  it('点击侧栏返回触发 onBack 回到上一页', () => {
     const onBack = vi.fn()
-    render(<ChatView {...viewProps({ sessions: [row('chat-1')], onBack })} />)
+    render(
+      <ChatSidebar
+        t={t}
+        sessions={[row('chat-1')]}
+        active="chat-1"
+        titles={{}}
+        talentNames={{}}
+        tasks={[]}
+        onSelect={vi.fn()}
+        onCreate={vi.fn()}
+        onBack={onBack}
+        onCollapse={vi.fn()}
+      />,
+    )
     act(() => { element('chat-back').click() })
     expect(onBack).toHaveBeenCalledTimes(1)
   })
@@ -177,26 +193,28 @@ const seedRows: readonly ChatRow[] = [
 ]
 
 describe('后台流程首条种子收起', () => {
-  it('流程角色的系统指令整行隐藏，助手结论、过程组与 messages 仍在', () => {
+  it('流程角色的系统指令默认收起，助手结论、过程组与 messages 仍在', () => {
     render(<ChatView {...viewProps({
       sessions: [row('flow-1', { agentPreset: 'maniu-pm' })],
       active: 'flow-1',
       chat: chatWith(seedRows),
     })} />)
     expect(query('message-user')).toBeNull()
+    expect(query('message-seed-toggle')).not.toBeNull()
     expect(container.textContent).not.toContain('把报告落盘')
     expect(element('messages')).not.toBeNull()
     expect(element('message-assistant').textContent).toContain('需求描述不清')
     expect(element('process-group')).not.toBeNull()
   })
 
-  it('立项会话仍整行隐藏，普通聊天照常显示正文', () => {
+  it('立项会话同样默认收起，普通聊天照常显示正文', () => {
     render(<ChatView {...viewProps({
       sessions: [row('intake', { agentPreset: 'maniu-intake' })],
       active: 'intake',
       chat: chatWith(seedRows),
     })} />)
     expect(query('message-user')).toBeNull()
+    expect(query('message-seed-toggle')).not.toBeNull()
     expect(container.textContent).not.toContain(SEED_TEXT)
 
     render(<ChatView {...viewProps({
@@ -277,8 +295,7 @@ describe('新会话绑定当前项目', () => {
     expect(element('dashboard-quick-chat')).not.toBeNull()
     await act(async () => { element('dashboard-quick-chat').click() })
     await flush()
-    await act(async () => { element('chat-drawer-toggle').click() })
-    await flush()
+    // 单侧栏原地切换：进入对话页就会话列表，无需再点开抽屉。
     expect(element('session-list')).not.toBeNull()
 
     await act(async () => {
@@ -286,9 +303,30 @@ describe('新会话绑定当前项目', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await flush()
-
     const create = calls.find(item => item.namespace === 'session' && item.method === 'create')
     expect(create).toBeDefined()
     expect(create?.args.request).toEqual({ workspaceId: 'ws-1' })
+  })
+
+  it('进入对话页只有一条侧栏：无遮罩与抽屉副本，收起后可从顶栏展开', async () => {
+    await act(async () => { root.render(<App />) })
+    await flush()
+    await act(async () => { element('dashboard-quick-chat').click() })
+    await flush()
+    expect(element('chat-sidebar')).not.toBeNull()
+    expect(container.querySelector('.chat-drawer-backdrop')).toBeNull()
+    expect(query('chat-drawer')).toBeNull()
+    // 主导航让位给会话列表，不再并排。
+    expect(query('navgroup-top')).toBeNull()
+
+    await act(async () => { element('chat-sidebar-collapse').click() })
+    await flush()
+    expect(container.querySelector('.nav.nav-collapsed')).not.toBeNull()
+    expect(element('chat-sidebar-expand')).not.toBeNull()
+
+    await act(async () => { element('chat-sidebar-expand').click() })
+    await flush()
+    expect(container.querySelector('.nav.nav-collapsed')).toBeNull()
+    expect(element('chat-sidebar')).not.toBeNull()
   })
 })

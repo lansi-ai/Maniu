@@ -384,17 +384,18 @@ html body {
 }
 
 .session:hover {
-  background: var(--field-background);
-  border-color: var(--border);
+  background: var(--glass-nav-hover);
+  border-color: transparent;
   color: var(--foreground);
 }
 
 .session:active { transform: scale(0.99); }
 
 .session.active {
-  background: var(--accent-soft);
-  border-color: color-mix(in oklab, var(--accent) 42%, transparent);
-  box-shadow: inset 0 1px 0 var(--border-secondary);
+  background: var(--glass-nav-active);
+  border-color: transparent;
+  box-shadow: none;
+  font-weight: 600;
   color: var(--foreground);
 }
 
@@ -440,68 +441,107 @@ html body {
   white-space: pre-wrap;
 }
 
-/* 聊天列：Antigravity 极简居中单栏 + 滑出式三分类会话抽屉。 */
+/* 聊天列：极简居中单栏；会话列表在左侧唯一侧栏原地展示，不再叠加深色抽屉遮罩。 */
 .chat-workspace { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; }
-.chat-drawer-backdrop { position: absolute; inset: 0; z-index: 25; background: rgba(0, 0, 0, 0.25); }
-.chat-drawer {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 300px;
-  max-width: calc(100% - 24px);
-  z-index: 30;
+.chat-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface-solid, var(--surface));
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.24);
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 10px 8px 14px;
 }
-.chat-drawer-head-actions { display: flex; align-items: center; gap: 4px; }
-.chat-drawer-filters { display: flex; flex-direction: column; gap: 8px; }
-.chat-drawer-search {
+.chat-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px 2px;
+  -webkit-app-region: no-drag;
+}
+.chat-sidebar-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.chat-sidebar-back:hover { background: var(--glass-nav-hover); color: var(--foreground); }
+.chat-sidebar-actions { display: flex; align-items: center; gap: 2px; }
+.chat-sidebar-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.chat-sidebar-icon:hover { background: var(--glass-nav-hover); color: var(--foreground); }
+.chat-sidebar-icon:focus-visible,
+.chat-sidebar-back:focus-visible { outline: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent); outline-offset: 1px; }
+.chat-sidebar-filters { display: flex; flex-direction: column; gap: 10px; padding: 0 2px 4px; -webkit-app-region: no-drag; }
+.chat-sidebar-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--glass-slot);
   color: var(--muted);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-.chat-drawer-search input {
+.chat-sidebar-search:focus-within {
+  background: var(--glass-elevated, var(--surface));
+  border-color: var(--glass-outline);
+  color: var(--foreground);
+}
+.chat-sidebar-search input {
   flex: 1;
   min-width: 0;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--foreground);
+  font: inherit;
   font-size: 12px;
 }
-.chat-drawer-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.chat-mode-pill {
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+.chat-sidebar-search input::placeholder { color: var(--muted-2, var(--muted)); }
+/* 分组维度：无边框、无色块的纯文字切换。 */
+.chat-sidebar-modes { display: flex; align-items: center; gap: 14px; padding: 0 6px; }
+.chat-sidebar-mode {
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--muted);
+  font: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  transition: color 120ms ease;
 }
-#root .chat-mode-pill.active {
-  background: var(--foreground);
-  color: var(--background);
-  border-color: transparent;
-  font-weight: 600;
-}
+.chat-sidebar-mode:hover { color: var(--foreground); }
+.chat-sidebar-mode.active { color: var(--foreground); font-weight: 600; }
+.chat-sidebar-list { padding: 2px 2px 4px; }
 .chat-bucket-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 8px;
+  padding: 10px 12px 4px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -731,43 +771,63 @@ html body {
 
 .message-line[data-kind='user'] { justify-content: flex-end; }
 
-/* 立项首条指令：默认收起的极轻折叠条，展开后才渲染完整正文与附件。 */
+/* 立项首条指令：默认收起的极轻折叠行，展开后才渲染完整正文与附件。 */
 .message-line.message-seed {
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 10px;
 }
 .message-seed-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px 3px 8px;
-  border: 1px dashed var(--border);
+  margin-left: -6px;
+  padding: 4px 10px 4px 6px;
+  border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.4;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .message-seed-toggle:hover {
-  border-color: color-mix(in oklab, var(--foreground) 24%, var(--border));
+  background: var(--glass-nav-hover);
   color: var(--foreground);
 }
 .message-seed-toggle:focus-visible {
-  outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent);
+  outline: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent);
   outline-offset: 2px;
 }
 .message-seed-chevron {
-  width: 0;
-  height: 0;
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  border-left: 5px solid currentColor;
-  transition: transform 140ms ease;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  opacity: 0.72;
+  transition: transform 160ms ease;
 }
 .message-seed-toggle[data-open='true'] .message-seed-chevron { transform: rotate(90deg); }
+
+/* 展开后的首条指令按引文块排版：左侧细线 + 柔和灰字，避免大面积高饱和气泡。 */
+.message-line.message-seed .message.user {
+  max-width: 100%;
+  margin: 0 0 0 8px;
+  padding: 2px 0 4px 18px;
+  border: 0;
+  border-left: 1.5px solid var(--glass-divider);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.75;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.message-line.message-seed .message.user .message-text { color: var(--muted); }
 .chat-focused .message-line[data-kind='assistant'] {
   flex-direction: column;
   align-items: flex-start;
@@ -1035,76 +1095,110 @@ html body {
 .message .markdown-body th { background: var(--glass-surface); }
 .message .markdown-body table { border: 1px solid var(--glass-border); }
 
-/* 过程组是一枚语义卡片行：默认折叠，组头独占一行，明细留在 DOM 里靠 hidden 收起。 */
+/* 过程组：一行折叠触发行 + 细竖线单行工具时间线；条目仍在 DOM 里靠 hidden 收起。 */
 .process-group {
   align-self: flex-start;
-  width: min(86%, 760px);
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: color-mix(in oklab, var(--surface) 82%, var(--surface-secondary));
-  box-shadow: var(--surface-shadow);
-  font-size: 12px;
-}
-.process-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 2px 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  text-align: left;
-}
-.process-head:hover { color: var(--foreground); }
-.process-head:focus-visible { outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 2px; }
-.chat-focused .process-group {
   width: auto;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  font-size: 12.5px;
 }
-.chat-focused .process-head {
-  width: auto;
+.process-head {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 4px;
+  padding: 4px 10px 4px 6px;
+  margin-left: -6px;
   border: 0;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
+  font: inherit;
   font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.chat-focused .process-title { color: var(--muted); }
-.chat-focused .process-head:hover .process-title { color: var(--foreground); }
-.chat-focused .process-chevron { margin-left: 2px; }
-.process-title { color: var(--foreground); }
-.process-sub { color: var(--muted); }
-.process-chevron { margin-left: auto; color: var(--muted); }
-.process-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.process-head:hover { background: var(--glass-nav-hover); color: var(--foreground); }
+.process-head:focus-visible { outline: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent); outline-offset: 2px; }
+.process-title { color: inherit; }
+.process-sub { color: var(--muted); font-weight: 400; }
+.process-chevron {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  opacity: 0.72;
+  transition: transform 160ms ease;
+}
+.process-group[data-open='true'] .process-chevron { transform: rotate(90deg); }
+/* 时间线：1.5px 细竖线，起点与折叠箭头中心对齐。 */
+.process-list {
+  list-style: none;
+  margin: 8px 0 0 8px;
+  padding: 2px 0 2px 18px;
+  border-left: 1.5px solid var(--glass-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 /* 组列表用 hidden 收起时，条目仍在 DOM 里；这条规则压过上面的 display:flex。 */
 .process-list[hidden] { display: none; }
 .process-tool, .process-reasoning {
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: var(--surface-secondary);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  display: block;
 }
-.process-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.process-label { color: var(--foreground); }
-.process-name { font-size: 11px; color: var(--muted); }
-.process-status { font-size: 11px; color: var(--success); }
-.process-status[data-failed='true'] { color: var(--danger); }
-.process-args { font-size: 11px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.process-result { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
-.process-reasoning p { margin: 0; color: var(--foreground); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.process-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 3px 10px 3px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.process-step:hover { background: var(--glass-nav-hover); }
+.process-step:focus-visible { outline: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent); outline-offset: 2px; }
+.process-check { flex: 0 0 14px; width: 14px; text-align: center; color: var(--success); font-size: 12.5px; }
+.process-check[data-failed='true'] { color: var(--danger); }
+.process-label { color: inherit; white-space: nowrap; }
+.process-path {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.process-detail {
+  margin: 2px 0 4px 22px;
+  padding: 6px 10px;
+  border-left: 1.5px solid var(--glass-divider);
+  border-radius: 0 8px 8px 0;
+  background: var(--glass-slot);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
+}
+.process-reasoning p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .attach-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .attach-image { display: block; line-height: 0; }

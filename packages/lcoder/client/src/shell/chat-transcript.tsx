@@ -31,12 +31,13 @@ function toolLabel(name: string, t: Translate): string {
   if (name === 'cmd_run') return t('chat.tool.terminal')
   if (name.startsWith('task_')) return t('chat.tool.task')
   if (name.startsWith('spec_')) return t('chat.tool.spec')
+  if (name.startsWith('prototype_')) return t('chat.tool.prototype')
   if (name === 'file_read') return t('chat.tool.read')
   if (name === 'file_edit') return t('chat.tool.edit')
   if (name.startsWith('file_search') || name === 'grep' || name === 'glob') return t('chat.tool.search')
   if (name === 'web_search' || name === 'web_fetch') return t('chat.tool.web')
   if (name === 'ask_user_question') return t('chat.tool.ask')
-  return name
+  return name.includes('_') ? t('chat.tool.generic') : name
 }
 
 function argsPreview(args: string): string {
@@ -113,44 +114,87 @@ function MessageAttachments({ sessionId, attachments, t }: {
   )
 }
 
-function toolStatus(outcome: ToolOutcome | undefined, t: Translate): { text: string; failed: boolean } {
-  if (outcome === undefined) return { text: t('chat.processStatusCalled'), failed: false }
-  return outcome.ok
-    ? { text: t('chat.processStatusDone'), failed: false }
-    : { text: t('chat.processStatusFailed'), failed: true }
+function toolStatus(outcome: ToolOutcome | undefined): { readonly mark: string; readonly failed: boolean } {
+  if (outcome === undefined) return { mark: '·', failed: false }
+  return outcome.ok ? { mark: '✓', failed: false } : { mark: '!', failed: true }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
- * 一个工具条目：显示名、状态与原样参数，结果只给一行摘要。
+ * 单行工具调用要显示的关键对象：优先参数里的路径、查询或命令，否则退回原文摘要。
+ * @param args - 工具原始参数 JSON 文本。
+ * @returns 一行摘要。
+ */
+function toolTarget(args: string): string {
+  const text = args.trim()
+  if (text === '') return ''
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return argsPreview(text)
+  }
+  if (isRecord(parsed)) {
+    for (const key of ['path', 'file', 'pattern', 'query', 'command', 'taskId', 'id']) {
+      const value = parsed[key]
+      if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    }
+    // 结构化参数没有可展示的关键对象时留空，避免把整段 JSON 塞进行内。
+    return ''
+  }
+  return argsPreview(text)
+}
+
+/**
+ * 一轮里的单条工具调用：默认一行「✓ 动作 关键对象」，点击才展开轻量 JSON 详情。
  * @param props - 工具条目、结果与词典。
- * @returns 工具卡。
+ * @returns 时间线单行。
  */
 function ToolItem({ item, outcome, t }: {
   readonly item: ProcessItem & { readonly kind: 'tool' }
   readonly outcome: ToolOutcome | undefined
   readonly t: Translate
 }): JSX.Element {
+  const [open, setOpen] = useState(false)
   const label = toolLabel(item.name, t)
-  const args = argsPreview(item.args)
-  const status = toolStatus(outcome, t)
+  const target = toolTarget(item.args)
+  const status = toolStatus(outcome)
+  let parsedArgs: unknown = item.args
+  try {
+    parsedArgs = JSON.parse(item.args)
+  } catch {
+    // 参数不是 JSON 时按原文放进详情，便于排查。
+  }
+  const detail = JSON.stringify({
+    tool: item.name,
+    args: parsedArgs,
+    ...(outcome === undefined ? {} : { ok: outcome.ok, summary: outcome.summary }),
+  }, null, 2)
   return (
     <li className="process-tool" data-testid="process-tool" data-tool={item.name} data-call-id={item.callId}>
-      <div className="process-line">
-        <span className="process-label">{label}</span>
-        {label === item.name ? null : <code className="process-name">{item.name}</code>}
+      <button
+        type="button"
+        className="process-step"
+        data-testid="process-step"
+        aria-expanded={open}
+        onClick={() => { setOpen(value => !value) }}
+      >
         <span
-          className="process-status"
+          className="process-check"
           data-testid="process-status"
           data-failed={status.failed ? 'true' : undefined}
           data-state={outcome === undefined ? 'called' : outcome.ok ? 'done' : 'failed'}
+          aria-hidden="true"
         >
-          {status.text}
+          {status.mark}
         </span>
-      </div>
-      {args === '' ? null : <code className="process-args" data-testid="process-args">{args}</code>}
-      {outcome === undefined || outcome.summary === '' ? null : (
-        <p className="process-result" data-testid="process-summary">{t('chat.processResult', { summary: outcome.summary })}</p>
-      )}
+        <span className="process-label">{label}</span>
+        {target === '' ? null : <code className="process-path">{target}</code>}
+      </button>
+      {open ? <pre className="process-detail" data-testid="process-detail">{detail}</pre> : null}
     </li>
   )
 }
@@ -170,16 +214,18 @@ const ProcessGroup = memo(function ProcessGroup({ row, tools, t }: {
   const toolCount = row.items.reduce((count, item) => count + (item.kind === 'tool' ? 1 : 0), 0)
   const thoughtCount = row.items.length - toolCount
   const title = toolCount > 0
-    ? t('chat.processTools', { count: toolCount })
+    ? t('chat.processSteps', { count: toolCount })
     : t('chat.processThinking', { count: thoughtCount })
   return (
     <section className="process-group" data-testid="process-group" data-open={open ? 'true' : 'false'}>
-      <button type="button" className="process-head" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>
+      <button type="button" className="process-head" data-testid="process-head" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>
+        <svg className="process-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+          <path d="m9 18 6-6-6-6" />
+        </svg>
         <span className="process-title">{title}</span>
         {toolCount > 0 && thoughtCount > 0
-          ? <span className="process-sub">{t('chat.processThinking', { count: thoughtCount })}</span>
+          ? <span className="process-sub">· {t('chat.processThinking', { count: thoughtCount })}</span>
           : null}
-        <span className="process-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
       </button>
       <ol className="process-list" hidden={!open}>
         {row.items.map((item, index) => item.kind === 'reasoning'
@@ -287,8 +333,10 @@ const UserRow = memo(function UserRow({ sessionId, row, t, seed }: {
           aria-expanded={open}
           onClick={() => { setOpen(current => !current) }}
         >
-          <span className="message-seed-chevron" aria-hidden="true" />
-          <span>{t('chat.seedInstruction')}</span>
+          <svg className="message-seed-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+          <span>{open ? t('chat.seedInstructionOpen') : t('chat.seedInstruction')}</span>
         </button>
         {open
           ? (

@@ -138,6 +138,26 @@ describe('ProcessGroup', () => {
   })
 })
 
+describe('工具时间线', () => {
+  const toolRows: readonly ChatRow[] = [{
+    kind: 'process',
+    id: 'p-tool',
+    items: [{ kind: 'tool', callId: 'call-1', name: 'prototype_blueprint', args: '{"blueprint":"{}"}' }],
+  }]
+
+  it('默认单行、点开才显示 JSON 详情，内部工具名换成动作名', () => {
+    render(chatWith(toolRows))
+    act(() => { element('process-group').querySelector<HTMLButtonElement>('.process-head')?.click() })
+    const step = element('process-step')
+    expect(step.textContent).toContain('生成原型')
+    expect(step.textContent).not.toContain('prototype_')
+    expect(query('process-detail')).toBeNull()
+
+    act(() => { step.click() })
+    expect(element('process-detail').textContent).toContain('"tool": "prototype_blueprint"')
+  })
+})
+
 describe('ChatTranscript 模型失败', () => {
   it('重试期显示第几次与上限', () => {
     render({ ...emptyChat, retry: { attempt: 2, max: 5 } })

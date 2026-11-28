@@ -39,6 +39,22 @@
   box-shadow: none;
 }
 
+/* 对话页：同一栏原地换成会话列表；收起后整栏让位，由顶栏展开按钮恢复。 */
+.nav.nav-chat {
+  width: 248px;
+  flex: 0 0 248px;
+  padding: 0;
+  transition: width 180ms ease, flex-basis 180ms ease, opacity 150ms ease;
+}
+.nav.nav-chat.nav-collapsed {
+  width: 0;
+  flex: 0 0 0;
+  border-right: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .nav-header {
   display: flex;
   align-items: center;

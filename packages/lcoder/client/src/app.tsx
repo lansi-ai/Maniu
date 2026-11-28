@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import type { JSX } from 'react'
 import { Button } from '@heroui/react'
 import {
-  ArrowLeft, Building2, FileText, FolderGit2, Frame, LayoutDashboard, LayoutTemplate, PanelLeft, Settings, SquareKanban, Users,
+  Building2, FileText, FolderGit2, Frame, LayoutDashboard, LayoutTemplate, PanelLeftOpen, Settings, SquareKanban, Users,
   type LucideIcon,
 } from 'lucide-react'
 import type { CloseRequest, EventOutcome, HostEvent, HostState, HostWaterfall, HostWaterfallCancel, PrototypeStudioDockState } from '@maniu/desktop/contract'
@@ -26,6 +26,7 @@ import { PrototypeLibraryPage } from './pages/prototype-library.tsx'
 import { PrototypePage } from './pages/prototype-page.tsx'
 import type { TaskStage } from './spec/board.ts'
 import { ChatView } from './shell/chat-view.tsx'
+import { ChatSidebar } from './shell/chat-sidebar.tsx'
 import { visibleSessionsOf } from './shell/session-groups.ts'
 import { PendingLayer, type AnswerResult } from './shell/pending-notification.tsx'
 import { GateChrome } from './shell/gate-chrome.tsx'
@@ -1058,9 +1059,9 @@ export function App(): JSX.Element {
           ? 'cloud-error'
           : cloud.state === null ? 'booting' : 'signed-out'
 
-  const [chatDrawerOpen, setChatDrawerOpen] = useState(false)
+  const [chatSidebarOpen, setChatSidebarOpen] = useState(true)
   useEffect(() => {
-    if (page !== 'chat') setChatDrawerOpen(false)
+    if (page !== 'chat') setChatSidebarOpen(true)
   }, [page])
 
   const nav = useMemo(() => ({
@@ -1125,22 +1126,44 @@ export function App(): JSX.Element {
 
       {gateKind === 'ready' && (
         <main className="shell" data-testid="workspace">
-          <nav className="nav" data-testid="nav">
-            <div className="nav-header">
-              <span className="nav-avatar" aria-hidden="true" />
-              <span className="nav-head-text">
-                <span className="nav-brand">{project === null ? t('app.name') : project.title}</span>
-                <span className="nav-sub">{t('app.name')}</span>
-              </span>
-            </div>
-            <div className="nav-list window-no-drag">
-              <div className="nav-group-top" data-testid="navgroup-top">
-                {nav.top.map(navButton)}
-              </div>
-              <div className="nav-bottom" data-testid="navgroup-bottom">
-                {nav.bottom.map(navButton)}
-              </div>
-            </div>
+          <nav
+            className={page === 'chat' ? `nav nav-chat${chatSidebarOpen ? '' : ' nav-collapsed'}` : 'nav'}
+            data-testid="nav"
+          >
+            {page === 'chat'
+              ? (
+                <ChatSidebar
+                  t={t}
+                  sessions={visibleSessions}
+                  titles={titles}
+                  active={active}
+                  talentNames={talents.presetNames}
+                  tasks={projection.projection.tasks}
+                  onSelect={selectSession}
+                  onCreate={createSession}
+                  onBack={() => { setPage(prevPageRef.current === 'chat' ? 'dashboard' : prevPageRef.current) }}
+                  onCollapse={() => { setChatSidebarOpen(false) }}
+                />
+              )
+              : (
+                <>
+                  <div className="nav-header">
+                    <span className="nav-avatar" aria-hidden="true" />
+                    <span className="nav-head-text">
+                      <span className="nav-brand">{project === null ? t('app.name') : project.title}</span>
+                      <span className="nav-sub">{t('app.name')}</span>
+                    </span>
+                  </div>
+                  <div className="nav-list window-no-drag">
+                    <div className="nav-group-top" data-testid="navgroup-top">
+                      {nav.top.map(navButton)}
+                    </div>
+                    <div className="nav-bottom" data-testid="navgroup-bottom">
+                      {nav.bottom.map(navButton)}
+                    </div>
+                  </div>
+                </>
+              )}
           </nav>
 
           <div className="shell-main">
@@ -1150,28 +1173,17 @@ export function App(): JSX.Element {
               project={project}
               windowState={windowState}
               cloud={cloud.state}
-              leading={page === 'chat' ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    data-testid="chat-back"
-                    onPress={() => { setPage(prevPageRef.current === 'chat' ? 'dashboard' : prevPageRef.current) }}
-                  >
-                    <ArrowLeft size={14} aria-hidden="true" />
-                    <span>{t('chat.back')}</span>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    data-testid="chat-drawer-toggle"
-                    aria-expanded={chatDrawerOpen}
-                    onPress={() => { setChatDrawerOpen(current => !current) }}
-                  >
-                    <PanelLeft size={14} aria-hidden="true" />
-                    <span>{t('chat.drawerOpen')}</span>
-                  </Button>
-                </>
+              leading={page === 'chat' && !chatSidebarOpen ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  data-testid="chat-sidebar-expand"
+                  aria-label={t('chat.expandSidebar')}
+                  onPress={() => { setChatSidebarOpen(true) }}
+                >
+                  <PanelLeftOpen size={14} aria-hidden="true" />
+                </Button>
               ) : undefined}
               onPersonalCenter={openAccount}
               onCloudChanged={cloud.refresh}
@@ -1231,20 +1243,13 @@ export function App(): JSX.Element {
                   usage={usage}
                   composerRef={composerRef}
                   talentNames={talents.presetNames}
-                  tasks={projection.projection.tasks}
                   pending={pending}
                   onAnswer={answer}
-                  onSelect={selectSession}
-                  onCreate={createSession}
                   onSend={send}
                   onStop={() => { void stop() }}
                   onRename={rename}
                   ensureSession={ensureSession}
                   onSelectModel={selectModel}
-                  drawerOpen={chatDrawerOpen}
-                  onDrawerOpenChange={setChatDrawerOpen}
-                  hideHeadControls
-                  onBack={() => { setPage(prevPageRef.current === 'chat' ? 'dashboard' : prevPageRef.current) }}
                 />
               )}
 

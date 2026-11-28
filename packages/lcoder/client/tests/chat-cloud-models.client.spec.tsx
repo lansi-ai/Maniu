@@ -66,8 +66,6 @@ function viewProps(overrides: Partial<ChatViewProps> = {}): ChatViewProps {
     talentNames: {},
     pending: [],
     onAnswer: vi.fn(async () => ({ ok: true as const })),
-    onSelect: vi.fn(),
-    onCreate: vi.fn(),
     onSend: vi.fn(async () => true),
     onStop: vi.fn(),
     onRename: vi.fn(async () => true),

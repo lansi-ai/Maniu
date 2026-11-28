@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatTranscript } from '../src/shell/chat-transcript.tsx'
 import { ChatView, type ChatViewProps } from '../src/shell/chat-view.tsx'
+import { ChatSidebar } from '../src/shell/chat-sidebar.tsx'
 import { PendingLayer } from '../src/shell/pending-notification.tsx'
 import { interactionOf, type PendingInteraction } from '../src/chat/pending.ts'
 import { translate, type Translate } from '../src/locale.ts'
@@ -156,8 +157,6 @@ function viewProps(overrides: Partial<ChatViewProps> = {}): ChatViewProps {
     talentNames: {},
     pending: [],
     onAnswer: vi.fn(async () => ({ ok: true as const })),
-    onSelect: vi.fn(),
-    onCreate: vi.fn(),
     onSend: vi.fn(async () => true),
     onStop: vi.fn(),
     onRename: vi.fn(async () => true),
@@ -168,10 +167,23 @@ function viewProps(overrides: Partial<ChatViewProps> = {}): ChatViewProps {
 }
 
 describe('立项会话标题', () => {
-  it('聊天头与会话列表都显示需求分析', () => {
+  it('聊天头与侧栏会话列表都显示需求分析', () => {
     render(<ChatView {...viewProps()} />)
     expect(element('active-session').textContent).toContain('需求分析')
-    act(() => { element('chat-drawer-toggle').click() })
+    render(
+      <ChatSidebar
+        t={t}
+        sessions={[INTAKE_SESSION]}
+        titles={{ s1: t('intake.sessionTitle') }}
+        active="s1"
+        talentNames={{}}
+        tasks={[]}
+        onSelect={vi.fn()}
+        onCreate={vi.fn()}
+        onBack={vi.fn()}
+        onCollapse={vi.fn()}
+      />,
+    )
     expect(element('session-item').textContent).toContain('需求分析')
   })
 })

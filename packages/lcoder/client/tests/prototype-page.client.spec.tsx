@@ -745,12 +745,15 @@ describe('原型页重新生成与增量补充', () => {
     expect(onStartSession).toHaveBeenCalledTimes(1)
     // 蓝图只是中间步骤：它的子会话登记为静默，结束时不触发全局完成提示。
     expect(onIntermediateSessionsChange).toHaveBeenLastCalledWith(['gen-blueprint'])
+    // 会话列表用简洁短标题，不截断提示词首句。
+    expect(onStartSession.mock.calls[0]?.[3]).toBe('蓝图梳理')
     const blueprintPrompt = onStartSession.mock.calls[0]?.[0] ?? ''
     expect(blueprintPrompt).toContain('prototype_blueprint')
     expect(blueprintPrompt).not.toContain('portal 填')
 
     await finishSession(props, 'gen-blueprint')
     expect(onStartSession).toHaveBeenCalledTimes(2)
+    expect(onStartSession.mock.calls[1]?.[3]).toBe('用户端骨架')
     const shellPrompt = onStartSession.mock.calls[1]?.[0] ?? ''
     expect(shellPrompt).toContain('界面骨架')
     expect(shellPrompt).toContain("kind 填 'shell'")
@@ -764,6 +767,7 @@ describe('原型页重新生成与增量补充', () => {
 
     await finishSession(props, 'gen-shell')
     expect(onStartSession).toHaveBeenCalledTimes(3)
+    expect(onStartSession.mock.calls[2]?.[3]).toBe('用户端 2/3 · 用户功能0')
     const firstChunkPrompt = onStartSession.mock.calls[2]?.[0] ?? ''
     expect(firstChunkPrompt).toContain("kind 填 'chunk'")
     expect(firstChunkPrompt).toContain("chunkId 填 'c1'")

@@ -141,7 +141,7 @@ export function groupSessionsBy(
       key = `role:${label}`
     } else if (mode === 'person') {
       label = worker.person !== undefined && worker.role !== undefined
-        ? `${worker.person}（${worker.role}）`
+        ? `${worker.role} · ${worker.person}`
         : worker.person ?? worker.role ?? fallbacks.person
       key = `person:${label}`
     } else {

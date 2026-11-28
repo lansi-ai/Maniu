@@ -108,10 +108,12 @@ export interface PrototypePageProps {
   readonly requirements?: readonly RequirementDocRow[] | undefined
   /** 会话列表，用于感知后台生成会话完成并自动刷新画布。 */
   readonly sessions?: readonly SessionSummary[] | undefined
-  /** 后台发起一条 maniu-prototype 会话。 */
+  /** 后台发起一条 maniu-prototype 会话；label 决定会话列表里的短标题。 */
   readonly onStartSession?: ((
     prompt: string,
     agentPreset?: string,
+    taskId?: string,
+    label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   /** 跳转到指定会话查看生成过程。 */
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
@@ -619,7 +621,26 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     }
     runPlanRef.current = plan
     sawGeneratingRunningRef.current = false
-    const result = await props.onStartSession(step.prompt, PROTOTYPE_PRESET_ID)
+    const isBlueprint = step.kind === 'blueprint'
+    const portalLabel = t(isBlueprint
+      ? 'prototype.opCardPortalUser'
+      : step.portal === 'admin' ? 'prototype.opCardPortalAdminShort' : 'prototype.opCardPortalUserShort')
+    // 会话列表里的短标题：一眼看出这是整轮里的哪一步，不再截断提示词首句。
+    const sessionTitle = isBlueprint
+      ? t('prototype.opTitleBlueprint')
+      : step.kind === 'shell'
+        ? t('prototype.opTitleShell', { portal: portalLabel })
+        : step.kind === 'chunk'
+          ? (step.moduleNames?.[0] === undefined
+            ? t('prototype.opTitleChunkPlain', { portal: portalLabel, index: step.index, total: step.total })
+            : t('prototype.opTitleChunk', {
+              portal: portalLabel,
+              index: step.index,
+              total: step.total,
+              module: step.moduleNames[0],
+            }))
+          : t('prototype.opTitlePortal', { portal: portalLabel })
+    const result = await props.onStartSession(step.prompt, PROTOTYPE_PRESET_ID, undefined, sessionTitle)
     if (!result.ok || result.sessionId === undefined) {
       runPlanRef.current = null
       quietSessionsRef.current = []
@@ -632,12 +653,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     }
     setGeneratingSessionId(result.sessionId)
     // 蓝图汇总前的步骤总数未知：此时只用开头一小段进度，拿到清单后再摊进整套计划。
-    const isBlueprint = step.kind === 'blueprint'
     const blueprintOffset = plan.blueprintCounted === true ? 1 : 0
-    const portalLabel = t(step.kind === 'blueprint'
-      ? 'prototype.opCardPortalUser'
-      : step.portal === 'admin' ? 'prototype.opCardPortalAdminShort' : 'prototype.opCardPortalUserShort')
-    const stageLabel = step.kind === 'blueprint'
+    const stageLabel = isBlueprint
       ? t('prototype.opStepBlueprint')
       : step.kind === 'shell'
         ? t('prototype.opCardStageShell', { portal: portalLabel })
@@ -1379,6 +1396,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       const result = await props.onStartSession(
         buildPrototypeRuntimeFixPrompt({ currentHtml, issues: runtimeAudit.issues }),
         PROTOTYPE_PRESET_ID,
+        undefined,
+        t('prototype.opTitleFix'),
       )
       if (!result.ok || result.sessionId === undefined) {
         setAuditFixing(false)

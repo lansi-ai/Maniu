@@ -218,7 +218,6 @@ describe('评审后台发起', () => {
     // 从总览快捷入口进入对话页：会话已从空白壳转成运行中，不再被 visibleSessionsOf 过滤，并自动打开。
     await press('nav-dashboard')
     await press('dashboard-quick-chat')
-    await press('chat-drawer-toggle')
     const items = [...container.querySelectorAll('[data-testid="session-item"]')]
     expect(items.map(node => node.getAttribute('data-session-id'))).toEqual(createdSessions)
     expect(items.map(node => node.getAttribute('data-running'))).toEqual(['true'])
@@ -310,6 +309,7 @@ describe('操作浮卡跨页存活', () => {
     // 浮卡 portal 到 body，页面宿主隐藏后仍可见且保持最小化。
     expect(element('op-capsule')).toBe(capsule)
 
+    await press('chat-back')
     await press('nav-requirements')
     expect((element('requirements-host') as HTMLElement | null)?.style.display).not.toBe('none')
     await press('op-capsule')
