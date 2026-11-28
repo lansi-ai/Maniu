@@ -19,7 +19,7 @@
   }
 
   .titlebar {
-    -webkit-app-region: drag;
+    -webkit-app-region: no-drag;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background-color: var(--background);
@@ -28,6 +28,13 @@
   }
 
   .window-no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  .titlebar-leading,
+  .titlebar-tools,
+  .titlebar-leading *,
+  .titlebar-tools * {
     -webkit-app-region: no-drag;
   }
 }

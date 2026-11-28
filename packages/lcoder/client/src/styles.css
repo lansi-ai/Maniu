@@ -156,7 +156,7 @@ html body {
    窗控按钮用 warning / success / danger 三色圆形图标。 */
 .titlebar {
   position: relative;
-  z-index: 20;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -167,16 +167,24 @@ html body {
   border-radius: 0;
   background-color: transparent;
   color: var(--foreground);
-  -webkit-app-region: drag;
+  -webkit-app-region: no-drag;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
+/* 控件区抬到拖拽命中带之上并显式 no-drag：只有中间空白的 .titlebar-drag 负责拖拽与双击最大化。 */
 .titlebar-leading {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-leading *,
+.titlebar-tools * {
   -webkit-app-region: no-drag;
 }
 
@@ -205,7 +213,14 @@ html body {
 .host { font-size: 12px; color: var(--muted); }
 .host[data-host-state='fatal'] { color: var(--danger); }
 
-.titlebar-tools { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+.titlebar-tools {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
 
 .window-buttons { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
 
@@ -715,6 +730,44 @@ html body {
 }
 
 .message-line[data-kind='user'] { justify-content: flex-end; }
+
+/* 立项首条指令：默认收起的极轻折叠条，展开后才渲染完整正文与附件。 */
+.message-line.message-seed {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.message-seed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.message-seed-toggle:hover {
+  border-color: color-mix(in oklab, var(--foreground) 24%, var(--border));
+  color: var(--foreground);
+}
+.message-seed-toggle:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+.message-seed-chevron {
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid currentColor;
+  transition: transform 140ms ease;
+}
+.message-seed-toggle[data-open='true'] .message-seed-chevron { transform: rotate(90deg); }
 .chat-focused .message-line[data-kind='assistant'] {
   flex-direction: column;
   align-items: flex-start;
