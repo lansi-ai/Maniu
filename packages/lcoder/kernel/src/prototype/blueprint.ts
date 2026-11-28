@@ -120,7 +120,10 @@ function parseFeature(value: unknown, where: string): BlueprintFeature {
   }
   const mustHave: BlueprintMustHave[] = []
   for (const item of rawMustHave) {
-    const kind = BLUEPRINT_MUST_HAVE.find(candidate => candidate === item)
+    const normalized = typeof item === 'string' ? item.trim().toLowerCase() : undefined
+    const kind = normalized === undefined
+      ? undefined
+      : BLUEPRINT_MUST_HAVE.find(candidate => candidate === normalized)
     if (kind === undefined) {
       throw new Error(`蓝图校验未通过：${where}的 mustHave 含未知项「${String(item)}」，只能取 form / table / modal / filter / action`)
     }
@@ -168,31 +171,63 @@ function parsePortalFeatures(value: unknown, portal: BlueprintPortal): Blueprint
 }
 
 /**
+ * 解包模型以 JSON 字符串传来的蓝图。
+ *
+ * 工具 schema 声明为 json，但实机模型常把参数整体序列化成字符串，这里统一解包。
+ * @param text - 模型给出的 JSON 文本。
+ * @returns 解析后的值。
+ * @throws 空字符串或不是合法 JSON 时给出中文原因。
+ */
+function unpackBlueprintText(text: string): unknown {
+  const trimmed = text.trim()
+  if (trimmed === '') {
+    throw new Error('蓝图校验未通过：blueprint 是空字符串，需要一份含 version 与 portals 的蓝图对象')
+  }
+  try {
+    return JSON.parse(trimmed)
+  } catch (cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    throw new Error(`蓝图校验未通过：blueprint 不是合法 JSON：${detail}`)
+  }
+}
+
+/**
+ * 校验蓝图版本：接受数字 1、字符串 `'1'` 或缺省（自动补 1）。
+ * @param value - 模型给出的 version。
+ * @returns 版本可用时为 true。
+ */
+function isBlueprintVersion(value: unknown): boolean {
+  if (value === undefined || value === BLUEPRINT_VERSION) return true
+  return typeof value === 'string' && value.trim() === String(BLUEPRINT_VERSION)
+}
+
+/**
  * 校验并归一化一份蓝图。
- * @param value - 模型工具入参或磁盘上的 JSON。
+ * @param value - 模型工具入参或磁盘上的 JSON；模型把参数序列化成 JSON 字符串时同样接受。
  * @returns 已校验的蓝图；`portals` 里两端都补齐为数组。
  * @throws 版本不为 1、没有功能、端名未知或字段越界时给出中文原因。
  */
 export function parseBlueprint(value: unknown): PrototypeBlueprint {
-  if (!isRecord(value)) throw new Error('蓝图校验未通过：需要一份蓝图对象，含 version、generatedAt 与 portals')
-  if (value.version !== BLUEPRINT_VERSION) {
+  const source = typeof value === 'string' ? unpackBlueprintText(value) : value
+  if (!isRecord(source)) throw new Error('蓝图校验未通过：需要一份蓝图对象，含 version、generatedAt 与 portals')
+  if (!isBlueprintVersion(source.version)) {
     throw new Error(`蓝图校验未通过：version 必须是 ${String(BLUEPRINT_VERSION)}`)
   }
-  if (!isRecord(value.portals)) {
+  if (!isRecord(source.portals)) {
     throw new Error('蓝图校验未通过：portals 必须是对象，键只能取 user 或 admin')
   }
-  for (const key of Object.keys(value.portals)) {
+  for (const key of Object.keys(source.portals)) {
     if (!PORTALS.some(portal => portal === key)) {
       throw new Error(`蓝图校验未通过：portals 含未知端「${key}」，只能取 user 或 admin`)
     }
   }
-  const user = parsePortalFeatures(value.portals.user, 'user')
-  const admin = parsePortalFeatures(value.portals.admin, 'admin')
+  const user = parsePortalFeatures(source.portals.user, 'user')
+  const admin = parsePortalFeatures(source.portals.admin, 'admin')
   if (user.length + admin.length === 0) {
     throw new Error('蓝图校验未通过：至少要包含 1 个功能，portals.user 与 portals.admin 不能都为空')
   }
-  const generatedAt = typeof value.generatedAt === 'string' && value.generatedAt.trim() !== ''
-    ? value.generatedAt
+  const generatedAt = typeof source.generatedAt === 'string' && source.generatedAt.trim() !== ''
+    ? source.generatedAt
     : new Date().toISOString()
   return {
     version: BLUEPRINT_VERSION,

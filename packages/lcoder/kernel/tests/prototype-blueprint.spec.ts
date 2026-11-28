@@ -37,6 +37,25 @@ describe('parseBlueprint', () => {
     expect(blueprintFeaturesOf(blueprint, 'admin')).toEqual([])
   })
 
+  it('接受模型以 JSON 字符串传来的蓝图，并归一化版本与 mustHave 写法', () => {
+    const text = JSON.stringify({
+      version: '1',
+      portals: { user: [{ ...feature('user.login', '登录', '账号'), mustHave: [' Form ', 'TABLE'] }] },
+    })
+    const blueprint = parseBlueprint(text)
+    expect(blueprint.version).toBe(1)
+    expect(blueprintFeaturesOf(blueprint, 'user')[0]?.mustHave).toEqual(['form', 'table'])
+    expect(Number.isNaN(Date.parse(blueprint.generatedAt))).toBe(false)
+  })
+
+  it('version 缺省补 1，其他取值仍拒绝；坏 JSON 字符串给出中文原因', () => {
+    const withoutVersion = parseBlueprint({ portals: { user: [feature('user.a')] } })
+    expect(withoutVersion.version).toBe(1)
+    expect(() => parseBlueprint({ version: '2', portals: { user: [feature('user.a')] } })).toThrow(/version 必须是 1/)
+    expect(() => parseBlueprint('{ version: 1 }')).toThrow(/blueprint 不是合法 JSON/)
+    expect(() => parseBlueprint('   ')).toThrow(/blueprint 是空字符串/)
+  })
+
   it('只给一端也可以，但两端都空要拒收', () => {
     const adminOnly = parseBlueprint({ version: 1, generatedAt: '2026-11-28T00:00:00.000Z', portals: { admin: [feature('admin.member')] } })
     expect(blueprintFeaturesOf(adminOnly, 'admin')).toHaveLength(1)
