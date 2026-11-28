@@ -4021,6 +4021,18 @@ tracks:
       inferred: false
       note: "A 级 client 与 kernel 与 profile 工单，来源 2026-11-28 大端实测。三层防遗漏：先立蓝图契约 blueprint.json（每端功能 id 与 name 与 navGroup 与 mustHave 与 keyRules），再按端功能数自适应分片（小于等于 6 走单次整端快路径；大于 6 拆端骨架与共享 Mock 种子加每批 3 到 4 个模块分片，由内核 assemblePortalModules 拼装），最后用 data-feature 机械覆盖率门禁逐项检查存在性与反空壳与必备控件。kernel 新建 blueprint.ts：PrototypeBlueprint 与 BlueprintFeature 类型、原子写读 .spec/prototypes/__project__/blueprint.json、校验至少一个功能与 ID 唯一与字段合法、partitionFeatures 按 navGroup 聚合切 3 到 4 个分片且小于等于 6 不分片；paths 与 store 增加 portals/<portal>/shell.html 与 chunks/<chunkId> 路径与原子写；runtime-shell 增加 assemblePortalModules 把 shell 与分片按序内联为完整单端再复用 assembleDualPortalHtml。新增工具 prototype_blueprint（校验后落盘并返回各端功能数与是否需要分片）与 prototype_stage_chunk（portal 与 kind 与 chunkId 与 content 与 featureIds 与 summary，做语法与零外链与禁 alert 校验和本分片 data-feature 覆盖检查，落盘后重建 portals/<portal>.html，全部齐时自动装配并更新 staged），并在 surface.ts 的 drafting 与 prototype 角色白名单同步登记。quality 增加 requiredFeatures：存在性检查 data-feature 或 window.__lcoderModules 注册，缺失报 MISSING_FEATURES 并点名 id 与 name；空壳词 敬请期待 与 功能开发中 与 暂未实现 与 TODO 与 coming soon 报 STUB_PLACEHOLDER_DETECTED；designSystemQualityOptions 自动读取 blueprint 并在最终整端或双端校验挂载，无蓝图保持兼容。client prompt 新增 buildBlueprintPrompt 与 buildPortalShellPrompt 与 buildPortalChunkPrompt，要求每个功能块带 data-feature 且完整实现 keyRules；页面两阶段编排：先跑蓝图会话，再用 workspaceFiles/read 读 blueprint.json，按端功能数决定整端或 shell 加分片，进度卡显示 梳理功能清单 与 绘制用户端 1/N 与 管理端 与 检查功能完整度；regen-card 与 profile 同步人话阶段与不写空壳铁律。测试覆盖 partitionFeatures 分片、assemblePortalModules 装配与双端、quality 缺失点名与空壳拦截与全覆盖、surface 白名单、client prompt 与编排与卡片。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
 
+    - id: T-360
+      title: 原型引擎二阶段三蓝图核对与运行期自检修复
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-11-28'
+      date: '2026-11-28'
+      dep: [T-359]
+      inferred: false
+      note: "A 级 client 与 kernel 工单，来源 2026-11-28 阶段三。目标零新增重依赖补齐最后两道防线。kernel 新建 blueprint-audit.ts：auditBlueprintAgainstPrd 从 PRD 提取二三级业务标题与表格功能清单行，过滤系统范围与版本与变更记录与修订历史与术语与附录等元信息章节，与 blueprint 各端 name 与 navGroup 与 keyRules 做关键词匹配，产出 totalCandidates 与 coveredCount 与 uncoveredItems 与 coverageRate；prototype_blueprint 落盘前调用，若存在候选且未覆盖且覆盖率低于 0.75 返回 BLUEPRINT_INCOMPLETE 并点名未覆盖章节，通过时回执附覆盖率。runtime-shell 注入的脚本增加零开销运行期自检：首屏挂 error 与 unhandledrejection 收集到 window.__lcoderRuntimeErrors 上限 20；收到 lcoder-run-audit 后执行四项检查（运行期报错、逐端切换扫描 visible innerText 的 undefined 与 NaN 并回传前三条上下文、375 宽横向溢出 scrollWidth 大于 clientWidth 加 2 与首个超宽元素、暗夜与端切换响应），通过 parent.postMessage 回传 lcoder-audit-result 的 auditId 与 ok 与 issues。原型页监听 message 校验 source 为 frame contentWindow，暂存或新原型 iframe onLoad 后延迟约 150 毫秒自动发起自检；通过只在版本栏静默标记，失败显示琥珀诊断条列出人话摘要与一键自动修复；prompt.ts 新增 buildPrototypeRuntimeFixPrompt 把运行期报错与 undefined 上下文与溢出元素交给 maniu-prototype 做最小定向修补并 prototype_stage 提交，禁止改动其他页面与样式。测试覆盖 blueprint 全覆盖与遗漏登录或物流触发 BLUEPRINT_INCOMPLETE 与忽略变更记录，runtime-shell 脚本含 audit 监听与结果结构与幂等与合法语法，client 修复提示词与页面诊断条与修复会话发起。门禁 fast-check kernel 与 rebuild kernel 与 fast-check client 与 i18n 与 rebuild client。"
+
     - id: T-333
       title: 需求详情评审处理只读视图优化
       status: done
