@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { estimatePrototypeProgress, prototypeRegenCardView } from '../src/prototype/regen-card.ts'
+import { estimatePrototypeProgress, planOverallPercent, planStepLocalPercent, prototypeRegenCardView } from '../src/prototype/regen-card.ts'
 import type { PrototypeRegenPhase } from '../src/prototype/regen-card.ts'
 import type { OpLiveFeed } from '../src/shell/op-live-feed.ts'
 import type { OperationCardView, OperationStatus } from '../src/shell/operation-cards.tsx'
@@ -164,6 +164,88 @@ describe('原型生成浮卡步骤推进', () => {
     expect(JSON.stringify([user.statusText, admin.statusText])).not.toContain('prototype_')
     // 分片生成时序号是本端内的第几步：外壳 1/3、第一片 2/3。
     expect(portalView('running', 'user', 2, 3, 'building').statusText).toBe('绘制用户端（2/3）· 8%')
+  })
+})
+
+describe('整套生成计划的全局进度', () => {
+  function planView(options: {
+    readonly stepIndex: number
+    readonly totalSteps?: number
+    readonly stageLabel?: string
+    readonly moduleNames?: readonly string[]
+    readonly status?: OperationStatus
+    readonly liveFeed?: OpLiveFeed
+    readonly planStartedAt?: number
+  }): OperationCardView {
+    return prototypeRegenCardView({
+      sessionId: `gen-step-${String(options.stepIndex)}`,
+      status: options.status ?? 'running',
+      minimized: false,
+      t,
+      isDual: false,
+      phase: 'building',
+      planProgress: {
+        stepIndex: options.stepIndex,
+        totalSteps: options.totalSteps ?? 8,
+        stageLabel: options.stageLabel ?? '搭建用户端框架',
+        ...(options.moduleNames === undefined ? {} : { moduleNames: options.moduleNames }),
+      },
+      ...(options.liveFeed === undefined ? {} : { liveFeed: options.liveFeed }),
+      ...(options.planStartedAt === undefined ? {} : { planStartedAt: options.planStartedAt }),
+    })
+  }
+
+  it('跨步单调递增不回跳：换步时上一片结束与下一片开始首尾相接', () => {
+    let previous = 0
+    for (const stepIndex of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      for (const estimate of [8, 15, 18, 40, 60, 92, 95, 96]) {
+        const percent = planOverallPercent(
+          { stepIndex, totalSteps: 8, stageLabel: '绘制用户端' },
+          planStepLocalPercent(estimate),
+          'running',
+        )
+        expect(percent).toBeGreaterThanOrEqual(previous)
+        expect(percent).toBeLessThanOrEqual(99)
+        previous = percent
+      }
+    }
+    expect(previous).toBe(99)
+  })
+
+  it('蓝图还没给出步骤总数时只占开头一小段，拿到清单后不退回它之下', () => {
+    const prologue = planOverallPercent(
+      { stepIndex: 0, totalSteps: 0, stageLabel: '梳理功能清单' },
+      planStepLocalPercent(95),
+      'running',
+    )
+    expect(prologue).toBe(5)
+    const firstStep = planOverallPercent(
+      { stepIndex: 1, totalSteps: 20, stageLabel: '搭建用户端框架' },
+      0,
+      'running',
+    )
+    expect(firstStep).toBeGreaterThanOrEqual(prologue)
+  })
+
+  it('状态文本写清第几步、共几步与阶段，副标列出正在绘制的模块', () => {
+    const view = planView({
+      stepIndex: 3,
+      stageLabel: '用户端 2/3',
+      moduleNames: ['直推网', '团长网', '货币转账'],
+      liveFeed: feed({ phase: 'streaming', toolChars: 2000 }),
+    })
+    expect(view.statusText).toMatch(/^第 4\/8 步 · 用户端 2\/3 · \d+%$/u)
+    expect(view.planText).toBe(view.statusText)
+    expect(view.detailText).toBe('正在绘制：直推网、团长网、货币转账')
+    expect(JSON.stringify(view)).not.toContain('prototype_')
+  })
+
+  it('计时按整轮开始时间连续，完成时进度到 100', () => {
+    const view = planView({ stepIndex: 2, planStartedAt: 1_700_000_000_000 })
+    expect(view.startedAt).toBe(1_700_000_000_000)
+    const done = planView({ stepIndex: 7, status: 'done' })
+    expect(done.progressPercent).toBe(100)
+    expect(done.statusText).toBe('已生成，待确认')
   })
 })
 

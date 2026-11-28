@@ -1482,9 +1482,9 @@ html body {
   box-shadow:
     0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent),
     0 12px 30px -20px color-mix(in oklab, var(--foreground) 45%, transparent);
-  overflow: visible;
+  overflow: hidden;
 }
-.op-card.op-running::after {
+.op-card.op-running[data-has-progress='false']::after {
   content: '';
   position: absolute;
   top: 0;
@@ -1689,6 +1689,17 @@ html body {
 }
 .op-progress-track[data-status='done'] .op-progress-fill { background: var(--success); }
 .op-progress-track[data-status='failed'] .op-progress-fill { background: var(--danger); }
+.op-plan-detail {
+  margin: 0;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .op-status { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .op-card.op-done .op-status { margin-top: 2px; line-height: 1.6; }
 .op-status-error { color: var(--danger); }

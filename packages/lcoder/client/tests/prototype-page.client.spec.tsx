@@ -688,7 +688,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(onStartSession.mock.calls[0]?.[0] ?? '').toContain('prototype_blueprint')
     const blueprintCard = document.body.querySelector('[data-testid="operation-cards"]')
     expect(blueprintCard?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
-      .toBe('梳理功能清单…')
+      .toBe('第 1 步 · 梳理功能清单 · 0%')
 
     // 蓝图没有落盘：降级为整端生成，用户端先跑。
     await finishSession(baseProps, 'gen-blueprint')
@@ -698,7 +698,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(firstPrompt).toContain('只专注编写用户端')
     const card = document.body.querySelector('[data-testid="operation-cards"]')
     expect(card?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
-      .toBe('绘制用户端（1/1）· 8%')
+      .toBe('第 2/3 步 · 绘制用户端 · 33%')
 
     // 用户端落盘后自动衔接管理端。
     view.staged = { ...STAGED, createdAt: '2026-11-23T00:00:05.000Z' }
@@ -710,7 +710,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(container.querySelector('[data-testid="prototype-version-staged"]')?.getAttribute('aria-current')).toBe('true')
     const secondCard = document.body.querySelector('[data-testid="operation-cards"]')
     expect(secondCard?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
-      .toBe('绘制管理端（1/1）· 8%')
+      .toBe('第 3/3 步 · 绘制管理端 · 67%')
 
     // 管理端结束：不再发起第四段，浮卡收口为完成。
     view.staged = { ...STAGED, createdAt: '2026-11-23T00:00:06.000Z' }
@@ -730,13 +730,21 @@ describe('原型页重新生成与增量补充', () => {
       started += 1
       return { ok: true, message: 'started', sessionId }
     })
-    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession })
+    const onIntermediateSessionsChange = vi.fn()
+    const props = pageProps(call, {
+      requirements: REQUIREMENTS,
+      sessions: [],
+      onStartSession,
+      onIntermediateSessionsChange,
+    })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await openRegen()
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
+    // 蓝图只是中间步骤：它的子会话登记为静默，结束时不触发全局完成提示。
+    expect(onIntermediateSessionsChange).toHaveBeenLastCalledWith(['gen-blueprint'])
     const blueprintPrompt = onStartSession.mock.calls[0]?.[0] ?? ''
     expect(blueprintPrompt).toContain('prototype_blueprint')
     expect(blueprintPrompt).not.toContain('portal 填')
@@ -752,7 +760,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(shellPrompt).toContain('分组0')
     expect(shellPrompt).not.toContain('user规则0')
     expect(document.body.querySelector('[data-testid="operation-cards"] [data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
-      .toBe('绘制用户端（1/3）· 8%')
+      .toBe('第 2/5 步 · 搭建用户端框架 · 20%')
 
     await finishSession(props, 'gen-shell')
     expect(onStartSession).toHaveBeenCalledTimes(3)
@@ -765,7 +773,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(firstChunkPrompt).toContain('15–20KB')
     expect(firstChunkPrompt).toContain('严禁空壳占位')
     expect(document.body.querySelector('[data-testid="operation-cards"] [data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
-      .toBe('绘制用户端（2/3）· 8%')
+      .toBe('第 3/5 步 · 用户端 2/3 · 40%')
 
     await finishSession(props, 'gen-c1')
     expect(onStartSession).toHaveBeenCalledTimes(4)
@@ -773,6 +781,10 @@ describe('原型页重新生成与增量补充', () => {
 
     await finishSession(props, 'gen-c2')
     expect(onStartSession).toHaveBeenCalledTimes(5)
+    // 最后一步（管理端）不是中间会话：它结束时应当触发一次全局完成提示。
+    expect(onIntermediateSessionsChange).toHaveBeenLastCalledWith([
+      'gen-blueprint', 'gen-shell', 'gen-c1', 'gen-c2',
+    ])
     const adminPrompt = onStartSession.mock.calls[4]?.[0] ?? ''
     expect(adminPrompt).toContain("portal 填 'admin'")
     expect(adminPrompt).toContain('admin.f0')
@@ -781,6 +793,8 @@ describe('原型页重新生成与增量补充', () => {
     view.staged = { ...STAGED, createdAt: '2026-11-23T00:00:09.000Z' }
     await finishSession(props, 'gen-admin')
     expect(onStartSession).toHaveBeenCalledTimes(5)
+    // 计划收口后解除静默，下一轮与其它页面不再受影响。
+    expect(onIntermediateSessionsChange).toHaveBeenLastCalledWith([])
     const doneCard = document.body.querySelector('[data-testid="operation-cards"]')
     expect(doneCard?.querySelector('.op-status')?.textContent).toBe('已生成，待确认')
   })

@@ -148,6 +148,8 @@ export function App(): JSX.Element {
   const windowState = useWindowState()
   const [showWelcome, setShowWelcome] = useState(() => !welcomeSeen(browserStorage()))
   const [sessions, setSessions] = useState<readonly SessionSummary[]>([])
+  // 多步原型生成里的中间子会话：它们结束时不算「刚完成的工作」，不触发全局去验收提示。
+  const [quietSessions, setQuietSessions] = useState<ReadonlySet<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
   const [chat, dispatch] = useReducer(chatReducer, emptyChat)
   const [notice, setNotice] = useState<string | null>(null)
@@ -1295,6 +1297,7 @@ export function App(): JSX.Element {
                   initialRequirementId={prototypeContext ?? undefined}
                   visible={page === 'prototype'}
                   onOpenRequirements={() => { setPage('requirements') }}
+                  onIntermediateSessionsChange={(ids) => { setQuietSessions(new Set(ids)) }}
                 />
               </div>
 
@@ -1355,6 +1358,7 @@ export function App(): JSX.Element {
                   onReload={projection.reload}
                   onOpenSession={openSession}
                   onStartSession={startSession}
+                  silentSessionIds={quietSessions}
                 />
               )}
 

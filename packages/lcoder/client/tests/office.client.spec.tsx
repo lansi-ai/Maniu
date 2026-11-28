@@ -300,4 +300,37 @@ describe('OfficePage', () => {
     expect(onStartSession).toHaveBeenCalledWith(expect.stringContaining('Jason'), 'pm-jason', undefined, '与 Jason 对话')
     expect(onOpenSession).toHaveBeenCalledWith('s-new')
   })
+
+  it('中间子会话静默：刚结束的生成子会话不把成员标成待验收', async () => {
+    const doneSession = {
+      sessionId: 's-mid',
+      updatedAt: Date.now(),
+      running: false,
+      blank: false,
+      agentPreset: 'fe-dev',
+      title: '请只实现用户端的第 2/5 片功能',
+    }
+    const renderOffice = async (silent?: ReadonlySet<string>): Promise<void> => {
+      await act(async () => {
+        root.render(
+          <OfficePage
+            t={t}
+            project={PROJECT}
+            projection={PROJECTION}
+            sessions={[doneSession]}
+            talents={TALENTS}
+            onReload={vi.fn()}
+            {...(silent === undefined ? {} : { silentSessionIds: silent })}
+          />,
+        )
+      })
+    }
+    const member = (): Element | null => container.querySelector(
+      '[data-testid="office-member-card"][data-member-id="fe-dev"]',
+    )
+    await renderOffice()
+    expect(member()?.className).toContain('office-card-is-done')
+    await renderOffice(new Set(['s-mid']))
+    expect(member()?.className).not.toContain('office-card-is-done')
+  })
 })

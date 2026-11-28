@@ -91,6 +91,18 @@ describe('操作进度浮卡', () => {
     expect(bar?.getAttribute('aria-valuenow')).toBe('1')
     expect(bar?.querySelector('.op-progress-fill')?.getAttribute('style')).toContain('25%')
     expect(card?.querySelector('.op-status')).toBeNull()
+    // 卡片自己画了进度条时，最顶边的细流光不再重复出现。
+    expect(card?.getAttribute('data-has-progress')).toBe('true')
+  })
+
+  it('计划位置显示在右侧状态位，正在绘制的模块列在进度条下方，不混入内部工具名', () => {
+    render([cardOf({
+      planText: '第 4/8 步 · 用户端 2/3 · 46%',
+      detailText: '正在绘制：直推网、团长网、货币转账',
+    })])
+    expect(element('op-step-progress')?.textContent).toBe('第 4/8 步 · 用户端 2/3 · 46%')
+    expect(element('op-plan-detail')?.textContent).toBe('正在绘制：直推网、团长网、货币转账')
+    expect(element('op-step-progress')?.textContent).not.toContain('prototype_')
   })
 
   it('自定义进度百分比覆盖进度条宽度，aria-valuenow 仍用已完成步骤数', () => {

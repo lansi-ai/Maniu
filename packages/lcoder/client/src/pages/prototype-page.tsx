@@ -18,7 +18,7 @@ import { ChevronDown, Loader2, Monitor, Moon, RotateCcw, Smartphone, Sun, Tablet
 import type { SessionSummary } from '../store.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
-import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase } from '../prototype/regen-card.ts'
+import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase, type PrototypeRegenPlanProgress } from '../prototype/regen-card.ts'
 import type { Translate } from '../locale.ts'
 import type { PrototypeSnapshotMeta, PrototypeStagedView, UnaryCall } from '../prototype/remote.ts'
 import {
@@ -115,6 +115,8 @@ export interface PrototypePageProps {
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   /** 跳转到指定会话查看生成过程。 */
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
+  /** 报告本轮计划里的中间子会话；全局完成提示据此静默，只在最后一步结束后提醒。 */
+  readonly onIntermediateSessionsChange?: ((sessionIds: readonly string[]) => void) | undefined
   /** 从需求详情带来的上下文；缺省用最新一条需求。 */
   readonly initialRequirementId?: string | undefined
   /** 当前页面是否处于可见态；从其它页面切回时刷新一次。 */
@@ -241,6 +243,8 @@ interface PrototypeRegenCard {
   readonly portalStep?: { readonly portal: PrototypePortal; readonly index: number; readonly total: number }
   /** 当前阶段：梳理功能清单、绘制界面或收尾检查。 */
   readonly phase?: PrototypeRegenPhase
+  /** 整套计划的位置；跨子会话显示第几步、共几步与正在绘制的模块。 */
+  readonly planProgress?: PrototypeRegenPlanProgress
 }
 
 /** 一次生成里的一步：蓝图、整端、外壳或分片。 */
@@ -254,6 +258,8 @@ type RunStep =
     readonly index: number
     readonly total: number
     readonly chunkId?: string
+    /** 这一步要绘制的模块展示名；卡片副标用来告诉人正在画什么。 */
+    readonly moduleNames?: readonly string[]
   }
 
 /** 非蓝图步骤：整端、外壳或分片。 */
@@ -264,6 +270,8 @@ interface RunPlan {
   readonly steps: readonly RunStep[]
   readonly index: number
   readonly isDual: boolean
+  /** 蓝图已经跑过，整套计划从第 2 步开始；用于整轮进度与步数展示。 */
+  readonly blueprintCounted?: boolean
 }
 
 /** 蓝图完成后逐端/逐片建步骤所需的本轮输入。 */
@@ -374,6 +382,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const baselineStagedAtRef = useRef<string | null>(null)
   // 一次生成要顺序跑完的步骤（蓝图 → 各端/各片）；换新生成任务时整体替换。
   const runPlanRef = useRef<RunPlan | null>(null)
+  // 整轮开始的时刻：浮卡计时跨子会话连续，不随步骤切换归零。
+  const planStartedAtRef = useRef<number | null>(null)
+  // 本轮已发起、但还不是最后一步的子会话；全局完成提示对这些会话静默。
+  const quietSessionsRef = useRef<string[]>([])
   // 蓝图完成后建步骤所需的本轮输入；蓝图读取失败时用它退回整端生成。
   const pendingRunRef = useRef<PendingRun | null>(null)
   // 步骤构建器取最新闭包：生成方式、补充端与业务偏向变化后仍按最终选择建步骤。
@@ -610,6 +622,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     const result = await props.onStartSession(step.prompt, PROTOTYPE_PRESET_ID)
     if (!result.ok || result.sessionId === undefined) {
       runPlanRef.current = null
+      quietSessionsRef.current = []
+      props.onIntermediateSessionsChange?.([])
       if (plan.index === 0) {
         setOpCard(current => current === null ? current : { ...current, status: 'failed' })
       }
@@ -617,17 +631,44 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       return false
     }
     setGeneratingSessionId(result.sessionId)
+    // 蓝图汇总前的步骤总数未知：此时只用开头一小段进度，拿到清单后再摊进整套计划。
+    const isBlueprint = step.kind === 'blueprint'
+    const blueprintOffset = plan.blueprintCounted === true ? 1 : 0
+    const portalLabel = t(step.kind === 'blueprint'
+      ? 'prototype.opCardPortalUser'
+      : step.portal === 'admin' ? 'prototype.opCardPortalAdminShort' : 'prototype.opCardPortalUserShort')
+    const stageLabel = step.kind === 'blueprint'
+      ? t('prototype.opStepBlueprint')
+      : step.kind === 'shell'
+        ? t('prototype.opCardStageShell', { portal: portalLabel })
+        : step.kind === 'chunk'
+          ? t('prototype.opCardStageChunk', { portal: portalLabel, index: step.index, total: step.total })
+          : t('prototype.opCardStagePortal', { portal: portalLabel })
+    const planProgress: PrototypeRegenPlanProgress = {
+      stepIndex: isBlueprint ? 0 : plan.index + blueprintOffset,
+      totalSteps: isBlueprint ? 0 : plan.steps.length + blueprintOffset,
+      stageLabel,
+      ...(step.kind === 'blueprint' || step.moduleNames === undefined ? {} : { moduleNames: step.moduleNames }),
+    }
+    if (!isBlueprint && plan.index + 1 >= plan.steps.length) {
+      // 最后一步不再是中间会话：它结束时应当弹出一次全局完成提示。
+      quietSessionsRef.current = quietSessionsRef.current.filter(id => id !== result.sessionId)
+    } else {
+      quietSessionsRef.current = [...quietSessionsRef.current, result.sessionId]
+    }
+    props.onIntermediateSessionsChange?.([...quietSessionsRef.current])
     setOpCard({
       sessionId: result.sessionId,
       status: 'running',
       minimized: false,
       isDual: plan.isDual,
+      planProgress,
       ...(step.kind === 'blueprint'
         ? { phase: 'blueprint' as const }
         : { portalStep: { portal: step.portal, index: step.index, total: step.total } }),
     })
     return true
-  }, [props.onStartSession, t])
+  }, [props.onIntermediateSessionsChange, props.onStartSession, t])
 
   /**
    * 读宿主文件通道里的一段文本。
@@ -656,6 +697,13 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     return text === null ? null : parseBlueprintText(text)
   }, [readWorkspaceText])
 
+  /** 计划结束（完成或失败）后解除静默，避免影响下一轮与其它页面的完成提示。 */
+  const clearQuietSessions = useCallback((): void => {
+    if (quietSessionsRef.current.length === 0) return
+    quietSessionsRef.current = []
+    props.onIntermediateSessionsChange?.([])
+  }, [props.onIntermediateSessionsChange])
+
   /** 把失败收口：停住整个计划，按触发原因给一句人话提示。 */
   const failRun = useCallback((
     turnEnd?: OpLiveFeed['turnEnd'],
@@ -663,6 +711,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   ): void => {
     runPlanRef.current = null
     pendingRunRef.current = null
+    clearQuietSessions()
     setOpCard(current => current === null ? current : { ...current, status: 'failed' })
     if (turnEnd?.kind === 'error') {
       setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
@@ -673,7 +722,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       return
     }
     setWarningNotice(t(reason === 'no-result' ? 'prototypePage.regenNoResult' : 'prototypePage.regenStepMissing'))
-  }, [t])
+  }, [clearQuietSessions, t])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     if (finishingRef.current) return
@@ -767,11 +816,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       }
       runPlanRef.current = null
       pendingRunRef.current = null
+      clearQuietSessions()
       setOpCard(current => current === null ? current : { ...current, status: 'done' })
     } finally {
       finishingRef.current = false
     }
-  }, [failRun, load, readBlueprintText, readWorkspaceText, startStep, t])
+  }, [clearQuietSessions, failRun, load, readBlueprintText, readWorkspaceText, startStep, t])
 
   useEffect(() => {
     if (generatingSessionId === null || activeFeed?.turnEnd === undefined) return
@@ -1055,6 +1105,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             index: 0,
             total: 0,
             chunkId: chunk.chunkId,
+            moduleNames: chunk.features.map(feature => feature.name),
           })
         }
       } else {
@@ -1065,13 +1116,20 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           features,
         )
         if (prompt === null) continue
-        portalSteps.push({ kind: 'portal', portal, prompt, index: 0, total: 0 })
+        portalSteps.push({
+          kind: 'portal',
+          portal,
+          prompt,
+          index: 0,
+          total: 0,
+          ...(features.length === 0 ? {} : { moduleNames: features.map(feature => feature.name) }),
+        })
       }
       for (const [stepIndex, step] of portalSteps.entries()) {
         steps.push({ ...step, index: stepIndex + 1, total: portalSteps.length })
       }
     }
-    return { steps, index: 0, isDual: pending.portals.length > 1 }
+    return { steps, index: 0, isDual: pending.portals.length > 1, blueprintCounted: true }
   }
   buildRunPlanRef.current = buildRunPlan
 
@@ -1140,6 +1198,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       }
       pendingRunRef.current = { portals, references, extraInstruction, dualProduct }
       baselineStagedAtRef.current = staged?.createdAt ?? null
+      // 新的一轮重新计时，并清空上一轮遗留的静默会话。
+      planStartedAtRef.current = Date.now()
+      quietSessionsRef.current = []
+      props.onIntermediateSessionsChange?.([])
       const blueprintPrompt = buildBlueprintPrompt(activeRequirements.map(row => ({
         id: row.id,
         title: row.title ?? row.id,
@@ -1327,6 +1389,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       runPlanRef.current = null
       pendingRunRef.current = null
       sawGeneratingRunningRef.current = false
+      planStartedAtRef.current = Date.now()
       setGeneratingSessionId(result.sessionId)
       setOpCard({
         sessionId: result.sessionId,
@@ -2220,6 +2283,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             t,
             ...(opCard.portalStep === undefined ? {} : { portalStep: opCard.portalStep }),
             ...(opCard.phase === undefined ? {} : { phase: opCard.phase }),
+            ...(opCard.planProgress === undefined ? {} : { planProgress: opCard.planProgress }),
+            ...(planStartedAtRef.current === null ? {} : { planStartedAt: planStartedAtRef.current }),
             ...(liveFeeds[opCard.sessionId] === undefined ? {} : { liveFeed: liveFeeds[opCard.sessionId] }),
           })]}
         onToggleMinimize={(key) => {

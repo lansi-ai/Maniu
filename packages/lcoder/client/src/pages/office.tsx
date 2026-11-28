@@ -29,6 +29,8 @@ export interface OfficePageProps {
     taskId?: string,
     label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
+  /** 多步生成里的中间子会话；不计入「刚完成的工作」，避免提前弹出全局去验收提示。 */
+  readonly silentSessionIds?: ReadonlySet<string> | undefined
 }
 
 interface InheritOption {
@@ -176,7 +178,7 @@ interface UnifiedMember {
  * @returns 办公室视图。
  */
 export function OfficePage(props: OfficePageProps): JSX.Element {
-  const { t, project, projection, sessions, talents } = props
+  const { t, project, projection, sessions, talents, silentSessionIds } = props
   const [recruitOpen, setRecruitOpen] = useState(false)
   const [mode, setMode] = useState<'derive' | 'create'>('derive')
   const [sourceId, setSourceId] = useState<string>('')
@@ -357,7 +359,9 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
       }
 
       const doneTask = member.tasks.find(item => item.state === 'done')
-      const recentDoneSession = member.sessions.find(s => !s.running && now - s.updatedAt < 30 * 60 * 1000)
+      const recentDoneSession = member.sessions.find(s => !s.running
+        && !(silentSessionIds?.has(s.sessionId) ?? false)
+        && now - s.updatedAt < 30 * 60 * 1000)
       if (doneTask !== undefined || recentDoneSession !== undefined) {
         const summary = doneTask !== undefined
           ? (doneTask.deliverable?.summary ?? `${doneTask.id} ${doneTask.title}`)
@@ -379,7 +383,7 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
       map.set(member.id, { state: 'resting', priority: 3, summary: t('office.idleHint') })
     }
     return map
-  }, [allMembers, t])
+  }, [allMembers, silentSessionIds, t])
 
   const statusCounts = useMemo(() => {
     const counts: Record<MemberWorkState, number> = { waiting: 0, done: 0, working: 0, resting: 0 }

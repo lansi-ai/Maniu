@@ -31,6 +31,10 @@ export interface OperationCardView {
   readonly steps: readonly OperationStep[]
   /** 覆盖进度条宽度的百分比；缺省时按已完成步骤占比计算，`aria-valuenow` 仍用步骤数。 */
   readonly progressPercent?: number
+  /** 运行中的计划位置文案（第几步、阶段与百分比）；缺省不渲染。 */
+  readonly planText?: string
+  /** 运行中的副标：当前正在绘制的中文模块名；缺省不渲染。 */
+  readonly detailText?: string
   readonly waiting?: boolean
   readonly sessionId: string | null
   readonly minimized: boolean
@@ -337,7 +341,9 @@ function OpCardItem({
   const assigneeLabel = card.personName !== undefined && card.personName !== '' && !card.roleLabel.includes(card.personName)
     ? `${card.personName} · ${card.roleLabel}`
     : card.roleLabel
-  const stateLabel = card.waiting === true ? t('op.state.waiting') : (currentStep?.label ?? card.roleLabel)
+  const stateLabel = card.status === 'running' && card.planText !== undefined
+    ? card.planText
+    : card.waiting === true ? t('op.state.waiting') : (currentStep?.label ?? card.roleLabel)
   const showAnswer = card.pendingCount !== undefined && card.pendingCount > 0
     && card.pendingKey !== undefined && onAnswerRequest !== undefined
   const showConfirm = card.awaitingConfirm === true && card.status === 'running' && onConfirmIntake !== undefined
@@ -352,6 +358,7 @@ function OpCardItem({
       data-testid={testId}
       data-op-key={card.key}
       data-dragging={dragging ? 'true' : 'false'}
+      data-has-progress={totalSteps > 0 ? 'true' : 'false'}
       style={offset.x !== 0 || offset.y !== 0 ? { transform: `translate(${String(offset.x)}px, ${String(offset.y)}px)` } : undefined}
     >
       <header className="op-head" onPointerDown={onHeadPointerDown}>
@@ -449,6 +456,9 @@ function OpCardItem({
             <span className="op-progress-fill" style={{ width: `${String(progressPercent)}%` }} />
           </div>
         </div>
+      )}
+      {card.status === 'running' && card.detailText !== undefined && (
+        <p className="op-plan-detail" data-testid="op-plan-detail">{card.detailText}</p>
       )}
       {card.status !== 'running' && (
         <p className={card.status === 'failed' ? 'op-status op-status-error' : 'op-status'}>{card.statusText}</p>

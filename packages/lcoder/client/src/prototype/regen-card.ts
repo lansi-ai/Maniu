@@ -28,6 +28,22 @@ export interface PrototypeRegenCardInput {
   readonly portalStep?: PrototypeRegenPortalStep | undefined
   /** 当前阶段；缺省时保持旧的三步清单，兼容需求详情的单需求生成。 */
   readonly phase?: PrototypeRegenPhase | undefined
+  /** 整套生成计划的位置；缺省时按单会话进度展示。 */
+  readonly planProgress?: PrototypeRegenPlanProgress | undefined
+  /** 整轮开始的毫秒时间戳；跨子会话连续计时。 */
+  readonly planStartedAt?: number | undefined
+}
+
+/** 整套生成计划的位置：第几步、共几步、当前步骤名与正在绘制的模块名。 */
+export interface PrototypeRegenPlanProgress {
+  /** 从 0 开始的步骤下标；0 是梳理功能清单。 */
+  readonly stepIndex: number
+  /** 整套计划的步骤总数；蓝图还没给出清单时为 0，表示总数未知。 */
+  readonly totalSteps: number
+  /** 当前步骤的中文名，如「搭建用户端框架」。 */
+  readonly stageLabel: string
+  /** 当前分片正在绘制的模块展示名。 */
+  readonly moduleNames?: readonly string[]
 }
 
 /** 只读工具：说明还在了解需求与设计系统，原型尚未开始绘制。 */
@@ -50,6 +66,13 @@ const DRAW_PROGRESS_CEILING = 92
 const BLUEPRINT_PROGRESS = 8
 const FINALIZE_PROGRESS = 96
 
+/** 单步内部进度的有效区间：8 视为刚开始，95 以上视为已落盘。 */
+const STEP_LOCAL_FLOOR = 8
+const STEP_LOCAL_CEILING = 95
+
+/** 蓝图还没给出步骤总数时占用的整轮进度上限，后续步骤不会再退回它之下。 */
+const BLUEPRINT_PROGRESS_CAP = 5
+
 /**
  * 同一生成会话的固定卡片键；重复发起会换新会话，因此不会复用旧卡。
  * @param sessionId - 生成会话标识。
@@ -65,6 +88,42 @@ function isReadOnlyTool(toolName: string | undefined): boolean {
 
 function isPrototypeWriteTool(toolName: string | undefined): boolean {
   return toolName !== undefined && PROTOTYPE_WRITE_TOOLS.includes(toolName)
+}
+
+/**
+ * 把单步估算折算成该步内的 0–100 进度。
+ *
+ * 估算函数的最低值是刚开始的 8、最高值是落盘的 95 以上；映射到 0–100 后，
+ * 相邻步骤的衔接点首尾相等，整套计划的百分比因此不会在换步时回跳。
+ * @param estimate - {@link estimatePrototypeProgress} 给出的单步估算。
+ * @returns 该步内的整数百分比。
+ */
+export function planStepLocalPercent(estimate: number): number {
+  const ratio = (estimate - STEP_LOCAL_FLOOR) / (STEP_LOCAL_CEILING - STEP_LOCAL_FLOOR)
+  return Math.max(0, Math.min(100, Math.round(ratio * 100)))
+}
+
+/**
+ * 按整套计划折算总进度。
+ *
+ * 步骤下标与步内进度一起摊进总步数；蓝图尚未给出总数时只占开头一小段，
+ * 后续步骤不会低过它。完成才是 100，运行中最多 99。
+ * @param plan - 整套计划的位置。
+ * @param localPercent - 当前步骤内的 0–100 进度。
+ * @param status - 浮卡状态。
+ * @returns 0 到 100 之间的整数百分比。
+ */
+export function planOverallPercent(
+  plan: PrototypeRegenPlanProgress,
+  localPercent: number,
+  status: OperationStatus,
+): number {
+  if (plan.totalSteps <= 0) {
+    return Math.min(BLUEPRINT_PROGRESS_CAP, Math.round((localPercent / 100) * BLUEPRINT_PROGRESS_CAP))
+  }
+  if (status === 'done') return 100
+  const ratio = (plan.stepIndex + localPercent / 100) / plan.totalSteps
+  return Math.min(99, Math.max(BLUEPRINT_PROGRESS_CAP, Math.round(ratio * 100)))
 }
 
 /**
@@ -203,7 +262,7 @@ function statusTextOf(
 
 /**
  * 把生成会话的进度映射成统一浮卡：标题、岗位、四步清单、实时过程与对话入口。
- * @param input - 会话标识、运行状态、最小化态、取词函数、实时过程快照、端数、拆分端序号与阶段。
+ * @param input - 会话标识、运行状态、最小化态、取词函数、实时过程快照、端数、拆分端序号、阶段与整轮计划。
  * @returns 可直接交给 OperationCards 的卡片事实。
  */
 export function prototypeRegenCardView(input: PrototypeRegenCardInput): OperationCardView {
@@ -224,7 +283,29 @@ export function prototypeRegenCardView(input: PrototypeRegenCardInput): Operatio
     label,
     state: states[index] ?? 'pending',
   }))
-  const progressPercent = estimatePrototypeProgress(status, liveFeed, isDual, phase)
+  const plan = input.planProgress
+  const localEstimate = estimatePrototypeProgress(status, liveFeed, isDual, phase)
+  const progressPercent = plan === undefined
+    ? localEstimate
+    : planOverallPercent(plan, planStepLocalPercent(localEstimate), status)
+  const planText = plan === undefined || status !== 'running'
+    ? undefined
+    : plan.totalSteps <= 0
+      ? t('prototype.opCardPlanStepUnknown', {
+        index: plan.stepIndex + 1,
+        stage: plan.stageLabel,
+        percent: progressPercent,
+      })
+      : t('prototype.opCardPlanStep', {
+        index: plan.stepIndex + 1,
+        total: plan.totalSteps,
+        stage: plan.stageLabel,
+        percent: progressPercent,
+      })
+  const detailText = plan === undefined || status !== 'running'
+    || plan.moduleNames === undefined || plan.moduleNames.length === 0
+    ? undefined
+    : t('prototype.opCardPlanModules', { modules: plan.moduleNames.join('、') })
   const step = status === 'done' ? (phase === undefined ? 2 : 3) : currentStepIndex(liveFeed, phase)
   const personName = BUILTIN_PERSON_INFO['maniu-prototype']?.person
   return {
@@ -234,11 +315,14 @@ export function prototypeRegenCardView(input: PrototypeRegenCardInput): Operatio
     ...(personName === undefined ? {} : { personName }),
     sourceLabel: t('prototype.opCardSource'),
     status,
-    statusText: statusTextOf(status, step, progressPercent, t, input.portalStep, phase),
+    statusText: planText ?? statusTextOf(status, step, progressPercent, t, input.portalStep, phase),
     steps,
     progressPercent,
     sessionId,
     minimized,
+    ...(planText === undefined ? {} : { planText }),
+    ...(detailText === undefined ? {} : { detailText }),
+    ...(input.planStartedAt === undefined ? {} : { startedAt: input.planStartedAt }),
     ...(liveFeed === undefined ? {} : { liveFeed }),
   }
 }
