@@ -132,6 +132,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'chat.spacingComfy': 'Comfortable',
   'chat.spacingRelaxed': 'Relaxed',
   'chat.outlineLabel': 'Jump rail',
+  'chat.seedInstruction': 'Initial task instruction (click to expand)',
   'chat.running': 'Running',
   'chat.thinking': 'Thinking…',
   'chat.copyMessage': 'Copy this message',

@@ -60,15 +60,32 @@ function transcript(chat: ChatState, seedHidden?: boolean): ReactElement {
 }
 
 describe('立项首条指令', () => {
-  it('整行不渲染：正文、角色胶囊与复制按钮都不出现', () => {
+  it('默认收起为极轻折叠条：正文、角色胶囊与复制按钮都不出现', () => {
     render(transcript(chatWith([
       { kind: 'user', id: 'u-1', text: SEED_TEXT, attachments: [] },
     ]), true))
+    const toggle = element('message-seed-toggle')
+    expect(toggle.textContent).toContain('初始任务指令')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(query('message-user')).toBeNull()
     expect(query('intake-seed-role')).toBeNull()
     expect(query('copy-user')).toBeNull()
     expect(container.textContent).not.toContain('七问访谈')
     expect(container.textContent).not.toContain('需求分析师')
+  })
+
+  it('点击折叠条展开完整指令，再点收起', () => {
+    render(transcript(chatWith([
+      { kind: 'user', id: 'u-1', text: SEED_TEXT, attachments: [] },
+    ]), true))
+    act(() => { element('message-seed-toggle').click() })
+    expect(element('message-seed-toggle').getAttribute('aria-expanded')).toBe('true')
+    expect(query('message-user')?.textContent).toContain('七问访谈')
+    expect(query('copy-user')).not.toBeNull()
+    act(() => { element('message-seed-toggle').click() })
+    expect(element('message-seed-toggle').getAttribute('aria-expanded')).toBe('false')
+    expect(query('message-user')).toBeNull()
+    expect(container.textContent).not.toContain('七问访谈')
   })
 
   it('第二条用户消息照常显示正文与复制按钮', () => {

@@ -130,6 +130,7 @@ export const ZH = {
   'chat.spacingComfy': '舒适',
   'chat.spacingRelaxed': '宽松',
   'chat.outlineLabel': '对话定位',
+  'chat.seedInstruction': '初始任务指令（点击展开）',
   'chat.running': '运行中',
   'chat.thinking': '思考中…',
   'chat.copyMessage': '复制这条消息',

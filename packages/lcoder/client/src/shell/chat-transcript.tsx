@@ -19,7 +19,7 @@ export interface ChatTranscriptProps {
   readonly t: Translate
   readonly sessionId: string | null
   readonly chat: ChatState
-  /** 立项会话的首条用户指令整行不渲染；指令仍照常发送并留在会话日志里。 */
+  /** 立项会话的首条用户指令默认收起为可展开的折叠条；指令仍照常发送并留在会话日志里。 */
   readonly seedHidden?: boolean
   /** 待处理卡；排在消息之后，随对话一起滚动。 */
   readonly pending?: ReactNode
@@ -265,9 +265,9 @@ function CopyButton({ text, testId, t }: {
 
 /**
  * 一条已提交的用户发言；流式增量不会改动它，靠 memo 跳过重渲。
- * 立项会话的首条指令整行不渲染，正文仍留在会话日志里。
- * @param props - 会话、行、词典与是否收起整行。
- * @returns 用户消息；收起时为 null。
+ * 立项会话的首条指令默认收起成一条可展开的折叠条，正文仍留在会话日志里。
+ * @param props - 会话、行、词典与是否为立项首条指令。
+ * @returns 用户消息；立项首条指令为默认收起的折叠条。
  */
 const UserRow = memo(function UserRow({ sessionId, row, t, seed }: {
   readonly sessionId: string | null
@@ -275,7 +275,35 @@ const UserRow = memo(function UserRow({ sessionId, row, t, seed }: {
   readonly t: Translate
   readonly seed?: boolean
 }): JSX.Element | null {
-  if (seed === true) return null
+  const [open, setOpen] = useState(false)
+  if (seed === true) {
+    return (
+      <div className="message-line message-seed" data-kind="user" data-row-id={row.id}>
+        <button
+          type="button"
+          className="message-seed-toggle"
+          data-testid="message-seed-toggle"
+          data-open={open ? 'true' : 'false'}
+          aria-expanded={open}
+          onClick={() => { setOpen(current => !current) }}
+        >
+          <span className="message-seed-chevron" aria-hidden="true" />
+          <span>{t('chat.seedInstruction')}</span>
+        </button>
+        {open
+          ? (
+            <article className="message user" data-testid="message-user">
+              {row.text === '' ? null : <p className="message-text">{row.text}</p>}
+              {sessionId === null ? null : (
+                <MessageAttachments sessionId={sessionId} attachments={row.attachments} t={t} />
+              )}
+              {row.text.trim() === '' ? null : <CopyButton text={row.text} testId="copy-user" t={t} />}
+            </article>
+          )
+          : null}
+      </div>
+    )
+  }
   return (
     <div className="message-line" data-kind="user" data-row-id={row.id}>
       <article className="message user" data-testid="message-user">
