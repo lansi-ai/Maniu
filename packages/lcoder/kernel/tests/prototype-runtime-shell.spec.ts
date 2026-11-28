@@ -1,5 +1,5 @@
 /** 运行时外壳与双端装配：幂等注入、主题/端切换/Toast 行为、CSS 作用域、脚本隔离与双端校验。 */
-import { runInNewContext, runInContext, createContext } from 'node:vm'
+import { runInNewContext, runInContext, createContext, Script } from 'node:vm'
 
 import { describe, expect, it } from 'vitest'
 
@@ -22,6 +22,7 @@ interface FakeElement {
   readonly style: FakeStyle
   hidden: boolean
   textContent: string
+  innerText: string
   className: string
   readonly children: FakeElement[]
   appendChild(child: FakeElement): void
@@ -46,6 +47,7 @@ function fakeElement(): FakeElement {
     style,
     hidden: false,
     textContent: '',
+    innerText: '',
     className: '',
     children: [],
     appendChild: (child) => { element.children.push(child) },
@@ -56,17 +58,34 @@ function fakeElement(): FakeElement {
 interface FakeDocumentElement {
   readonly attributes: Map<string, string>
   readonly classList: FakeClassList
+  scrollWidth: number
+  clientWidth: number
   setAttribute(name: string, value: string): void
+  getAttribute(name: string): string | null
+  removeAttribute(name: string): void
 }
+
+/** 外壳脚本监听的事件最小形状。 */
+interface ShellEvent {
+  readonly data?: unknown
+  readonly message?: string
+  readonly error?: { readonly stack?: string }
+  readonly reason?: { readonly message?: string; readonly stack?: string }
+}
+
+type ShellListener = (event: ShellEvent) => void
 
 interface ShellHarness {
   readonly documentElement: FakeDocumentElement
   readonly body: FakeElement
   readonly user: FakeElement
   readonly admin: FakeElement
-  readonly messages: ((event: { readonly data?: unknown }) => void)[]
+  readonly messages: ShellListener[]
+  readonly posted: unknown[]
   readonly timers: Map<number, { readonly run: () => void; readonly delay: number }>
   toast(text: string): void
+  fireError(message: string): void
+  fireRejection(reason: { readonly message: string; readonly stack?: string }): void
   flushTimers(): void
 }
 
@@ -90,17 +109,27 @@ function runShell(html: string, embedded: boolean): ShellHarness {
       remove: (name) => { elementNames.delete(name) },
       contains: name => elementNames.has(name),
     },
+    scrollWidth: 0,
+    clientWidth: 0,
     setAttribute: (name, value) => { attributes.set(name, value) },
+    getAttribute: name => attributes.get(name) ?? null,
+    removeAttribute: (name) => { attributes.delete(name) },
   }
-  const messages: ((event: { readonly data?: unknown }) => void)[] = []
+  const messages: ShellListener[] = []
+  const errorListeners: ShellListener[] = []
+  const rejectionListeners: ShellListener[] = []
+  const posted: unknown[] = []
   const timers = new Map<number, { readonly run: () => void; readonly delay: number }>()
   let timerId = 1
   const windowObject = {
     self: embedded ? {} : undefined,
     top: {},
+    parent: { postMessage: (message: unknown): void => { posted.push(message) } },
     __lcoderToast: undefined as ((text: string) => void) | undefined,
-    addEventListener: (type: string, listener: (event: { readonly data?: unknown }) => void): void => {
+    addEventListener: (type: string, listener: ShellListener): void => {
       if (type === 'message') messages.push(listener)
+      if (type === 'error') errorListeners.push(listener)
+      if (type === 'unhandledrejection') rejectionListeners.push(listener)
     },
     setTimeout: (run: () => void, delay: number): number => {
       const id = timerId
@@ -118,6 +147,7 @@ function runShell(html: string, embedded: boolean): ShellHarness {
       body,
       getElementById: (id: string): FakeElement | null => nodes[id] ?? null,
       createElement: (): FakeElement => fakeElement(),
+      querySelectorAll: (): FakeElement[] => [],
     },
   }
   const script = /<script data-lcoder-runtime-shell="true">([\s\S]*?)<\/script>/.exec(html)?.[1]
@@ -129,11 +159,18 @@ function runShell(html: string, embedded: boolean): ShellHarness {
     user,
     admin,
     messages,
+    posted,
     timers,
     toast: (text) => {
       const fn = windowObject.__lcoderToast
       if (fn === undefined) throw new Error('外壳没有提供 __lcoderToast')
       fn(text)
+    },
+    fireError: (message) => {
+      for (const listener of errorListeners) listener({ message, error: { stack: `Error: ${message}` } })
+    },
+    fireRejection: (reason) => {
+      for (const listener of rejectionListeners) listener({ reason })
     },
     flushTimers: () => {
       const pending = [...timers.values()]
@@ -225,6 +262,84 @@ describe('injectPrototypeRuntimeShell', () => {
     expect(delays).toContain(2400)
     harness.flushTimers()
     expect(toast?.classList.contains('lcoder-toast-visible')).toBe(false)
+  })
+})
+
+describe('运行期自检探针', () => {
+  interface AuditPayload {
+    readonly type: string
+    readonly auditId: string
+    readonly ok: boolean
+    readonly issues: readonly {
+      readonly kind: string
+      readonly message: string
+      readonly context?: string
+      readonly selector?: string
+      readonly delta?: number
+    }[]
+  }
+
+  it('注入脚本语法合法，包含自检请求与回传协议，且保持幂等', () => {
+    const html = injectPrototypeRuntimeShell(PAGE)
+    const script = /<script data-lcoder-runtime-shell="true">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? ''
+    expect(() => new Script(script)).not.toThrow()
+    expect(script).toContain('lcoder-run-audit')
+    expect(script).toContain('lcoder-audit-result')
+    expect(script).toContain('__lcoderRuntimeErrors')
+    expect(script).toContain("addEventListener('unhandledrejection'")
+    expect(injectPrototypeRuntimeShell(html)).toBe(html)
+  })
+
+  it('正常页面回传 ok:true，且不打扰现有主题/端切换状态', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.documentElement.setAttribute('data-theme', 'light')
+    harness.body.innerText = '商品列表与订单管理'
+    harness.admin.hidden = true
+    const [onMessage] = harness.messages
+    onMessage?.({ data: { type: 'lcoder-run-audit', auditId: 'audit-1' } })
+    expect(harness.posted.at(-1)).toEqual({
+      type: 'lcoder-audit-result',
+      auditId: 'audit-1',
+      ok: true,
+      issues: [],
+    })
+    expect(harness.documentElement.attributes.get('data-theme')).toBe('light')
+    expect(harness.user.hidden).toBe(false)
+    expect(harness.admin.hidden).toBe(true)
+  })
+
+  it('收集脚本错误、undefined 文本与横向溢出，检查后恢复端状态与主题属性', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.body.innerText = '商品价格 undefined 元，库存 NaN 件'
+    harness.admin.hidden = true
+    harness.documentElement.scrollWidth = 1200
+    harness.documentElement.clientWidth = 1000
+    harness.fireError('账单读取失败')
+    harness.fireRejection({ message: '异步加载失败', stack: 'at load (app.js:1)' })
+    const [onMessage] = harness.messages
+    onMessage?.({ data: { type: 'lcoder-run-audit', auditId: 'audit-2' } })
+    const result = harness.posted.at(-1) as AuditPayload
+    const kinds = result.issues.map(issue => issue.kind)
+    expect(result.ok).toBe(false)
+    expect(kinds).toContain('js-error')
+    expect(kinds).toContain('undefined-text')
+    expect(kinds).toContain('overflow')
+    expect(result.issues.filter(issue => issue.kind === 'undefined-text')).toHaveLength(3)
+    expect(result.issues.find(issue => issue.kind === 'undefined-text')?.context).toContain('undefined')
+    const overflow = result.issues.find(issue => issue.kind === 'overflow')
+    expect(overflow?.delta).toBe(200)
+    expect(overflow?.message).toContain('超出 200 像素')
+    // 自检临时切到暗夜并切换两端，结束后必须还原。
+    expect(harness.documentElement.attributes.has('data-theme')).toBe(false)
+    expect(harness.user.hidden).toBe(false)
+    expect(harness.admin.hidden).toBe(true)
+  })
+
+  it('没有 auditId 的请求不执行，单端页面跳过端切换检查', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    const [onMessage] = harness.messages
+    onMessage?.({ data: { type: 'lcoder-run-audit' } })
+    expect(harness.posted).toHaveLength(0)
   })
 })
 

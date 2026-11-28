@@ -94,6 +94,23 @@ async function pressElement(node: Element | null): Promise<void> {
   await flush()
 }
 
+/** 等一段真实时间，供 150ms 的自检请求触发。 */
+async function waitFor(ms: number): Promise<void> {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
+  await flush()
+}
+
+/** 模拟 iframe 回传一条自检结果；source 由调用方决定是否匹配。 */
+async function dispatchAuditResult(source: unknown, data: unknown): Promise<void> {
+  await act(async () => {
+    const event = new MessageEvent('message', { data })
+    Object.defineProperty(event, 'source', { configurable: true, value: source })
+    window.dispatchEvent(event)
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  await flush()
+}
+
 /** 取某个 Remote 方法的全部入参；用于断言设计系统落盘顺序。 */
 function callsOf(call: ReturnType<typeof pageCall>, method: string): Record<string, unknown>[] {
   return call.mock.calls
@@ -1499,5 +1516,111 @@ describe('画布双端、设备与管理端消息同步', () => {
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-mismatch-fix"]'))
     expect(document.body.querySelector('[data-testid="prototype-regen-library-card-soft-card"]')?.getAttribute('data-selected')).toBe('true')
     expect(document.body.querySelector('[data-testid="prototype-regen-mismatch"]')).toBeNull()
+  })
+})
+
+describe('画布运行期自检与一键修复', () => {
+  const AUDIT_ISSUES = [
+    { kind: 'undefined-text', message: '页面文本出现 undefined', context: '商品价格 undefined 元' },
+    { kind: 'overflow', message: '页面宽度存在横向溢出（超出 12 像素）', selector: 'div.price-card', delta: 12 },
+    { kind: 'theme', message: '暗夜主题切换没有生效' },
+    { kind: 'portal', message: '用户端与管理端切换没有生效' },
+  ]
+
+  /** 渲染页面、派发 iframe onLoad 并取回 150ms 后发出的 auditId。 */
+  async function startAudit(props: PrototypePageProps): Promise<{
+    readonly frame: HTMLIFrameElement
+    readonly target: Window
+    readonly postMessage: ReturnType<typeof vi.fn>
+    readonly auditId: string
+  }> {
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+    const frame = container.querySelector<HTMLIFrameElement>('iframe[data-testid="prototype-page-iframe"]')
+    expect(frame).not.toBeNull()
+    const target = frame?.contentWindow
+    expect(target).not.toBeNull()
+    if (frame === null || target === null || target === undefined) throw new Error('缺少预览 iframe')
+    const postMessage = vi.fn()
+    Object.defineProperty(target, 'postMessage', { configurable: true, value: postMessage })
+    await act(async () => {
+      frame.dispatchEvent(new Event('load'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    // 主题与端同步立即发送，自检要等 150ms。
+    expect(postMessage.mock.calls.some(([message]) => (message as { type?: string }).type === 'lcoder-run-audit')).toBe(false)
+    await waitFor(180)
+    const call = postMessage.mock.calls.find(([message]) => (message as { type?: string }).type === 'lcoder-run-audit')
+    expect(call).toBeDefined()
+    const auditId = (call?.[0] as { auditId: string }).auditId
+    expect(auditId).not.toBe('')
+    return { frame, target, postMessage, auditId }
+  }
+
+  it('暂存版加载后请求自检；只接受当前 iframe 与最新 auditId 的成功结果', async () => {
+    const call = pageCall({ staged: STAGED, committedHtml: HTML })
+    const { target, auditId } = await startAudit(pageProps(call))
+
+    await dispatchAuditResult({}, { type: 'lcoder-audit-result', auditId, ok: false, issues: AUDIT_ISSUES })
+    expect(container.querySelector('[data-testid="prototype-runtime-audit-bar"]')).toBeNull()
+    await dispatchAuditResult(target, { type: 'lcoder-audit-result', auditId: 'stale-id', ok: false, issues: AUDIT_ISSUES })
+    expect(container.querySelector('[data-testid="prototype-runtime-audit-bar"]')).toBeNull()
+
+    await dispatchAuditResult(target, { type: 'lcoder-audit-result', auditId, ok: true, issues: [] })
+    expect(container.querySelector('[data-testid="prototype-runtime-audit-ok"]')?.textContent).toBe('运行检查通过')
+    expect(container.querySelector('[data-testid="prototype-runtime-audit-bar"]')).toBeNull()
+  })
+
+  it('失败结果显示最多三条明细，一键修复发起会话；修复失败保留诊断条，可手动忽略', async () => {
+    const call = pageCall({ staged: STAGED, committedHtml: HTML })
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'fix-1' }))
+    const props = pageProps(call, { requirements: [ROW], onStartSession })
+    const { target, auditId } = await startAudit(props)
+    await dispatchAuditResult(target, { type: 'lcoder-audit-result', auditId, ok: false, issues: AUDIT_ISSUES })
+
+    const bar = container.querySelector('[data-testid="prototype-runtime-audit-bar"]')
+    expect(bar).not.toBeNull()
+    expect(bar?.textContent).toContain('检测到 4 项运行问题')
+    expect(bar?.textContent).toContain('页面文本出现 undefined')
+    expect(bar?.textContent).toContain('当前宽度存在横向溢出')
+    expect(container.querySelectorAll('[data-testid="prototype-runtime-audit-issue"]')).toHaveLength(3)
+    expect(container.querySelector('[data-testid="prototype-runtime-audit-issue"]')?.textContent).toContain('商品价格 undefined 元')
+
+    await pressElement(container.querySelector('[data-testid="prototype-runtime-audit-fix"]'))
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    const [prompt, preset] = onStartSession.mock.calls[0] ?? []
+    expect(preset).toBe('maniu-prototype')
+    expect(prompt).toContain('只修这几项')
+    expect(prompt).toContain('商品价格 undefined 元')
+    expect(prompt).toContain('div.price-card')
+    expect(prompt).toContain('prototype_stage')
+
+    // 修复会话结束但没有新的暂存：诊断条保留，人仍可手动忽略。
+    await finishSession(props, 'fix-1')
+    expect(container.querySelector('[data-testid="prototype-runtime-audit-bar"]')).not.toBeNull()
+    await pressElement(container.querySelector('[data-testid="prototype-runtime-audit-dismiss"]'))
+    expect(container.querySelector('[data-testid="prototype-runtime-audit-bar"]')).toBeNull()
+  })
+
+  it('当前正式版加载后不主动自检，只同步端与主题', async () => {
+    document.documentElement.classList.remove('dark')
+    const call = pageCall({ staged: null, committedHtml: HTML })
+    await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
+    await flush()
+    const frame = container.querySelector<HTMLIFrameElement>('iframe[data-testid="prototype-page-iframe"]')
+    const target = frame?.contentWindow
+    expect(frame).not.toBeNull()
+    expect(target).not.toBeNull()
+    if (frame === null || target === null || target === undefined) throw new Error('缺少预览 iframe')
+    const postMessage = vi.fn()
+    Object.defineProperty(target, 'postMessage', { configurable: true, value: postMessage })
+    await act(async () => {
+      frame.dispatchEvent(new Event('load'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await waitFor(180)
+    expect(postMessage).toHaveBeenCalledWith({ type: 'switch-portal', portal: 'user' }, '*')
+    expect(postMessage).toHaveBeenCalledWith({ type: 'set-theme', theme: 'light' }, '*')
+    expect(postMessage.mock.calls.some(([message]) => (message as { type?: string }).type === 'lcoder-run-audit')).toBe(false)
   })
 })

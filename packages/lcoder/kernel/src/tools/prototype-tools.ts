@@ -3,6 +3,7 @@
  *
  * 大项目先由 `prototype_blueprint` 落功能蓝图，再用 `prototype_stage_chunk`
  * 按端提交外壳与分片；该工具落盘后自动重建端产物并在两端齐全时装配双端。
+ * 蓝图落盘前会用项目全部需求正文核对功能章节覆盖，覆盖率过低时拒收并点名遗漏项。
  * 它只写 `.spec/prototypes/<需求编号>/index.html`，并把路径、生成时刻与参考
  * 信息登记进该需求 YAML 的可选 `prototype` 字段。`prototype_stage` 另有项目级
  * 作用域：不传需求编号时暂存到 `.spec/prototypes/__project__/`，服务项目级统一
@@ -29,6 +30,7 @@ import {
   blueprintFeaturesOf, needsSharding, parseBlueprint, partitionFeatures, readBlueprint, writeBlueprint,
 } from '../prototype/blueprint.js'
 import type { BlueprintFeature } from '../prototype/blueprint.js'
+import { auditBlueprintAgainstPrd } from '../prototype/blueprint-audit.js'
 import { describeFailures, hasFeatureModule, stubPlaceholderIn, validatePrototypeHtml } from '../prototype/quality.js'
 import type { PrototypeQualityOptions } from '../prototype/quality.js'
 import {
@@ -386,6 +388,18 @@ function prototypeScopeText(root: string, scopeDir: string): string {
   if (!isProjectScopeDir(scopeDir)) return readRequirementDocument(root, scopeDir) ?? ''
   const latest = listRequirementIds(root).at(-1)
   return latest === undefined ? '' : readRequirementDocument(root, latest) ?? ''
+}
+
+/**
+ * 取项目全部需求正文，按需求编号拼接；蓝图覆盖核对看全量 PRD，而不是最近一条。
+ * @param root - 规格根。
+ * @returns 全部需求正文；没有需求时为空串。
+ */
+function projectRequirementText(root: string): string {
+  return listRequirementIds(root)
+    .map(id => readRequirementDocument(root, id) ?? '')
+    .filter(text => text.trim() !== '')
+    .join('\n\n')
 }
 
 /**
@@ -918,7 +932,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_blueprint',
       description:
-        '把项目需求梳理成功能蓝图并落盘到 `.spec/prototypes/__project__/blueprint.json`，供后续按端分片生成界面。blueprint 必须含 version: 1、generatedAt 与 portals（键只能取 user、admin）；每个功能给 id、name、navGroup、mustHave 与 keyRules：id 在本端唯一（建议 user.login / admin.member 形态），name 与 navGroup 非空，mustHave 只能取 form、table、modal、filter、action，keyRules 是业务规则字符串数组。两端合计至少 1 个功能。返回各端功能数、是否需要分片与建议分片清单（chunkId 与 featureIds）。这一步只整理功能清单，不写任何界面与 HTML。',
+        '把项目需求梳理成功能蓝图并落盘到 `.spec/prototypes/__project__/blueprint.json`，供后续按端分片生成界面。blueprint 必须含 version: 1、generatedAt 与 portals（键只能取 user、admin）；每个功能给 id、name、navGroup、mustHave 与 keyRules：id 在本端唯一（建议 user.login / admin.member 形态），name 与 navGroup 非空，mustHave 只能取 form、table、modal、filter、action，keyRules 是业务规则字符串数组。两端合计至少 1 个功能。落盘前会拿项目全部需求正文核对覆盖：PRD 的功能章节或功能清单行明显没被蓝图覆盖（覆盖率低于 0.75）时返回 BLUEPRINT_INCOMPLETE 与未覆盖项，不写任何文件。返回各端功能数、是否需要分片、建议分片清单（chunkId 与 featureIds）与本次 PRD 覆盖核对结果。这一步只整理功能清单，不写任何界面与 HTML。',
       parameters: {
         blueprint: { type: 'json', required: true, description: '功能蓝图对象：version、generatedAt、portals.user / portals.admin 的功能数组' },
       },
@@ -930,6 +944,19 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           throw new Error('这个仓库还没有 .spec 规格库；先起草一条需求，功能蓝图才有落点')
         }
         const blueprint = parseBlueprint(args.blueprint)
+        // 覆盖核对先于写盘：遗漏 PRD 功能章节时只回结构化原因，不写半份蓝图。
+        const coverage = auditBlueprintAgainstPrd(blueprint, projectRequirementText(root))
+        if (coverage.totalCandidates > 0
+          && coverage.uncoveredItems.length > 0
+          && coverage.coverageRate < 0.75) {
+          return {
+            ok: false,
+            code: 'BLUEPRINT_INCOMPLETE',
+            uncovered: [...coverage.uncoveredItems],
+            coverageRate: coverage.coverageRate,
+            note: '蓝图遗漏了 PRD 中的这些功能章节，请补全后重试',
+          }
+        }
         writeBlueprint(root, blueprint)
         const plan = (features: readonly BlueprintFeature[]): { chunkId: string; featureIds: string[] }[] =>
           features.length === 0
@@ -947,6 +974,12 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           portals: { user: user.length, admin: admin.length },
           needs_sharding: { user: needsSharding(user), admin: needsSharding(admin) },
           chunks: { user: plan(user), admin: plan(admin) },
+          coverage: {
+            totalCandidates: coverage.totalCandidates,
+            coveredCount: coverage.coveredCount,
+            uncoveredItems: [...coverage.uncoveredItems],
+            coverageRate: coverage.coverageRate,
+          },
           note: '功能蓝图已落盘。接下来按端生成：先提交该端外壳，再按 chunkId 逐片实现功能模块，每片都要让模块容器带 data-feature 或在 window.__lcoderModules 注册渲染函数。',
         }
       },

@@ -6,6 +6,7 @@ import type { PrototypeBlueprintFeature } from './blueprint.ts'
 import { DEFAULT_PROTOTYPE_LIBRARY, SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
 import type { PrototypeDevice } from './recommend.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
+import type { RuntimeAuditIssue } from './runtime-audit.ts'
 
 /** 一端原型生成配置：素材库、业务偏向、参考摘要、设备与主题。 */
 export interface PrototypePortalPromptConfig {
@@ -769,6 +770,74 @@ export function buildPortalChunkPrompt(
     '',
     '【交付要求】',
     ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
+  ].join('\n')
+}
+
+/** 运行期自检问题的一行模型可读描述。 */
+function runtimeAuditIssueLine(issue: RuntimeAuditIssue, index: number): string {
+  const label = issue.kind === 'js-error'
+    ? '页面脚本报错'
+    : issue.kind === 'undefined-text'
+      ? '页面文本出现 undefined 或 NaN'
+      : issue.kind === 'overflow'
+        ? '页面存在横向溢出'
+        : issue.kind === 'theme'
+          ? '暗夜主题切换没有生效'
+          : '用户端与管理端切换没有生效'
+  const details: string[] = []
+  if (issue.context !== undefined && issue.context.trim() !== '') details.push(`上下文：${issue.context.trim()}`)
+  if (issue.selector !== undefined && issue.selector !== '') {
+    details.push(`超宽元素：${issue.selector}${issue.delta === undefined ? '' : `（超出 ${String(issue.delta)} 像素）`}`)
+  }
+  if ((issue.kind === 'js-error') && issue.detail !== undefined && issue.detail.trim() !== '') {
+    details.push(`报错摘要：${issue.detail.trim().split(/\r?\n/)[0] ?? ''}`)
+  }
+  if (issue.kind === 'theme' || issue.kind === 'portal') {
+    details.push(issue.message)
+  }
+  return `${String(index + 1)}. ${label}${details.length === 0 ? '' : `：${details.join('；')}`}`
+}
+
+/** 运行期自动修复的输入：当前原型 HTML 与自检发现的问题。 */
+export interface PrototypeRuntimeFixInput {
+  readonly currentHtml: string
+  readonly issues: readonly RuntimeAuditIssue[]
+}
+
+/**
+ * 拼运行期自检的自动修复提示词：只修列出的几项，用 prototype_stage 暂存。
+ *
+ * 提示词附上当前完整 HTML 作为基线，要求模型做最小修改而不是重写整页；
+ * 双端装配版必须保持 `#portal-user` / `#portal-admin` 结构与共享数据。
+ * @param input - 当前原型 HTML 与结构化运行问题。
+ * @returns 发给 maniu-prototype 会话的提示词。
+ */
+export function buildPrototypeRuntimeFixPrompt(input: PrototypeRuntimeFixInput): string {
+  const issueLines = input.issues.length === 0
+    ? ['（没有可修复的运行问题）']
+    : input.issues.map(runtimeAuditIssueLine)
+  return [
+    `请修复项目级 HTML 原型的运行期问题：共 ${String(input.issues.length)} 项，只修这几项，不要重做整页。`,
+    '',
+    '【运行检查发现的问题】',
+    ...issueLines,
+    '',
+    '【修复要求】',
+    '- 只修上面列出的问题；不改其它页面、样式、导航与数据结构，不增删功能模块，不更换设计系统。',
+    '- 页面文本出现 undefined / NaN 时补默认值与空值保护，确保字段缺失也有可读文案；脚本报错时补 `getElementById` / `querySelector` 判空，修正失效的选择器、事件绑定与表单重置逻辑。',
+    '- 横向溢出时收窄超宽元素的宽度、内边距或最小宽度，修正选择器，保证内容不再超出视口。',
+    '- 主题切换失败时补齐 `[data-theme="dark"]` 覆盖层；端切换失败时确保 `#portal-user` 与 `#portal-admin` 的 `hidden` 真正翻转且默认只显示一端。',
+    '- 不要移除或改写宿主注入的 `set-theme`、`switch-portal` 消息处理；保持消息监听生效，不要自建端切换条。',
+    '- 若当前是双端装配版（同时含 `#portal-user` 与 `#portal-admin`），保持双端结构与共享业务数据，不要退化成单端。',
+    '- 不要重写整份页面：在当前 HTML 上做最小修改，保留已有功能与布局。',
+    '',
+    '【当前原型 HTML（修复基线）】',
+    input.currentHtml,
+    '',
+    '【交付要求】',
+    "1. 调用 prototype_stage 暂存修复：不要传 requirementId（留空即暂存为项目级统一活原型），html 填修复后的完整单文件 HTML，changeKind 填 'visual'（确实改了业务口径才填 'business'），summary 填 1 到 4 条人话摘要，说明修了哪几项。",
+    '2. 若 prototype_stage 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
+    '3. 最后用 1 到 2 句话说明修好了哪些运行问题，不复述工具名与内部文件路径。',
   ].join('\n')
 }
 
