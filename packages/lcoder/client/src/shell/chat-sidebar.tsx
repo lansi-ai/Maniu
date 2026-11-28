@@ -1,7 +1,7 @@
 /** 对话页的会话侧栏：顶行返回/新建/收起，过滤区与按岗位、人员、任务分组的会话列表。 */
 
 import { useMemo, useState } from 'react'
-import type { JSX } from 'react'
+import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowLeft, PanelLeftClose, Plus, Search } from 'lucide-react'
 
 import type { Translate } from '../locale.ts'
@@ -20,11 +20,19 @@ export interface ChatSidebarProps {
   readonly active: string | null
   readonly talentNames: Readonly<Record<string, string>>
   readonly tasks?: readonly TaskRow[] | undefined
+  /** 当前侧栏宽度（像素）；由页面持有并持久化。 */
+  readonly width?: number | undefined
+  /** 拖拽右边缘时回报新宽度。 */
+  readonly onResize?: ((width: number) => void) | undefined
   readonly onSelect: (sessionId: string) => void
   readonly onCreate: () => void
   readonly onBack: () => void
   readonly onCollapse: () => void
 }
+
+/** 侧栏可拖拽的宽度范围。 */
+export const SIDEBAR_MIN_WIDTH = 200
+export const SIDEBAR_MAX_WIDTH = 420
 
 const MODES: readonly (readonly [SessionGroupMode, 'chat.groupByRole' | 'chat.groupByPerson' | 'chat.groupByTask'])[] = [
   ['role', 'chat.groupByRole'],
@@ -60,18 +68,53 @@ function groupTitle(
  * @returns 会话侧栏。
  */
 export function ChatSidebar({
-  t, sessions, titles, active, talentNames, tasks = [], onSelect, onCreate, onBack, onCollapse,
+  t, sessions, titles, active, talentNames, tasks = [], width, onResize, onSelect, onCreate, onBack, onCollapse,
 }: ChatSidebarProps): JSX.Element {
   const [groupMode, setGroupMode] = useState<SessionGroupMode>('role')
   const [search, setSearch] = useState('')
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const grouped = useMemo(() => groupSessionsBy(sessions, groupMode, titles, talentNames, tasks, search, {
     role: t('chat.groupFallbackRole'),
     person: t('chat.groupFallbackPerson'),
     task: t('chat.groupFallbackTask'),
   }), [groupMode, search, sessions, talentNames, tasks, t, titles])
 
+  const startResize = (event: ReactPointerEvent<HTMLElement>): void => {
+    if (onResize === undefined) return
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = width ?? SIDEBAR_MIN_WIDTH
+    const target = event.currentTarget
+    target.setPointerCapture(event.pointerId)
+    const onMove = (move: PointerEvent): void => {
+      const next = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(startWidth + move.clientX - startX)))
+      onResize(next)
+    }
+    const onUp = (): void => {
+      target.releasePointerCapture(event.pointerId)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
   return (
     <div className="chat-sidebar" data-testid="chat-sidebar">
+      {onResize === undefined
+        ? null
+        : (
+          <div
+            className="chat-sidebar-resize"
+            data-testid="chat-sidebar-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t('chat.resizeSidebar')}
+            onPointerDown={startResize}
+          />
+        )}
       <div className="chat-sidebar-head window-no-drag">
         <button type="button" className="chat-sidebar-back" data-testid="chat-back" onClick={onBack}>
           <ArrowLeft size={14} aria-hidden="true" />
@@ -132,36 +175,55 @@ export function ChatSidebar({
       <ul className="session-list chat-sidebar-list" data-testid="session-list">
         {grouped.length === 0 ? (
           <li className="session-group-empty">{t('chat.drawerEmpty')}</li>
-        ) : grouped.map(bucket => (
-          <li className="session-group" key={bucket.key} data-testid="session-group-bucket">
-            <div className="chat-bucket-head">
-              <span className="session-group-label">{groupTitle(bucket, groupMode, talentNames)}</span>
-              <span className="session-group-count">{bucket.items.length}</span>
-            </div>
-            <ul className="session-group-items">
-              {bucket.items.map((session) => {
-                const label = sessionLabel(session, titles)
-                return (
-                  <li key={session.sessionId}>
-                    <button
-                      type="button"
-                      data-testid="session-item"
-                      data-session-id={session.sessionId}
-                      data-running={session.running ? 'true' : 'false'}
-                      className={session.sessionId === active ? 'session active' : 'session'}
-                      title={label}
-                      onClick={() => { onSelect(session.sessionId) }}
-                    >
-                      <span className="dot" aria-hidden="true" />
-                      <span className="label">{label}</span>
-                      {session.running && <span className="running">{t('chat.running')}</span>}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </li>
-        ))}
+        ) : grouped.map((bucket) => {
+          const open = !collapsed.has(bucket.key)
+          return (
+            <li className="session-group" key={bucket.key} data-testid="session-group-bucket">
+              <button
+                type="button"
+                className="chat-bucket-head chat-group-toggle"
+                data-testid="session-group-toggle"
+                aria-expanded={open}
+                onClick={() => {
+                  setCollapsed((current) => {
+                    const next = new Set(current)
+                    if (next.has(bucket.key)) next.delete(bucket.key)
+                    else next.add(bucket.key)
+                    return next
+                  })
+                }}
+              >
+                <svg className="chat-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+                <span className="session-group-label">{groupTitle(bucket, groupMode, talentNames)}</span>
+                <span className="session-group-count">{bucket.items.length}</span>
+              </button>
+              <ul className="session-group-items" hidden={!open}>
+                {bucket.items.map((session) => {
+                  const label = sessionLabel(session, titles)
+                  return (
+                    <li key={session.sessionId}>
+                      <button
+                        type="button"
+                        data-testid="session-item"
+                        data-session-id={session.sessionId}
+                        data-running={session.running ? 'true' : 'false'}
+                        className={session.sessionId === active ? 'session active' : 'session'}
+                        title={label}
+                        onClick={() => { onSelect(session.sessionId) }}
+                      >
+                        <span className="dot" aria-hidden="true" />
+                        <span className="label">{label}</span>
+                        {session.running && <span className="running">{t('chat.running')}</span>}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </li>
+          )
+        })}
       </ul>
     </div>
   )

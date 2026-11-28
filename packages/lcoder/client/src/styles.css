@@ -426,7 +426,7 @@ html body {
   cursor: pointer;
 }
 .session-group-label { flex: 1; }
-.session-group-count { padding: 0 6px; border-radius: 999px; background: var(--surface-secondary); }
+.session-group-count { padding: 0 4px; color: var(--muted); font-weight: 500; }
 .session-group-items { list-style: none; margin: 2px 0 0; padding: 0; }
 .session-group-empty { padding: 6px 12px; color: var(--muted); font-size: 11px; }
 
@@ -521,31 +521,84 @@ html body {
   font-size: 12px;
 }
 .chat-sidebar-search input::placeholder { color: var(--muted-2, var(--muted)); }
-/* 分组维度：无边框、无色块的纯文字切换。 */
-.chat-sidebar-modes { display: flex; align-items: center; gap: 14px; padding: 0 6px; }
+/* 分组维度：无边框、无色块的纯文字切换，选中项带 1.5px 下划线。 */
+.chat-sidebar-modes { display: flex; align-items: center; gap: 2px; padding: 0 2px; }
 .chat-sidebar-mode {
-  padding: 0;
+  position: relative;
+  padding: 4px 8px 7px;
   border: 0;
+  border-radius: 7px;
   background: transparent;
   color: var(--muted);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: color 120ms ease;
+  transition: color 120ms ease, background-color 120ms ease;
 }
-.chat-sidebar-mode:hover { color: var(--foreground); }
+.chat-sidebar-mode:hover { color: var(--foreground); background: var(--glass-nav-hover); }
 .chat-sidebar-mode.active { color: var(--foreground); font-weight: 600; }
+.chat-sidebar-mode.active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: currentColor;
+}
 .chat-sidebar-list { padding: 2px 2px 4px; }
+/* 右边缘 6px 隐形拖拽热区：悬停或拖动才显细线。 */
+.chat-sidebar-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  z-index: 6;
+  cursor: col-resize;
+  background: transparent;
+}
+.chat-sidebar-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 2px;
+  width: 1.5px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.chat-sidebar-resize:hover::after,
+.chat-sidebar-resize:active::after { background: var(--glass-divider); }
 .chat-bucket-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px 4px;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--muted);
+  font: inherit;
   font-size: 11px;
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
+.chat-bucket-head:hover { background: var(--glass-nav-hover); color: var(--foreground); }
+.chat-group-chevron {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  opacity: 0.72;
+  transition: transform 140ms ease;
+}
+.chat-group-toggle[aria-expanded='true'] .chat-group-chevron { transform: rotate(90deg); }
 
 .chat { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
 .chat-focused {
@@ -811,7 +864,27 @@ html body {
 }
 .message-seed-toggle[data-open='true'] .message-seed-chevron { transform: rotate(90deg); }
 
-/* 展开后的首条指令按引文块排版：左侧细线 + 柔和灰字，避免大面积高饱和气泡。 */
+/* 展开后的首条指令按引文块排版：左侧细线 + 柔和灰字，随主对话区自然滚动。 */
+.message-seed-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.message-seed-copy {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.message-seed-copy:hover { background: var(--glass-nav-hover); color: var(--foreground); }
+.message-seed-copy[data-copied='true'] { color: var(--success); }
+.message-seed-copy:focus-visible { outline: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent); outline-offset: 1px; }
 .message-line.message-seed .message.user {
   max-width: 100%;
   margin: 0 0 0 8px;
@@ -824,8 +897,7 @@ html body {
   box-shadow: none;
   font-size: 13px;
   line-height: 1.75;
-  max-height: 220px;
-  overflow-y: auto;
+  overflow: visible;
 }
 .message-line.message-seed .message.user .message-text { color: var(--muted); }
 .chat-focused .message-line[data-kind='assistant'] {
@@ -979,6 +1051,7 @@ html body {
 }
 
 .thinking-head { display: inline-flex; align-items: center; gap: 8px; }
+.thinking-duration { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .thinking-dots { display: inline-flex; gap: 3px; }
 
 .thinking-dots i {
@@ -1172,6 +1245,29 @@ html body {
 }
 .process-step:hover { background: var(--glass-nav-hover); }
 .process-step:focus-visible { outline: 2px solid color-mix(in oklab, var(--foreground) 22%, transparent); outline-offset: 2px; }
+.process-icon { flex: 0 0 14px; width: 14px; height: 14px; color: var(--muted); }
+.process-dot {
+  flex: 0 0 5px;
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--success) 70%, transparent);
+}
+.process-dot[data-failed='true'] { background: color-mix(in oklab, var(--danger) 70%, transparent); }
+.process-duration { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.process-thought-head { padding-left: 2px; }
+.process-thought-head .process-chevron { width: 12px; height: 12px; flex: 0 0 12px; }
+.process-reasoning[data-open='true'] > .process-thought-head .process-chevron { transform: rotate(90deg); }
+.process-thought-body {
+  margin: 4px 0 4px 26px;
+  padding: 2px 0 2px 12px;
+  border-left: 1.5px solid var(--glass-divider);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+.process-thought-body[hidden] { display: none; }
 .process-check { flex: 0 0 14px; width: 14px; text-align: center; color: var(--success); font-size: 12.5px; }
 .process-check[data-failed='true'] { color: var(--danger); }
 .process-label { color: inherit; white-space: nowrap; }
@@ -1195,8 +1291,7 @@ html body {
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 220px;
-  overflow: auto;
+  overflow: visible;
 }
 .process-reasoning p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 

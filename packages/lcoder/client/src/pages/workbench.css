@@ -41,6 +41,7 @@
 
 /* 对话页：同一栏原地换成会话列表；收起后整栏让位，由顶栏展开按钮恢复。 */
 .nav.nav-chat {
+  position: relative;
   width: 248px;
   flex: 0 0 248px;
   padding: 0;

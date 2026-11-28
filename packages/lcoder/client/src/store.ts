@@ -36,7 +36,14 @@ export type ChatAttachment =
 
 /** 一段过程里的一个条目：思考，或一次工具调用。 */
 export type ProcessItem =
-  | { readonly kind: 'reasoning'; readonly text: string }
+  | {
+    readonly kind: 'reasoning'
+    readonly text: string
+    /** 思考开始时间；历史回放没有时间戳时不带。 */
+    readonly startedAt?: number
+    /** 思考结束时间；与 startedAt 一起用于展示耗时。 */
+    readonly endedAt?: number
+  }
   | {
     readonly kind: 'tool'
     readonly callId: string
@@ -112,6 +119,10 @@ export interface ChatState {
   readonly liveText: string
   /** 本轮已到达的思考增量；只用于判断思考态，不渲染完整思维链。 */
   readonly liveReasoning: string
+  /** 本轮思考开始时间；用于实时计时，思考结束或换轮时清空。 */
+  readonly reasoningStartedAt: number | null
+  /** 本轮思考结束时间；正文开始到达时定格，落行后清空。 */
+  readonly reasoningEndedAt: number | null
   readonly attempt: ActiveAttempt | null
   readonly turn: TurnBuffer | null
   /** 已折叠到的日志位置；下一条 live 事件必须是 cursor + 1，否则补洞。 */
@@ -140,6 +151,8 @@ export const emptyChat: ChatState = {
   rows: [],
   liveText: '',
   liveReasoning: '',
+  reasoningStartedAt: null,
+  reasoningEndedAt: null,
   attempt: null,
   turn: null,
   cursor: 0,
@@ -448,8 +461,26 @@ function collectAssistant(state: ChatState, data: unknown, seq: number): ChatSta
       })
     }
   }
+  // 本轮实时计时只落到最后一段思考上；历史回放没有时间戳时不带耗时。
+  if (state.reasoningStartedAt !== null) {
+    const last = items.map(item => item.kind).lastIndexOf('reasoning')
+    const target = last === -1 ? undefined : items[last]
+    if (target?.kind === 'reasoning') {
+      items[last] = {
+        ...target,
+        startedAt: state.reasoningStartedAt,
+        endedAt: state.reasoningEndedAt ?? Date.now(),
+      }
+    }
+  }
   const nextTurn: TurnBuffer = { ...started, items, texts }
-  return { ...base, rows: materializeProcess(base.rows, started, items), turn: nextTurn }
+  return {
+    ...base,
+    rows: materializeProcess(base.rows, started, items),
+    turn: nextTurn,
+    reasoningStartedAt: null,
+    reasoningEndedAt: null,
+  }
 }
 
 function collectToolResult(state: ChatState, data: unknown): ChatState {
@@ -554,6 +585,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...folded,
         liveText: baselineText(action.baseline),
         liveReasoning: baselineReasoning(action.baseline),
+        reasoningStartedAt: null,
+        reasoningEndedAt: null,
         attempt: attemptOf(action.baseline),
         cursor: action.cursor,
         nextSeq: action.cursor + 1,
@@ -578,6 +611,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         attempt: { attemptId: action.attemptId, revision: action.revision, nextIndex: 0 },
         liveText: '',
         liveReasoning: '',
+        reasoningStartedAt: null,
+        reasoningEndedAt: null,
         streamError: null,
         retry: null,
         failure: null,
@@ -597,12 +632,21 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         && typeof chunk.text === 'string' ? chunk.text : ''
       const reasoning = isRecord(chunk) && chunk.type === 'reasoning-delta'
         && typeof chunk.text === 'string' ? chunk.text : ''
+      const now = Date.now()
+      const startedAt = reasoning !== '' && state.liveReasoning === '' && state.reasoningStartedAt === null
+        ? now
+        : state.reasoningStartedAt
+      const endedAt = text !== '' && state.liveReasoning !== '' && state.reasoningEndedAt === null
+        ? now
+        : state.reasoningEndedAt
       return {
         ...state,
         attempt: { ...attempt, revision: action.revision, nextIndex: attempt.nextIndex + 1 },
         liveText: state.liveText + text,
         // 正文一开始到达就不再显示思考态；思考缓冲也只留到那一刻。
         liveReasoning: text === '' ? state.liveReasoning + reasoning : '',
+        reasoningStartedAt: startedAt,
+        reasoningEndedAt: endedAt,
       }
     }
     case 'assistant-end': {
@@ -611,15 +655,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         || action.revision < attempt.revision) return state
       const outcome = action.outcome
       if (!isRecord(outcome) || outcome.kind !== 'committed') {
-        return { ...state, attempt: null, liveText: '', liveReasoning: '' }
+        return { ...state, attempt: null, liveText: '', liveReasoning: '', reasoningStartedAt: null, reasoningEndedAt: null }
       }
       const seq = typeof outcome.seq === 'number' ? outcome.seq : undefined
-      if (seq === undefined || seq < state.nextSeq) return { ...state, attempt: null, liveText: '', liveReasoning: '' }
+      if (seq === undefined || seq < state.nextSeq) return { ...state, attempt: null, liveText: '', liveReasoning: '', reasoningStartedAt: null, reasoningEndedAt: null }
       return { ...state, attempt: { ...attempt, settleSeq: seq } }
     }
     case 'stream-error':
       // 正文已提交的行不受影响；流式草稿也先留着，重开后的快照才能给出权威版本。
-      return { ...state, streamError: action.message, attempt: null, liveReasoning: '' }
+      return { ...state, streamError: action.message, attempt: null, liveReasoning: '', reasoningStartedAt: null, reasoningEndedAt: null }
     default:
       return state
   }

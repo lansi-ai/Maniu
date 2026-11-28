@@ -2,7 +2,11 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
-import type { Translate } from '../locale.ts'
+import {
+  Brain, Check, CheckSquare, ClipboardCheck, Copy, FilePenLine, FileText, FolderOpen, GitBranch, Layers,
+  MessageCircleQuestion, Terminal, Wrench, type LucideIcon,
+} from 'lucide-react'
+import type { MessageKey, Translate } from '../locale.ts'
 import { renderMarkdown } from '../markdown/markdown.tsx'
 import type {
   ChatAttachment, ChatImageAttachment, ChatRow, ChatState, ProcessItem, ToolOutcome,
@@ -27,17 +31,63 @@ export interface ChatTranscriptProps {
   readonly pendingCount?: number
 }
 
-function toolLabel(name: string, t: Translate): string {
-  if (name === 'cmd_run') return t('chat.tool.terminal')
-  if (name.startsWith('task_')) return t('chat.tool.task')
-  if (name.startsWith('spec_')) return t('chat.tool.spec')
-  if (name.startsWith('prototype_')) return t('chat.tool.prototype')
-  if (name === 'file_read') return t('chat.tool.read')
-  if (name === 'file_edit') return t('chat.tool.edit')
-  if (name.startsWith('file_search') || name === 'grep' || name === 'glob') return t('chat.tool.search')
-  if (name === 'web_search' || name === 'web_fetch') return t('chat.tool.web')
-  if (name === 'ask_user_question') return t('chat.tool.ask')
-  return name.includes('_') ? t('chat.tool.generic') : name
+/** 工具调用的语义名称与图标；未命中时显示工具名并用扳手。 */
+interface ToolMeta {
+  readonly label: string
+  readonly Icon: LucideIcon
+}
+
+const TOOL_META: Readonly<Record<string, { readonly key: MessageKey; readonly Icon: LucideIcon }>> = {
+  file_list: { key: 'chat.tool.fileList', Icon: FolderOpen },
+  file_read: { key: 'chat.tool.read', Icon: FileText },
+  file_edit: { key: 'chat.tool.edit', Icon: FilePenLine },
+  file_write: { key: 'chat.tool.write', Icon: FilePenLine },
+  cmd_run: { key: 'chat.tool.terminal', Icon: Terminal },
+  ops_shell: { key: 'chat.tool.terminal', Icon: Terminal },
+  prototype_blueprint: { key: 'chat.tool.prototypeBlueprint', Icon: Layers },
+  prototype_stage: { key: 'chat.tool.prototypeStage', Icon: Layers },
+  prototype_stage_chunk: { key: 'chat.tool.prototypeStageChunk', Icon: Layers },
+  prototype_draft: { key: 'chat.tool.prototypeDraft', Icon: Layers },
+  prototype_patch: { key: 'chat.tool.prototypePatch', Icon: Layers },
+  requirement_review_draft: { key: 'chat.tool.requirementReview', Icon: ClipboardCheck },
+  requirement_draft: { key: 'chat.tool.requirementDraft', Icon: ClipboardCheck },
+  requirement_revise: { key: 'chat.tool.requirementRevise', Icon: ClipboardCheck },
+  requirement_amend: { key: 'chat.tool.requirementAmend', Icon: ClipboardCheck },
+  spec_query: { key: 'chat.tool.specQuery', Icon: ClipboardCheck },
+  spec_draft: { key: 'chat.tool.specDraft', Icon: ClipboardCheck },
+  task_read: { key: 'chat.tool.taskRead', Icon: CheckSquare },
+  task_draft: { key: 'chat.tool.taskDraft', Icon: CheckSquare },
+  ask_user_question: { key: 'chat.tool.ask', Icon: MessageCircleQuestion },
+  git_status: { key: 'chat.tool.gitStatus', Icon: GitBranch },
+  git_diff: { key: 'chat.tool.gitDiff', Icon: GitBranch },
+}
+
+/**
+ * 工具名到语义名称与图标的映射；未命中时保留清晰工具名。
+ * @param name - 工具名。
+ * @param t - 取词函数。
+ * @returns 展示名与图标。
+ */
+export function toolMeta(name: string, t: Translate): ToolMeta {
+  const known = TOOL_META[name]
+  if (known !== undefined) return { label: t(known.key), Icon: known.Icon }
+  if (name.startsWith('file_search') || name === 'grep' || name === 'glob') {
+    return { label: t('chat.tool.search'), Icon: FileText }
+  }
+  if (name === 'web_search' || name === 'web_fetch') return { label: t('chat.tool.web'), Icon: Wrench }
+  return { label: name, Icon: Wrench }
+}
+
+/**
+ * 思考耗时：不足一分钟写一位小数秒，超过写分钟加两位秒。
+ * @param milliseconds - 思考持续毫秒。
+ * @returns 形如 `2.4s` / `1m 05s` 的文本。
+ */
+export function formatThoughtDuration(milliseconds: number): string {
+  const seconds = Math.max(0, milliseconds) / 1000
+  if (seconds < 60) return `${seconds.toFixed(1)}s`
+  const whole = Math.floor(seconds)
+  return `${String(Math.floor(whole / 60))}m ${String(whole % 60).padStart(2, '0')}s`
 }
 
 function argsPreview(args: string): string {
@@ -149,7 +199,42 @@ function toolTarget(args: string): string {
 }
 
 /**
- * 一轮里的单条工具调用：默认一行「✓ 动作 关键对象」，点击才展开轻量 JSON 详情。
+ * 一段思考：独立折叠行 + Markdown 正文 + 可选耗时。
+ * 正文用 hidden 收起，条目始终留在 DOM 里，便于定位与测试。
+ * @param props - 思考条目与词典。
+ * @returns 思考时间线条目。
+ */
+function ReasoningItem({ item, t }: {
+  readonly item: ProcessItem & { readonly kind: 'reasoning' }
+  readonly t: Translate
+}): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const duration = item.startedAt !== undefined && item.endedAt !== undefined
+    ? formatThoughtDuration(item.endedAt - item.startedAt)
+    : undefined
+  return (
+    <li className="process-reasoning" data-testid="process-reasoning" data-open={open ? 'true' : 'false'}>
+      <button
+        type="button"
+        className="process-step process-thought-head"
+        data-testid="process-thought-head"
+        aria-expanded={open}
+        onClick={() => { setOpen(value => !value) }}
+      >
+        <svg className="process-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+          <path d="m9 18 6-6-6-6" />
+        </svg>
+        <Brain className="process-icon" size={14} aria-hidden="true" />
+        <span className="process-label">{t('chat.processThought')}</span>
+        {duration === undefined ? null : <span className="process-duration" data-testid="process-duration">· {duration}</span>}
+      </button>
+      <div className="process-thought-body markdown-body" hidden={!open}>{renderMarkdown(item.text)}</div>
+    </li>
+  )
+}
+
+/**
+ * 一轮里的单条工具调用：默认一行「图标 动作 关键对象」，点击才展开轻量 JSON 详情。
  * @param props - 工具条目、结果与词典。
  * @returns 时间线单行。
  */
@@ -159,7 +244,7 @@ function ToolItem({ item, outcome, t }: {
   readonly t: Translate
 }): JSX.Element {
   const [open, setOpen] = useState(false)
-  const label = toolLabel(item.name, t)
+  const meta = toolMeta(item.name, t)
   const target = toolTarget(item.args)
   const status = toolStatus(outcome)
   let parsedArgs: unknown = item.args
@@ -182,17 +267,20 @@ function ToolItem({ item, outcome, t }: {
         aria-expanded={open}
         onClick={() => { setOpen(value => !value) }}
       >
-        <span
-          className="process-check"
-          data-testid="process-status"
-          data-failed={status.failed ? 'true' : undefined}
-          data-state={outcome === undefined ? 'called' : outcome.ok ? 'done' : 'failed'}
-          aria-hidden="true"
-        >
-          {status.mark}
-        </span>
-        <span className="process-label">{label}</span>
+        <meta.Icon className="process-icon" size={14} aria-hidden="true" />
+        <span className="process-label">{meta.label}</span>
         {target === '' ? null : <code className="process-path">{target}</code>}
+        {outcome === undefined
+          ? null
+          : (
+            <span
+              className="process-dot"
+              data-testid="process-status"
+              data-failed={status.failed ? 'true' : undefined}
+              data-state={outcome.ok ? 'done' : 'failed'}
+              aria-hidden="true"
+            />
+          )}
       </button>
       {open ? <pre className="process-detail" data-testid="process-detail">{detail}</pre> : null}
     </li>
@@ -229,12 +317,7 @@ const ProcessGroup = memo(function ProcessGroup({ row, tools, t }: {
       </button>
       <ol className="process-list" hidden={!open}>
         {row.items.map((item, index) => item.kind === 'reasoning'
-          ? (
-            <li key={`reasoning-${String(index)}`} className="process-reasoning" data-testid="process-reasoning">
-              <span className="process-label">{t('chat.processThought')}</span>
-              <p>{item.text}</p>
-            </li>
-          )
+          ? <ReasoningItem key={`reasoning-${String(index)}`} item={item} t={t} />
           : (
             <ToolItem
               key={`tool-${String(index)}`}
@@ -322,22 +405,48 @@ const UserRow = memo(function UserRow({ sessionId, row, t, seed }: {
   readonly seed?: boolean
 }): JSX.Element | null {
   const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+  }, [])
   if (seed === true) {
+    const copySeed = (): void => {
+      void copyText(row.text).then((ok) => {
+        if (!ok) return
+        setCopied(true)
+        if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+        copyTimer.current = window.setTimeout(() => { setCopied(false) }, 1400)
+      })
+    }
     return (
       <div className="message-line message-seed" data-kind="user" data-row-id={row.id}>
-        <button
-          type="button"
-          className="message-seed-toggle"
-          data-testid="message-seed-toggle"
-          data-open={open ? 'true' : 'false'}
-          aria-expanded={open}
-          onClick={() => { setOpen(current => !current) }}
-        >
-          <svg className="message-seed-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
-            <path d="m9 18 6-6-6-6" />
-          </svg>
-          <span>{open ? t('chat.seedInstructionOpen') : t('chat.seedInstruction')}</span>
-        </button>
+        <div className="message-seed-row">
+          <button
+            type="button"
+            className="message-seed-toggle"
+            data-testid="message-seed-toggle"
+            data-open={open ? 'true' : 'false'}
+            aria-expanded={open}
+            onClick={() => { setOpen(current => !current) }}
+          >
+            <svg className="message-seed-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+            <span>{t('chat.seedInstruction')}</span>
+          </button>
+          <button
+            type="button"
+            className="message-seed-copy"
+            data-testid="copy-seed"
+            data-copied={copied ? 'true' : undefined}
+            aria-label={copied ? t('chat.copied') : t('chat.copyMessage')}
+            title={copied ? t('chat.copied') : t('chat.copyMessage')}
+            onClick={copySeed}
+          >
+            {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+          </button>
+        </div>
         {open
           ? (
             <article className="message user" data-testid="message-user">
@@ -387,24 +496,39 @@ const AssistantRow = memo(function AssistantRow({ row, t }: {
 })
 
 /**
- * 思考态：一行提示、三个点，以及跟着流式增量长出来的思考原文。
+ * 思考态：一行提示、动态耗时、三个点，以及跟着流式增量长出来的思考原文。
  * 原文在小窗里滚动，正文一开始出现就由调用方整个移除。
- * @param props - 实时思考文本与词典。
+ * @param props - 实时思考文本、开始时间与词典。
  * @returns 思考面板。
  */
-function ThinkingRow({ reasoning, t }: { readonly reasoning: string; readonly t: Translate }): JSX.Element {
+function ThinkingRow({ reasoning, startedAt, t }: {
+  readonly reasoning: string
+  readonly startedAt: number | null
+  readonly t: Translate
+}): JSX.Element {
   const box = useRef<HTMLDivElement>(null)
+  const [now, setNow] = useState(() => Date.now())
   useLayoutEffect(() => {
     if (box.current !== null) box.current.scrollTop = box.current.scrollHeight
   }, [reasoning])
+  useEffect(() => {
+    if (startedAt === null) return undefined
+    const timer = window.setInterval(() => { setNow(Date.now()) }, 200)
+    return () => { window.clearInterval(timer) }
+  }, [startedAt])
+  const duration = startedAt === null ? undefined : formatThoughtDuration(now - startedAt)
   return (
     <div className="message assistant thinking" data-testid="chat-thinking" role="status">
       <div className="thinking-head">
+        <Brain className="process-icon" size={14} aria-hidden="true" />
         <span>{t('chat.thinking')}</span>
+        {duration === undefined ? null : <span className="thinking-duration" data-testid="chat-thinking-duration">· {duration}</span>}
         <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
       </div>
       {reasoning.trim() === '' ? null : (
-        <div className="thinking-process" data-testid="chat-thinking-reasoning" ref={box}>{reasoning}</div>
+        <div className="thinking-process markdown-body" data-testid="chat-thinking-reasoning" ref={box}>
+          {renderMarkdown(reasoning)}
+        </div>
       )}
     </div>
   )
@@ -511,7 +635,7 @@ export function ChatTranscript({
             }
             return <AssistantRow key={row.id} row={row} t={t} />
           })}
-          {thinking && <ThinkingRow reasoning={chat.liveReasoning} t={t} />}
+          {thinking && <ThinkingRow reasoning={chat.liveReasoning} startedAt={chat.reasoningStartedAt} t={t} />}
           {chat.liveText !== '' && (
             <article className="message assistant live" data-testid="message-assistant" data-live="true">
               {chat.liveText}

@@ -4,7 +4,7 @@ import { act } from 'react'
 import type { ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChatTranscript } from '../src/shell/chat-transcript.tsx'
+import { ChatTranscript, formatThoughtDuration, toolMeta } from '../src/shell/chat-transcript.tsx'
 import { translate, type Translate } from '../src/locale.ts'
 import { emptyChat, type ChatRow, type ChatState } from '../src/store.ts'
 
@@ -149,12 +149,60 @@ describe('工具时间线', () => {
     render(chatWith(toolRows))
     act(() => { element('process-group').querySelector<HTMLButtonElement>('.process-head')?.click() })
     const step = element('process-step')
-    expect(step.textContent).toContain('生成原型')
+    expect(step.textContent).toContain('梳理原型蓝图')
     expect(step.textContent).not.toContain('prototype_')
     expect(query('process-detail')).toBeNull()
 
     act(() => { step.click() })
     expect(element('process-detail').textContent).toContain('"tool": "prototype_blueprint"')
+  })
+
+  it('工具名映射到语义名称与图标，未命中时保留清晰工具名', () => {
+    expect(toolMeta('file_read', t).label).toBe('读取文件')
+    expect(toolMeta('file_list', t).label).toBe('列出目录')
+    expect(toolMeta('cmd_run', t).label).toBe('执行命令')
+    expect(toolMeta('prototype_stage_chunk', t).label).toBe('写入原型分片')
+    expect(toolMeta('requirement_review_draft', t).label).toBe('起草需求评审')
+    expect(toolMeta('git_diff', t).label).toBe('查看代码差异')
+    expect(toolMeta('custom_tool', t).label).toBe('custom_tool')
+    expect(toolMeta('file_read', t).Icon).toBeDefined()
+  })
+})
+
+describe('思考块', () => {
+  const thoughtRows: readonly ChatRow[] = [{
+    kind: 'process',
+    id: 'p-thought',
+    items: [{ kind: 'reasoning', text: '先 **读文件**，再看列表', startedAt: 1000, endedAt: 3400 }],
+  }]
+
+  it('每段思考独立折叠，耗时按秒显示', () => {
+    render(chatWith(thoughtRows))
+    act(() => { element('process-group').querySelector<HTMLButtonElement>('.process-head')?.click() })
+    const head = element('process-thought-head')
+    expect(head.textContent).toContain('思考')
+    expect(element('process-duration').textContent).toContain('· 2.4s')
+    const body = element('process-reasoning').querySelector<HTMLElement>('.process-thought-body')
+    expect(body?.hidden).toBe(true)
+
+    act(() => { head.click() })
+    expect(body?.hidden).toBe(false)
+    expect(body?.querySelector('strong')?.textContent).toBe('读文件')
+  })
+
+  it('没有时间戳的历史思考不显示耗时', () => {
+    render(chatWith([{
+      kind: 'process',
+      id: 'p-old',
+      items: [{ kind: 'reasoning', text: '历史思考' }],
+    }]))
+    act(() => { element('process-group').querySelector<HTMLButtonElement>('.process-head')?.click() })
+    expect(query('process-duration')).toBeNull()
+  })
+
+  it('耗时格式化覆盖秒与分钟', () => {
+    expect(formatThoughtDuration(2400)).toBe('2.4s')
+    expect(formatThoughtDuration(65_000)).toBe('1m 05s')
   })
 })
 

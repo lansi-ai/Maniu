@@ -133,6 +133,34 @@ describe('对话页会话分组', () => {
     expect(query('session-group-mode-task')?.getAttribute('aria-selected')).toBe('true')
   })
 
+  it('分组头可单独折叠与展开，不影响其他分组', () => {
+    render(
+      <ChatSidebar
+        t={t}
+        sessions={sessions}
+        active="chat-1"
+        titles={{}}
+        talentNames={{}}
+        tasks={[]}
+        onSelect={vi.fn()}
+        onCreate={vi.fn()}
+        onBack={vi.fn()}
+        onCollapse={vi.fn()}
+      />,
+    )
+    const group = element('session-group-bucket')
+    const toggle = group.querySelector<HTMLButtonElement>('[data-testid="session-group-toggle"]')
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(group.querySelector('ul')?.hidden).toBe(false)
+
+    act(() => { toggle?.click() })
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(group.querySelector('ul')?.hidden).toBe(true)
+
+    act(() => { toggle?.click() })
+    expect(group.querySelector('ul')?.hidden).toBe(false)
+  })
+
   it('支持通过设置页排版偏好调节对话宽度、字号、字重与间距，并在多轮对话时展示左侧定位导轨', () => {
     render(<ChatView {...viewProps({
       sessions: [row('chat-1')],

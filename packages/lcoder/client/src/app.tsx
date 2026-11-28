@@ -89,6 +89,28 @@ const SESSION_KEY = 'lcoder.s1.session'
 const SESSION_END_RELOAD_DELAY_MS = 300
 /** 停止滚动多久后收起滚动条；显隐只改颜色，不影响布局宽度。 */
 const SCROLL_IDLE_MS = 900
+/** 会话侧栏宽度的本地存储键与可拖拽范围。 */
+const CHAT_SIDEBAR_WIDTH_KEY = 'lcoder.chat.sidebarWidth'
+const CHAT_SIDEBAR_DEFAULT_WIDTH = 248
+const CHAT_SIDEBAR_MIN_WIDTH = 200
+const CHAT_SIDEBAR_MAX_WIDTH = 420
+
+/**
+ * 读取上次的会话侧栏宽度，越界或损坏时回到默认值。
+ * @returns 200 到 420 之间的整数像素。
+ */
+function storedChatSidebarWidth(): number {
+  try {
+    const storage = browserStorage()
+    if (storage === undefined) return CHAT_SIDEBAR_DEFAULT_WIDTH
+    const raw = storage.getItem(CHAT_SIDEBAR_WIDTH_KEY)
+    const parsed = raw === null ? Number.NaN : Number(raw)
+    if (!Number.isFinite(parsed)) return CHAT_SIDEBAR_DEFAULT_WIDTH
+    return Math.min(CHAT_SIDEBAR_MAX_WIDTH, Math.max(CHAT_SIDEBAR_MIN_WIDTH, Math.round(parsed)))
+  } catch {
+    return CHAT_SIDEBAR_DEFAULT_WIDTH
+  }
+}
 
 function savedProject(): ProjectScope | null {
   try {
@@ -1060,9 +1082,17 @@ export function App(): JSX.Element {
           : cloud.state === null ? 'booting' : 'signed-out'
 
   const [chatSidebarOpen, setChatSidebarOpen] = useState(true)
+  const [chatSidebarWidth, setChatSidebarWidth] = useState(storedChatSidebarWidth)
   useEffect(() => {
     if (page !== 'chat') setChatSidebarOpen(true)
   }, [page])
+  useEffect(() => {
+    try {
+      browserStorage()?.setItem(CHAT_SIDEBAR_WIDTH_KEY, String(chatSidebarWidth))
+    } catch {
+      // 存储不可用时保持本次会话的宽度，不影响拖拽。
+    }
+  }, [chatSidebarWidth])
 
   const nav = useMemo(() => ({
     top: NAV_TOP.map(item => ({ ...item, label: t(item.key) })),
@@ -1129,6 +1159,9 @@ export function App(): JSX.Element {
           <nav
             className={page === 'chat' ? `nav nav-chat${chatSidebarOpen ? '' : ' nav-collapsed'}` : 'nav'}
             data-testid="nav"
+            style={page === 'chat' && chatSidebarOpen
+              ? { width: chatSidebarWidth, flexBasis: chatSidebarWidth }
+              : undefined}
           >
             {page === 'chat'
               ? (
@@ -1139,6 +1172,8 @@ export function App(): JSX.Element {
                   active={active}
                   talentNames={talents.presetNames}
                   tasks={projection.projection.tasks}
+                  width={chatSidebarWidth}
+                  onResize={setChatSidebarWidth}
                   onSelect={selectSession}
                   onCreate={createSession}
                   onBack={() => { setPage(prevPageRef.current === 'chat' ? 'dashboard' : prevPageRef.current) }}
