@@ -226,3 +226,68 @@ describe('RENDERED_UNDEFINED 可见正文占位', () => {
       .not.toContain('RENDERED_UNDEFINED')
   })
 })
+
+describe('requiredFeatures 功能模块覆盖', () => {
+  const FEATURES = [
+    { id: 'user.login', name: '登录', navGroup: '账号', mustHave: ['form'] as const, keyRules: ['邮箱必填'] },
+    { id: 'user.orders', name: '订单列表', navGroup: '订单', mustHave: ['table'] as const, keyRules: ['按状态筛选'] },
+  ]
+
+  it('缺失时 MISSING_FEATURES 逐项点名 id（名称）', () => {
+    const report = validatePrototypeHtml(GOOD, REQ, { requiredFeatures: FEATURES })
+    const issue = report.failed.find(item => item.code === 'MISSING_FEATURES')
+    expect(issue?.message).toContain('user.login（登录）')
+    expect(issue?.message).toContain('user.orders（订单列表）')
+    expect(issue?.message).toContain('data-feature')
+  })
+
+  it('data-feature 容器（单双引号）或 __lcoderModules 注册都算覆盖，全覆盖时通过', () => {
+    const withAttribute = GOOD.replace(
+      '<section class="features">',
+      '<section class="features"><div data-feature="user.login">登录表单</div>',
+    ).replace(
+      '<li>记住登录状态</li>',
+      '<li data-feature=\'user.orders\'>订单列表</li>',
+    )
+    const attributeReport = validatePrototypeHtml(withAttribute, REQ, { requiredFeatures: FEATURES })
+    expect(attributeReport.failed.map(item => item.code)).not.toContain('MISSING_FEATURES')
+    expect(attributeReport.passed).toContain('required-features')
+
+    const scripted = GOOD.replace(
+      '</body>',
+      `<script>window.__lcoderModules['user.login'] = function () { return '登录' }
+window.__lcoderModules["user.orders"] = function () { return '订单' }</script></body>`,
+    )
+    expect(validatePrototypeHtml(scripted, REQ, { requiredFeatures: FEATURES }).failed.map(item => item.code))
+      .not.toContain('MISSING_FEATURES')
+
+    const partial = validatePrototypeHtml(withAttribute.replace('user.orders', 'user.other'), REQ, { requiredFeatures: FEATURES })
+    expect(partial.failed.find(item => item.code === 'MISSING_FEATURES')?.message).toContain('user.orders（订单列表）')
+    expect(partial.failed.find(item => item.code === 'MISSING_FEATURES')?.message).not.toContain('user.login（登录）')
+  })
+
+  it('不传 requiredFeatures 时保持旧行为，不会凭空要求功能模块', () => {
+    const report = validatePrototypeHtml(GOOD, REQ)
+    expect(report.failed.map(item => item.code)).not.toContain('MISSING_FEATURES')
+    expect(report.passed).not.toContain('required-features')
+  })
+})
+
+describe('STUB_PLACEHOLDER_DETECTED 空壳占位', () => {
+  it('可见正文出现占位词时拦截并点名', () => {
+    for (const word of ['敬请期待', '功能开发中', '暂未实现', 'TODO', 'coming soon']) {
+      const withStub = GOOD.replace('记住登录状态', word)
+      const issue = validatePrototypeHtml(withStub, REQ).failed.find(item => item.code === 'STUB_PLACEHOLDER_DETECTED')
+      expect(issue?.message).toContain(word)
+    }
+  })
+
+  it('模块片段（分片脚本）里的占位同样拦截，正常脚本不误伤', () => {
+    const stubScript = GOOD.replace('</body>', "<script>var tip = '功能开发中'</script></body>")
+    expect(validatePrototypeHtml(stubScript, REQ).failed.map(item => item.code)).toContain('STUB_PLACEHOLDER_DETECTED')
+
+    const realScript = GOOD.replace('</body>', "<script>document.addEventListener('click', function () {})</script></body>")
+    expect(validatePrototypeHtml(realScript, REQ).failed.map(item => item.code)).not.toContain('STUB_PLACEHOLDER_DETECTED')
+    expect(validatePrototypeHtml(GOOD, REQ).passed).toContain('no-stub-placeholder')
+  })
+})

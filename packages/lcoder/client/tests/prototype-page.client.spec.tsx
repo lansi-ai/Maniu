@@ -109,9 +109,33 @@ function popoverSteps(card: Element | null): { readonly state: string; readonly 
   }))
 }
 
-/** 只回答原型页需要的 Remote；支持按快照编号回传历史 HTML。 */
-function pageCall(view: ViewState, snapshots: readonly typeof SNAPSHOT[] = [SNAPSHOT]) {
+/** 只在文件通道里出现的蓝图/产物回执选项。 */
+interface PageFiles {
+  /** 蓝图正文；缺省或 null 表示读不到蓝图。 */
+  readonly blueprint?: string | null
+  /** 为 true 时外壳与分片产物也读不到，用于验证失败即停。 */
+  readonly missingArtifacts?: boolean
+}
+
+/** 只回答原型页需要的 Remote；支持按快照编号回传历史 HTML 与文件通道回执。 */
+function pageCall(
+  view: ViewState,
+  snapshots: readonly typeof SNAPSHOT[] = [SNAPSHOT],
+  files: PageFiles = {},
+) {
   return vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
+    if (namespace === 'workspaceFiles' && method === 'read') {
+      const path = typeof args.path === 'string' ? args.path : ''
+      if (path.endsWith('blueprint.json')) {
+        return files.blueprint === undefined || files.blueprint === null
+          ? { ok: false as const, error: { code: 'fs/not-found', message: '缺少功能清单' } }
+          : { ok: true as const, value: { text: files.blueprint } }
+      }
+      if (files.missingArtifacts === true) {
+        return { ok: false as const, error: { code: 'fs/not-found', message: '缺少产物' } }
+      }
+      return { ok: true as const, value: { text: 'ok' } }
+    }
     if (namespace === 'prototype' && method === 'getStaged') {
       return { ok: true as const, value: { staged: view.staged, committedHtml: view.committedHtml } }
     }
@@ -216,6 +240,49 @@ function installMinimalWindowApi(): void {
       pickDirectory: async () => null,
     },
   })
+}
+
+/** 生成一份功能蓝图 JSON；用于分片与整端的编排断言。 */
+function blueprintJson(userCount: number, adminCount: number): string {
+  const features = (portal: 'user' | 'admin', count: number): Record<string, unknown>[] =>
+    Array.from({ length: count }, (_unused, index) => ({
+      id: `${portal}.f${String(index)}`,
+      name: `${portal === 'user' ? '用户' : '管理'}功能${String(index)}`,
+      navGroup: `分组${String(index % 4)}`,
+      mustHave: ['form'],
+      keyRules: [`${portal}规则${String(index)}`],
+    }))
+  return JSON.stringify({
+    version: 1,
+    generatedAt: '2026-11-28T00:00:00.000Z',
+    portals: { user: features('user', userCount), admin: features('admin', adminCount) },
+  })
+}
+
+/**
+ * 让当前生成会话走完一轮：先标记运行中，再标记结束，等页面读蓝图并接下一棒。
+ * @param props - 本次渲染的页面参数。
+ * @param sessionId - 当前生成会话号。
+ */
+async function finishSession(props: PrototypePageProps, sessionId: string): Promise<void> {
+  await act(async () => {
+    root.render(
+      <PrototypePage
+        {...props}
+        sessions={[{ sessionId, title: '原型生成', running: true, updatedAt: '2026-11-24T00:00:00.500Z' }]}
+      />,
+    )
+  })
+  await flush()
+  await act(async () => {
+    root.render(
+      <PrototypePage
+        {...props}
+        sessions={[{ sessionId, title: '原型生成', running: false, updatedAt: '2026-11-24T00:00:01.000Z' }]}
+      />,
+    )
+  })
+  await flush()
 }
 
 describe('左侧「原型」菜单', () => {
@@ -494,20 +561,17 @@ describe('原型页重新生成与增量补充', () => {
     expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
   }
 
-  it('默认宽版全展开：业务偏向驱动推荐、4 张稳定排序卡与双端摘要，提交先落盘双端设计系统', async () => {
+  it('默认宽版全展开：业务偏向驱动推荐、4 张稳定排序卡与双端摘要，提交先梳理功能清单再落盘双端设计系统', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onOpenSession = vi.fn()
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-1' }))
+    const props = pageProps(call, {
+      requirements: REQUIREMENTS,
+      onStartSession,
+      onOpenSession,
+    })
     await act(async () => {
-      root.render(
-        <PrototypePage
-          {...pageProps(call, {
-            requirements: REQUIREMENTS,
-            onStartSession,
-            onOpenSession,
-          })}
-        />,
-      )
+      root.render(<PrototypePage {...props} />)
     })
     await flush()
 
@@ -530,7 +594,25 @@ describe('原型页重新生成与增量补充', () => {
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
-    const [prompt, preset] = onStartSession.mock.calls[0] ?? []
+    const blueprintPrompt = onStartSession.mock.calls[0]?.[0] ?? ''
+    expect(blueprintPrompt).toContain('功能清单')
+    expect(blueprintPrompt).toContain('prototype_blueprint')
+    expect(blueprintPrompt).toContain('REQ-01')
+    expect(blueprintPrompt).toContain('REQ-02')
+    expect(blueprintPrompt).not.toContain('REQ-03')
+
+    const blueprintCard = document.body.querySelector('[data-testid="operation-cards"]')
+    expect(popoverSteps(blueprintCard)).toEqual([
+      { state: 'active', label: '梳理功能清单' },
+      { state: 'pending', label: '绘制交互原型' },
+      { state: 'pending', label: '检查功能完整度' },
+      { state: 'pending', label: '准备预览' },
+    ])
+
+    // 蓝图没落盘时优雅降级：下一棒回到整端生成，设计系统与业务偏向照旧注入。
+    await finishSession(props, 'gen-1')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    const [prompt, preset] = onStartSession.mock.calls[1] ?? []
     expect(preset).toBe('maniu-prototype')
     expect(prompt).toContain('REQ-01')
     expect(prompt).toContain('REQ-02')
@@ -554,21 +636,26 @@ describe('原型页重新生成与增量补充', () => {
     expect(card).not.toBeNull()
     expect(card?.querySelector('h3')?.textContent).toBe('生成原型')
     expect(popoverSteps(card)).toEqual([
-      { state: 'active', label: '理解需求与风格' },
-      { state: 'pending', label: '绘制交互原型' },
-      { state: 'pending', label: '检查并准备预览' },
+      { state: 'done', label: '梳理功能清单' },
+      { state: 'active', label: '绘制交互原型' },
+      { state: 'pending', label: '检查功能完整度' },
+      { state: 'pending', label: '准备预览' },
     ])
     await pressElement(card?.querySelector('[data-testid="op-view-session"]') ?? null)
     expect(onOpenSession).toHaveBeenCalledWith('gen-1')
   })
 
-  it('双端生成先跑用户端，暂存落盘后自动衔接管理端并显示两段进度', async () => {
+  it('双端生成先梳理功能清单，再依次绘制用户端与管理端并显示分端进度', async () => {
     const view: ViewState = { staged: null, committedHtml: HTML }
     const call = pageCall(view)
     let started = 0
     const onStartSession = vi.fn(async () => {
       started += 1
-      return { ok: true, message: 'started', sessionId: started === 1 ? 'gen-user' : 'gen-admin' }
+      return {
+        ok: true,
+        message: 'started',
+        sessionId: started === 1 ? 'gen-blueprint' : started === 2 ? 'gen-user' : 'gen-admin',
+      }
     })
     const baseProps = pageProps(call, {
       requirements: REQUIREMENTS,
@@ -581,66 +668,149 @@ describe('原型页重新生成与增量补充', () => {
     await openRegen()
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
-    const firstPrompt = onStartSession.mock.calls[0]?.[0] ?? ''
+    expect(onStartSession.mock.calls[0]?.[0] ?? '').toContain('prototype_blueprint')
+    const blueprintCard = document.body.querySelector('[data-testid="operation-cards"]')
+    expect(blueprintCard?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
+      .toBe('梳理功能清单…')
+
+    // 蓝图没有落盘：降级为整端生成，用户端先跑。
+    await finishSession(baseProps, 'gen-blueprint')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    const firstPrompt = onStartSession.mock.calls[1]?.[0] ?? ''
     expect(firstPrompt).toContain("portal 填 'user'")
     expect(firstPrompt).toContain('只专注编写用户端')
     const card = document.body.querySelector('[data-testid="operation-cards"]')
-    expect(card?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-label')).toBe('生成用户端 (1/2) · 8%')
+    expect(card?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
+      .toBe('绘制用户端（1/1）· 8%')
 
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{ sessionId: 'gen-user', title: '原型生成', running: true, updatedAt: '2026-11-24T00:00:00.500Z' }]}
-        />,
-      )
-    })
-    await flush()
-
-    // 用户端会话结束并落盘：自动发起管理端。
+    // 用户端落盘后自动衔接管理端。
     view.staged = { ...STAGED, createdAt: '2026-11-23T00:00:05.000Z' }
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{ sessionId: 'gen-user', title: '原型生成', running: false, updatedAt: '2026-11-24T00:00:01.000Z' }]}
-        />,
-      )
-    })
-    await flush()
-    expect(onStartSession).toHaveBeenCalledTimes(2)
-    const secondPrompt = onStartSession.mock.calls[1]?.[0] ?? ''
+    await finishSession(baseProps, 'gen-user')
+    expect(onStartSession).toHaveBeenCalledTimes(3)
+    const secondPrompt = onStartSession.mock.calls[2]?.[0] ?? ''
     expect(secondPrompt).toContain("portal 填 'admin'")
     expect(secondPrompt).toContain('只专注编写管理端')
     expect(container.querySelector('[data-testid="prototype-version-staged"]')?.getAttribute('aria-current')).toBe('true')
     const secondCard = document.body.querySelector('[data-testid="operation-cards"]')
     expect(secondCard?.querySelector('[data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
-      .toBe('生成管理端 (2/2) · 8%')
+      .toBe('绘制管理端（1/1）· 8%')
 
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{ sessionId: 'gen-admin', title: '原型生成', running: true, updatedAt: '2026-11-24T00:00:01.500Z' }]}
-        />,
-      )
-    })
-    await flush()
-
-    // 管理端结束：不再发起第三段，浮卡收口为完成。
+    // 管理端结束：不再发起第四段，浮卡收口为完成。
     view.staged = { ...STAGED, createdAt: '2026-11-23T00:00:06.000Z' }
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{ sessionId: 'gen-admin', title: '原型生成', running: false, updatedAt: '2026-11-24T00:00:02.000Z' }]}
-        />,
-      )
-    })
-    await flush()
-    expect(onStartSession).toHaveBeenCalledTimes(2)
+    await finishSession(baseProps, 'gen-admin')
+    expect(onStartSession).toHaveBeenCalledTimes(3)
     const doneCard = document.body.querySelector('[data-testid="operation-cards"]')
     expect(doneCard?.querySelector('.op-status')?.textContent).toBe('已生成，待确认')
+  })
+
+  it('蓝图功能多时按端分片：外壳 → 两片，管理端功能少仍整端生成', async () => {
+    const view: ViewState = { staged: null, committedHtml: HTML }
+    const call = pageCall(view, [SNAPSHOT], { blueprint: blueprintJson(8, 1) })
+    const ids = ['gen-blueprint', 'gen-shell', 'gen-c1', 'gen-c2', 'gen-admin']
+    let started = 0
+    const onStartSession = vi.fn(async () => {
+      const sessionId = ids[started] ?? 'gen-extra'
+      started += 1
+      return { ok: true, message: 'started', sessionId }
+    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    await openRegen()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    const blueprintPrompt = onStartSession.mock.calls[0]?.[0] ?? ''
+    expect(blueprintPrompt).toContain('prototype_blueprint')
+    expect(blueprintPrompt).not.toContain('portal 填')
+
+    await finishSession(props, 'gen-blueprint')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    const shellPrompt = onStartSession.mock.calls[1]?.[0] ?? ''
+    expect(shellPrompt).toContain('界面骨架')
+    expect(shellPrompt).toContain("kind 填 'shell'")
+    expect(shellPrompt).toContain('#app-view')
+    expect(shellPrompt).toContain('__lcoderModules')
+    expect(shellPrompt).toContain('data-feature')
+    expect(shellPrompt).toContain('分组0')
+    expect(shellPrompt).not.toContain('user规则0')
+    expect(document.body.querySelector('[data-testid="operation-cards"] [data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
+      .toBe('绘制用户端（1/3）· 8%')
+
+    await finishSession(props, 'gen-shell')
+    expect(onStartSession).toHaveBeenCalledTimes(3)
+    const firstChunkPrompt = onStartSession.mock.calls[2]?.[0] ?? ''
+    expect(firstChunkPrompt).toContain("kind 填 'chunk'")
+    expect(firstChunkPrompt).toContain("chunkId 填 'c1'")
+    expect(firstChunkPrompt).toContain('user.f0')
+    expect(firstChunkPrompt).toContain('user规则0')
+    expect(firstChunkPrompt).toContain('data-feature')
+    expect(firstChunkPrompt).toContain('15–20KB')
+    expect(firstChunkPrompt).toContain('严禁空壳占位')
+    expect(document.body.querySelector('[data-testid="operation-cards"] [data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
+      .toBe('绘制用户端（2/3）· 8%')
+
+    await finishSession(props, 'gen-c1')
+    expect(onStartSession).toHaveBeenCalledTimes(4)
+    expect(onStartSession.mock.calls[3]?.[0] ?? '').toContain("chunkId 填 'c2'")
+
+    await finishSession(props, 'gen-c2')
+    expect(onStartSession).toHaveBeenCalledTimes(5)
+    const adminPrompt = onStartSession.mock.calls[4]?.[0] ?? ''
+    expect(adminPrompt).toContain("portal 填 'admin'")
+    expect(adminPrompt).toContain('admin.f0')
+    expect(adminPrompt).toContain('data-feature')
+
+    view.staged = { ...STAGED, createdAt: '2026-11-23T00:00:09.000Z' }
+    await finishSession(props, 'gen-admin')
+    expect(onStartSession).toHaveBeenCalledTimes(5)
+    const doneCard = document.body.querySelector('[data-testid="operation-cards"]')
+    expect(doneCard?.querySelector('.op-status')?.textContent).toBe('已生成，待确认')
+  })
+
+  it('分片没有落盘时停在当前步，不自动进入下一步', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML }, [SNAPSHOT], {
+      blueprint: blueprintJson(8, 0),
+      missingArtifacts: true,
+    })
+    const ids = ['gen-blueprint', 'gen-shell']
+    let started = 0
+    const onStartSession = vi.fn(async () => {
+      const sessionId = ids[started] ?? 'gen-extra'
+      started += 1
+      return { ok: true, message: 'started', sessionId }
+    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    await openRegen()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await finishSession(props, 'gen-blueprint')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+
+    await finishSession(props, 'gen-shell')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent)
+      .toContain('这一步没有产出可用的界面')
+    expect(document.body.querySelector('[data-testid="operation-cards"] .op-status')?.textContent)
+      .toBe('生成未完成')
+  })
+
+  it('蓝图缺失或非法时给温和提示并降级为整端生成', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML }, [SNAPSHOT], { blueprint: '{ 坏掉的蓝图' })
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-fallback' }))
+    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    await openRegen()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await finishSession(props, 'gen-fallback')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    expect(onStartSession.mock.calls[1]?.[0] ?? '').toContain("portal 填 'user'")
+    expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent)
+      .toContain('没能读到完整的功能清单')
   })
 
   it('首次生成没有正式或暂存原型时隐藏生成方式，只按全部有效需求生成', async () => {
@@ -693,9 +863,8 @@ describe('原型页重新生成与增量补充', () => {
   it('范围切到仅用户端后隐藏端 Tab，提交只落盘一份 default 设计系统', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-user' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await openRegen()
@@ -710,7 +879,8 @@ describe('原型页重新生成与增量补充', () => {
     const syncs = callsOf(call, 'syncDesignSystem')
     expect(syncs.map(entry => (entry.input as { readonly portal: string }).portal)).toEqual(['default'])
     expect((syncs[0]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #e1251b')
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-user')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('柔和卡片')
     expect(prompt).not.toContain('经典规整')
   })
@@ -718,9 +888,8 @@ describe('原型页重新生成与增量补充', () => {
   it('「仅改当前端」锁定管理端，只生成管理端并同步双端设计系统', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-admin' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await pressElement(container.querySelector('[data-testid="prototype-portal-admin"]'))
@@ -735,7 +904,9 @@ describe('原型页重新生成与增量补充', () => {
     expect((syncs[0]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #e1251b')
     expect((syncs[1]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #1d4ed8')
     expect(onStartSession).toHaveBeenCalledTimes(1)
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-admin')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('经典规整')
     expect(prompt).not.toContain('柔和卡片')
     expect(prompt).toContain("portal 填 'admin'")
@@ -744,9 +915,8 @@ describe('原型页重新生成与增量补充', () => {
   it('两端设备各自保存：用户端手机端、管理端桌面端分别注入提示词', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-device' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await openRegen()
@@ -761,7 +931,8 @@ describe('原型页重新生成与增量补充', () => {
       .toBe('将生成：用户端（柔和卡片 · 手机端） + 管理端（经典规整 · 桌面端）')
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-device')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('设备形态：手机端')
     expect(prompt).not.toContain('设备形态：桌面端')
   })
@@ -769,9 +940,8 @@ describe('原型页重新生成与增量补充', () => {
   it('切换预设业务偏向即时刷新推荐、排序与错配提示', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-bias' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await openRegen()
@@ -788,7 +958,8 @@ describe('原型页重新生成与增量补充', () => {
       .toContain('「数据看板」不推荐搭配「柔和卡片」，建议改用「现代微光」。')
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-bias')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('业务偏向：数据看板')
     expect(prompt).not.toContain('业务偏向：商城零售')
   })
@@ -796,9 +967,8 @@ describe('原型页重新生成与增量补充', () => {
   it('自定义业务偏向即时改写推荐与排序，并把原文注入提示词', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-custom' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await openRegen()
@@ -807,7 +977,8 @@ describe('原型页重新生成与增量补充', () => {
     expect(libraryOrder()).toEqual(['modern-glass', 'crisp-compact', 'minimal-linear', 'soft-card'])
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-custom')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('业务偏向：高端酒旅营销页')
     expect(prompt).not.toContain('业务偏向：商城零售')
   })
@@ -842,9 +1013,8 @@ describe('原型页重新生成与增量补充', () => {
   it('合并输入框提取首个网址抓样式，其余文本作为补充说明', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-url' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await openRegen()
@@ -852,7 +1022,8 @@ describe('原型页重新生成与增量补充', () => {
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     expect(call).toHaveBeenCalledWith('prototype', 'prefetch', { input: { url: 'https://example.com' } })
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-url')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('参考网页：https://example.com')
     expect(prompt).toContain('【用户补充要求】')
     expect(prompt).toContain('保留顶部导航，增加筛选栏')
@@ -861,9 +1032,8 @@ describe('原型页重新生成与增量补充', () => {
   it('合并输入框没有网址时不抓样式，文本仍作为补充说明', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-note' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await openRegen()
@@ -871,7 +1041,8 @@ describe('原型页重新生成与增量补充', () => {
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     expect(callsOf(call, 'prefetch')).toHaveLength(0)
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-note')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('增加筛选栏并保留顶部导航')
     expect(prompt).not.toContain('参考网页：')
   })
@@ -936,7 +1107,9 @@ describe('原型页重新生成与增量补充', () => {
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(baseProps, 'gen-2')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('增量补充')
     expect(prompt).toContain('REQ-02')
     expect(prompt).toContain('支持差旅报销提交与审批')
@@ -999,25 +1172,10 @@ describe('原型页重新生成与增量补充', () => {
     await openRegen()
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
 
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{ sessionId: 'gen-empty', title: '原型生成', running: true, updatedAt: '2026-11-24T00:00:00.000Z' }]}
-        />,
-      )
-    })
-    await flush()
-
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{ sessionId: 'gen-empty', title: '原型生成', running: false, updatedAt: '2026-11-24T00:00:01.000Z' }]}
-        />,
-      )
-    })
-    await flush()
+    // 蓝图结束（读不到 → 降级整端），整端会话结束仍没有暂存产出。
+    await finishSession(baseProps, 'gen-empty')
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    await finishSession(baseProps, 'gen-empty')
 
     expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent).toContain('尚未产出待确认原型')
     expect(container.querySelector('[data-testid="prototype-page-notice-row"]')).toBeNull()
@@ -1097,9 +1255,8 @@ describe('单端 / 双端对称闭环', () => {
   it('仅用户端时隐藏端 Tab 与「仅改当前端」，提供「+ 补充管理端」并预置增量双端补充模式', async () => {
     const call = pageCall({ staged: null, committedHtml: USER_ONLY_HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-supp-admin' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     expect(container.querySelector('[data-testid="prototype-portal-user"]')).toBeNull()
@@ -1119,7 +1276,8 @@ describe('单端 / 双端对称闭环', () => {
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-supp-admin')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('增量补充')
     expect(prompt).toContain('保留已存在端')
     expect(prompt).toContain('宿主会把两端装配')
@@ -1131,9 +1289,8 @@ describe('单端 / 双端对称闭环', () => {
   it('仅管理端时对称隐藏端 Tab，提供「+ 补充用户端」并切到用户端 Tab', async () => {
     const call = pageCall({ staged: null, committedHtml: ADMIN_ONLY_HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-supp-user' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     expect(container.querySelector('[data-testid="prototype-portal-user"]')).toBeNull()
@@ -1148,7 +1305,8 @@ describe('单端 / 双端对称闭环', () => {
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
-    const [prompt] = onStartSession.mock.calls[0] ?? []
+    await finishSession(props, 'gen-supp-user')
+    const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('保留已存在端')
     expect(prompt).toContain('宿主会把两端装配')
     expect(prompt).toContain(ADMIN_ONLY_HTML)

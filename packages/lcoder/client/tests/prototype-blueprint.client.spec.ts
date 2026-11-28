@@ -1,0 +1,139 @@
+/**
+ * T-359：功能蓝图读取、按导航分组分片，以及蓝图/外壳/分片三段提示词的硬约束。
+ */
+import { describe, expect, it } from 'vitest'
+
+import {
+  BLUEPRINT_RELATIVE_PATH,
+  describeBlueprintFeature,
+  needsBlueprintSharding,
+  parseBlueprintText,
+  partitionBlueprintFeatures,
+} from '../src/prototype/blueprint.ts'
+import type { PrototypeBlueprintFeature } from '../src/prototype/blueprint.ts'
+import {
+  buildBlueprintPrompt,
+  buildPortalChunkPrompt,
+  buildPortalShellPrompt,
+  buildProjectPrototypeRegeneratePrompt,
+} from '../src/prototype/prompt.ts'
+
+function feature(id: string, name = id, navGroup = '默认'): PrototypeBlueprintFeature {
+  return { id, name, navGroup, mustHave: ['form'], keyRules: [`${id} 的规则`] }
+}
+
+function blueprintJson(portals: Record<string, unknown>): string {
+  return JSON.stringify({ version: 1, generatedAt: '2026-11-28T00:00:00.000Z', portals })
+}
+
+describe('蓝图文件读取', () => {
+  it('路径固定在项目级目录，解析两端功能', () => {
+    expect(BLUEPRINT_RELATIVE_PATH).toBe('.spec/prototypes/__project__/blueprint.json')
+    const blueprint = parseBlueprintText(blueprintJson({
+      user: [{ id: 'user.login', name: '登录', navGroup: '账号', mustHave: ['form'], keyRules: ['邮箱必填'] }],
+      admin: [{ id: 'admin.member', name: '会员', navGroup: '会员', mustHave: ['table', 'unknown'], keyRules: [] }],
+    }))
+    expect(blueprint?.user).toHaveLength(1)
+    expect(blueprint?.admin[0]?.mustHave).toEqual(['table'])
+    expect(blueprint?.admin[0]?.keyRules).toEqual([])
+  })
+
+  it('坏 JSON、版本不对、两端为空或字段缺失时返回 null，页面据此降级', () => {
+    expect(parseBlueprintText('{ bad')).toBeNull()
+    expect(parseBlueprintText(JSON.stringify({ version: 2, portals: { user: [feature('user.a')] } }))).toBeNull()
+    expect(parseBlueprintText(JSON.stringify({ version: 1, portals: { user: [], admin: [] } }))).toBeNull()
+    expect(parseBlueprintText(blueprintJson({ user: [{ id: 'user.a', navGroup: '账号' }] }))).toBeNull()
+    expect(parseBlueprintText(blueprintJson({ user: [feature('user.a')] }))?.user).toHaveLength(1)
+  })
+})
+
+describe('客户端分片规划', () => {
+  it('不超过 6 个不分片，超过时按导航分组切成 3 到 4 个', () => {
+    const six = Array.from({ length: 6 }, (_unused, index) => feature(`user.f${String(index)}`, `功能${String(index)}`, `组${String(index)}`))
+    expect(needsBlueprintSharding(six)).toBe(false)
+    expect(partitionBlueprintFeatures(six)).toHaveLength(1)
+
+    const sixteen = Array.from({ length: 16 }, (_unused, index) => feature(`user.f${String(index)}`, `功能${String(index)}`, `组${String(index % 4)}`))
+    expect(needsBlueprintSharding(sixteen)).toBe(true)
+    const chunks = partitionBlueprintFeatures(sixteen)
+    expect(chunks.map(chunk => chunk.chunkId)).toEqual(['c1', 'c2', 'c3', 'c4'])
+    expect(chunks.map(chunk => chunk.features.length)).toEqual([4, 4, 4, 4])
+    // 同一导航分组聚在同一片：每个分组 4 个功能。
+    for (const chunk of chunks) expect(new Set(chunk.features.map(item => item.navGroup)).size).toBe(1)
+
+    const nine = Array.from({ length: 9 }, (_unused, index) => feature(`user.f${String(index)}`, `功能${String(index)}`, `组${String(index)}`))
+    expect(partitionBlueprintFeatures(nine).map(chunk => chunk.features.length)).toEqual([3, 3, 3])
+  })
+
+  it('功能描述包含标识、导航分组、交互形态与规则', () => {
+    const line = describeBlueprintFeature({ ...feature('user.login', '登录', '账号'), mustHave: ['form', 'modal'] })
+    expect(line).toContain('user.login 登录')
+    expect(line).toContain('导航分组：账号')
+    expect(line).toContain('表单')
+    expect(line).toContain('弹窗 / 抽屉')
+    expect(line).toContain('user.login 的规则')
+  })
+})
+
+describe('蓝图 / 外壳 / 分片提示词', () => {
+  const requirements = [{
+    id: 'REQ-01',
+    title: '自营商城',
+    state: '已确认',
+    text: '# 自营商城\n\n商品列表、购物车与订单。',
+  }]
+
+  it('蓝图提示词只梳理功能清单，要求 keyRules 且不写界面', () => {
+    const prompt = buildBlueprintPrompt(requirements)
+    expect(prompt).toContain('prototype_blueprint')
+    expect(prompt).toContain('keyRules')
+    expect(prompt).toContain('portals.user')
+    expect(prompt).toContain('REQ-01')
+    expect(prompt).toContain('不画界面')
+    expect(prompt).not.toContain('data-feature')
+  })
+
+  it('外壳提示词要求导航、视图容器与路由注册，并禁止预写 data-feature 模块', () => {
+    const prompt = buildPortalShellPrompt('user', [
+      feature('user.login', '登录', '账号'),
+      feature('user.orders', '订单', '订单'),
+    ])
+    expect(prompt).toContain("kind 填 'shell'")
+    expect(prompt).toContain('#app-view')
+    expect(prompt).toContain('__lcoderStore')
+    expect(prompt).toContain('__lcoderModules')
+    expect(prompt).toContain("window.__lcoderRoute('<功能id>')")
+    expect(prompt).toContain('不要写带 `data-feature` 的模块容器')
+    expect(prompt).toContain('账号、订单')
+    expect(prompt).toContain('prototype_stage_chunk')
+  })
+
+  it('分片提示词只写这一片，要求 data-feature、keyRules 与 15–20KB 上限', () => {
+    const features = [
+      { ...feature('user.login', '登录', '账号'), keyRules: ['邮箱必填', '密码至少 8 位'] },
+      feature('user.orders', '订单列表', '订单'),
+    ]
+    const prompt = buildPortalChunkPrompt('user', { chunkId: 'c1', index: 1, total: 2 }, features)
+    expect(prompt).toContain("kind 填 'chunk'")
+    expect(prompt).toContain("chunkId 填 'c1'")
+    expect(prompt).toContain('data-feature="<功能id>"')
+    expect(prompt).toContain('邮箱必填')
+    expect(prompt).toContain('密码至少 8 位')
+    expect(prompt).toContain('15–20KB')
+    expect(prompt).toContain('严禁空壳占位')
+    expect(prompt).toContain('["user.login","user.orders"]')
+  })
+
+  it('整端生成可以附带功能清单与模块标识硬约束', () => {
+    const prompt = buildProjectPrototypeRegeneratePrompt({
+      mode: 'all',
+      requirements,
+      targetPortal: 'user',
+      featureChecklist: [feature('user.login', '登录', '账号')],
+    })
+    expect(prompt).toContain('【功能清单（逐项实现，缺一不可）】')
+    expect(prompt).toContain('user.login 登录')
+    expect(prompt).toContain('data-feature="<功能id>"')
+    expect(prompt).toContain('严禁用「敬请期待')
+  })
+})

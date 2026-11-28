@@ -6,6 +6,9 @@
  * `set-theme`、`switch-portal` 两条固定消息与 `window.__lcoderToast` 提示。
  * 生成单端或双端原型时都由这里注入，界面不再依赖模型手写消息监听与悬浮切换条。
  *
+ * 分片装配（`assemblePortalModules`）把端外壳与各分片脚本按顺序内联成一份自包含单端 HTML；
+ * 大项目按功能蓝图分片生成时，先由它得到单端，再走双端装配。
+ *
  * 双端装配把两份独立生成的单端 HTML 合成一份自包含文件：CSS 逐条加
  * `.portal-user` / `.portal-admin` 作用域，body 节点包进对应端容器，
  * 每端脚本各包一层 IIFE。整个过程只做文本改写，不执行、不联网，
@@ -353,6 +356,48 @@ function wrappedScripts(scripts: readonly string[]): string | undefined {
     .join('\n\n')
   if (body === '') return undefined
   return `<script>\n(function () {\n${body}\n})()\n</script>`
+}
+
+/**
+ * 一个待内联进端外壳的分片脚本。
+ */
+export interface PortalModuleChunk {
+  /** 分片编号，用作 `data-lcoder-chunk` 标记与脚本定位。 */
+  readonly id: string
+  /** 分片脚本正文；运行后向 `window.__lcoderModules` 注册本片模块。 */
+  readonly content: string
+}
+
+/** 分片编号允许的形态；只用于拼 `data-lcoder-chunk` 属性，不接受引号或尖括号。 */
+const PORTAL_CHUNK_ID = /^[A-Za-z0-9_-]{1,40}$/
+
+/**
+ * 把各分片脚本内联进端外壳，产出一份完全自包含的单端 HTML。
+ *
+ * 脚本按传入顺序追加到 `</body>` 前（没有 body 时退到 `</html>` 前），
+ * 每片带 `data-lcoder-chunk` 标记。正文里出现的 `</script` 会转义成 `<\/script`，
+ * 避免字符串常量提前闭合脚本块。产物没有外链、没有 iframe，可直接注入运行时外壳。
+ * @param shellHtml - 该端外壳 HTML，只含导航、视图容器与路由骨架。
+ * @param chunks - 已按分片顺序排列的脚本。
+ * @returns 内联了全部分片的单端 HTML。
+ * @throws 分片编号含非法字符。
+ */
+export function assemblePortalModules(
+  shellHtml: string,
+  chunks: readonly PortalModuleChunk[],
+): string {
+  if (chunks.length === 0) return shellHtml
+  const blocks = chunks.map((chunk) => {
+    if (!PORTAL_CHUNK_ID.test(chunk.id)) {
+      throw new Error(`assemblePortalModules：分片编号「${chunk.id}」不合法`)
+    }
+    const content = chunk.content.replace(/<\/script/gi, '<\\/script')
+    return `<script data-lcoder-chunk="${chunk.id}">\n${content}\n</script>`
+  })
+  const block = blocks.join('\n')
+  return insertBeforeClosingTag(shellHtml, 'body', `\n${block}\n`)
+    ?? insertBeforeClosingTag(shellHtml, 'html', `\n${block}\n`)
+    ?? `${shellHtml}\n${block}`
 }
 
 /**

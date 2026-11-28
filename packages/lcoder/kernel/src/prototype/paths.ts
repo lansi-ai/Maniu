@@ -36,6 +36,15 @@ export type PrototypePortalSlot = 'user' | 'admin'
 /** 分端目录允许的值；调用方给的值先过这里，再进路径。 */
 const PORTAL_SLOTS: readonly PrototypePortalSlot[] = ['user', 'admin']
 
+/** 分端外壳与分片的目录段：`portals/<portal>/`；与装配后的 `portals/<portal>.html` 并存。 */
+export const PORTAL_SHELL_FILE = 'shell.html'
+
+/** 分片目录段：`portals/<portal>/chunks/`。 */
+export const PORTAL_CHUNKS_DIR = 'chunks'
+
+/** 分片编号允许的形态；它同时是脚本文件名，不能含分隔符或点号。 */
+const CHUNK_ID = /^[A-Za-z0-9_-]{1,40}$/
+
 /** 单份 HTML 的体积上限（字节）。 */
 export const MAX_HTML_BYTES = 512 * 1024
 
@@ -149,6 +158,19 @@ export function prototypeHistoryDir(specRoot: string, scopeDir: string): string 
 }
 
 /**
+ * 校验一个端名；调用方给的值先过这里，再进路径。
+ * @param value - 待校验的端名。
+ * @returns 原样返回校验过的端名。
+ * @throws 不是 `user` 或 `admin`。
+ */
+export function assertPortalSlot(value: string): PrototypePortalSlot {
+  if (!PORTAL_SLOTS.some(candidate => candidate === value)) {
+    throw new Error('prototype: 分端原型只接受 user 与 admin 两个端')
+  }
+  return value as PrototypePortalSlot
+}
+
+/**
  * 分端原型的落点：`.spec/prototypes/__project__/portals/<user|admin>.html`。
  *
  * 分端产物只服务项目级统一活原型：需求级原型仍是一份完整单文件。
@@ -158,10 +180,67 @@ export function prototypeHistoryDir(specRoot: string, scopeDir: string): string 
  * @throws portal 不在允许集合内。
  */
 export function prototypePortalPath(specRoot: string, portal: PrototypePortalSlot): string {
-  if (!PORTAL_SLOTS.some(candidate => candidate === portal)) {
-    throw new Error('prototype: 分端原型只接受 user 与 admin 两个端')
-  }
+  assertPortalSlot(portal)
   return prototypePath(specRoot, PROJECT_SCOPE_DIR, PORTALS_DIR, `${portal}.html`)
+}
+
+/**
+ * 分端外壳的落点：`.spec/prototypes/__project__/portals/<portal>/shell.html`。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @returns 该端外壳的绝对路径。
+ * @throws portal 不在允许集合内。
+ */
+export function prototypePortalShellPath(specRoot: string, portal: PrototypePortalSlot): string {
+  return prototypePath(specRoot, PROJECT_SCOPE_DIR, PORTALS_DIR, assertPortalSlot(portal), PORTAL_SHELL_FILE)
+}
+
+/**
+ * 分片目录：`.spec/prototypes/__project__/portals/<portal>/chunks/`。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @returns 该端分片目录的绝对路径。
+ * @throws portal 不在允许集合内。
+ */
+export function prototypePortalChunksDir(specRoot: string, portal: PrototypePortalSlot): string {
+  return prototypePath(specRoot, PROJECT_SCOPE_DIR, PORTALS_DIR, assertPortalSlot(portal), PORTAL_CHUNKS_DIR)
+}
+
+/**
+ * 校验分片编号：只允许字母、数字、下划线与短横，拒绝分隔符与点号。
+ * @param value - 模型给出的分片编号。
+ * @returns 原样返回校验过的编号。
+ * @throws 编号为空或含路径字符。
+ */
+export function assertChunkId(value: string): string {
+  const id = value.trim()
+  if (!CHUNK_ID.test(id)) {
+    throw new Error('prototype: 分片编号只能由字母、数字、下划线与短横组成（1 到 40 位）')
+  }
+  return id
+}
+
+/**
+ * 分片的落点：`.spec/prototypes/__project__/portals/<portal>/chunks/<chunkId>.js`。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ * @param chunkId - 已通过 {@link assertChunkId} 的编号。
+ * @returns 分片脚本的绝对路径。
+ * @throws portal 或分片编号不合法。
+ */
+export function prototypePortalChunkPath(
+  specRoot: string,
+  portal: PrototypePortalSlot,
+  chunkId: string,
+): string {
+  return prototypePath(
+    specRoot,
+    PROJECT_SCOPE_DIR,
+    PORTALS_DIR,
+    assertPortalSlot(portal),
+    PORTAL_CHUNKS_DIR,
+    `${assertChunkId(chunkId)}.js`,
+  )
 }
 
 /**
