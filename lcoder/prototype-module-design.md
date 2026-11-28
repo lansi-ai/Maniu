@@ -151,9 +151,24 @@ flowchart TD
 
 ### 6. 交互原型与测试验收点
 
-- **视觉与交互参考原型**：`tmp/ui-prototypes/prototype-dual-device.html`（落地实现时外壳控件必须使用 `@heroui/react` 组件并遵循 `index.css` 磨砂 Glass 皮肤）。
+- **视觉与交互参考原型**：`tmp/ui-prototypes/prototype-regen-modal.html`（宽版 800px 全展开弹窗 + HeroUI 磨砂下拉 + 右侧实时素材库组件预览）。
 - **核心单测覆盖点**：
-  - `recommend.ts`：不同类型需求（商城/工具/后台）的自动推荐结果与错配判定/修复；
-  - `prompt.ts`：单端与双端作用域 CSS 注入、暗夜/共享状态/内联 SVG 规则输出；
-  - `prototype-page.tsx`：生成前调用 `syncDesignSystem`（与可选 `prefetchStyle`）、`postMessage` 切换端与同步主题；
-  - `quality.ts`：`DESIGN_SYSTEM_TOKENS_MISSING`、`DARK_THEME_MISSING`、`DUAL_PORTAL_MISSING` 拦截与放行用例。
+  - `recommend.ts`：不同业务偏向与自定义偏向下的动态推荐、不推荐列表与错配判定/修复；
+  - `prompt.ts`：单端与双端作用域 CSS 注入、各端独立设备适配、暗夜/共享状态/内联 SVG 规则输出；
+  - `prototype-page.tsx`：生成前调用 `syncDesignSystem`（与可选 `prefetchStyle`）、`postMessage` 切换端与同步主题、等比缩放多设备预览；
+  - `quality.ts`：`DESIGN_SYSTEM_TOKENS_MISSING`、`DARK_THEME_MISSING`、`DUAL_PORTAL_MISSING`、`RENDERED_UNDEFINED` 拦截与放行用例。
+
+---
+
+## 第四部分：原型引擎 2.0 演进架构（面向复杂 PRD）
+
+针对复杂真实 PRD（例如双端合计 25–30 个功能模块、单文件体积逼近 80 KB）暴露出的**单次生成注意力衰减、漏模块、运行期 `undefined` / 横向溢出、重复手写基础设施**等系统性瓶颈，原型引擎按以下 4 根支柱演进：
+
+1. **宿主注入标准运行时外壳（Runtime Shell）**：
+   - 将 `tokens.css + base.css`、细滚动条、`set-theme` / `switch-portal` `postMessage` 监听、嵌入态自动隐藏内置悬浮条、Toast 引擎统一由 LCoder 装配层注入；AI 只专注编写业务视图与业务交互，节省 25%+ 输出篇幅且保证协议永不写歪。
+2. **双端物理拆开生成（打破单次输出上限）**：
+   - 简单单端项目保持一次生成；双端或复杂项目拆分为**用户端与管理端各自独立生成**（再由宿主装配或按端切换预览），单次输出控制在 25–40 KB 甜蜜区，避免后半段缩水与注意力失焦。
+3. **两阶段生成：先出页面蓝图（Sitemap / IA），再绘制页面**：
+   - 生成前先从 PRD 抽出结构化页面清单（一级导航最多 4–5 个、二级子页、登录/改密等认证流程与核心状态机），核对覆盖率无遗漏后再进入绘制阶段。
+4. **真实 DOM 运行期自检**：
+   - 在现有静态 `quality.ts` 门禁之上，增加真实渲染验收（检测 `window.onerror`、渲染后可见文本是否含 `undefined` / `NaN`、`375px` 宽度是否发生 `scrollWidth > clientWidth` 横向溢出、切端与暗夜消息是否生效），将运行期低级缺陷拦截在进入画布之前。
