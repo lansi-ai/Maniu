@@ -4,6 +4,8 @@
  * 预览 iframe 使用 `sandbox="allow-scripts allow-forms"`（无 `allow-same-origin`）叠加离线 CSP，
  * 实现窗口内直接交互的同时隔离主窗权限与外网请求；页面只读 `prototype/*` Remote，
  * 不直连磁盘或网络，也不展示开发机理黑话。画布通过 `postMessage` 同步业务端与主题，
+ * 暂存版加载后还会触发一次运行期自检：脚本错误、undefined 文本、横向溢出与主题/端切换
+ * 由外壳回传，页面用诊断条汇总并支持一键自动修复。
  * 生成前先把设计系统包落盘成 `.spec/design-system/` 的单一真相源。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -34,9 +36,18 @@ import {
   buildPortalChunkPrompt,
   buildPortalShellPrompt,
   buildProjectPrototypeRegeneratePrompt,
+  buildPrototypeRuntimeFixPrompt,
   styleSummaryText,
   type PrototypePortalPromptConfig,
 } from '../prototype/prompt.ts'
+import {
+  createRuntimeAuditId,
+  parseRuntimeAuditResult,
+  runtimeAuditIssueDetail,
+  runtimeAuditIssueLabelKey,
+  runtimeAuditSummary,
+  type RuntimeAuditResult,
+} from '../prototype/runtime-audit.ts'
 import {
   BLUEPRINT_RELATIVE_PATH,
   needsBlueprintSharding,
@@ -377,6 +388,13 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [customDrafts, setCustomDrafts] = useState<Readonly<Record<SizedPreviewDevice, CustomSizeDraft>>>(DEFAULT_CUSTOM_DRAFTS)
   const theme = useDocumentTheme()
   const frameRef = useRef<HTMLIFrameElement | null>(null)
+  // 运行期自检：结果只来自同源 iframe 的 postMessage 回传，auditId 用于丢弃过期结果。
+  const [runtimeAudit, setRuntimeAudit] = useState<RuntimeAuditResult | null>(null)
+  const [auditFixing, setAuditFixing] = useState(false)
+  const auditIdRef = useRef<string | null>(null)
+  const auditTimerRef = useRef<number | null>(null)
+  // 自动修复会话完成后要确认暂存确实更新过；与常规生成计划分开记。
+  const auditFixRef = useRef<{ readonly baseline: string | null } | null>(null)
 
   // 重新生成弹窗：宽度全展开，业务偏向驱动素材库推荐，两端各自保存设备。
   const [portalScope, setPortalScope] = useState<PrototypePortalScope>('both')
@@ -663,9 +681,26 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     try {
       sawGeneratingRunningRef.current = false
       setGeneratingSessionId(null)
+      const fix = auditFixRef.current
       const plan = runPlanRef.current
       const step = plan?.steps[plan.index]
-      if (plan === null || step === undefined) return
+      if (plan === null || step === undefined) {
+        // 自动修复没有常规步骤计划：以暂存是否更新判断成败，失败时保留诊断条。
+        if (fix !== null) {
+          auditFixRef.current = null
+          setAuditFixing(false)
+          const nextView = await load(true)
+          const fixed = nextView?.staged !== null && nextView?.staged !== undefined
+            && nextView.staged.createdAt !== fix.baseline
+          setOpCard(current => current === null ? current : { ...current, status: fixed ? 'done' : 'failed' })
+          if (!fixed) {
+            if (turnEnd?.kind === 'error') setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
+            else if (turnEnd?.kind === 'max-tokens') setWarningNotice(t('prototypePage.regenTruncated'))
+            else setWarningNotice(t('prototypePage.regenNoResult'))
+          }
+        }
+        return
+      }
       if (turnEnd?.kind === 'max-tokens') {
         failRun(turnEnd)
         return
@@ -779,6 +814,52 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   }, [activePortal, theme])
 
   useEffect(() => { syncFrame() }, [syncFrame])
+
+  // 只接受当前预览 iframe 回传、且 auditId 与最近一次请求一致的自检结果。
+  useEffect(() => {
+    const onMessage = (event: MessageEvent): void => {
+      const source = frameRef.current?.contentWindow
+      if (source === null || source === undefined || event.source !== source) return
+      const result = parseRuntimeAuditResult(event.data)
+      if (result === undefined || result.auditId !== auditIdRef.current) return
+      setRuntimeAudit(result)
+    }
+    window.addEventListener('message', onMessage)
+    return () => { window.removeEventListener('message', onMessage) }
+  }, [])
+
+  // 暂存版加载完成后才自检；历史快照与正式版不反复打扰。
+  const requestRuntimeAudit = useCallback((): void => {
+    if (activeSelection?.kind !== 'staged') return
+    const target = frameRef.current?.contentWindow
+    if (target === null || target === undefined) return
+    const auditId = createRuntimeAuditId()
+    auditIdRef.current = auditId
+    if (auditTimerRef.current !== null) window.clearTimeout(auditTimerRef.current)
+    auditTimerRef.current = window.setTimeout(() => {
+      auditTimerRef.current = null
+      frameRef.current?.contentWindow?.postMessage({ type: 'lcoder-run-audit', auditId }, '*')
+    }, 150)
+  }, [activeSelection?.kind])
+
+  const handleFrameLoad = useCallback((): void => {
+    syncFrame()
+    requestRuntimeAudit()
+  }, [requestRuntimeAudit, syncFrame])
+
+  useEffect(() => () => {
+    if (auditTimerRef.current !== null) window.clearTimeout(auditTimerRef.current)
+  }, [])
+
+  useEffect(() => {
+    if (activeSelection?.kind === 'staged') return
+    auditIdRef.current = null
+    if (auditTimerRef.current !== null) {
+      window.clearTimeout(auditTimerRef.current)
+      auditTimerRef.current = null
+    }
+    setRuntimeAudit(null)
+  }, [activeSelection?.kind])
 
   const availableLibraryId = useCallback((preferred: string): string => {
     if (libraryState.libraries.some(library => library.id === preferred)) return preferred
@@ -1202,6 +1283,48 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     if (!portalPresence.user && portalPresence.admin && activePortal !== 'admin') setActivePortal('admin')
   }, [activePortal, dualPortalTabs, portalPresence.admin, portalPresence.user])
 
+  const runtimeAuditFailure = runtimeAudit !== null && !runtimeAudit.ok && activeSelection?.kind === 'staged'
+    ? runtimeAudit
+    : null
+  const runtimeAuditSummaryText = runtimeAuditFailure === null ? '' : runtimeAuditSummary(runtimeAuditFailure.issues, t)
+
+  /** 用自检问题拼修复提示词，发起一次原型会话；成功后新暂存会触发再次自检。 */
+  const fixRuntimeIssues = async (): Promise<void> => {
+    if (runtimeAudit === null || runtimeAudit.ok || runtimeAudit.issues.length === 0) return
+    if (props.onStartSession === undefined || scopeSessionId === null || isGenerating) return
+    const currentHtml = staged?.html ?? activeHtml
+    if (currentHtml === null) return
+    setAuditFixing(true)
+    setWarningNotice(undefined)
+    setError(null)
+    try {
+      const result = await props.onStartSession(
+        buildPrototypeRuntimeFixPrompt({ currentHtml, issues: runtimeAudit.issues }),
+        PROTOTYPE_PRESET_ID,
+      )
+      if (!result.ok || result.sessionId === undefined) {
+        setAuditFixing(false)
+        setWarningNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
+        return
+      }
+      auditFixRef.current = { baseline: staged?.createdAt ?? null }
+      runPlanRef.current = null
+      pendingRunRef.current = null
+      sawGeneratingRunningRef.current = false
+      setGeneratingSessionId(result.sessionId)
+      setOpCard({
+        sessionId: result.sessionId,
+        status: 'running',
+        minimized: false,
+        isDual: dualPortalTabs,
+        phase: 'finalizing',
+      })
+    } catch (cause: unknown) {
+      setAuditFixing(false)
+      setWarningNotice(t('prototypePage.regenStartFailed', { detail: causeText(cause) }))
+    }
+  }
+
   const modalBias = modalPortal === 'user' ? userBias : adminBias
   const modalLibraryId = modalPortal === 'user' ? userLibraryId : adminLibraryId
   const modalDevice = modalPortal === 'user' ? userDevice : adminDevice
@@ -1512,6 +1635,11 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                   )}
                 </div>
                 <div className="prototype-canvas-actions">
+                  {runtimeAudit !== null && runtimeAudit.ok && activeSelection?.kind === 'staged' && (
+                    <span className="prototype-audit-chip" data-testid="prototype-runtime-audit-ok" role="status">
+                      {t('prototypePage.runtimeAuditPassed')}
+                    </span>
+                  )}
                   {activeSelection?.kind === 'staged' && (
                     <>
                       <Button
@@ -1639,7 +1767,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                           data-testid="prototype-page-iframe"
                           sandbox={PROTOTYPE_INTERACTIVE_SANDBOX}
                           srcDoc={interactiveHtml}
-                          onLoad={syncFrame}
+                          onLoad={handleFrameLoad}
                         />
                       )
                       : (
@@ -1676,7 +1804,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                                 data-testid="prototype-page-iframe"
                                 sandbox={PROTOTYPE_INTERACTIVE_SANDBOX}
                                 srcDoc={interactiveHtml}
-                                onLoad={syncFrame}
+                                onLoad={handleFrameLoad}
                               />
                               <div className="prototype-device-status" aria-hidden="true">
                                 <span>9:41</span>
@@ -1697,6 +1825,49 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                   </span>
                 )}
               </div>
+              {runtimeAuditFailure !== null && (
+                <div
+                  className="prototype-audit-bar"
+                  data-testid="prototype-runtime-audit-bar"
+                  role="status"
+                  aria-label={t('prototypePage.runtimeAuditBarAria')}
+                >
+                  <p className="prototype-audit-summary">{runtimeAuditSummaryText}</p>
+                  <ul className="prototype-audit-issues">
+                    {runtimeAuditFailure.issues.slice(0, 3).map((issue, index) => {
+                      const detail = runtimeAuditIssueDetail(issue)
+                      return (
+                        <li key={`${issue.kind}-${String(index)}`} data-testid="prototype-runtime-audit-issue">
+                          {t(runtimeAuditIssueLabelKey(issue.kind))}
+                          {detail === undefined ? '' : ` · ${detail}`}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <div className="prototype-audit-actions">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="prototype-runtime-audit-fix"
+                      isDisabled={auditFixing || isGenerating}
+                      onPress={() => { void fixRuntimeIssues() }}
+                    >
+                      {auditFixing || isGenerating
+                        ? t('prototypePage.runtimeAuditFixing')
+                        : t('prototypePage.runtimeAuditFix')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-testid="prototype-runtime-audit-dismiss"
+                      isDisabled={auditFixing}
+                      onPress={() => { setRuntimeAudit(null) }}
+                    >
+                      {t('prototypePage.runtimeAuditDismiss')}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

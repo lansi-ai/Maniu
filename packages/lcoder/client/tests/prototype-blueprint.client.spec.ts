@@ -16,6 +16,7 @@ import {
   buildPortalChunkPrompt,
   buildPortalShellPrompt,
   buildProjectPrototypeRegeneratePrompt,
+  buildPrototypeRuntimeFixPrompt,
 } from '../src/prototype/prompt.ts'
 
 function feature(id: string, name = id, navGroup = '默认'): PrototypeBlueprintFeature {
@@ -135,5 +136,31 @@ describe('蓝图 / 外壳 / 分片提示词', () => {
     expect(prompt).toContain('user.login 登录')
     expect(prompt).toContain('data-feature="<功能id>"')
     expect(prompt).toContain('严禁用「敬请期待')
+  })
+})
+
+describe('运行期自动修复提示词', () => {
+  const HTML = '<!doctype html><html><head><title>项目原型</title></head><body><div id="portal-user"><p>价格 undefined 元</p></div><div id="portal-admin" hidden></div></body></html>'
+
+  it('把结构化问题交给模型，只修这几项并保持双端结构与消息监听', () => {
+    const prompt = buildPrototypeRuntimeFixPrompt({
+      currentHtml: HTML,
+      issues: [
+        { kind: 'undefined-text', message: '页面文本出现 undefined', context: '商品价格 undefined 元' },
+        { kind: 'overflow', message: '页面宽度存在横向溢出（超出 12 像素）', selector: 'div.price-card', delta: 12 },
+        { kind: 'js-error', message: '页面脚本报错：无法读取 null', detail: 'TypeError: null\n  at render' },
+      ],
+    })
+    expect(prompt).toContain('只修这几项')
+    expect(prompt).toContain('商品价格 undefined 元')
+    expect(prompt).toContain('div.price-card')
+    expect(prompt).toContain('超出 12 像素')
+    expect(prompt).toContain('空值保护')
+    expect(prompt).toContain('不要重写整份')
+    expect(prompt).toContain('保持双端结构')
+    expect(prompt).toContain('set-theme')
+    expect(prompt).toContain('switch-portal')
+    expect(prompt).toContain('prototype_stage')
+    expect(prompt).toContain(HTML)
   })
 })

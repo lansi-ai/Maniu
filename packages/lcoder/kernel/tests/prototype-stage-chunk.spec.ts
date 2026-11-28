@@ -138,6 +138,79 @@ describe('prototype_blueprint', () => {
     expect(existsSync(join(spec, 'prototypes', '__project__', 'blueprint.json'))).toBe(true)
   })
 
+  it('PRD 功能章节覆盖不足时拒收且不落盘，通过时回执带 coverage', async () => {
+    const spec = makeSpec()
+    createRequirement(spec, {
+      title: '商城功能',
+      content: [
+        '# 商城功能',
+        '',
+        '## 登录',
+        '邮箱与验证码登录。',
+        '',
+        '## 发货物流',
+        '发货后展示物流轨迹。',
+        '',
+        '## 商品列表',
+        '展示在售商品。',
+        '',
+        '## 变更记录',
+        '| 版本 | 日期 |',
+        '| --- | --- |',
+        '| 1.0 | 2026-11-01 |',
+      ].join('\n'),
+      opened_at: '2026-11-28T00:00:01.000Z',
+    })
+
+    const incomplete = await call(spec, 'prototype_blueprint', {
+      blueprint: {
+        version: 1,
+        generatedAt: '2026-11-28T00:00:00.000Z',
+        portals: {
+          user: [{ id: 'user.goods', name: '商品列表', navGroup: '商品', mustHave: ['table'], keyRules: [] }],
+        },
+      },
+    })
+    expect(incomplete).toMatchObject({ ok: false, code: 'BLUEPRINT_INCOMPLETE' })
+    expect(incomplete.uncovered).toEqual(['登录', '发货物流'])
+    expect(incomplete.note).toContain('遗漏了 PRD')
+    expect(existsSync(join(spec, 'prototypes', '__project__', 'blueprint.json'))).toBe(false)
+
+    const passed = await call(spec, 'prototype_blueprint', {
+      blueprint: {
+        version: 1,
+        generatedAt: '2026-11-28T00:00:00.000Z',
+        portals: {
+          user: [
+            { id: 'user.goods', name: '商品列表', navGroup: '商品', mustHave: ['table'], keyRules: [] },
+            { id: 'user.login', name: '登录', navGroup: '账号', mustHave: ['form'], keyRules: ['邮箱必填'] },
+            { id: 'user.shipping', name: '发货物流', navGroup: '订单', mustHave: ['table'], keyRules: ['展示物流轨迹'] },
+          ],
+        },
+      },
+    })
+    expect(passed.ok).toBe(true)
+    expect(passed.coverage).toEqual({
+      totalCandidates: 3,
+      coveredCount: 3,
+      uncoveredItems: [],
+      coverageRate: 1,
+    })
+    expect(existsSync(join(spec, 'prototypes', '__project__', 'blueprint.json'))).toBe(true)
+  })
+
+  it('纯文字 PRD 没有功能候选时不拦截，回执 coverage 归零', async () => {
+    const spec = makeSpec()
+    const result = await call(spec, 'prototype_blueprint', { blueprint: BLUEPRINT })
+    expect(result.ok).toBe(true)
+    expect(result.coverage).toEqual({
+      totalCandidates: 0,
+      coveredCount: 0,
+      uncoveredItems: [],
+      coverageRate: 1,
+    })
+  })
+
   it('16 个功能给出 4 片每片 4 个；非法蓝图拒收且不落盘', async () => {
     const spec = makeSpec()
     const features = Array.from({ length: 16 }, (_unused, index) => ({

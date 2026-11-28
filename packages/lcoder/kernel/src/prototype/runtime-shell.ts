@@ -6,6 +6,10 @@
  * `set-theme`、`switch-portal` 两条固定消息与 `window.__lcoderToast` 提示。
  * 生成单端或双端原型时都由这里注入，界面不再依赖模型手写消息监听与悬浮切换条。
  *
+ * 脚本还带运行期自检探针：首屏记下脚本错误，收到 `lcoder-run-audit` 时检查
+ * undefined/NaN 文本、横向溢出、主题与端切换，并把结构化结果回传给父窗口。
+ * 探针只在收到消息时执行，正常浏览没有轮询或定时开销。
+ *
  * 分片装配（`assemblePortalModules`）把端外壳与各分片脚本按顺序内联成一份自包含单端 HTML；
  * 大项目按功能蓝图分片生成时，先由它得到单端，再走双端装配。
  *
@@ -53,13 +57,141 @@ body.lcoder-embedded [data-lcoder-standalone-only] { display: none !important; }
 const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
 (function () {
   var root = document.documentElement
+  var runtimeErrors = []
+  window.__lcoderRuntimeErrors = runtimeErrors
+  function recordRuntimeError(message, stack) {
+    if (runtimeErrors.length >= 20) return
+    var detail = String(message || '未知错误') + '\\n' + String(stack || '')
+    for (var index = 0; index < runtimeErrors.length; index += 1) {
+      if (runtimeErrors[index].detail === detail) return
+    }
+    runtimeErrors.push({ message: String(message || '未知错误'), stack: String(stack || ''), detail: detail })
+  }
+  window.addEventListener('error', function (event) {
+    var message = event && event.message ? event.message : '脚本错误'
+    var stack = event && event.error && event.error.stack ? event.error.stack : ''
+    recordRuntimeError(message, stack)
+  })
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event ? event.reason : null
+    var message = reason && reason.message ? reason.message : String(reason || '未处理的异步错误')
+    var stack = reason && reason.stack ? reason.stack : ''
+    recordRuntimeError(message, stack)
+  })
   function portalNode(name) {
     return document.getElementById('portal-' + name)
   }
   function togglePortal(element, visible) {
-    if (element === null) return
+    if (!element) return
     element.hidden = !visible
     if (element.style.display === 'none') element.style.removeProperty('display')
+  }
+  function auditSelector(element) {
+    var tag = element.tagName ? String(element.tagName).toLowerCase() : 'div'
+    if (element.id) return tag + '#' + element.id
+    var className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
+    var safe = className ? className.replace(/[^A-Za-z0-9_-]/g, '') : ''
+    return safe === '' ? tag : tag + '.' + safe
+  }
+  function runRuntimeAudit() {
+    var issues = []
+    for (var errorIndex = 0; errorIndex < runtimeErrors.length; errorIndex += 1) {
+      var failure = runtimeErrors[errorIndex]
+      issues.push({
+        kind: 'js-error',
+        message: '页面脚本报错：' + failure.message,
+        detail: failure.stack ? failure.stack.slice(0, 400) : failure.message
+      })
+    }
+    var undefinedHits = 0
+    function scanText(text) {
+      if (undefinedHits >= 3 || typeof text !== 'string' || text === '') return
+      var pattern = /\\bundefined\\b|\\bNaN\\b/g
+      var match
+      while (undefinedHits < 3 && (match = pattern.exec(text)) !== null) {
+        var start = Math.max(0, match.index - 30)
+        var end = Math.min(text.length, match.index + match[0].length + 30)
+        issues.push({
+          kind: 'undefined-text',
+          message: '页面文本出现 ' + match[0],
+          context: text.slice(start, end).replace(/\\s+/g, ' ').trim()
+        })
+        undefinedHits += 1
+      }
+    }
+    var bodyText = function () {
+      if (document.body === null || document.body === undefined) return ''
+      if (typeof document.body.innerText === 'string') return document.body.innerText
+      return typeof document.body.textContent === 'string' ? document.body.textContent : ''
+    }
+    var user = portalNode('user') || null
+    var admin = portalNode('admin') || null
+    if (user !== null && admin !== null) {
+      var userShown = !user.hidden
+      var adminShown = !admin.hidden
+      togglePortal(user, true)
+      togglePortal(admin, false)
+      scanText(bodyText())
+      togglePortal(user, false)
+      togglePortal(admin, true)
+      scanText(bodyText())
+      togglePortal(user, userShown)
+      togglePortal(admin, adminShown)
+    } else {
+      scanText(bodyText())
+    }
+    if (root && typeof root.scrollWidth === 'number' && typeof root.clientWidth === 'number'
+      && root.scrollWidth > root.clientWidth + 2) {
+      var delta = root.scrollWidth - root.clientWidth
+      var selector = ''
+      var nodes = document.querySelectorAll ? document.querySelectorAll('*') : []
+      for (var nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
+        var node = nodes[nodeIndex]
+        if (node === root || node === document.body) continue
+        var rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null
+        if (rect !== null && rect.right > root.clientWidth + 2) {
+          selector = auditSelector(node)
+          break
+        }
+      }
+      issues.push({
+        kind: 'overflow',
+        message: '页面宽度存在横向溢出（超出 ' + delta + ' 像素）',
+        selector: selector,
+        delta: delta
+      })
+    }
+    var previousTheme = root && typeof root.getAttribute === 'function' ? root.getAttribute('data-theme') : null
+    if (root) {
+      try {
+        root.setAttribute('data-theme', 'dark')
+        if (root.getAttribute('data-theme') !== 'dark') {
+          issues.push({ kind: 'theme', message: '暗夜主题切换没有生效' })
+        }
+      } finally {
+        if (previousTheme === null) {
+          if (typeof root.removeAttribute === 'function') root.removeAttribute('data-theme')
+        } else {
+          root.setAttribute('data-theme', previousTheme)
+        }
+      }
+    }
+    if (user !== null && admin !== null) {
+      var userHidden = user.hidden
+      var adminHidden = admin.hidden
+      togglePortal(user, false)
+      togglePortal(admin, true)
+      var adminSwitched = user.hidden === true && admin.hidden === false
+      togglePortal(user, true)
+      togglePortal(admin, false)
+      var userSwitched = user.hidden === false && admin.hidden === true
+      togglePortal(user, !userHidden)
+      togglePortal(admin, !adminHidden)
+      if (!adminSwitched || !userSwitched) {
+        issues.push({ kind: 'portal', message: '用户端与管理端切换没有生效' })
+      }
+    }
+    return issues
   }
   if (window.self !== window.top) {
     if (document.body !== null) document.body.classList.add('lcoder-embedded')
@@ -75,6 +207,27 @@ const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
       var wanted = data.portal === 'admin' ? 'admin' : 'user'
       togglePortal(portalNode('user'), wanted === 'user')
       togglePortal(portalNode('admin'), wanted === 'admin')
+      return
+    }
+    if (data.type === 'lcoder-run-audit' && typeof data.auditId === 'string' && data.auditId !== '') {
+      var issues
+      try {
+        issues = runRuntimeAudit()
+      } catch (cause) {
+        issues = [{
+          kind: 'js-error',
+          message: '运行检查本身出错：' + String(cause && cause.message ? cause.message : cause)
+        }]
+      }
+      var receiver = window.parent || window
+      if (receiver && typeof receiver.postMessage === 'function') {
+        receiver.postMessage({
+          type: 'lcoder-audit-result',
+          auditId: data.auditId,
+          ok: issues.length === 0,
+          issues: issues
+        }, '*')
+      }
     }
   })
   var toastNode = null
