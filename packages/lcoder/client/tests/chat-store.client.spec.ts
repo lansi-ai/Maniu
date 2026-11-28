@@ -1,6 +1,9 @@
 /** store 的折叠：三帧、补洞、过程组、结果摘要与标题。 */
-import { describe, expect, it } from 'vitest'
-import { actionOfFrame, chatReducer, emptyChat, type ChatAction, type HistoryRecord } from '../src/store.ts'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  actionOfFrame, chatReducer, emptyChat, resultOutput, TOOL_OUTPUT_LIMIT,
+  type ChatAction, type HistoryRecord,
+} from '../src/store.ts'
 
 function record(type: string, seq: number, data: unknown): HistoryRecord {
   return { type: 'event', event: { type, seq, time: seq, data } }
@@ -47,7 +50,7 @@ describe('chatReducer snapshot', () => {
     expect(state.rows.map(row => row.kind)).toEqual(['user', 'process', 'assistant'])
     const process = state.rows[1]
     expect(process?.kind === 'process' ? process.items.map(item => item.kind) : []).toEqual(['reasoning', 'tool'])
-    expect(state.toolResults.c1).toEqual({ ok: true, summary: 'export const a = 1' })
+    expect(state.toolResults.c1).toEqual({ ok: true, summary: 'export const a = 1', output: 'export const a = 1' })
     expect(state.cursor).toBe(4)
     expect(state.nextSeq).toBe(5)
   })
@@ -451,5 +454,57 @@ describe('actionOfFrame', () => {
   it('无法识别的帧不产生动作', () => {
     expect(actionOfFrame({ type: 'unknown' })).toBeUndefined()
     expect(actionOfFrame('nope')).toBeUndefined()
+  })
+})
+
+describe('完整工具输出与思考耗时', () => {
+  it('完整输出保留换行并封顶 50000 字符', () => {
+    expect(resultOutput([{ type: 'text', text: '第一行\n第二行' }])).toBe('第一行\n第二行')
+    const loud = 'x'.repeat(TOOL_OUTPUT_LIMIT + 100)
+    expect(resultOutput([{ type: 'text', text: loud }]).length).toBe(TOOL_OUTPUT_LIMIT + 1)
+  })
+
+  it('实时思考的起止时间落到思考条目，历史回放不带耗时', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1000)
+    try {
+      let state = chatReducer(emptyChat, { type: 'assistant-start', attemptId: 'a1', revision: 1 })
+      state = chatReducer(state, {
+        type: 'assistant-chunk', attemptId: 'a1', revision: 2, index: 0,
+        chunk: { type: 'reasoning-delta', text: '想一下' },
+      })
+      vi.setSystemTime(3400)
+      state = chatReducer(state, {
+        type: 'assistant-chunk', attemptId: 'a1', revision: 3, index: 1,
+        chunk: { type: 'text-delta', text: '答' },
+      })
+      state = chatReducer(state, {
+        type: 'event',
+        record: record('assistant/message', 1, {
+          turn: 1,
+          step: 1,
+          message: { content: [{ type: 'reasoning', text: '想一下' }] },
+        }),
+      })
+      const process = state.rows.find(row => row.kind === 'process')
+      const thought = process?.kind === 'process'
+        ? process.items.find(item => item.kind === 'reasoning')
+        : undefined
+      expect(thought?.kind === 'reasoning' ? thought.startedAt : undefined).toBe(1000)
+      expect(thought?.kind === 'reasoning' ? thought.endedAt : undefined).toBe(3400)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const replay = snapshot([record('assistant/message', 1, {
+      turn: 1,
+      step: 1,
+      message: { content: [{ type: 'reasoning', text: '历史思考' }] },
+    })], 1)
+    const replayed = replay.rows.find(row => row.kind === 'process')
+    const item = replayed?.kind === 'process'
+      ? replayed.items.find(entry => entry.kind === 'reasoning')
+      : undefined
+    expect(item?.kind === 'reasoning' ? item.startedAt : undefined).toBeUndefined()
   })
 })

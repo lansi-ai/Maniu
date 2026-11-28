@@ -63,10 +63,12 @@ export type ChatRow =
   | { readonly kind: 'process'; readonly id: string; readonly items: readonly ProcessItem[] }
   | { readonly kind: 'assistant'; readonly id: string; readonly text: string }
 
-/** 一次工具调用的结果；`summary` 只留一行并截断。 */
+/** 一次工具调用的结果；`summary` 只留一行并截断，`output` 保留完整正文。 */
 export interface ToolOutcome {
   readonly ok: boolean
   readonly summary: string
+  /** 完整工具输出；超过 50000 字符时截断，避免把超长结果留在内存里。 */
+  readonly output?: string
 }
 
 /** 一条 durable 会话记录。 */
@@ -221,6 +223,19 @@ function textOfContent(content: unknown): string {
 export function resultSummary(content: unknown): string {
   const text = textOfContent(content).replace(/\s+/gu, ' ').trim()
   return text.length > 160 ? `${text.slice(0, 160)}…` : text
+}
+
+/** 完整工具输出的安全上限。 */
+export const TOOL_OUTPUT_LIMIT = 50_000
+
+/**
+ * 完整工具输出：保留换行与结构化正文，超长时截断。
+ * @param content - 工具结果的内容块。
+ * @returns 原始输出文本。
+ */
+export function resultOutput(content: unknown): string {
+  const text = textOfContent(content)
+  return text.length > TOOL_OUTPUT_LIMIT ? `${text.slice(0, TOOL_OUTPUT_LIMIT)}…` : text
 }
 
 function imageOf(value: unknown): ChatImageAttachment | undefined {
@@ -488,6 +503,7 @@ function collectToolResult(state: ChatState, data: unknown): ChatState {
   const outcome: ToolOutcome = {
     ok: data.message.isError !== true,
     summary: resultSummary(data.message.content),
+    output: resultOutput(data.message.content),
   }
   return {
     ...state,

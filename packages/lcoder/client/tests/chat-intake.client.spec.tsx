@@ -89,6 +89,17 @@ describe('立项首条指令', () => {
     expect(container.textContent).not.toContain('七问访谈')
   })
 
+  it('展开后的指令按 Markdown 渲染，复制按钮仍用原文', () => {
+    render(transcript(chatWith([
+      { kind: 'user', id: 'u-1', text: '# 任务\n\n**加粗**内容', attachments: [] },
+    ]), true))
+    act(() => { element('message-seed-toggle').click() })
+    const body = query('message-user')?.querySelector('.markdown-body')
+    expect(body?.querySelector('h1')?.textContent).toBe('任务')
+    expect(body?.querySelector('strong')?.textContent).toBe('加粗')
+    expect(query('copy-seed')).not.toBeNull()
+  })
+
   it('第二条用户消息照常显示正文与复制按钮', () => {
     render(transcript(chatWith([
       { kind: 'user', id: 'u-1', text: SEED_TEXT, attachments: [] },

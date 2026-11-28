@@ -12,9 +12,14 @@ const t: Translate = (key, params) => translate('zh', key, params)
 
 let container: HTMLDivElement
 let root: Root
+let readCall: ReturnType<typeof vi.fn>
+let fileText: string
 
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
+  fileText = '# 设计规范\n\n**正文**'
+  readCall = vi.fn(async () => ({ ok: true, value: { text: fileText } }))
+  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: readCall } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -23,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  Reflect.deleteProperty(window, 'lcoder')
 })
 
 function render(chat: ChatState): void {
@@ -139,22 +145,107 @@ describe('ProcessGroup', () => {
 })
 
 describe('工具时间线', () => {
-  const toolRows: readonly ChatRow[] = [{
-    kind: 'process',
-    id: 'p-tool',
-    items: [{ kind: 'tool', callId: 'call-1', name: 'prototype_blueprint', args: '{"blueprint":"{}"}' }],
-  }]
+  function toolChat(
+    name: string,
+    output: string,
+    args = '{}',
+    callId = 'call-1',
+  ): ChatState {
+    return {
+      ...chatWith([{
+        kind: 'process',
+        id: 'p-tool',
+        items: [{ kind: 'tool', callId, name, args }],
+      }]),
+      toolResults: { [callId]: { ok: true, summary: '', output } },
+    }
+  }
 
-  it('默认单行、点开才显示 JSON 详情，内部工具名换成动作名', () => {
-    render(chatWith(toolRows))
+  function openGroup(): void {
     act(() => { element('process-group').querySelector<HTMLButtonElement>('.process-head')?.click() })
+  }
+
+  async function flush(): Promise<void> {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  }
+
+  it('落盘类工具展开为人话键值行，路径可点击打开文件', async () => {
+    render(toolChat(
+      'requirement_review_draft',
+      JSON.stringify({ path: '.spec/requirements/REQ-01.md', round: 2, count: 5 }),
+    ))
+    openGroup()
     const step = element('process-step')
-    expect(step.textContent).toContain('梳理原型蓝图')
-    expect(step.textContent).not.toContain('prototype_')
+    expect(step.textContent).toContain('起草需求评审')
+    expect(step.textContent).not.toContain('custom_tool')
     expect(query('process-detail')).toBeNull()
 
     act(() => { step.click() })
-    expect(element('process-detail').textContent).toContain('"tool": "prototype_blueprint"')
+    const fields = element('process-fields')
+    expect(fields.textContent).toContain('落盘位置')
+    expect(fields.textContent).toContain('.spec/requirements/REQ-01.md')
+    expect(fields.textContent).toContain('轮次')
+    expect(fields.textContent).not.toContain('{')
+    expect(query('process-detail')?.textContent).not.toContain('\\"')
+
+    await act(async () => {
+      element('process-field-link').click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(readCall).toHaveBeenCalledWith('workspaceFiles', 'read', expect.objectContaining({
+      workspaceFileScopeId: 's1',
+      path: '.spec/requirements/REQ-01.md',
+    }))
+  })
+
+  it('file_read 只给可点击路径，不展开文件正文', async () => {
+    fileText = '# 设计规范\n\n**正文**'
+    render(toolChat(
+      'file_read',
+      JSON.stringify({ ok: true, value: { text: '不应出现在对话流里的正文' } }),
+      '{"path":".spec/design-system/user/DESIGN.md"}',
+    ))
+    openGroup()
+    expect(element('process-step').textContent).toContain('读取文件')
+    act(() => { element('process-step').click() })
+    expect(query('process-detail')).toBeNull()
+    expect(container.textContent).not.toContain('不应出现在对话流里的正文')
+
+    await act(async () => {
+      element('process-path-link').click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    const markdown = document.querySelector<HTMLElement>('[data-testid="chat-file-markdown"]')
+    expect(markdown?.querySelector('strong')?.textContent).toBe('正文')
+    act(() => {
+      document.querySelector<HTMLElement>('[data-testid="chat-file-viewer-close"]')?.click()
+    })
+    expect(document.querySelector('[data-testid="chat-file-viewer"]')).toBeNull()
+  })
+
+  it('file_list 展开为干净的目录清单', () => {
+    render(toolChat(
+      'file_list',
+      JSON.stringify({ entries: [{ name: 'a.md', type: 'file' }, { name: 'sub', type: 'directory' }] }),
+      '{"path":".spec"}',
+    ))
+    openGroup()
+    act(() => { element('process-step').click() })
+    const items = [...element('process-file-list').querySelectorAll('li')].map(node => node.textContent)
+    expect(items).toEqual(['a.md', 'sub/'])
+  })
+
+  it('超过 12 行的纯文本提供展开全部与收起内容', () => {
+    const output = Array.from({ length: 20 }, (_unused, index) => `第 ${String(index + 1)} 行`).join('\n')
+    render(toolChat('cmd_run', output, '{"command":"npm test"}'))
+    openGroup()
+    act(() => { element('process-step').click() })
+    expect(element('process-text').textContent?.split('\n')).toHaveLength(12)
+    act(() => { element('process-more').click() })
+    expect(element('process-text').textContent?.split('\n')).toHaveLength(20)
+    expect(element('process-more').textContent).toBe('收起内容')
   })
 
   it('工具名映射到语义名称与图标，未命中时保留清晰工具名', () => {
@@ -181,6 +272,7 @@ describe('思考块', () => {
     act(() => { element('process-group').querySelector<HTMLButtonElement>('.process-head')?.click() })
     const head = element('process-thought-head')
     expect(head.textContent).toContain('思考')
+    expect(head.querySelector('[class*="sparkles"]')).not.toBeNull()
     expect(element('process-duration').textContent).toContain('· 2.4s')
     const body = element('process-reasoning').querySelector<HTMLElement>('.process-thought-body')
     expect(body?.hidden).toBe(true)

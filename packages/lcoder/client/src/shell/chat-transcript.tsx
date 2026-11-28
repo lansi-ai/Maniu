@@ -1,10 +1,11 @@
 /** 聊天正文：用户发言与附件、按回合收敛的过程组、助手 Markdown 与流式草稿。 */
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
-  Brain, Check, CheckSquare, ClipboardCheck, Copy, FilePenLine, FileText, FolderOpen, GitBranch, Layers,
-  MessageCircleQuestion, Terminal, Wrench, type LucideIcon,
+  Check, CheckSquare, ClipboardCheck, Copy, FilePenLine, FileText, FolderOpen, GitBranch, Layers,
+  MessageCircleQuestion, Sparkles, Terminal, Wrench, X, type LucideIcon,
 } from 'lucide-react'
 import type { MessageKey, Translate } from '../locale.ts'
 import { renderMarkdown } from '../markdown/markdown.tsx'
@@ -88,6 +89,127 @@ export function formatThoughtDuration(milliseconds: number): string {
   if (seconds < 60) return `${seconds.toFixed(1)}s`
   const whole = Math.floor(seconds)
   return `${String(Math.floor(whole / 60))}m ${String(whole % 60).padStart(2, '0')}s`
+}
+
+/**
+ * 工具输出解包：最多解两层 JSON 字符串，消除 `\"` 二次转义。
+ * @param output - 工具结果原文。
+ * @returns 解包后的值；空输出返回 undefined。
+ */
+export function parseToolPayload(output: string | undefined): unknown {
+  if (output === undefined) return undefined
+  let value: unknown = output.trim()
+  for (let depth = 0; depth < 2; depth += 1) {
+    if (typeof value !== 'string' || value === '') break
+    if (!/^[[{"]/u.test(value)) break
+    try {
+      value = JSON.parse(value)
+    } catch {
+      break
+    }
+  }
+  return value
+}
+
+/**
+ * 是否是可在文件阅读器里打开的仓库相对路径。
+ * @param text - 候选文本。
+ * @returns 像文件路径时为 true。
+ */
+export function isWorkspacePath(text: string): boolean {
+  if (text === '' || text.includes('\n')) return false
+  if (text.startsWith('.spec/') || text.startsWith('src/')) return true
+  return /^[\w@./-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|jsx|py|go|rs|css|html)$/u.test(text)
+}
+
+function unwrapPayload(value: unknown): unknown {
+  if (!isRecord(value)) return value
+  for (const key of ['value', 'result', 'data']) {
+    const inner = value[key]
+    if (isRecord(inner) || Array.isArray(inner)) return inner
+  }
+  return value
+}
+
+const TOOL_FIELD_LABELS: Readonly<Record<string, MessageKey>> = {
+  path: 'chat.toolFieldPath',
+  file: 'chat.toolFieldPath',
+  name: 'chat.toolFieldName',
+  requirementId: 'chat.toolFieldRequirement',
+  round: 'chat.toolFieldRound',
+  count: 'chat.toolFieldCount',
+  portal: 'chat.toolFieldPortal',
+  chunkId: 'chat.toolFieldChunk',
+  covered: 'chat.toolFieldCovered',
+  missing: 'chat.toolFieldMissing',
+}
+
+function fieldLabel(key: string, t: Translate): string {
+  const known = TOOL_FIELD_LABELS[key]
+  return known === undefined ? key : t(known)
+}
+
+/** 工具详情里的一行键值。 */
+interface ToolDetailRow {
+  readonly label: string
+  readonly value: string
+  readonly path?: string
+}
+
+function detailRowsOf(value: unknown, t: Translate): readonly ToolDetailRow[] {
+  const source = unwrapPayload(value)
+  if (!isRecord(source)) return []
+  const rows: ToolDetailRow[] = []
+  for (const [key, raw] of Object.entries(source)) {
+    if (key === 'ok' || key === 'tool' || rows.length >= 10) continue
+    if (Array.isArray(raw)) {
+      rows.push({ label: fieldLabel(key, t), value: t('chat.toolFieldItemCount', { count: raw.length }) })
+      continue
+    }
+    if (isRecord(raw)) continue
+    if (typeof raw === 'string') {
+      const text = raw.trim()
+      if (text === '') continue
+      const short = text.length > 200 ? `${text.slice(0, 200)}…` : text
+      rows.push({ label: fieldLabel(key, t), value: short, ...(isWorkspacePath(short) ? { path: short } : {}) })
+      continue
+    }
+    if (typeof raw === 'number' || typeof raw === 'boolean') {
+      rows.push({ label: fieldLabel(key, t), value: String(raw) })
+    }
+  }
+  return rows.slice(0, 10)
+}
+
+function listLinesOf(value: unknown): readonly string[] {
+  const source = unwrapPayload(value)
+  const entries = Array.isArray(source)
+    ? source
+    : isRecord(source) && Array.isArray(source.entries)
+      ? source.entries
+      : isRecord(source) && Array.isArray(source.paths) ? source.paths : undefined
+  if (entries === undefined) return []
+  const lines: string[] = []
+  for (const entry of entries.slice(0, 500)) {
+    if (typeof entry === 'string' && entry !== '') {
+      lines.push(entry)
+      continue
+    }
+    if (!isRecord(entry) || typeof entry.name !== 'string') continue
+    lines.push(entry.type === 'directory' ? `${entry.name}/` : entry.name)
+  }
+  return lines
+}
+
+function plainTextOf(payload: unknown, outcome: ToolOutcome | undefined): string {
+  if (typeof payload === 'string') return payload
+  if (payload === undefined) return outcome?.summary ?? ''
+  if (isRecord(payload) && Object.keys(payload).every(key => key === 'ok' || key === 'tool')) return ''
+  try {
+    return JSON.stringify(payload, null, 2)
+  } catch {
+    return outcome?.summary ?? ''
+  }
 }
 
 function argsPreview(args: string): string {
@@ -224,7 +346,7 @@ function ReasoningItem({ item, t }: {
         <svg className="process-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
           <path d="m9 18 6-6-6-6" />
         </svg>
-        <Brain className="process-icon" size={14} aria-hidden="true" />
+        <Sparkles className="process-icon" size={14} aria-hidden="true" />
         <span className="process-label">{t('chat.processThought')}</span>
         {duration === undefined ? null : <span className="process-duration" data-testid="process-duration">· {duration}</span>}
       </button>
@@ -234,55 +356,128 @@ function ReasoningItem({ item, t }: {
 }
 
 /**
- * 一轮里的单条工具调用：默认一行「图标 动作 关键对象」，点击才展开轻量 JSON 详情。
- * @param props - 工具条目、结果与词典。
+ * 一轮里的单条工具调用：默认一行「图标 动作 关键对象」，点击才展开轻量详情。
+ * `file_read` 只给可点击路径，不在对话流里铺开文件正文。
+ * @param props - 工具条目、结果、打开文件回调与词典。
  * @returns 时间线单行。
  */
-function ToolItem({ item, outcome, t }: {
+function ToolItem({ item, outcome, t, onOpenFile }: {
   readonly item: ProcessItem & { readonly kind: 'tool' }
   readonly outcome: ToolOutcome | undefined
   readonly t: Translate
+  readonly onOpenFile: (path: string) => void
 }): JSX.Element {
   const [open, setOpen] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const meta = toolMeta(item.name, t)
   const target = toolTarget(item.args)
   const status = toolStatus(outcome)
-  let parsedArgs: unknown = item.args
-  try {
-    parsedArgs = JSON.parse(item.args)
-  } catch {
-    // 参数不是 JSON 时按原文放进详情，便于排查。
-  }
-  const detail = JSON.stringify({
-    tool: item.name,
-    args: parsedArgs,
-    ...(outcome === undefined ? {} : { ok: outcome.ok, summary: outcome.summary }),
-  }, null, 2)
+  const isFileRead = item.name === 'file_read'
+  const isFileList = item.name === 'file_list'
+  const payload = parseToolPayload(outcome?.output)
+  const rows = isFileRead ? [] : detailRowsOf(payload, t)
+  const fileLines = isFileList ? listLinesOf(payload) : []
+  const text = !isFileRead && rows.length === 0 && fileLines.length === 0
+    ? plainTextOf(payload, outcome)
+    : ''
+  const textLines = text === '' ? [] : text.split('\n')
+  const clipped = textLines.length > 12 && !showAll ? textLines.slice(0, 12).join('\n') : text
+  const hasDetail = !isFileRead && (fileLines.length > 0 || rows.length > 0 || text !== '')
+  const targetIsPath = isWorkspacePath(target)
   return (
     <li className="process-tool" data-testid="process-tool" data-tool={item.name} data-call-id={item.callId}>
-      <button
-        type="button"
-        className="process-step"
-        data-testid="process-step"
-        aria-expanded={open}
-        onClick={() => { setOpen(value => !value) }}
-      >
-        <meta.Icon className="process-icon" size={14} aria-hidden="true" />
-        <span className="process-label">{meta.label}</span>
-        {target === '' ? null : <code className="process-path">{target}</code>}
-        {outcome === undefined
-          ? null
-          : (
-            <span
-              className="process-dot"
-              data-testid="process-status"
-              data-failed={status.failed ? 'true' : undefined}
-              data-state={outcome.ok ? 'done' : 'failed'}
-              aria-hidden="true"
-            />
-          )}
-      </button>
-      {open ? <pre className="process-detail" data-testid="process-detail">{detail}</pre> : null}
+      <div className="process-step-row">
+        <button
+          type="button"
+          className="process-step"
+          data-testid="process-step"
+          aria-expanded={hasDetail ? open : undefined}
+          onClick={() => { if (hasDetail) setOpen(value => !value) }}
+        >
+          <meta.Icon className="process-icon" size={14} aria-hidden="true" />
+          <span className="process-label">{meta.label}</span>
+          {outcome === undefined
+            ? null
+            : (
+              <span
+                className="process-dot"
+                data-testid="process-status"
+                data-failed={status.failed ? 'true' : undefined}
+                data-state={outcome.ok ? 'done' : 'failed'}
+                aria-hidden="true"
+              />
+            )}
+        </button>
+        {target === '' ? null : targetIsPath
+          ? (
+            <button
+              type="button"
+              className="process-link"
+              data-testid="process-path-link"
+              title={target}
+              aria-label={t('chat.toolOpenFile', { path: target })}
+              onClick={() => { onOpenFile(target) }}
+            >
+              {target}
+            </button>
+          )
+          : <code className="process-path">{target}</code>}
+      </div>
+      {open && hasDetail
+        ? (
+          <div className="process-detail" data-testid="process-detail">
+            {fileLines.length > 0
+              ? (
+                <ul className="process-file-list" data-testid="process-file-list">
+                  {fileLines.map(line => <li key={line}>{line}</li>)}
+                </ul>
+              )
+              : rows.length > 0
+                ? (
+                  <dl className="process-fields" data-testid="process-fields">
+                    {rows.map(row => (
+                      <div className="process-field" key={`${row.label}-${row.value}`}>
+                        <dt>{row.label}</dt>
+                        <dd>
+                          {row.path === undefined
+                            ? row.value
+                            : (
+                              <button
+                                type="button"
+                                className="process-link"
+                                data-testid="process-field-link"
+                                title={row.path}
+                                aria-label={t('chat.toolOpenFile', { path: row.path })}
+                                onClick={() => { onOpenFile(row.path ?? '') }}
+                              >
+                                {row.value}
+                              </button>
+                            )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )
+                : (
+                  <>
+                    <pre className="process-text" data-testid="process-text">{clipped}</pre>
+                    {textLines.length > 12
+                      ? (
+                        <button
+                          type="button"
+                          className="process-more"
+                          data-testid="process-more"
+                          onClick={() => { setShowAll(value => !value) }}
+                        >
+                          {showAll ? t('chat.toolCollapse') : t('chat.toolExpandAll')}
+                        </button>
+                      )
+                      : null}
+                  </>
+                )}
+          </div>
+        )
+        : null}
     </li>
   )
 }
@@ -293,10 +488,11 @@ function ToolItem({ item, outcome, t }: {
  * @param props - 过程条目、工具结果与词典。
  * @returns 过程组。
  */
-const ProcessGroup = memo(function ProcessGroup({ row, tools, t }: {
+const ProcessGroup = memo(function ProcessGroup({ row, tools, t, onOpenFile }: {
   readonly row: ChatRow & { readonly kind: 'process' }
   readonly tools: Readonly<Record<string, ToolOutcome>>
   readonly t: Translate
+  readonly onOpenFile: (path: string) => void
 }): JSX.Element {
   const [open, setOpen] = useState(false)
   const toolCount = row.items.reduce((count, item) => count + (item.kind === 'tool' ? 1 : 0), 0)
@@ -324,12 +520,14 @@ const ProcessGroup = memo(function ProcessGroup({ row, tools, t }: {
               item={item}
               outcome={tools[item.callId]}
               t={t}
+              onOpenFile={onOpenFile}
             />
           ))}
       </ol>
     </section>
   )
 }, (previous, next) => previous.row === next.row && previous.t === next.t
+  && previous.onOpenFile === next.onOpenFile
   && next.row.items.every(item => item.kind !== 'tool'
     || previous.tools[item.callId] === next.tools[item.callId]))
 
@@ -450,7 +648,7 @@ const UserRow = memo(function UserRow({ sessionId, row, t, seed }: {
         {open
           ? (
             <article className="message user" data-testid="message-user">
-              {row.text === '' ? null : <p className="message-text">{row.text}</p>}
+              {row.text === '' ? null : <div className="markdown-body message-text">{renderMarkdown(row.text)}</div>}
               {sessionId === null ? null : (
                 <MessageAttachments sessionId={sessionId} attachments={row.attachments} t={t} />
               )}
@@ -520,7 +718,7 @@ function ThinkingRow({ reasoning, startedAt, t }: {
   return (
     <div className="message assistant thinking" data-testid="chat-thinking" role="status">
       <div className="thinking-head">
-        <Brain className="process-icon" size={14} aria-hidden="true" />
+        <Sparkles className="process-icon" size={14} aria-hidden="true" />
         <span>{t('chat.thinking')}</span>
         {duration === undefined ? null : <span className="thinking-duration" data-testid="chat-thinking-duration">· {duration}</span>}
         <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
@@ -566,6 +764,45 @@ export function ChatTranscript({
   // 思考态只在正文还没开始时出现；流式草稿一旦有字就让位。
   const thinking = chat.attempt !== null && chat.liveText === ''
   const seedId = seedHidden === true ? chat.rows.find(row => row.kind === 'user')?.id : undefined
+
+  // 工具详情里的路径点击后按仓库相对路径读取，.md 按 Markdown 渲染，其余按等宽展示。
+  const [viewer, setViewer] = useState<{
+    readonly path: string
+    readonly loading: boolean
+    readonly text: string | null
+    readonly error: string | null
+  } | null>(null)
+  const closeViewer = useCallback((): void => { setViewer(null) }, [])
+  const openFile = useCallback((path: string): void => {
+    if (sessionId === null || path === '') return
+    setViewer({ path, loading: true, text: null, error: null })
+    void window.lcoder.call('workspaceFiles', 'read', {
+      workspaceFileScopeId: sessionId,
+      path,
+      range: { offset: 1, limit: 4000 },
+    }).then((answer) => {
+      setViewer((current) => {
+        if (current === null || current.path !== path) return current
+        if (!answer.ok) {
+          return { ...current, loading: false, error: `${answer.error.code}: ${answer.error.message}` }
+        }
+        const text = isRecord(answer.value) && typeof answer.value.text === 'string' ? answer.value.text : ''
+        return { ...current, loading: false, text }
+      })
+    }).catch((cause: unknown) => {
+      setViewer(current => current === null || current.path !== path
+        ? current
+        : { ...current, loading: false, error: cause instanceof Error ? cause.message : String(cause) })
+    })
+  }, [sessionId])
+  useEffect(() => {
+    if (viewer === null) return undefined
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') closeViewer()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [closeViewer, viewer])
 
   const userAnchors = chat.rows
     .filter((row): row is ChatRow & { readonly kind: 'user' } => row.kind === 'user' && row.id !== seedId)
@@ -629,7 +866,17 @@ export function ChatTranscript({
       >
         <div className="messages-inner">
           {chat.rows.map((row) => {
-            if (row.kind === 'process') return <ProcessGroup key={row.id} row={row} tools={chat.toolResults} t={t} />
+            if (row.kind === 'process') {
+              return (
+                <ProcessGroup
+                  key={row.id}
+                  row={row}
+                  tools={chat.toolResults}
+                  t={t}
+                  onOpenFile={openFile}
+                />
+              )
+            }
             if (row.kind === 'user') {
               return <UserRow key={row.id} sessionId={sessionId} row={row} t={t} seed={row.id === seedId} />
             }
@@ -667,6 +914,41 @@ export function ChatTranscript({
           {pending}
         </div>
       </div>
+      {viewer === null ? null : createPortal(
+        <div
+          className="chat-file-backdrop"
+          data-testid="chat-file-viewer"
+          onClick={(event) => { if (event.target === event.currentTarget) closeViewer() }}
+        >
+          <section className="chat-file-panel" role="dialog" aria-modal="true" aria-label={t('chat.fileViewerTitle')}>
+            <header className="chat-file-head">
+              <span className="chat-file-path" title={viewer.path}>{viewer.path}</span>
+              <button
+                type="button"
+                className="chat-file-close"
+                data-testid="chat-file-viewer-close"
+                aria-label={t('chat.fileViewerClose')}
+                title={t('chat.fileViewerClose')}
+                onClick={closeViewer}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="chat-file-body">
+              {viewer.loading
+                ? <p className="chat-file-note">{t('chat.fileViewerLoading')}</p>
+                : viewer.error !== null
+                  ? <p className="chat-file-note" data-testid="chat-file-error">{t('chat.fileViewerFailed', { detail: viewer.error })}</p>
+                  : viewer.text === null || viewer.text.trim() === ''
+                    ? <p className="chat-file-note">{t('chat.fileViewerEmpty')}</p>
+                    : viewer.path.endsWith('.md')
+                      ? <div className="markdown-body" data-testid="chat-file-markdown">{renderMarkdown(viewer.text)}</div>
+                      : <pre className="chat-file-code" data-testid="chat-file-code">{viewer.text}</pre>}
+            </div>
+          </section>
+        </div>,
+        document.body,
+      )}
     </div>
   )
 }
