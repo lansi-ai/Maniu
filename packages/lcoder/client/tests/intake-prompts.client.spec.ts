@@ -302,11 +302,13 @@ describe('内置角色人设源', () => {
     expect(PROFILE).toContain('name: 智能调度')
     expect(PROFILE).toContain('name: 流程控制')
     expect(PROFILE).not.toMatch(/^ {8}name: 慢牛/mu)
-    expect(PROFILE).not.toContain('You are 慢牛')
+    expect(PROFILE).not.toContain('You are ')
   })
 
   it('需求分析师人设承载七问纪律与落盘顺序', () => {
-    expect(PROFILE).toContain('You are 需求分析师.')
+    expect(PROFILE).toContain('你是 需求分析师。')
+    // 全角色统一语言纪律：不允许任何英文开头，且 12 个角色都带同一条纪律。
+    expect((PROFILE.match(/语言纪律：无论思考过程、工具调用前的过渡说明还是最终回复/gu) ?? [])).toHaveLength(12)
     expect(PROFILE).toContain('修改草稿态需求时，先读最近的评审报告逐条处理')
     expect(PROFILE).toContain('内核自动保留历史版本快照并闭环未决评审')
     expect(PROFILE).toContain('新正文直接落成新版本 v(N+1)')
