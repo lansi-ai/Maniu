@@ -24,9 +24,12 @@ interface FakeElement {
   textContent: string
   innerText: string
   className: string
+  tagName: string
   scrollWidth: number
   /** 模拟布局：0 表示 iframe 还没拿到尺寸，Chrome 这时会把 `innerText` 退化成 `textContent`。 */
   rects: number
+  /** `getBoundingClientRect` 的返回值；窄列表格用例按它给单元格布局尺寸。 */
+  rect: { readonly left: number; readonly right: number; readonly width: number; readonly height: number }
   readonly children: FakeElement[]
   appendChild(child: FakeElement): void
   getClientRects(): { readonly length: number }
@@ -54,12 +57,14 @@ function fakeElement(): FakeElement {
     textContent: '',
     innerText: '',
     className: '',
+    tagName: 'DIV',
     scrollWidth: 0,
     rects: 1,
+    rect: { left: 0, right: 0, width: 0, height: 0 },
     children: [],
     appendChild: (child) => { element.children.push(child) },
     getClientRects: () => ({ length: element.rects }),
-    getBoundingClientRect: () => ({ left: 0, right: 0, width: 0, height: 0 }),
+    getBoundingClientRect: () => element.rect,
   }
   return element
 }
@@ -89,6 +94,8 @@ interface ShellHarness {
   readonly body: FakeElement
   readonly user: FakeElement
   readonly admin: FakeElement
+  /** 表格单元格；`querySelectorAll('td, th')` 返回它，用于窄列竖排检查。 */
+  readonly cells: FakeElement[]
   readonly messages: ShellListener[]
   readonly posted: unknown[]
   readonly timers: Map<number, { readonly run: () => void; readonly delay: number }>
@@ -128,6 +135,7 @@ function runShell(html: string, embedded: boolean): ShellHarness {
   const errorListeners: ShellListener[] = []
   const rejectionListeners: ShellListener[] = []
   const posted: unknown[] = []
+  const cells: FakeElement[] = []
   const timers = new Map<number, { readonly run: () => void; readonly delay: number }>()
   let timerId = 1
   const windowObject = {
@@ -156,7 +164,7 @@ function runShell(html: string, embedded: boolean): ShellHarness {
       body,
       getElementById: (id: string): FakeElement | null => nodes[id] ?? null,
       createElement: (): FakeElement => fakeElement(),
-      querySelectorAll: (): FakeElement[] => [],
+      querySelectorAll: (selector: string): FakeElement[] => (selector === 'td, th' ? cells : []),
     },
   }
   const script = /<script data-lcoder-runtime-shell="true">([\s\S]*?)<\/script>/.exec(html)?.[1]
@@ -167,6 +175,7 @@ function runShell(html: string, embedded: boolean): ShellHarness {
     body,
     user,
     admin,
+    cells,
     messages,
     posted,
     timers,
@@ -349,6 +358,52 @@ describe('运行期自检探针', () => {
     const [onMessage] = harness.messages
     onMessage?.({ data: { type: 'lcoder-run-audit' } })
     expect(harness.posted).toHaveLength(0)
+  })
+
+  it('手机端窄列竖排表格上报挤压：375px 视口下宽 20px、高 60px 的单元格', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.documentElement.clientWidth = 375
+    harness.documentElement.scrollWidth = 375
+    harness.body.innerText = '商品列表'
+    for (const [index, width] of [20, 24, 32].entries()) {
+      const cell = fakeElement()
+      cell.tagName = 'TD'
+      cell.className = 'col-name'
+      cell.innerText = `商品名称${String(index)}`
+      cell.rect = { left: 8, right: 8 + width, width, height: width * 3 }
+      harness.cells.push(cell)
+    }
+    const [onMessage] = harness.messages
+    onMessage?.({ data: { type: 'lcoder-run-audit', auditId: 'audit-squished' } })
+    const result = harness.posted.at(-1) as AuditPayload
+    const squished = result.issues.filter(issue => issue.kind === 'squished-table')
+    expect(result.ok).toBe(false)
+    // 最多上报 2 条，避免窄屏表格刷满诊断条。
+    expect(squished).toHaveLength(2)
+    expect(squished[0]?.message).toContain('窄屏表格列被严重挤压成竖排文字')
+    expect(squished[0]?.message).toContain('宽 20px')
+    expect(squished[0]?.selector).toBe('td.col-name')
+    expect(squished[0]?.context).toBe('商品名称0')
+  })
+
+  it('移动端卡片与宽单元格布局不触发窄列挤压', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.documentElement.clientWidth = 375
+    harness.documentElement.scrollWidth = 375
+    harness.body.innerText = '商品卡片列表'
+    const card = fakeElement()
+    card.tagName = 'TD'
+    card.innerText = '横排商品标题'
+    card.rect = { left: 8, right: 168, width: 160, height: 44 }
+    harness.cells.push(card)
+    const [onMessage] = harness.messages
+    onMessage?.({ data: { type: 'lcoder-run-audit', auditId: 'audit-cards' } })
+    expect(harness.posted.at(-1)).toEqual({
+      type: 'lcoder-audit-result',
+      auditId: 'audit-cards',
+      ok: true,
+      issues: [],
+    })
   })
 
   it('body.scrollWidth 超出视口时也判为横向溢出（外壳把 html 与 body 设了 overflow-x: hidden）', () => {

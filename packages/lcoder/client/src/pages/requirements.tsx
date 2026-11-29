@@ -46,8 +46,8 @@ import { ProposalCompare } from './proposal-compare.tsx'
 import { DetailDrawer } from './detail-drawer.tsx'
 import { IntakeSummary } from './intake-summary.tsx'
 import {
-  appendRunSteps, createTaskRun, finishTaskRun, updateRunStep,
-  type TaskRunKind, type TaskRunSessionSignal, type TaskRunStepInput,
+  appendRunSteps, createTaskRun, finishTaskRun, setTaskRunModel, updateRunStep,
+  type TaskRunKind, type TaskRunParam, type TaskRunSessionSignal, type TaskRunStepInput,
 } from '../shell/task-runs.ts'
 
 /** 工作台页面尚未全面接入词典，未传取词函数时沿用中文；新客户端可传入自己的取词函数。 */
@@ -560,6 +560,40 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     return t(OP_RUN_TITLE_KEY[kind], { name })
   }
 
+  /**
+   * 本轮操作参数：需求编号、操作类型、轮次/版本与执行岗位。
+   * @param kind - 本次需求节点操作。
+   * @param requirementId - 目标需求；立项与新建为 null。
+   * @param preset - 本岗执行预设。
+   * @returns 台账「执行参数」键值列表。
+   */
+  const runParamsOf = (kind: OpKind, requirementId: string | null, preset: string): readonly TaskRunParam[] => {
+    const row = requirementId === null
+      ? undefined
+      : props.projection.requirements.find(item => item.id === requirementId)
+    const params: TaskRunParam[] = [
+      { label: t('taskHistory.param.requirementId'), value: requirementId ?? '—' },
+      { label: t('taskHistory.param.op'), value: t(OP_TITLE_KEY[kind]) },
+    ]
+    if (row !== undefined && kind === 'review') {
+      const round = row.reviews.reduce((max, entry) => Math.max(max, entry.round), 0) + 1
+      params.push({ label: t('taskHistory.param.round'), value: `R${String(round)}` })
+    }
+    if (row !== undefined && kind === 'revise') {
+      const version = row.versions.reduce((max, entry) => Math.max(max, entry.n), 0)
+      params.push({ label: t('taskHistory.param.round'), value: `v${String(version)}→v${String(version + 1)}` })
+    }
+    params.push({
+      label: t('taskHistory.param.role'),
+      value: flowRoleLabel(preset, {
+        roster: props.projection.roles,
+        t,
+        ...(props.presetNames === undefined ? {} : { presetNames: props.presetNames }),
+      }),
+    })
+    return params
+  }
+
   /** 为一次需求节点执行新建台账记录；没有项目时只保留页内浮卡。 */
   const openRunRecord = (run: Pick<OpRun, 'kind' | 'requirementId'>, preset: string): string | null => {
     if (props.project === null) return null
@@ -572,12 +606,20 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       kind: OP_RUN_KIND[run.kind],
       title: runTitleOf(run.kind, run.requirementId),
       agentPreset: preset,
+      params: runParamsOf(run.kind, run.requirementId, preset),
       requirementId: run.requirementId ?? undefined,
       requirementLabel: label,
       taskKey: run.requirementId ?? 'general',
       taskLabel: label,
       startedAt: Date.now(),
     }).runId
+  }
+
+  /** 会话建好后补写本轮模型：页面读不到输入区的模型选择，只能从会话信号取。 */
+  const noteRunModel = (runId: string | null, sessionId: string | null | undefined): void => {
+    if (runId === null || props.project === null || sessionId === null || sessionId === undefined) return
+    const signal = props.runSignals?.(sessionId)
+    if (signal?.model !== undefined) setTaskRunModel(props.project.path, runId, signal.model)
   }
 
   /** 登记一岗的台账步骤；同一轮里按角色序号就地更新。 */
@@ -654,7 +696,6 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       summary: t(outcome === 'done' ? 'taskHistory.summary.done' : 'taskHistory.summary.failed'),
       ...(diagnostic === undefined ? {} : { diagnostic }),
       ...(signal?.model === undefined ? {} : { model: signal.model }),
-      ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
       ...(artifacts === undefined ? {} : { artifacts }),
     })
   }
@@ -710,6 +751,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       return answer
     }
     recordRunStep(runId, run.kind, roleIndex, preset, answer.sessionId ?? null, 'running')
+    noteRunModel(runId, answer.sessionId)
     // 忙碌保持到磁盘事实出现增量或超时；发起成功只登记基线，不清忙碌。
     setWatches(current => [...current, {
       ...run,
@@ -748,6 +790,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     const node = flowNodeOf(flow, 'intake')
     const runId = openRunRecord({ kind: 'intake', requirementId: null }, INTAKE_PRESET_ID)
     recordRunStep(runId, 'intake', 0, INTAKE_PRESET_ID, answer.sessionId ?? null, 'running')
+    noteRunModel(runId, answer.sessionId)
     setWatches(current => [...current, {
       key: `intake-${String(Date.now())}`,
       kind: 'intake',
@@ -810,6 +853,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     }
     const runId = openRunRecord({ kind: 'create', requirementId: null }, INTAKE_PRESET_ID)
     recordRunStep(runId, 'create', 0, INTAKE_PRESET_ID, answer.sessionId ?? null, 'running')
+    noteRunModel(runId, answer.sessionId)
     setWatches(current => [...current, {
       key: `create-${String(Date.now())}`,
       kind: 'create',
@@ -859,6 +903,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     }
     const runId = openRunRecord({ kind, requirementId }, INTAKE_PRESET_ID)
     recordRunStep(runId, kind, 0, INTAKE_PRESET_ID, answer.sessionId ?? null, 'running')
+    noteRunModel(runId, answer.sessionId)
     setWatches(current => [...current, {
       key: `${kind}-${requirementId ?? 'new'}-${String(Date.now())}`,
       kind,
@@ -1038,6 +1083,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     }
     const runId = openRunRecord({ kind: 'patch', requirementId: row.id }, REQUIREMENT_EDITOR_PRESET_ID)
     recordRunStep(runId, 'patch', 0, REQUIREMENT_EDITOR_PRESET_ID, answer.sessionId ?? null, 'running')
+    noteRunModel(runId, answer.sessionId)
     setWatches(current => [...current, {
       key: `patch-${row.id}-${String(Date.now())}`,
       kind: 'patch',

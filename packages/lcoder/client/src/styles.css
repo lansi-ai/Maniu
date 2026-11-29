@@ -3141,6 +3141,18 @@ html body {
 .th-meta-k { display: block; margin-bottom: 3px; font-size: 11px; color: var(--muted); }
 .th-meta-v { font-size: 13px; font-weight: 500; color: var(--foreground); font-variant-numeric: tabular-nums; }
 
+.th-params {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--glass-slot);
+}
+.th-param { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12.5px; }
+.th-param-k { flex: none; color: var(--muted); }
+.th-param-v { min-width: 0; color: var(--foreground); font-weight: 500; overflow-wrap: anywhere; }
+
 .th-sec-head {
   display: flex;
   align-items: center;

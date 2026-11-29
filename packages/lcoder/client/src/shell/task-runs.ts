@@ -37,6 +37,12 @@ export interface TaskRunArtifact {
   readonly sizeBytes?: number | undefined
 }
 
+/** 一条执行参数：本轮用了什么范围、模式、配置或操作对象，界面按两列键值展示。 */
+export interface TaskRunParam {
+  readonly label: string
+  readonly value: string
+}
+
 /** 编排里的一步：主编排自己的动作，或一个独立的子任务窗口。 */
 export interface TaskRunStep {
   readonly stepId: string
@@ -79,6 +85,8 @@ export interface TaskRunRecord {
   readonly summary?: string | undefined
   readonly diagnostic?: string | undefined
   readonly artifacts?: readonly TaskRunArtifact[] | undefined
+  /** 本轮的执行参数：生成范围、操作类型、需求编号等；界面按两列键值展示。 */
+  readonly params?: readonly TaskRunParam[] | undefined
   readonly steps: readonly TaskRunStep[]
 }
 
@@ -123,6 +131,7 @@ export interface CreateTaskRunInput {
   readonly runId?: string | undefined
   readonly summary?: string | undefined
   readonly artifacts?: readonly TaskRunArtifact[] | undefined
+  readonly params?: readonly TaskRunParam[] | undefined
   readonly steps?: readonly TaskRunStepInput[] | undefined
 }
 
@@ -136,6 +145,7 @@ export interface FinishTaskRunInput {
   readonly summary?: string | undefined
   readonly diagnostic?: string | undefined
   readonly artifacts?: readonly TaskRunArtifact[] | undefined
+  readonly params?: readonly TaskRunParam[] | undefined
 }
 
 /** 某一轮执行的进度摘要。 */
@@ -257,6 +267,16 @@ function artifactsOf(value: unknown): readonly TaskRunArtifact[] | undefined {
   return artifacts.length === 0 ? undefined : artifacts
 }
 
+function paramsOf(value: unknown): readonly TaskRunParam[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const params = value.flatMap((entry) => {
+    if (!isRecord(entry) || typeof entry.label !== 'string' || entry.label === '') return []
+    if (typeof entry.value !== 'string' || entry.value === '') return []
+    return [{ label: entry.label, value: entry.value }]
+  })
+  return params.length === 0 ? undefined : params
+}
+
 function stepOf(value: unknown): TaskRunStep | undefined {
   if (!isRecord(value) || typeof value.stepId !== 'string' || value.stepId === '') return undefined
   return {
@@ -278,6 +298,44 @@ function displayIdOf(seq: number): string {
   return `${TASK_RUN_ID_PREFIX}${String(seq).padStart(ID_PAD, '0')}`
 }
 
+/** 全部步骤都已落终态；此时整轮不再推进。 */
+function stepsTerminal(steps: readonly TaskRunStep[]): boolean {
+  return steps.length > 0 && steps.every(step => step.status === 'done' || step.status === 'failed')
+}
+
+/**
+ * 补齐一轮的结束时刻与耗时。
+ *
+ * 旧记录可能已全部完成却没有 `endedAt` / `durationMs`：此时按子步骤耗时之和汇总，
+ * 并用最后一步的 `startedAt + durationMs` 反推结束时刻；绝不拿当前时间减开始时间，
+ * 否则历史页的耗时会在每次读取时继续变大。
+ * @param steps - 已解析的步骤。
+ * @param startedAt - 整轮开始时刻。
+ * @param endedAt - 记录里的结束时刻；可选。
+ * @param explicitDuration - 记录里的显式耗时；可选。
+ * @returns 补齐后的结束时刻与耗时。
+ */
+function runTiming(
+  steps: readonly TaskRunStep[],
+  startedAt: number,
+  endedAt: number | undefined,
+  explicitDuration: number | undefined,
+): { readonly endedAt: number | undefined; readonly durationMs: number | undefined } {
+  const terminal = stepsTerminal(steps)
+  const stepSum = steps.reduce((total, step) => total + (step.durationMs ?? 0), 0)
+  const lastStepEnd = steps.reduce((latest, step) => (
+    step.startedAt === undefined || step.durationMs === undefined
+      ? latest
+      : Math.max(latest, step.startedAt + step.durationMs)
+  ), 0)
+  const resolvedEndedAt = endedAt ?? (terminal && lastStepEnd > 0 ? lastStepEnd : undefined)
+  const durationMs = explicitDuration
+    ?? (endedAt === undefined
+      ? (terminal && stepSum > 0 ? stepSum : undefined)
+      : Math.max(0, endedAt - startedAt))
+  return { endedAt: resolvedEndedAt, durationMs }
+}
+
 function runOf(value: unknown): Omit<TaskRunRecord, 'runSeq' | 'displayId'> & {
   readonly runSeq?: number | undefined
   readonly displayId?: string | undefined
@@ -295,8 +353,12 @@ function runOf(value: unknown): Omit<TaskRunRecord, 'runSeq' | 'displayId'> & {
     ? value.taskKey
     : requirementId ?? 'general'
   const startedAt = numberOrUndefined(value.startedAt) ?? value.createdAt
-  const endedAt = numberOrUndefined(value.endedAt)
-  const explicitDuration = numberOrUndefined(value.durationMs)
+  const timing = runTiming(
+    steps,
+    startedAt,
+    numberOrUndefined(value.endedAt),
+    numberOrUndefined(value.durationMs),
+  )
   return {
     runId: value.runId,
     runSeq: numberOrUndefined(value.runSeq),
@@ -312,12 +374,13 @@ function runOf(value: unknown): Omit<TaskRunRecord, 'runSeq' | 'displayId'> & {
     model: typeof value.model === 'string' && value.model !== '' ? value.model : undefined,
     createdAt: value.createdAt,
     startedAt,
-    endedAt,
-    durationMs: explicitDuration ?? (endedAt === undefined ? undefined : Math.max(0, endedAt - startedAt)),
+    endedAt: timing.endedAt,
+    durationMs: timing.durationMs,
     usage: usageOf(value.usage),
     summary: typeof value.summary === 'string' && value.summary !== '' ? value.summary : undefined,
     diagnostic: typeof value.diagnostic === 'string' && value.diagnostic !== '' ? value.diagnostic : undefined,
     artifacts: artifactsOf(value.artifacts),
+    params: paramsOf(value.params),
     steps,
   }
 }
@@ -498,6 +561,7 @@ export function createTaskRun(input: CreateTaskRunInput): TaskRunRecord {
     startedAt: input.startedAt ?? createdAt,
     summary: input.summary,
     artifacts: input.artifacts,
+    params: input.params,
     steps: mergeSteps([], input.steps ?? []),
   }
   writeLedger(input.projectPath, [run, ...ledger.runs], runSeq + 1)
@@ -576,6 +640,26 @@ export function updateRunStep(
 }
 
 /**
+ * 补写一轮的模型：页面在建记录之后拿到首个会话时立即调用。
+ * @param projectPath - 项目根目录；null 时写内存账本。
+ * @param runId - 目标轮次。
+ * @param model - 会话模型标识；空串不写。
+ * @returns 更新后的轮次；轮次不存在时为 null。
+ */
+export function setTaskRunModel(projectPath: string | null, runId: string, model: string): TaskRunRecord | null {
+  const trimmed = model.trim()
+  if (trimmed === '') return null
+  const ledger = readLedger(projectPath)
+  const index = ledger.runs.findIndex(run => run.runId === runId)
+  const run = ledger.runs[index]
+  if (run === undefined) return null
+  if (run.model === trimmed) return run
+  const next: TaskRunRecord = { ...run, model: trimmed }
+  writeLedger(projectPath, [...ledger.runs.slice(0, index), next, ...ledger.runs.slice(index + 1)], ledger.nextSeq)
+  return next
+}
+
+/**
  * 把一轮执行收口：补结束时刻、耗时、模型、诊断、摘要、产出文件与整轮 Token 汇总。
  * @param projectPath - 项目根目录；null 时写内存账本。
  * @param runId - 目标轮次。
@@ -603,6 +687,7 @@ export function finishTaskRun(
     summary: input.summary ?? run.summary,
     diagnostic: input.diagnostic ?? run.diagnostic ?? lastErrorSummary(run),
     artifacts: input.artifacts ?? run.artifacts,
+    params: input.params ?? run.params,
   }
   writeLedger(projectPath, [...ledger.runs.slice(0, index), next, ...ledger.runs.slice(index + 1)], ledger.nextSeq)
   return next
@@ -770,9 +855,19 @@ export function filterTaskRuns(
   })
 }
 
-function durationOf(run: TaskRunRecord): number {
+/**
+ * 一轮执行的耗时。
+ *
+ * 显式 `durationMs` 优先；其次用结束时刻减开始时刻；已全部落终态但两个字段都缺时
+ * 退回子步骤耗时之和，避免历史记录随时间持续变大；仍在运行时才按当前时间估算。
+ * @param run - 一轮执行。
+ * @returns 展示用毫秒数。
+ */
+export function runDuration(run: TaskRunRecord): number {
   if (run.durationMs !== undefined) return run.durationMs
-  return Math.max(0, (run.endedAt ?? Date.now()) - run.startedAt)
+  if (run.endedAt !== undefined) return Math.max(0, run.endedAt - run.startedAt)
+  if (stepsTerminal(run.steps)) return run.steps.reduce((total, step) => total + (step.durationMs ?? 0), 0)
+  return Math.max(0, Date.now() - run.startedAt)
 }
 
 function costOf(run: TaskRunRecord): number | undefined {
@@ -801,8 +896,8 @@ export function sortTaskRuns(
       if (rightCost === undefined) return -1
       return (leftCost - rightCost) * factor || right.runSeq - left.runSeq
     }
-    const leftValue = key === 'id' ? left.runSeq : key === 'startedAt' ? left.startedAt : durationOf(left)
-    const rightValue = key === 'id' ? right.runSeq : key === 'startedAt' ? right.startedAt : durationOf(right)
+    const leftValue = key === 'id' ? left.runSeq : key === 'startedAt' ? left.startedAt : runDuration(left)
+    const rightValue = key === 'id' ? right.runSeq : key === 'startedAt' ? right.startedAt : runDuration(right)
     return (leftValue - rightValue) * factor || right.runSeq - left.runSeq
   })
 }
@@ -836,7 +931,7 @@ function groupOf(key: string, label: string, runs: readonly TaskRunRecord[]): Ta
   let outputTokens = 0
   let cost: number | undefined = 0
   for (const run of runs) {
-    durationMs += durationOf(run)
+    durationMs += runDuration(run)
     const usage = aggregateRunUsage(run)
     inputTokens += usage.inputTokens
     cacheReadTokens += usage.cacheReadTokens

@@ -7,7 +7,7 @@
  * 生成单端或双端原型时都由这里注入，界面不再依赖模型手写消息监听与悬浮切换条。
  *
  * 脚本还带运行期自检探针：首屏记下脚本错误，收到 `lcoder-run-audit` 时检查
- * undefined/NaN 文本、横向溢出、主题与端切换，并把结构化结果回传给父窗口。
+ * undefined/NaN 文本、横向溢出、窄屏表格竖排挤压、主题与端切换，并把结构化结果回传给父窗口。
  * 探针只在收到消息时执行，正常浏览没有轮询或定时开销。
  *
  * 分片装配（`assemblePortalModules`）把端外壳与各分片脚本按顺序内联成一份自包含单端 HTML；
@@ -169,6 +169,25 @@ const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
         selector: selector,
         delta: widest - viewport
       })
+    }
+    // 窄列竖排挤压：窄屏表格把列宽压到几十像素后，中文被渲染成一字一行，可读性完全丧失。
+    // 只检查实际占位的 td/th，最多上报 2 条；正常卡片布局没有表格单元格，天然不触发。
+    var squishedCells = document.querySelectorAll ? document.querySelectorAll('td, th') : []
+    var squishedCount = 0
+    for (var cellIndex = 0; cellIndex < squishedCells.length && squishedCount < 2; cellIndex += 1) {
+      var cell = squishedCells[cellIndex]
+      var cellRect = cell.getBoundingClientRect ? cell.getBoundingClientRect() : null
+      if (cellRect === null || cellRect.width <= 0 || cellRect.height <= 0) continue
+      var cellText = typeof cell.innerText === 'string' ? cell.innerText.trim() : ''
+      if (cellText.length < 4) continue
+      if (cellRect.width >= 48 || !(cellRect.height > cellRect.width * 2.2)) continue
+      issues.push({
+        kind: 'squished-table',
+        message: '窄屏表格列被严重挤压成竖排文字（宽 ' + Math.round(cellRect.width) + 'px）',
+        selector: auditSelector(cell),
+        context: cellText.slice(0, 24)
+      })
+      squishedCount += 1
     }
     var previousTheme = root && typeof root.getAttribute === 'function' ? root.getAttribute('data-theme') : null
     if (root) {

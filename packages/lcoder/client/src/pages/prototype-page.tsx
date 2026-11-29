@@ -19,8 +19,8 @@ import type { SessionSummary } from '../store.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import {
-  appendRunSteps, createTaskRun, finishTaskRun, listTaskRuns, updateRunStep,
-  type TaskRunArtifact, type TaskRunSessionSignal, type TaskRunStepInput,
+  appendRunSteps, createTaskRun, finishTaskRun, listTaskRuns, setTaskRunModel, updateRunStep,
+  type TaskRunArtifact, type TaskRunParam, type TaskRunSessionSignal, type TaskRunStepInput,
 } from '../shell/task-runs.ts'
 import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase, type PrototypeRegenPlanProgress } from '../prototype/regen-card.ts'
 import type { Translate } from '../locale.ts'
@@ -143,6 +143,9 @@ export interface PrototypePageProps {
 }
 
 type RegenMode = 'all' | 'single' | 'incremental'
+
+/** 项目级暂存文件：收尾成功时与蓝图一起作为本轮产出。 */
+const STAGED_PROTOTYPE_PATH = '.spec/prototypes/__project__/staged.json'
 
 /** 一端的业务偏向草稿；`custom` 非空时优先于预设。 */
 interface BiasDraft {
@@ -269,9 +272,11 @@ type RunStep =
     readonly kind: 'portal' | 'shell' | 'chunk'
     readonly portal: PrototypePortal
     readonly prompt: string
-    /** 该步在本端内的序号与总数，用于「绘制用户端（2/3）」。 */
+    /** 该步的展示序号与总数：分片用自身 1/6…6/6，外壳与整端用端内步数。 */
     readonly index: number
     readonly total: number
+    /** 本端总步数（外壳 + 各分片）；步骤阶段标签按它显示「用户端（7 步）」。 */
+    readonly portalTotal: number
     readonly chunkId?: string
     /** 这一步要绘制的模块展示名；卡片副标用来告诉人正在画什么。 */
     readonly moduleNames?: readonly string[]
@@ -354,12 +359,27 @@ function stepArtifactPath(step: RunStep): string | null {
 function planArtifacts(plan: RunPlan | null): readonly TaskRunArtifact[] {
   const paths = [
     BLUEPRINT_RELATIVE_PATH,
+    STAGED_PROTOTYPE_PATH,
     ...(plan?.steps ?? []).flatMap((step) => {
       const path = stepArtifactPath(step)
       return path === null ? [] : [path]
     }),
   ]
   return [...new Set(paths)].map(path => ({ path }))
+}
+
+/**
+ * 本轮各端已实现的模块数；外壳与蓝图不计，整端按功能清单计。
+ * @param plan - 当前计划。
+ * @returns 用户端与管理端的模块数。
+ */
+function planModuleCounts(plan: RunPlan | null): { readonly user: number; readonly admin: number } {
+  const counts = { user: 0, admin: 0 }
+  for (const step of plan?.steps ?? []) {
+    if (step.kind === 'blueprint' || step.kind === 'shell') continue
+    counts[step.portal] += step.moduleNames?.length ?? 0
+  }
+  return counts
 }
 
 /**
@@ -404,7 +424,7 @@ function portalRunStepInput(step: PortalRunStep, t: Translate): TaskRunStepInput
   const portalLabel = step.portal === 'admin'
     ? t('prototype.opCardPortalAdminShort')
     : t('prototype.opCardPortalUserShort')
-  const stageLabel = t('prototype.runStagePortal', { portal: portalLabel, count: step.total })
+  const stageLabel = t('prototype.runStagePortal', { portal: portalLabel, count: step.portalTotal })
   const label = step.kind === 'shell'
     ? t('prototype.runLabelShell', { portal: portalLabel })
     : step.kind === 'chunk'
@@ -778,6 +798,83 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   ), [runScope])
 
   /**
+   * 本轮收口时间：显式写结束时刻与总耗时，旧记录因此不必按当前时间反推。
+   * @returns 台账终态需要的时间字段。
+   */
+  const finishTiming = useCallback((): { readonly endedAt: number; readonly durationMs?: number } => {
+    const endedAt = Date.now()
+    const startedAt = planStartedAtRef.current
+    return { endedAt, ...(startedAt === null ? {} : { durationMs: Math.max(0, endedAt - startedAt) }) }
+  }, [])
+
+  /** 一端的配置摘要：素材库 · 设备 · 业务偏向 · 主题，写入执行参数。 */
+  const portalConfigSummary = useCallback((portal: PrototypePortal): string => {
+    const rule = biasRuleFor(portal, biasSelection(portal === 'user' ? userBias : adminBias))
+    const bias = rule.labelKey === null ? rule.customText : t(rule.labelKey)
+    return [
+      libraryName(portal === 'user' ? userLibraryId : adminLibraryId),
+      deviceLabel(portal === 'user' ? userDevice : adminDevice, t),
+      bias,
+      t('prototype.paramTheme'),
+    ].join(' · ')
+  }, [adminBias, adminDevice, adminLibraryId, libraryName, t, userBias, userDevice, userLibraryId])
+
+  /**
+   * 本轮生成参数：范围、模式、各端配置与补充说明，写进执行台账的「执行参数」。
+   * @param portals - 本轮实际生成的端。
+   * @param note - 弹窗里的补充说明与参考网址原文。
+   * @returns 非空参数的键值列表。
+   */
+  const runParams = useCallback((portals: readonly PrototypePortal[], note: string): readonly TaskRunParam[] => {
+    const scope = supplementPortal !== null
+      ? t(supplementPortal === 'admin' ? 'prototype.paramScopeSupplementAdmin' : 'prototype.paramScopeSupplementUser')
+      : portalScope === 'both'
+        ? t('prototypePage.regenScopeBoth')
+        : portalScope === 'admin'
+          ? t('prototypePage.regenScopeAdmin')
+          : t('prototypePage.regenScopeUser')
+    const params: TaskRunParam[] = [
+      { label: t('taskHistory.param.scope'), value: scope },
+      {
+        label: t('taskHistory.param.mode'),
+        value: t(regenMode === 'all' ? 'prototype.paramModeFull' : 'prototype.paramModeIncremental'),
+      },
+    ]
+    if (portals.includes('user')) {
+      params.push({ label: t('taskHistory.param.userPortal'), value: portalConfigSummary('user') })
+    }
+    if (portals.includes('admin')) {
+      params.push({ label: t('taskHistory.param.adminPortal'), value: portalConfigSummary('admin') })
+    }
+    const trimmed = note.trim()
+    if (trimmed !== '') params.push({ label: t('taskHistory.param.note'), value: trimmed })
+    return params
+  }, [portalConfigSummary, portalScope, regenMode, supplementPortal, t])
+
+  /**
+   * 收尾成功的人话摘要：双端分别报模块数，单端只报本端。
+   * @param plan - 已完成的计划。
+   * @returns 台账摘要文本。
+   */
+  const runDoneSummary = useCallback((plan: RunPlan | null): string => {
+    const counts = planModuleCounts(plan)
+    const steps = plan === null ? 0 : plan.steps.length + (plan.blueprintCounted === true ? 1 : 0)
+    if (counts.user > 0 && counts.admin > 0) {
+      return t('prototype.runSummaryDoneDual', {
+        steps,
+        userModules: counts.user,
+        adminModules: counts.admin,
+      })
+    }
+    const portal = plan?.steps.find(step => step.kind !== 'blueprint')?.portal ?? 'user'
+    const modules = counts[portal]
+    const label = t(portal === 'admin' ? 'prototype.opCardPortalAdminShort' : 'prototype.opCardPortalUserShort')
+    return modules > 0
+      ? t('prototype.runSummaryDoneSingle', { portal: label, steps, modules })
+      : t('prototype.runSummaryDoneSinglePlain', { portal: label, steps })
+  }, [t])
+
+  /**
    * 发起计划里当前步骤的生成会话，并按阶段切换浮卡。
    * 第一步启动失败标失败；后续步骤启动失败保留已完成的卡片，只给温和提示。
    * @param plan - 已准备好的步骤、提示词与当前序号。
@@ -819,8 +916,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           errorSummary: result.message,
         })
         finishTaskRun(runScope, runId, {
+          ...finishTiming(),
           diagnostic: result.message,
           summary: t('taskHistory.summary.failed'),
+          artifacts: planArtifacts(plan),
         })
       }
       activeRunIdRef.current = null
@@ -837,6 +936,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     activeRunSessionRef.current = result.sessionId
     const runId = activeRunIdRef.current
     if (runId !== null) {
+      // 页面拿不到输入区的模型选择，只能从刚建好的会话读取；拿到即补写，历史页不再显示空模型。
+      const signal = props.runSignals?.(result.sessionId)
+      if (signal?.model !== undefined) setTaskRunModel(runScope, runId, signal.model)
       updateRunStep(runScope, runId, runStepId(step), {
         sessionId: result.sessionId,
         status: 'running',
@@ -877,7 +979,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         : { portalStep: { portal: step.portal, index: step.index, total: step.total } }),
     })
     return true
-  }, [props.onIntermediateSessionsChange, props.onStartSession, runScope, t])
+  }, [finishTiming, props.onIntermediateSessionsChange, props.onStartSession, props.runSignals, runScope, t])
 
   /**
    * 读宿主文件通道里的一段文本。
@@ -955,6 +1057,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         description: baseDescription === undefined ? failureNote : `${baseDescription} · ${failureNote}`,
       })
       finishTaskRun(runScope, runId, {
+        ...finishTiming(),
         diagnostic: reason,
         summary: t('taskHistory.summary.failed'),
         artifacts: planArtifacts(plan),
@@ -983,7 +1086,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setOpCard(current => current === null ? current : { ...current, status: 'failed' })
     // 失败条自己展示原因；旧的温和提示让位，避免两段相似文案并存。
     setWarningNotice(undefined)
-  }, [clearQuietSessions, props.runSignals, runScope, t])
+  }, [clearQuietSessions, finishTiming, props.runSignals, runScope, t])
 
   /**
    * 本地一键装配：把磁盘上已有的外壳与分片重新装成预览，不调用模型。
@@ -1029,10 +1132,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         if (runId !== null) {
           const signal = sessionId === undefined ? undefined : props.runSignals?.(sessionId)
           finishTaskRun(runScope, runId, {
-            summary: t('taskHistory.summary.done'),
+            ...finishTiming(),
+            summary: runDoneSummary(plan),
             artifacts: planArtifacts(plan),
             ...(signal?.model === undefined ? {} : { model: signal.model }),
-            ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
           })
         }
         activeRunIdRef.current = null
@@ -1060,8 +1163,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       setReassembling(false)
     }
   }, [
-    clearQuietSessions, failRun, invoke, load, props.runSignals, reassembling, runScope, scopeSessionId,
-    settleRunStep, t,
+    clearQuietSessions, failRun, finishTiming, invoke, load, props.runSignals, reassembling, runDoneSummary,
+    runScope, scopeSessionId, settleRunStep, t,
   ])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
@@ -1083,6 +1186,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             && nextView.staged.createdAt !== fix.baseline
           if (fix.runId !== null && fix.stepId !== null) {
             updateRunStep(runScope, fix.runId, fix.stepId, { status: fixed ? 'done' : 'failed' })
+            // 修复轮次独立计时：沿用生成计划的开始时刻会把耗时报成整轮生成时长。
             finishTaskRun(runScope, fix.runId, fixed
               ? { summary: t('taskHistory.summary.done') }
               : {
@@ -1201,10 +1305,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         const sessionId = activeRunSessionRef.current
         const signal = sessionId === null ? undefined : props.runSignals?.(sessionId)
         finishTaskRun(runScope, completedRunId, {
-          summary: t('taskHistory.summary.done'),
+          ...finishTiming(),
+          summary: runDoneSummary(plan),
           artifacts: planArtifacts(plan),
           ...(signal?.model === undefined ? {} : { model: signal.model }),
-          ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
         })
       }
       activeRunIdRef.current = null
@@ -1218,8 +1322,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       finishingRef.current = false
     }
   }, [
-    clearQuietSessions, failRun, invoke, load, props.runSignals, readBlueprintText, readWorkspaceText,
-    reassembleNow, runScope, scopeSessionId, settleRunStep, startStep, t,
+    clearQuietSessions, failRun, finishTiming, invoke, load, props.runSignals, readBlueprintText, readWorkspaceText,
+    reassembleNow, runDoneSummary, runScope, scopeSessionId, settleRunStep, startStep, t,
   ])
 
   useEffect(() => {
@@ -1490,14 +1594,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       const config = configFor(portal, pending.references)
       const portalSteps: PortalRunStep[] = []
       if (blueprint !== null && needsBlueprintSharding(features)) {
+        const chunks = partitionBlueprintFeatures(features)
+        // 分片标签只用分片自身的 1/6…6/6；外壳与阶段标签另按端内总步数（含外壳）计。
+        const portalTotal = chunks.length + 1
         portalSteps.push({
           kind: 'shell',
           portal,
           prompt: buildPortalShellPrompt(portal, features, config),
-          index: 0,
-          total: 0,
+          index: 1,
+          total: portalTotal,
+          portalTotal,
         })
-        const chunks = partitionBlueprintFeatures(features)
         for (const [chunkIndex, chunk] of chunks.entries()) {
           portalSteps.push({
             kind: 'chunk',
@@ -1508,8 +1615,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
               chunk.features,
               config,
             ),
-            index: 0,
-            total: 0,
+            index: chunkIndex + 1,
+            total: chunks.length,
+            portalTotal,
             chunkId: chunk.chunkId,
             moduleNames: chunk.features.map(feature => feature.name),
           })
@@ -1526,14 +1634,13 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           kind: 'portal',
           portal,
           prompt,
-          index: 0,
-          total: 0,
+          index: 1,
+          total: 1,
+          portalTotal: 1,
           ...(features.length === 0 ? {} : { moduleNames: features.map(feature => feature.name) }),
         })
       }
-      for (const [stepIndex, step] of portalSteps.entries()) {
-        steps.push({ ...step, index: stepIndex + 1, total: portalSteps.length })
-      }
+      steps.push(...portalSteps)
     }
     return { steps, index: 0, isDual: pending.portals.length > 1, blueprintCounted: true }
   }
@@ -1624,6 +1731,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         kind: 'prototype',
         title: prototypeRunTitle(portals, supplementPortal, t),
         agentPreset: PROTOTYPE_PRESET_ID,
+        params: runParams(portals, mergedNote),
         requirementId: runRequirement?.id,
         requirementLabel: runRequirement === undefined
           ? undefined

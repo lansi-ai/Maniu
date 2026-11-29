@@ -58,6 +58,12 @@ export interface PrototypePromptInput {
 /** 原型通用铁律的文档位置；提示词只引用，不重复整段规范。 */
 const PROTOTYPE_STANDARD_REF = '`.spec/standards/prototype-standard.md`'
 
+/**
+ * 手机端排版铁律：窄屏禁止多列表格、导航套娃与首屏规则说明。
+ * 三段提示词（整端、外壳、分片）共用同一条，避免各写一份口径。
+ */
+const MOBILE_LAYOUT_RULE = '手机端排版铁律（mobile 或视口 <520px 时按此渲染）：① 严禁用多列 `<table>` 展示商品、订单或流水——商品用移动端商品卡片或 2 列商品网格（封面/图标 + 右侧横排标题、价格、状态标签与独立操作按钮），订单与流水用卡片行或键值列表；严禁任何列被压成 1–2 字一行的竖排文字。② 导航分组去套娃：按 navGroup 渲染时，某分组下只有 1 个功能模块就直接渲染单行可点击菜单项，禁止「分组标题 + 缩进同名子项」两层结构。③ 禁止页面顶部堆大段规则说明：不得把 PRD 操作说明整段贴到首屏，规则放进表单占位提示、行内校验或确认弹窗，首屏直接呈现真实商品与核心操作。'
+
 /** 需求文档超过这个行数或字节数就提示先看大纲、再分段精读。 */
 const LARGE_DOC_LINES = 2000
 const LARGE_DOC_BYTES = 128 * 1024
@@ -501,6 +507,7 @@ function deliveryRules(resolved: ResolvedPortals): readonly string[] {
   return [
     '产出完整单文件 HTML：内联 CSS + 自包含内联 `<script>` 交互逻辑，零外部依赖、无 `<script src>`、无 http(s) 外链、不调用 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`window.open`。',
     `开工前先 file_read ${PROTOTYPE_STANDARD_REF}：单文件 SPA 多视图与表单/列表分离、禁止把 PRD 元信息画成界面卡片、手机端 4 到 5 个等分底栏、登录态与退出入口、脚本判空、分片 \`window.__lcoderStore\` / \`window.__lcoderModules\` 契约、严禁空壳占位，全部以该标准为准；视觉令牌与作用域以 \`.spec/design-system/\` 为准。`,
+    MOBILE_LAYOUT_RULE,
     ...behaviorRules(resolved),
     '覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词；示例数据真实可信，至少覆盖 3 到 6 条典型记录。',
     resolved.focused !== undefined
@@ -720,6 +727,7 @@ export function buildPortalShellPrompt(
     '**绝对不要写带 `data-feature` 的模块容器，也不要实现任何功能页**：外壳只有导航、视图容器、Mock 数据与路由，功能内容由后续分片提交。',
     ...behaviorRules(resolved),
     '手机端底部导航严格使用 4 到 5 个等分 Tab（`grid-template-columns: repeat(N, 1fr)`），禁止横向溢出滚动。',
+    MOBILE_LAYOUT_RULE,
     `调用 prototype_stage_chunk：portal 填 '${portal}'，kind 填 'shell'，content 填完整 HTML，summary 填 1 到 4 条人话摘要。`,
     '工具返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
   ]
@@ -772,6 +780,7 @@ export function buildPortalChunkPrompt(
     '不要重新定义 `window.__lcoderModules = {}`（会覆盖其他分片），只往这个对象上加自己的功能。',
     '复用外壳里的 `window.__lcoderStore`；数据改动直接写回该对象，切到其他功能或另一端时能看到同一份数据。',
     '逐条实现上面列出的 keyRules：表单要有必填与格式校验，列表要能筛选，弹窗要能开关并回写数据，操作按钮要有结果反馈（Toast 或行内提示）。',
+    MOBILE_LAYOUT_RULE,
     'Mock 数据真实可信，每个列表至少 3 条记录；禁止在界面上渲染 `undefined` / `NaN` 文本。',
     '单次输出控制在 15–20KB 以内，只写这一片的功能，不写导航与整体样式。',
     '严禁空壳占位（敬请期待、功能开发中、暂未实现、TODO、coming soon），每个模块都要有真实内容与可点击的交互。',
@@ -799,6 +808,10 @@ export function buildPortalChunkPrompt(
 
 /** 运行期自检问题的一行模型可读描述。 */
 function runtimeAuditIssueLine(issue: RuntimeAuditIssue, index: number): string {
+  if (issue.kind === 'squished-table') {
+    const where = issue.selector ?? issue.context ?? issue.message
+    return `${String(index + 1)}. 窄屏表格列被挤压成竖排文字（${where}），请将该 \`<table>\` 改为移动端卡片列表布局，确保标题横排可读`
+  }
   const label = issue.kind === 'js-error'
     ? '页面脚本报错'
     : issue.kind === 'undefined-text'
@@ -850,6 +863,7 @@ export function buildPrototypeRuntimeFixPrompt(input: PrototypeRuntimeFixInput):
     '- 只修上面列出的问题；不改其它页面、样式、导航与数据结构，不增删功能模块，不更换设计系统。',
     '- 页面文本出现 undefined / NaN 时补默认值与空值保护，确保字段缺失也有可读文案；脚本报错时补 `getElementById` / `querySelector` 判空，修正失效的选择器、事件绑定与表单重置逻辑。',
     '- 横向溢出时收窄超宽元素的宽度、内边距或最小宽度，修正选择器，保证内容不再超出视口。',
+    '- 窄屏表格列被挤压成竖排文字时，把该 `<table>` 改为移动端卡片行或 2 列商品网格，保证标题、价格与状态标签横排可读。',
     '- 主题切换失败时补齐 `[data-theme="dark"]` 覆盖层；端切换失败时确保 `#portal-user` 与 `#portal-admin` 的 `hidden` 真正翻转且默认只显示一端。',
     '- 不要移除或改写宿主注入的 `set-theme`、`switch-portal` 消息处理；保持消息监听生效，不要自建端切换条。',
     '- 若当前是双端装配版（同时含 `#portal-user` 与 `#portal-admin`），保持双端结构与共享业务数据，不要退化成单端。',

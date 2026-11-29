@@ -19,7 +19,8 @@ import { specFilesOf, TASKS_DIR } from '../spec/files.ts'
 import { MANAGER_PRESET_ID } from '../talents/model.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import {
-  appendRunSteps, createTaskRun, finishTaskRun, updateRunStep, type TaskRunSessionSignal,
+  appendRunSteps, createTaskRun, finishTaskRun, setTaskRunModel, updateRunStep,
+  type TaskRunParam, type TaskRunSessionSignal,
 } from '../shell/task-runs.ts'
 import { DocumentReaderDialog } from '../markdown/document-viewer.tsx'
 import { renderMarkdown } from '../markdown/markdown.tsx'
@@ -609,11 +610,20 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     agentPreset: string,
     title: string,
   ): string | null => {
+    const params: readonly TaskRunParam[] = [
+      { label: t('taskHistory.param.taskId'), value: task.id },
+      {
+        label: t('taskHistory.param.taskMeta'),
+        value: `${task.track ?? '—'} · ${task.grade}`,
+      },
+      { label: t('taskHistory.param.op'), value: t(kind === 'task-dev' ? 'taskHistory.kind.dev' : 'taskHistory.kind.close') },
+    ]
     return createTaskRun({
       projectPath: props.project.path,
       kind,
       title,
       agentPreset,
+      params,
       taskKey: task.id,
       taskLabel: `${task.id} ${task.title}`,
       startedAt: Date.now(),
@@ -636,6 +646,9 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       status: 'running',
       startedAt: Date.now(),
     }])
+    // 会话已建好：把当前模型补写进本轮记录，历史页不再显示空模型。
+    const signal = props.runSignals?.(sessionId)
+    if (signal?.model !== undefined) setTaskRunModel(props.project.path, runId, signal.model)
   }
   const descriptionParts = useMemo(() => splitTaskDescription(task.description), [task.description])
 
@@ -845,7 +858,6 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         diagnostic,
         artifacts: [{ path: `.spec/tasks/${task.id}.yaml` }],
         ...(signal?.model === undefined ? {} : { model: signal.model }),
-        ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
       })
     }
     if (turnEnd?.kind === 'error' || turnEnd?.kind === 'max-tokens') {

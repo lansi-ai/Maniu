@@ -18,6 +18,8 @@ import {
   subscribeTaskRuns,
   taskRunCsvRows,
   updateRunStep,
+  runDuration,
+  setTaskRunModel,
   type CreateTaskRunInput,
   type TaskRunRecord,
 } from '../src/shell/task-runs.ts'
@@ -297,6 +299,66 @@ describe('运行编号与台账字段', () => {
       durationMs: 1_500,
       diagnostic: '完整度校验失败',
       artifacts: [{ path: '.spec/prototypes/__project__/blueprint.json' }],
+    })
+  })
+
+  it('执行参数随记录持久化，重新读取仍是同一份键值', () => {
+    const params = [
+      { label: '生成范围', value: '双端' },
+      { label: '生成模式', value: '全量' },
+      { label: '用户端配置', value: '轻玻璃 · 自适应 · 商城零售 · 亮色 + 暗夜' },
+    ]
+    const run = newRun({ params })
+    const listed = listTaskRuns(PROJECT)[0] as TaskRunRecord
+    expect(listed.params).toEqual(params)
+    expect(run.params).toEqual(params)
+    // 空白键值不入账，避免历史页出现空行。
+    const sparse = newRun({ params: [{ label: '', value: 'x' }, { label: '操作类型', value: '' }] })
+    expect(listTaskRuns(PROJECT).find(item => item.runId === sparse.runId)?.params).toBeUndefined()
+    expect(setTaskRunModel(PROJECT, sparse.runId, 'deepseek-flash')?.model).toBe('deepseek-flash')
+  })
+
+  it('已完成但缺 endedAt 的旧记录按子步骤耗时汇总，不随当前时间上涨', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(10_000)
+    const run = createTaskRun({
+      projectPath: PROJECT,
+      kind: 'prototype',
+      title: '旧记录',
+      agentPreset: 'maniu-prototype',
+      startedAt: 100,
+    })
+    appendRunSteps(PROJECT, run.runId, [
+      { stepId: 'first', role: 'orchestrator', stageLabel: '编排', label: '第一步', status: 'done', startedAt: 100, durationMs: 400 },
+      { stepId: 'second', role: 'subtask', stageLabel: '用户端', label: '第二步', status: 'done', startedAt: 500, durationMs: 600 },
+    ])
+    const stored = listTaskRuns(PROJECT)[0] as TaskRunRecord
+    expect(stored.endedAt).toBe(1_100)
+    expect(stored.durationMs).toBe(1_000)
+    expect(runDuration(stored)).toBe(1_000)
+    // 无论过多久重新读取，耗时都沿用子步骤之和，而不是 now - startedAt。
+    vi.setSystemTime(10_000 + 86_400_000)
+    const reread = listTaskRuns(PROJECT)[0] as TaskRunRecord
+    expect(reread.durationMs).toBe(1_000)
+    expect(runDuration(reread)).toBe(1_000)
+    vi.useRealTimers()
+  })
+
+  it('收口不传 usage 时按全部步骤累加，父记录不会只剩最后一步', () => {
+    const run = newRun({ model: 'deepseek-flash' })
+    appendRunSteps(PROJECT, run.runId, [
+      { stepId: 'user', role: 'subtask', stageLabel: '用户端', label: '用户端', status: 'done', usage: { inputTokens: 1_000, cacheReadTokens: 100, outputTokens: 50 } },
+      { stepId: 'admin', role: 'subtask', stageLabel: '管理端', label: '管理端', status: 'done', usage: { inputTokens: 2_000, cacheReadTokens: 200, outputTokens: 100 } },
+    ])
+    updateRunStep(PROJECT, run.runId, 'blueprint', {
+      status: 'done',
+      usage: { inputTokens: 500, cacheReadTokens: 50, outputTokens: 10 },
+    })
+    const finished = finishTaskRun(PROJECT, run.runId, { summary: '完成' })
+    expect(finished?.usage).toMatchObject({
+      inputTokens: 3_500,
+      cacheReadTokens: 350,
+      outputTokens: 160,
     })
   })
 })

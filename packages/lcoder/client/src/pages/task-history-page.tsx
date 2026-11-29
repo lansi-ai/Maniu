@@ -17,6 +17,7 @@ import {
   filterTaskRuns,
   groupTaskRuns,
   primarySessionOf,
+  runDuration,
   sortTaskRuns,
   taskRunCsvRows,
   taskRunStatus,
@@ -215,7 +216,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
     let outputTokens = 0
     let cost: number | undefined = 0
     for (const run of runs) {
-      durationMs += run.durationMs ?? Math.max(0, (run.endedAt ?? Date.now()) - run.startedAt)
+      durationMs += runDuration(run)
       const usage = aggregateRunUsage(run)
       inputTokens += usage.inputTokens
       cacheReadTokens += usage.cacheReadTokens
@@ -261,7 +262,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
       { header: t('taskHistory.csv.model'), value: run => run.model ?? '' },
       { header: t('taskHistory.csv.startedAt'), value: run => formatRunStamp(run.startedAt) },
       { header: t('taskHistory.csv.endedAt'), value: run => (run.endedAt === undefined ? '' : formatRunStamp(run.endedAt)) },
-      { header: t('taskHistory.csv.duration'), value: run => formatRunDuration(run.durationMs) },
+      { header: t('taskHistory.csv.duration'), value: run => formatRunDuration(runDuration(run)) },
       { header: t('taskHistory.csv.tokens'), value: run => totalTokens(aggregateRunUsage(run)) },
       { header: t('taskHistory.csv.cost'), value: run => costText(aggregateRunUsage(run).costCny) },
       { header: t('taskHistory.csv.status'), value: run => t(STATUS_KEYS[taskRunStatus(run)]) },
@@ -372,7 +373,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
           </span>
         </span>
         <span className="th-num">{formatRunStamp(run.startedAt).slice(5, 16)}</span>
-        <span className="th-num">{formatRunDuration(run.durationMs)}</span>
+        <span className="th-num">{formatRunDuration(runDuration(run))}</span>
         <span className="th-cost-cell">
           <span className="th-cost-cny">{costText(usage.costCny)}</span>
           <span className="th-cost-tok">{formatRunTokens(totalTokens(usage))}</span>
@@ -497,7 +498,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
         <div className="th-meta-list">
           <div><span className="th-meta-k">{t('taskHistory.meta.startedAt')}</span><span className="th-meta-v">{formatRunStamp(run.startedAt)}</span></div>
           <div><span className="th-meta-k">{t('taskHistory.meta.endedAt')}</span><span className="th-meta-v">{run.endedAt === undefined ? t('taskHistory.meta.running') : formatRunStamp(run.endedAt)}</span></div>
-          <div><span className="th-meta-k">{t('taskHistory.meta.duration')}</span><span className="th-meta-v">{formatRunDuration(run.durationMs)}</span></div>
+          <div><span className="th-meta-k">{t('taskHistory.meta.duration')}</span><span className="th-meta-v">{formatRunDuration(runDuration(run))}</span></div>
           <div><span className="th-meta-k">{t('taskHistory.meta.cost', { model: run.model ?? t('taskHistory.unknownModel') })}</span><span className="th-meta-v">{costText(usage.costCny)}</span></div>
           <div className="th-meta-wide">
             <span className="th-meta-k">{t('taskHistory.meta.tokens')}</span>
@@ -510,6 +511,20 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
             </span>
           </div>
         </div>
+
+        {run.params !== undefined && run.params.length > 0 && (
+          <>
+            <div className="th-sec-head"><span>{t('taskHistory.section.params')}</span></div>
+            <div className="th-params" data-testid="task-history-params">
+              {run.params.map(param => (
+                <div key={`${param.label}\u0000${param.value}`} className="th-param">
+                  <span className="th-param-k">{param.label}</span>
+                  <span className="th-param-v">{param.value}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         {run.diagnostic !== undefined && (
           <>

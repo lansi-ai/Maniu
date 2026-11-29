@@ -806,7 +806,7 @@ describe('原型页重新生成与增量补充', () => {
 
     await finishSession(props, 'gen-shell')
     expect(onStartSession).toHaveBeenCalledTimes(3)
-    expect(onStartSession.mock.calls[2]?.[3]).toBe('用户端 2/3 · 用户功能0')
+    expect(onStartSession.mock.calls[2]?.[3]).toBe('用户端 1/2 · 用户功能0')
     const firstChunkPrompt = onStartSession.mock.calls[2]?.[0] ?? ''
     expect(firstChunkPrompt).toContain("kind 填 'chunk'")
     expect(firstChunkPrompt).toContain("chunkId 填 'c1'")
@@ -816,7 +816,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(firstChunkPrompt).toContain('15–20KB')
     expect(firstChunkPrompt).toContain('严禁空壳占位')
     expect(document.body.querySelector('[data-testid="operation-cards"] [data-testid="op-progress-bar"]')?.getAttribute('aria-label'))
-      .toBe('第 3/5 步 · 用户端 2/3 · 40%')
+      .toBe('第 3/5 步 · 用户端 1/2 · 40%')
 
     await finishSession(props, 'gen-c1')
     expect(onStartSession).toHaveBeenCalledTimes(4)

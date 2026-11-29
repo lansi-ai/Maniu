@@ -70,6 +70,12 @@ const RECORDS: readonly TaskRunRecord[] = [
     usage: { inputTokens: 214_800, cacheReadTokens: 132_000, outputTokens: 98_400, costCny: 2.36 },
     diagnostic: '最终完整度校验未识别部分分片模块标记。',
     artifacts: [{ path: '.spec/prototypes/__project__/blueprint.json', sizeBytes: 18_848 }],
+    params: [
+      { label: '生成范围', value: '双端' },
+      { label: '生成模式', value: '全量' },
+      { label: '用户端配置', value: '轻玻璃 · 自适应 · 商城零售 · 亮色 + 暗夜' },
+      { label: '补充说明', value: '参考竞品首页的商品卡片排布' },
+    ],
     steps: [{
       stepId: 'blueprint',
       role: 'orchestrator',
@@ -170,6 +176,21 @@ describe('任务执行历史', () => {
     expect(detail?.textContent).toContain('生成项目原型（双端）')
     expect(detail?.textContent).toContain('最终完整度校验未识别部分分片模块标记。')
     expect(container.querySelector('[data-testid="task-history-diagnostic"]')).not.toBeNull()
+  })
+
+  it('详情在元信息下展示执行参数两列键值', async () => {
+    renderPage()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    const params = container.querySelector('[data-testid="task-history-params"]')
+    expect(params).not.toBeNull()
+    expect(params?.textContent).toContain('生成范围')
+    expect(params?.textContent).toContain('双端')
+    expect(params?.textContent).toContain('用户端配置')
+    expect(params?.textContent).toContain('参考竞品首页的商品卡片排布')
+    const items = params?.querySelectorAll('.th-param') ?? []
+    expect(items).toHaveLength(4)
   })
 
   it('点产出文件经只读文件通道打开预览', async () => {

@@ -8,7 +8,7 @@
 import type { MessageKey, Translate } from '../locale.ts'
 
 /** 自检能报出的问题类别。 */
-export type RuntimeAuditKind = 'js-error' | 'undefined-text' | 'overflow' | 'theme' | 'portal'
+export type RuntimeAuditKind = 'js-error' | 'undefined-text' | 'overflow' | 'squished-table' | 'theme' | 'portal'
 
 /** 一条结构化运行问题。 */
 export interface RuntimeAuditIssue {
@@ -32,13 +32,14 @@ export interface RuntimeAuditResult {
   readonly issues: readonly RuntimeAuditIssue[]
 }
 
-const KINDS: readonly RuntimeAuditKind[] = ['js-error', 'undefined-text', 'overflow', 'theme', 'portal']
+const KINDS: readonly RuntimeAuditKind[] = ['js-error', 'undefined-text', 'overflow', 'squished-table', 'theme', 'portal']
 
 /** 问题类别对应的展示文案键。 */
 const LABEL_KEYS: Readonly<Record<RuntimeAuditKind, MessageKey>> = {
   'js-error': 'prototypePage.runtimeAuditIssueJsError',
   'undefined-text': 'prototypePage.runtimeAuditIssueUndefined',
   overflow: 'prototypePage.runtimeAuditIssueOverflow',
+  'squished-table': 'prototypePage.runtimeAuditIssueSquished',
   theme: 'prototypePage.runtimeAuditIssueTheme',
   portal: 'prototypePage.runtimeAuditIssuePortal',
 }
@@ -129,6 +130,10 @@ export function runtimeAuditSummary(issues: readonly RuntimeAuditIssue[], t: Tra
 export function runtimeAuditIssueDetail(issue: RuntimeAuditIssue): string | undefined {
   if (issue.kind === 'undefined-text') return issue.context
   if (issue.kind === 'overflow') return issue.selector === undefined || issue.selector === '' ? undefined : issue.selector
+  if (issue.kind === 'squished-table') {
+    const parts = [issue.selector, issue.context].filter((part): part is string => part !== undefined && part !== '')
+    return parts.length === 0 ? undefined : parts.join(' · ')
+  }
   const text = issue.detail ?? issue.message
   const firstLine = text.split(/\r?\n/)[0]?.trim() ?? ''
   return firstLine === '' ? undefined : firstLine
