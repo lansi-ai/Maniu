@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
-import { AlertTriangle, CheckCircle2, Loader2, MessageSquareText, Minus, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, History, Loader2, MessageSquareText, Minus, X } from 'lucide-react'
 import { renderMarkdown } from '../markdown/markdown.tsx'
 import type { Translate } from '../locale.ts'
 import type { OpLiveFeed } from './op-live-feed.ts'
@@ -65,6 +65,8 @@ export interface OperationCardView {
   readonly failureActions?: readonly OperationFailureAction[]
   /** 操作开始时间（毫秒）；缺省时由浮卡在首次挂载时记录。 */
   readonly startedAt?: number
+  /** 本轮对应的执行台账记录；有值时卡头「全部历史」可直接选中它。 */
+  readonly runId?: string
 }
 
 /** 流式生成大小统一按 KB 显示，保留一位小数。 */
@@ -247,6 +249,8 @@ export interface OperationCardsProps {
   readonly onViewSummary?: (key: string) => void
   /** 有待回答题目时点「回答」打开作答弹窗；回调收到该卡的 pendingKey。 */
   readonly onAnswerRequest?: (key: string) => void
+  /** 点「全部历史」打开执行台账；回调收到卡上的 runId。 */
+  readonly onOpenHistory?: (runId: string | null) => void
   readonly t: Translate
 }
 
@@ -265,6 +269,7 @@ function OpCardItem({
   onCompare,
   onViewSummary,
   onAnswerRequest,
+  onOpenHistory,
   t,
 }: Omit<OperationCardsProps, 'cards'> & { readonly card: OperationCardView }): JSX.Element {
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null)
@@ -384,6 +389,20 @@ function OpCardItem({
         </div>
         <span className="op-elapsed" data-testid="op-elapsed" data-status={card.status}>{elapsedLabel}</span>
         <div className="op-head-actions">
+          {onOpenHistory !== undefined && (
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              className="op-icon-button"
+              data-testid="op-history"
+              aria-label={t('op.history')}
+              ref={(node) => { if (node !== null) node.title = t('op.history') }}
+              onPress={() => { onOpenHistory(card.runId ?? null) }}
+            >
+              <History size={14} aria-hidden="true" />
+            </Button>
+          )}
           {sessionId !== null && card.awaitingConfirm !== true && (
             <Button
               isIconOnly

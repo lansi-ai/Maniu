@@ -457,7 +457,7 @@ async function renderApp(): Promise<void> {
 }
 
 describe('默认主页与左侧导航', () => {
-  it('打开即落在总览，主工作区五项在上、全局四项贴底，project-info 不再占一级入口', async () => {
+  it('打开即落在总览，主工作区六项在上、全局四项贴底，project-info 不再占一级入口', async () => {
     localStorage.setItem(PROJECT_KEY, JSON.stringify(PROJECT))
     installAppApi({ requirements: [], tasks: [] })
     await renderApp()
@@ -467,7 +467,7 @@ describe('默认主页与左侧导航', () => {
 
     const top = [...(element('navgroup-top')?.querySelectorAll('[data-testid^="nav-"]') ?? [])]
       .map(node => node.getAttribute('data-testid'))
-    expect(top).toEqual(['nav-dashboard', 'nav-requirements', 'nav-prototype', 'nav-tasks', 'nav-office'])
+    expect(top).toEqual(['nav-dashboard', 'nav-requirements', 'nav-prototype', 'nav-tasks', 'nav-history', 'nav-office'])
 
     const bottom = [...(element('navgroup-bottom')?.querySelectorAll('[data-testid^="nav-"]') ?? [])]
       .map(node => node.getAttribute('data-testid'))

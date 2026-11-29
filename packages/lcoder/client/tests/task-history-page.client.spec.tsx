@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+/** 任务执行历史：默认按任务聚合、搜索 RUN 编号、切分组维度、点行切详情与点产出文件预览。 */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { translate, type Translate } from '../src/locale.ts'
+import { TaskHistoryPage } from '../src/pages/task-history-page.tsx'
+import type { TaskRunRecord } from '../src/shell/task-runs.ts'
+import type { ProjectScope } from '../src/workspace/use-workspaces.ts'
+
+const t: Translate = (key, params) => translate('zh', key, params)
+
+const PROJECT: ProjectScope = {
+  workspaceId: 'ws-1',
+  scopeSessionId: 'scope-session',
+  title: 'seed-sandbox',
+  path: 'E:/Projects/LCoder/lcoder/seed-sandbox',
+}
+
+const RECORDS: readonly TaskRunRecord[] = [
+  {
+    runId: 'run-1',
+    runSeq: 1,
+    displayId: 'RUN-001',
+    kind: 'requirement-review',
+    title: '需求评审 · R1',
+    agentPreset: 'maniu-pm',
+    requirementId: 'REQ-01',
+    requirementLabel: 'REQ-01 直销系统需求整理稿',
+    taskKey: 'REQ-01',
+    taskLabel: 'REQ-01 直销系统需求整理稿',
+    worker: '文轩 · 项目经理',
+    model: 'deepseek-flash',
+    createdAt: 1_000,
+    startedAt: 1_000,
+    endedAt: 61_000,
+    durationMs: 60_000,
+    usage: { inputTokens: 28_400, cacheReadTokens: 12_000, outputTokens: 4_200, costCny: 0.18 },
+    summary: '已完成四维度评审。',
+    steps: [{
+      stepId: 'role-0',
+      role: 'orchestrator',
+      stageLabel: '需求评审',
+      label: '项目经理',
+      sessionId: 'session-review',
+      status: 'done',
+      startedAt: 1_000,
+      durationMs: 60_000,
+      usage: { inputTokens: 28_400, cacheReadTokens: 12_000, outputTokens: 4_200, costCny: 0.18 },
+    }],
+  },
+  {
+    runId: 'run-2',
+    runSeq: 2,
+    displayId: 'RUN-002',
+    kind: 'prototype',
+    title: '生成项目原型（双端）',
+    agentPreset: 'maniu-prototype',
+    requirementId: 'REQ-01',
+    requirementLabel: 'REQ-01 直销系统需求整理稿',
+    taskKey: 'REQ-01',
+    taskLabel: 'REQ-01 直销系统需求整理稿',
+    worker: '若汐 · 原型设计师',
+    model: 'deepseek-flash',
+    createdAt: 100_000,
+    startedAt: 100_000,
+    endedAt: 220_000,
+    durationMs: 120_000,
+    usage: { inputTokens: 214_800, cacheReadTokens: 132_000, outputTokens: 98_400, costCny: 2.36 },
+    diagnostic: '最终完整度校验未识别部分分片模块标记。',
+    artifacts: [{ path: '.spec/prototypes/__project__/blueprint.json', sizeBytes: 18_848 }],
+    steps: [{
+      stepId: 'blueprint',
+      role: 'orchestrator',
+      stageLabel: '主执行编排',
+      label: '蓝图梳理',
+      sessionId: 'session-prototype',
+      status: 'failed',
+      startedAt: 100_000,
+      durationMs: 120_000,
+      errorSummary: '完整度校验失败',
+      usage: { inputTokens: 214_800, cacheReadTokens: 132_000, outputTokens: 98_400, costCny: 2.36 },
+    }],
+  },
+]
+
+let container: HTMLDivElement
+let root: Root
+let call: ReturnType<typeof vi.fn>
+
+function renderPage(): void {
+  act(() => {
+    root.render(
+      <TaskHistoryPage
+        t={t}
+        project={PROJECT}
+        runs={RECORDS}
+        talentNames={{}}
+        onOpenSession={() => {}}
+      />,
+    )
+  })
+}
+
+async function flush(): Promise<void> {
+  await act(async () => { await Promise.resolve() })
+}
+
+beforeEach(() => {
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
+  call = vi.fn(async () => ({ ok: true, value: { text: '# 蓝图' } }))
+  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call } })
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  Reflect.deleteProperty(window, 'lcoder')
+})
+
+describe('任务执行历史', () => {
+  it('默认按开始时间降序、按任务聚合展示 RUN 编号与状态', () => {
+    renderPage()
+    const rows = container.querySelectorAll('[data-testid="task-history-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.getAttribute('data-run-id')).toBe('run-2')
+    expect(container.textContent).toContain('RUN-002')
+    expect(container.querySelectorAll('[data-testid="task-history-group"]')).toHaveLength(1)
+    expect(container.textContent).toContain('需处理')
+  })
+
+  it('搜索 RUN 编号只保留命中记录', async () => {
+    renderPage()
+    const input = container.querySelector<HTMLInputElement>('[data-testid="task-history-search"]')
+    expect(input).not.toBeNull()
+    await act(async () => {
+      if (input !== null) {
+        // oxlint-disable-next-line typescript/unbound-method -- 需要原型 setter 绕过 React 的 value tracker
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+        if (setter !== undefined) Reflect.apply(setter, input, ['RUN-001'])
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    })
+    const rows = container.querySelectorAll('[data-testid="task-history-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.getAttribute('data-run-id')).toBe('run-1')
+  })
+
+  it('切换按类型聚合后按执行类型分组', async () => {
+    renderPage()
+    const tab = container.querySelector<HTMLButtonElement>('[data-testid="task-history-group-kind"]')
+    expect(tab).not.toBeNull()
+    await act(async () => { tab?.click() })
+    const groups = container.querySelectorAll('[data-testid="task-history-group"]')
+    expect(groups).toHaveLength(2)
+    expect(container.textContent).toContain('需求评审')
+    expect(container.textContent).toContain('生成原型')
+  })
+
+  it('点行切换右侧详情并展示诊断与产出文件', async () => {
+    renderPage()
+    const row = container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')
+    expect(row).not.toBeNull()
+    await act(async () => { row?.click() })
+    const detail = container.querySelector('[data-testid="task-history-detail"]')
+    expect(detail?.textContent).toContain('生成项目原型（双端）')
+    expect(detail?.textContent).toContain('最终完整度校验未识别部分分片模块标记。')
+    expect(container.querySelector('[data-testid="task-history-diagnostic"]')).not.toBeNull()
+  })
+
+  it('点产出文件经只读文件通道打开预览', async () => {
+    renderPage()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    const artifact = container.querySelector<HTMLButtonElement>('[data-testid="task-history-artifact"]')
+    expect(artifact).not.toBeNull()
+    await act(async () => { artifact?.click() })
+    await flush()
+    expect(call).toHaveBeenCalledWith('workspaceFiles', 'read', expect.objectContaining({
+      path: '.spec/prototypes/__project__/blueprint.json',
+    }))
+  })
+})

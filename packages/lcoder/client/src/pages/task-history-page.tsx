@@ -1,0 +1,793 @@
+/**
+ * 任务执行历史台账：按任务/类型聚合全部执行记录，提供搜索、状态筛选、排序、CSV 与右侧详情。
+ *
+ * 数据来自 `task-runs` 的项目账本；本页不直接写账本，修复动作只打开原会话、重新装配原型或回到发起页。
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { JSX } from 'react'
+import {
+  ArrowDown, ArrowUp, ChevronRight, Copy, Download, History, Search, TriangleAlert,
+} from 'lucide-react'
+import type { Translate, MessageKey } from '../locale.ts'
+import type { ProjectScope } from '../workspace/use-workspaces.ts'
+import { presetWorkerInfo } from '../shell/session-groups.ts'
+import {
+  aggregateRunUsage,
+  filterTaskRuns,
+  groupTaskRuns,
+  primarySessionOf,
+  sortTaskRuns,
+  taskRunCsvRows,
+  taskRunStatus,
+  type TaskRunCsvColumn,
+  type TaskRunGroupMode,
+  type TaskRunRecord,
+  type TaskRunSortDirection,
+  type TaskRunSortKey,
+  type TaskRunStatus,
+  type TaskRunStatusFilter,
+  type TaskRunStep,
+  type TaskRunUsage,
+} from '../shell/task-runs.ts'
+import { ReaderOverlay } from './reader.tsx'
+
+/** 执行类型到词典键。 */
+const KIND_KEYS: Readonly<Record<TaskRunRecord['kind'], MessageKey>> = {
+  prototype: 'taskHistory.kind.prototype',
+  'requirement-review': 'taskHistory.kind.review',
+  'requirement-revise': 'taskHistory.kind.revise',
+  split: 'taskHistory.kind.split',
+  'task-dev': 'taskHistory.kind.dev',
+  'task-close': 'taskHistory.kind.close',
+  custom: 'taskHistory.kind.custom',
+}
+
+const STATUS_KEYS: Readonly<Record<TaskRunStatus, MessageKey>> = {
+  pending: 'taskHistory.status.pending',
+  running: 'taskHistory.status.running',
+  done: 'taskHistory.status.done',
+  failed: 'taskHistory.status.failed',
+}
+
+const STATUS_FILTERS: readonly { readonly id: TaskRunStatusFilter; readonly key: MessageKey }[] = [
+  { id: 'all', key: 'taskHistory.filter.all' },
+  { id: 'running', key: 'taskHistory.filter.running' },
+  { id: 'done', key: 'taskHistory.filter.done' },
+  { id: 'failed', key: 'taskHistory.filter.failed' },
+]
+
+const GROUP_MODES: readonly { readonly id: TaskRunGroupMode; readonly key: MessageKey }[] = [
+  { id: 'task', key: 'taskHistory.group.task' },
+  { id: 'kind', key: 'taskHistory.group.kind' },
+  { id: 'flat', key: 'taskHistory.group.flat' },
+]
+
+/** 历史页上「继续落盘」发给原会话的模型可见指令；不随界面语言变化。 */
+export const RESUME_RUN_PROMPT = '请继续完成上一次执行未完成的落盘或收口动作，不要重复已完成的内容'
+
+/** 执行历史页属性。 */
+export interface TaskHistoryPageProps {
+  readonly t: Translate
+  readonly project: ProjectScope | null
+  readonly runs: readonly TaskRunRecord[]
+  readonly talentNames: Readonly<Record<string, string>>
+  /** 从操作浮卡「全部历史」带入的选中记录。 */
+  readonly selectedRunId?: string | null
+  readonly onSelectRun?: ((runId: string) => void) | undefined
+  readonly onOpenSession: (sessionId: string) => void
+  readonly onOpenRequirement?: ((requirementId: string) => void) | undefined
+  readonly onOpenTask?: ((taskId: string) => void) | undefined
+  readonly onOpenPrototype?: ((requirementId: string | null) => void) | undefined
+  /** 原型失败项的「重新装配并预览」；缺省时退回原会话继续落盘。 */
+  readonly onReassemble?: ((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | undefined
+}
+
+function pad(value: number, size = 2): string {
+  return String(value).padStart(size, '0')
+}
+
+/** 会话续跑请求号：不依赖只在安全上下文可用的 `crypto.randomUUID`。 */
+function newPromptRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
+ * 时间戳写成台账习惯的本地时间。
+ * @param stamp - 毫秒时间戳。
+ * @returns `YYYY-MM-DD HH:mm:ss`。
+ */
+export function formatRunStamp(stamp: number): string {
+  const date = new Date(stamp)
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+    + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function clockOf(stamp: number | undefined): string {
+  if (stamp === undefined) return ''
+  const date = new Date(stamp)
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/**
+ * 毫秒耗时写成 `30m 07s`；不足一秒显示一位小数。
+ * @param ms - 耗时毫秒；undefined 显示占位符。
+ * @returns 台账展示文本。
+ */
+export function formatRunDuration(ms: number | undefined): string {
+  if (ms === undefined) return '—'
+  if (ms < 1_000) return `${(ms / 1_000).toFixed(1)}s`
+  const totalSeconds = Math.max(0, Math.round(ms / 1_000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return minutes > 0 ? `${String(minutes)}m ${pad(seconds)}s` : `${String(seconds)}s`
+}
+
+/**
+ * Token 数写成人话；大数用 K/M。
+ * @param value - Token 数。
+ * @returns `980`、`12.3K`、`1.05M`。
+ */
+export function formatRunTokens(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
+  return String(Math.max(0, Math.round(value)))
+}
+
+function totalTokens(usage: TaskRunUsage): number {
+  return usage.inputTokens + usage.cacheReadTokens + usage.outputTokens
+}
+
+function costText(cost: number | undefined): string {
+  return cost === undefined ? '—' : `¥${cost.toFixed(2)}`
+}
+
+function workerLabel(run: TaskRunRecord, talentNames: Readonly<Record<string, string>>): string {
+  if (run.worker !== undefined && run.worker !== '') return run.worker
+  const info = presetWorkerInfo(run.agentPreset, talentNames)
+  if (info.person !== undefined && info.role !== undefined) return `${info.person} · ${info.role}`
+  return info.person ?? info.role ?? ''
+}
+
+function afterSort(key: TaskRunSortKey, current: TaskRunSortKey, direction: TaskRunSortDirection): TaskRunSortDirection {
+  if (key !== current) return 'desc'
+  return direction === 'desc' ? 'asc' : 'desc'
+}
+
+/**
+ * 台账页。
+ * @param props - 账本记录、项目、人员名与页面跳转回调。
+ * @returns 执行历史页。
+ */
+export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
+  const { t, runs, talentNames } = props
+  const [query, setQuery] = useState('')
+  const [groupMode, setGroupMode] = useState<TaskRunGroupMode>('task')
+  const [statusFilter, setStatusFilter] = useState<TaskRunStatusFilter>('all')
+  const [sortKey, setSortKey] = useState<TaskRunSortKey>('startedAt')
+  const [sortDirection, setSortDirection] = useState<TaskRunSortDirection>('desc')
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const [selectedId, setSelectedId] = useState<string | null>(props.selectedRunId ?? null)
+  const [readerPath, setReaderPath] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const notify = useCallback((message: string) => {
+    setToast(message)
+    if (toastTimer.current !== null) clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => {
+      toastTimer.current = null
+      setToast(null)
+    }, 2_000)
+  }, [])
+
+  useEffect(() => () => {
+    if (toastTimer.current !== null) clearTimeout(toastTimer.current)
+  }, [])
+
+  useEffect(() => {
+    if (props.selectedRunId !== undefined && props.selectedRunId !== null) {
+      setSelectedId(props.selectedRunId)
+    }
+  }, [props.selectedRunId])
+
+  const filtered = useMemo(
+    () => filterTaskRuns(runs, query, statusFilter),
+    [runs, query, statusFilter],
+  )
+  const sorted = useMemo(
+    () => sortTaskRuns(filtered, sortKey, sortDirection),
+    [filtered, sortDirection, sortKey],
+  )
+  const groups = useMemo(() => groupTaskRuns(sorted, groupMode), [groupMode, sorted])
+  const selected = sorted.find(run => run.runId === selectedId)
+    ?? sorted[0]
+    ?? runs.find(run => run.runId === selectedId)
+    ?? null
+
+  const kpis = useMemo(() => {
+    const statuses = runs.map(run => taskRunStatus(run))
+    let durationMs = 0
+    let inputTokens = 0
+    let cacheReadTokens = 0
+    let outputTokens = 0
+    let cost: number | undefined = 0
+    for (const run of runs) {
+      durationMs += run.durationMs ?? Math.max(0, (run.endedAt ?? Date.now()) - run.startedAt)
+      const usage = aggregateRunUsage(run)
+      inputTokens += usage.inputTokens
+      cacheReadTokens += usage.cacheReadTokens
+      outputTokens += usage.outputTokens
+      if (usage.costCny === undefined) cost = undefined
+      else if (cost !== undefined) cost += usage.costCny
+    }
+    return {
+      total: runs.length,
+      done: statuses.filter(status => status === 'done').length,
+      failed: statuses.filter(status => status === 'failed').length,
+      durationMs,
+      tokens: inputTokens + cacheReadTokens + outputTokens,
+      cost: cost === undefined ? undefined : Math.round(cost * 100) / 100,
+    }
+  }, [runs])
+
+  const select = (runId: string): void => {
+    setSelectedId(runId)
+    props.onSelectRun?.(runId)
+  }
+
+  const toggleGroup = (key: string): void => {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const changeSort = (key: TaskRunSortKey): void => {
+    setSortDirection(afterSort(key, sortKey, sortDirection))
+    setSortKey(key)
+  }
+
+  const exportCsv = (): void => {
+    const columns: readonly TaskRunCsvColumn[] = [
+      { header: t('taskHistory.csv.id'), value: run => run.displayId },
+      { header: t('taskHistory.csv.kind'), value: run => t(KIND_KEYS[run.kind]) },
+      { header: t('taskHistory.csv.task'), value: run => taskTitleOf(run, t) },
+      { header: t('taskHistory.csv.worker'), value: run => workerLabel(run, talentNames) },
+      { header: t('taskHistory.csv.model'), value: run => run.model ?? '' },
+      { header: t('taskHistory.csv.startedAt'), value: run => formatRunStamp(run.startedAt) },
+      { header: t('taskHistory.csv.endedAt'), value: run => (run.endedAt === undefined ? '' : formatRunStamp(run.endedAt)) },
+      { header: t('taskHistory.csv.duration'), value: run => formatRunDuration(run.durationMs) },
+      { header: t('taskHistory.csv.tokens'), value: run => totalTokens(aggregateRunUsage(run)) },
+      { header: t('taskHistory.csv.cost'), value: run => costText(aggregateRunUsage(run).costCny) },
+      { header: t('taskHistory.csv.status'), value: run => t(STATUS_KEYS[taskRunStatus(run)]) },
+      { header: t('taskHistory.csv.diagnostic'), value: run => run.diagnostic ?? '' },
+    ]
+    const csv = taskRunCsvRows(sorted, columns)
+    const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = t('taskHistory.exportFile')
+    anchor.click()
+    URL.revokeObjectURL(url)
+    notify(t('taskHistory.exportDone', { count: sorted.length }))
+  }
+
+  const resumeRun = async (run: TaskRunRecord): Promise<void> => {
+    const step = primarySessionOf(run)
+    if (step?.sessionId === undefined) return
+    if (!('lcoder' in window)) {
+      notify(t('taskHistory.action.sessionUnavailable'))
+      return
+    }
+    try {
+      const answer = await window.lcoder.call('session', 'prompt', {
+        request: {
+          requestId: newPromptRequestId(),
+          sessionId: step.sessionId,
+          mode: 'queue',
+          content: [{ type: 'text', text: RESUME_RUN_PROMPT }],
+        },
+      })
+      if (!answer.ok) {
+        notify(`${answer.error.code}: ${answer.error.message}`)
+        return
+      }
+      notify(t('taskHistory.action.continueSent'))
+    } catch (cause: unknown) {
+      notify(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  const reassemble = async (run: TaskRunRecord): Promise<void> => {
+    if (props.onReassemble === undefined) {
+      await resumeRun(run)
+      return
+    }
+    const result = await props.onReassemble(run)
+    notify(result.message)
+    if (result.ok) props.onOpenPrototype?.(run.requirementId ?? null)
+  }
+
+  const retryRun = (run: TaskRunRecord): void => {
+    if (run.requirementId !== undefined && props.onOpenRequirement !== undefined) {
+      props.onOpenRequirement(run.requirementId)
+      return
+    }
+    if (run.taskKey.startsWith('T-') && props.onOpenTask !== undefined) {
+      props.onOpenTask(run.taskKey)
+      return
+    }
+    props.onOpenPrototype?.(run.requirementId ?? null)
+  }
+
+  const copyId = (run: TaskRunRecord): void => {
+    if (!('clipboard' in navigator)) {
+      notify(t('taskHistory.copyFailed'))
+      return
+    }
+    void navigator.clipboard.writeText(run.displayId).then(
+      () => { notify(t('taskHistory.copyDone', { id: run.displayId })) },
+      () => { notify(t('taskHistory.copyFailed')) },
+    )
+  }
+
+  const onHistorySort = (key: TaskRunSortKey): boolean => sortKey === key
+  const arrowOf = (key: TaskRunSortKey): string => {
+    if (sortKey !== key) return ''
+    return sortDirection === 'desc' ? '↓' : '↑'
+  }
+  const statusIconOf = (value: TaskRunStatus): JSX.Element => {
+    if (value === 'running') return <span className="th-dot th-dot-running" aria-hidden="true" />
+    if (value === 'failed') return <span className="th-dot th-dot-failed" aria-hidden="true" />
+    return <span className={value === 'done' ? 'th-dot th-dot-done' : 'th-dot'} aria-hidden="true" />
+  }
+
+  const renderRow = (run: TaskRunRecord): JSX.Element => {
+    const value = taskRunStatus(run)
+    const usage = aggregateRunUsage(run)
+    return (
+      <button
+        key={run.runId}
+        type="button"
+        className={run.runId === selected?.runId ? 'th-row selected' : 'th-row'}
+        data-testid="task-history-row"
+        data-run-id={run.runId}
+        data-status={value}
+        aria-pressed={run.runId === selected?.runId}
+        onClick={() => { select(run.runId) }}
+      >
+        <span className="th-run-id">{run.displayId}</span>
+        <span className="th-row-main">
+          <span className="th-row-title">{run.title}</span>
+          <span className="th-row-sub">
+            {workerLabel(run, talentNames) || '—'}
+            {run.model === undefined ? '' : ` · ${run.model}`}
+            {groupMode === 'task' ? '' : ` · ${run.taskKey}`}
+          </span>
+        </span>
+        <span className="th-num">{formatRunStamp(run.startedAt).slice(5, 16)}</span>
+        <span className="th-num">{formatRunDuration(run.durationMs)}</span>
+        <span className="th-cost-cell">
+          <span className="th-cost-cny">{costText(usage.costCny)}</span>
+          <span className="th-cost-tok">{formatRunTokens(totalTokens(usage))}</span>
+        </span>
+        <span className={`th-status-text th-status-${value}`}>
+          {statusIconOf(value)}
+          {t(STATUS_KEYS[value])}
+        </span>
+      </button>
+    )
+  }
+
+  const renderGroups = (): JSX.Element => {
+    if (sorted.length === 0) {
+      return (
+        <p className="th-empty" data-testid="task-history-empty">
+          {runs.length === 0 ? t('taskHistory.empty') : t('taskHistory.noMatch')}
+        </p>
+      )
+    }
+    if (groupMode === 'flat') {
+      return <>{sorted.map(renderRow)}</>
+    }
+    return (
+      <>
+        {groups.map((group) => {
+          const closed = collapsed.has(group.key)
+          return (
+            <div key={group.key} className="th-group">
+              <button
+                type="button"
+                className="th-group-bar"
+                data-testid="task-history-group"
+                data-group-key={group.key}
+                aria-expanded={!closed}
+                onClick={() => { toggleGroup(group.key) }}
+              >
+                <span className="th-group-left">
+                  <ChevronRight size={12} className={closed ? 'th-chev' : 'th-chev open'} aria-hidden="true" />
+                  <span className="th-group-name">
+                    {groupMode === 'kind' ? t(KIND_KEYS[group.key as TaskRunRecord['kind']]) : group.label}
+                  </span>
+                </span>
+                <span className="th-group-right">
+                  <span>{t('taskHistory.groupCount', { count: group.runs.length })}</span>
+                  <span>{formatRunDuration(group.durationMs)}</span>
+                  <span>{costText(group.costCny)}</span>
+                </span>
+              </button>
+              {closed ? null : group.runs.map(renderRow)}
+            </div>
+          )
+        })}
+      </>
+    )
+  }
+
+  const renderDetail = (run: TaskRunRecord): JSX.Element => {
+    const value = taskRunStatus(run)
+    const usage = aggregateRunUsage(run)
+    const step = primarySessionOf(run)
+    const failures: JSX.Element[] = []
+    if (value === 'failed') {
+      if (run.kind === 'prototype') {
+        failures.push(
+          <button key="reassemble" type="button" className="th-btn-primary" onClick={() => { void reassemble(run) }}>
+            {t('taskHistory.action.reassemble')}
+          </button>,
+        )
+      } else if (step?.sessionId !== undefined) {
+        failures.push(
+          <button key="continue" type="button" className="th-btn-primary" onClick={() => { void resumeRun(run) }}>
+            {t('taskHistory.action.continue')}
+          </button>,
+        )
+      } else {
+        failures.push(
+          <button key="retry" type="button" className="th-btn-primary" onClick={() => { retryRun(run) }}>
+            {t('taskHistory.action.retry')}
+          </button>,
+        )
+      }
+    }
+    if (step?.sessionId !== undefined) {
+      failures.push(
+        <button key="session" type="button" className="th-btn-secondary" onClick={() => { props.onOpenSession(step.sessionId ?? '') }}>
+          {t('taskHistory.action.openSession')}
+        </button>,
+      )
+    } else if (value === 'failed') {
+      failures.push(
+        <button key="retry-2" type="button" className="th-btn-secondary" onClick={() => { retryRun(run) }}>
+          {t('taskHistory.action.retry')}
+        </button>,
+      )
+    }
+    return (
+      <>
+        <div className="th-d-id-row">
+          <button
+            type="button"
+            className="th-d-id-chip"
+            title={t('taskHistory.copyHint')}
+            aria-label={t('taskHistory.copyHint')}
+            onClick={() => { copyId(run) }}
+          >
+            {run.displayId}
+            <Copy size={12} aria-hidden="true" />
+          </button>
+          <span className={`th-status-text th-status-${value}`}>
+            {statusIconOf(value)}
+            {t(STATUS_KEYS[value])}
+          </span>
+        </div>
+        <h2 className="th-d-title">{run.title}</h2>
+        <p className="th-d-subtitle">
+          {taskTitleOf(run, t)} · {workerLabel(run, talentNames) || t('taskHistory.unknownWorker')}
+        </p>
+
+        {failures.length > 0 && <div className="th-d-actions">{failures}</div>}
+
+        <div className="th-meta-list">
+          <div><span className="th-meta-k">{t('taskHistory.meta.startedAt')}</span><span className="th-meta-v">{formatRunStamp(run.startedAt)}</span></div>
+          <div><span className="th-meta-k">{t('taskHistory.meta.endedAt')}</span><span className="th-meta-v">{run.endedAt === undefined ? t('taskHistory.meta.running') : formatRunStamp(run.endedAt)}</span></div>
+          <div><span className="th-meta-k">{t('taskHistory.meta.duration')}</span><span className="th-meta-v">{formatRunDuration(run.durationMs)}</span></div>
+          <div><span className="th-meta-k">{t('taskHistory.meta.cost', { model: run.model ?? t('taskHistory.unknownModel') })}</span><span className="th-meta-v">{costText(usage.costCny)}</span></div>
+          <div className="th-meta-wide">
+            <span className="th-meta-k">{t('taskHistory.meta.tokens')}</span>
+            <span className="th-meta-v">
+              {t('taskHistory.meta.tokenDetail', {
+                input: formatRunTokens(usage.inputTokens),
+                cached: formatRunTokens(usage.cacheReadTokens),
+                output: formatRunTokens(usage.outputTokens),
+              })}
+            </span>
+          </div>
+        </div>
+
+        {run.diagnostic !== undefined && (
+          <>
+            <div className="th-sec-head"><span>{t('taskHistory.section.diagnostic')}</span></div>
+            <div className="th-diag-note" data-testid="task-history-diagnostic">
+              <strong>{t('taskHistory.diagnosticLead')}</strong>{run.diagnostic}
+            </div>
+          </>
+        )}
+
+        <div className="th-sec-head"><span>{t('taskHistory.section.summary')}</span></div>
+        <div className="th-summary-text">
+          {run.summary === undefined
+            ? <p className="th-summary-empty">{t('taskHistory.summaryEmpty')}</p>
+            : run.summary.split(/\n+/u).filter(line => line.trim() !== '').map((line, index) => (
+              <p key={`${String(index)}-${line.slice(0, 8)}`}>{line}</p>
+            ))}
+        </div>
+
+        {run.artifacts !== undefined && run.artifacts.length > 0 && (
+          <>
+            <div className="th-sec-head">
+              <span>{t('taskHistory.section.artifacts')}</span>
+              <span className="th-sec-hint">{t('taskHistory.artifactsHint')}</span>
+            </div>
+            <div className="th-file-list">
+              {run.artifacts.map(artifact => (
+                <button
+                  key={artifact.path}
+                  type="button"
+                  className="th-file-row"
+                  data-testid="task-history-artifact"
+                  title={artifact.path}
+                  onClick={() => { setReaderPath(artifact.path) }}
+                >
+                  <span className="th-file-path">{artifact.path}</span>
+                  <span className="th-file-size">
+                    {artifact.sizeBytes === undefined ? '' : formatBytes(artifact.sizeBytes)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="th-sec-head">
+          <span>{t('taskHistory.section.steps', { count: run.steps.length })}</span>
+          <span className="th-sec-hint">{t('taskHistory.stepsHint')}</span>
+        </div>
+        <div className="th-timeline">
+          {run.steps.length === 0
+            ? <p className="th-summary-empty">{t('taskHistory.stepsEmpty')}</p>
+            : run.steps.map(item => (
+              <StepRow
+                key={item.stepId}
+                step={item}
+                t={t}
+                onOpen={() => {
+                  if (item.sessionId !== undefined) props.onOpenSession(item.sessionId)
+                  else notify(t('taskHistory.stepNoSession'))
+                }}
+              />
+            ))}
+        </div>
+      </>
+    )
+  }
+
+  const empty = props.project === null
+
+  return (
+    <section className="page task-history-page" data-testid="page-task-history">
+      <header className="th-header-wrap">
+        <div className="th-header-top">
+          <h2 className="th-page-title">{t('taskHistory.title')}</h2>
+          <div className="th-header-actions">
+            <button
+              type="button"
+              className="th-btn-ghost"
+              data-testid="task-history-export"
+              disabled={empty || sorted.length === 0}
+              onClick={exportCsv}
+            >
+              <Download size={13} aria-hidden="true" />
+              {t('taskHistory.export')}
+            </button>
+          </div>
+        </div>
+        <div className="th-kpi-row" data-testid="task-history-kpi">
+          <div className="th-kpi">
+            <span className="th-kpi-label">{t('taskHistory.kpi.total')}</span>
+            <span className="th-kpi-val">
+              {kpis.total}
+              <span className="th-kpi-note">
+                {t('taskHistory.kpi.breakdown', { done: kpis.done, failed: kpis.failed })}
+              </span>
+            </span>
+          </div>
+          <div className="th-kpi">
+            <span className="th-kpi-label">{t('taskHistory.kpi.duration')}</span>
+            <span className="th-kpi-val">{formatRunDuration(kpis.durationMs)}</span>
+          </div>
+          <div className="th-kpi">
+            <span className="th-kpi-label">{t('taskHistory.kpi.tokens')}</span>
+            <span className="th-kpi-val">{formatRunTokens(kpis.tokens)}</span>
+          </div>
+          <div className="th-kpi">
+            <span className="th-kpi-label">{t('taskHistory.kpi.cost')}</span>
+            <span className="th-kpi-val">{costText(kpis.cost)}</span>
+          </div>
+        </div>
+      </header>
+
+      {empty ? (
+        <div className="th-empty-state" data-testid="task-history-project-empty">
+          <History size={28} aria-hidden="true" />
+          <p>{t('taskHistory.noProject')}</p>
+        </div>
+      ) : (
+        <div className="th-body-split">
+          <section className="th-list-pane">
+            <div className="th-toolbar">
+              <div className="th-toolbar-left">
+                <div className="th-search-box">
+                  <Search size={13} className="th-search-ico" aria-hidden="true" />
+                  <input
+                    className="th-search-input"
+                    data-testid="task-history-search"
+                    type="text"
+                    value={query}
+                    placeholder={t('taskHistory.searchPlaceholder')}
+                    aria-label={t('taskHistory.searchPlaceholder')}
+                    onChange={(event) => { setQuery(event.target.value) }}
+                  />
+                </div>
+                <div className="th-seg-tabs" role="tablist" aria-label={t('taskHistory.groupLabel')}>
+                  {GROUP_MODES.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={groupMode === item.id}
+                      className={groupMode === item.id ? 'th-seg-tab active' : 'th-seg-tab'}
+                      data-testid={`task-history-group-${item.id}`}
+                      onClick={() => { setGroupMode(item.id) }}
+                    >
+                      {t(item.key)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="th-status-pills" role="tablist" aria-label={t('taskHistory.filterLabel')}>
+                {STATUS_FILTERS.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={statusFilter === item.id}
+                    className={statusFilter === item.id ? 'th-status-pill active' : 'th-status-pill'}
+                    data-testid={`task-history-filter-${item.id}`}
+                    onClick={() => { setStatusFilter(item.id) }}
+                  >
+                    {t(item.key)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="th-list-scroll">
+              <div className="th-col-header">
+                <SortHeader label={t('taskHistory.column.id')} sort="id" active={onHistorySort('id')} arrow={arrowOf('id')} onClick={() => { changeSort('id') }} />
+                <span className="th-col-label">{t('taskHistory.column.taskWorker')}</span>
+                <SortHeader label={t('taskHistory.column.startedAt')} sort="startedAt" active={onHistorySort('startedAt')} arrow={arrowOf('startedAt')} onClick={() => { changeSort('startedAt') }} />
+                <SortHeader label={t('taskHistory.column.duration')} sort="durationMs" active={onHistorySort('durationMs')} arrow={arrowOf('durationMs')} onClick={() => { changeSort('durationMs') }} />
+                <SortHeader label={t('taskHistory.column.costTokens')} sort="costCny" alignEnd active={onHistorySort('costCny')} arrow={arrowOf('costCny')} onClick={() => { changeSort('costCny') }} />
+                <span className="th-col-label th-col-end">{t('taskHistory.column.result')}</span>
+              </div>
+              <div className="th-list-body" data-testid="task-history-list">{renderGroups()}</div>
+            </div>
+          </section>
+
+          <aside className="th-detail-pane" data-testid="task-history-detail">
+            <div className="th-detail-scroll">
+              {selected === null
+                ? (
+                  <div className="th-detail-empty">
+                    <TriangleAlert size={22} aria-hidden="true" />
+                    <p>{t('taskHistory.detailEmpty')}</p>
+                  </div>
+                )
+                : renderDetail(selected)}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {readerPath !== null && props.project !== null && (
+        <ReaderOverlay
+          scopeSessionId={props.project.scopeSessionId}
+          path={readerPath}
+          onClose={() => { setReaderPath(null) }}
+        />
+      )}
+
+      {toast !== null && (
+        <div className="th-toast" role="status" data-testid="task-history-toast">{toast}</div>
+      )}
+    </section>
+  )
+}
+
+function taskTitleOf(run: TaskRunRecord, t: Translate): string {
+  if (run.taskLabel !== undefined && run.taskLabel !== '') return run.taskLabel
+  if (run.taskKey === 'general') return t('taskHistory.generalTask')
+  return run.taskKey
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${String(bytes)} B`
+}
+
+function StepRow(props: {
+  readonly step: TaskRunStep
+  readonly t: Translate
+  readonly onOpen: () => void
+}): JSX.Element {
+  const { step, t } = props
+  const value = step.status
+  const dot = value === 'running' ? 'th-dot th-dot-running'
+    : value === 'failed' ? 'th-dot th-dot-failed'
+      : value === 'done' ? 'th-dot th-dot-done' : 'th-dot'
+  return (
+    <button
+      type="button"
+      className="th-tl-row"
+      data-testid="task-history-step"
+      data-status={value}
+      title={step.description ?? step.label}
+      onClick={props.onOpen}
+    >
+      <span className={dot} aria-hidden="true" />
+      <span className="th-tl-name">{step.label}</span>
+      <span className="th-tl-meta">
+        <span>{clockOf(step.startedAt)}</span>
+        <span>{formatRunDuration(step.durationMs)}</span>
+        <span>{costText(step.usage?.costCny)}</span>
+      </span>
+      {step.sessionId === undefined ? <span className="th-tl-hint">{t('taskHistory.stepNoSessionShort')}</span> : null}
+    </button>
+  )
+}
+
+function SortHeader(props: {
+  readonly label: string
+  readonly sort: TaskRunSortKey
+  readonly active: boolean
+  readonly arrow: string
+  readonly alignEnd?: boolean
+  readonly onClick: () => void
+}): JSX.Element {
+  const Icon = props.arrow === '↑' ? ArrowUp : props.arrow === '↓' ? ArrowDown : null
+  return (
+    <button
+      type="button"
+      className={[
+        'th-sort-btn',
+        props.active ? 'active' : '',
+        props.alignEnd === true ? 'th-col-end' : '',
+      ].filter(part => part !== '').join(' ')}
+      data-testid={`task-history-sort-${props.sort}`}
+      data-sort={props.sort}
+      aria-pressed={props.active}
+      onClick={props.onClick}
+    >
+      {props.label}
+      {Icon === null ? null : <Icon size={11} aria-hidden="true" />}
+    </button>
+  )
+}

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import type { JSX } from 'react'
 import { Button } from '@heroui/react'
 import {
-  Building2, FileText, FolderGit2, Frame, LayoutDashboard, LayoutTemplate, PanelLeftOpen, Settings, SquareKanban, Users,
+  Building2, FileText, FolderGit2, Frame, History, LayoutDashboard, LayoutTemplate, PanelLeftOpen, Settings, SquareKanban, Users,
   type LucideIcon,
 } from 'lucide-react'
 import type { CloseRequest, EventOutcome, HostEvent, HostState, HostWaterfall, HostWaterfallCancel, PrototypeStudioDockState } from '@maniu/desktop/contract'
@@ -24,11 +24,14 @@ import { OfficePage } from './pages/office.tsx'
 import { TalentsPage } from './pages/talents.tsx'
 import { PrototypeLibraryPage } from './pages/prototype-library.tsx'
 import { PrototypePage } from './pages/prototype-page.tsx'
+import { TaskHistoryPage } from './pages/task-history-page.tsx'
 import type { TaskStage } from './spec/board.ts'
 import { ChatView } from './shell/chat-view.tsx'
 import { ChatSidebar } from './shell/chat-sidebar.tsx'
 import { visibleSessionsOf } from './shell/session-groups.ts'
-import { useTaskRuns } from './shell/task-runs.ts'
+import {
+  estimateRunCostCny, summarizeTaskRun, useTaskRuns, type TaskRunRecord, type TaskRunSessionSignal,
+} from './shell/task-runs.ts'
 import { PendingLayer, type AnswerResult } from './shell/pending-notification.tsx'
 import { GateChrome } from './shell/gate-chrome.tsx'
 import { GateView } from './shell/gate-view.tsx'
@@ -44,6 +47,7 @@ import {
   type ChatModelOption, type ChatModelSelectionView, type ChatPendingAttachment,
 } from './chat/composer.ts'
 import { interactionOf, type PendingInteraction } from './chat/pending.ts'
+import { reassemblePrototype } from './prototype/remote.ts'
 import { useSessionControl } from './chat/use-session-control.ts'
 import { createFrameBatcher, type FrameBatcher } from './chat/stream-batch.ts'
 import { useTalents } from './talents/use-talents.ts'
@@ -56,7 +60,7 @@ import { titleIntakeSession } from './intake/session-title.ts'
 import { runCommand } from './commands/run.ts'
 
 /** 工作台页面。 */
-type PageId = 'dashboard' | 'chat' | 'requirements' | 'prototype' | 'tasks' | 'office' | 'projects' | 'talents' | 'prototype-library' | 'settings' | 'account'
+type PageId = 'dashboard' | 'chat' | 'requirements' | 'prototype' | 'tasks' | 'history' | 'office' | 'projects' | 'talents' | 'prototype-library' | 'settings' | 'account'
 
 /** 新会话默认使用的角色；工作台作用域会话靠它拿到人机命令面。 */
 const WORKBENCH_PRESET = 'maniu-workbench'
@@ -73,6 +77,7 @@ const NAV_TOP: readonly NavItem[] = [
   { id: 'requirements', key: 'nav.requirements', icon: FileText },
   { id: 'prototype', key: 'nav.prototype', icon: Frame },
   { id: 'tasks', key: 'nav.tasks', icon: SquareKanban },
+  { id: 'history', key: 'nav.history', icon: History },
   { id: 'office', key: 'nav.office', icon: Building2 },
 ]
 
@@ -194,6 +199,8 @@ export function App(): JSX.Element {
   /** 任务页的漏斗阶段筛选；总览漏斗设置，导航直达时清空。 */
   const [taskStageFilter, setTaskStageFilter] = useState<TaskStage | null>(null)
   const [taskFocusId, setTaskFocusId] = useState<string | null>(null)
+  /** 执行历史页从浮卡带入的选中记录；导航直达时保留上次选择。 */
+  const [taskHistoryFocus, setTaskHistoryFocus] = useState<string | null>(null)
   /** 需求页的一次性入口意图；seq 区分重复点击。 */
   const [requirementIntent, setRequirementIntent] = useState<RequirementsIntent | undefined>(undefined)
   const requirementIntentSeq = useRef(0)
@@ -1051,6 +1058,70 @@ export function App(): JSX.Element {
     })
   }, [active, chat.failure, cloudOptions, recorded, selectModel, t])
   const usage = contextUsageOf(mergedProjection.contextPressure)
+  /** 执行台账的会话信号：结束一轮时把模型与上下文占用记进记录。 */
+  const taskRunSignals = useCallback((sessionId: string): TaskRunSessionSignal => {
+    const table = control.bySession[sessionId]
+    const recorded = recordedModelOf(table?.modelSelection?.value)
+    const occupancy = contextUsageOf(table?.contextPressure?.value)
+    const used = occupancy.used
+    const model = recorded?.model
+    const inputTokens = used === undefined ? 0 : Math.max(0, Math.round(used))
+    const base = { inputTokens, cacheReadTokens: 0, outputTokens: 0 }
+    const cost = estimateRunCostCny(model, base)
+    return {
+      ...(model === undefined ? {} : { model }),
+      ...(used === undefined
+        ? {}
+        : { usage: { ...base, ...(cost === undefined ? {} : { costCny: cost }) } }),
+    }
+  }, [control.bySession])
+  /** 台账里是否还有运行中或需处理的执行；左侧导航用一个小圆点提示。 */
+  const historyAttention = useMemo(
+    () => taskRuns.some((run) => {
+      const status = summarizeTaskRun(run).status
+      return status === 'running' || status === 'failed'
+    }),
+    [taskRuns],
+  )
+
+  /** 打开执行历史页；带 runId 时选中浮卡对应的那一轮。 */
+  const openHistory = useCallback((runId: string | null): void => {
+    if (runId !== null) setTaskHistoryFocus(runId)
+    setPage('history')
+  }, [])
+
+  /** 历史页失败项的「重新装配并预览」：只重装磁盘上的外壳与分片，不调用模型。 */
+  const reassembleHistoryRun = useCallback(async (
+    run: TaskRunRecord,
+  ): Promise<{ readonly ok: boolean; readonly message: string }> => {
+    const sessionId = run.steps.find(step => step.sessionId !== undefined)?.sessionId
+    if (sessionId === undefined) {
+      return { ok: false, message: t('taskHistory.action.sessionUnavailable') }
+    }
+    try {
+      const result = await reassemblePrototype({ sessionId, allowPartial: true })
+      if (!result.staged) {
+        return {
+          ok: false,
+          message: result.reason ?? t('taskHistory.action.reassembleFailed'),
+        }
+      }
+      projection.reload()
+      return {
+        ok: true,
+        message: t('taskHistory.action.reassembleDone', {
+          count: result.chunkCounts.user + result.chunkCounts.admin,
+        }),
+      }
+    } catch (cause: unknown) {
+      return {
+        ok: false,
+        message: t('taskHistory.action.reassembleFailedDetail', {
+          detail: cause instanceof Error ? cause.message : String(cause),
+        }),
+      }
+    }
+  }, [projection.reload, t])
   const running = active !== null && sessions.find(item => item.sessionId === active)?.running === true
   // 回合在跑或正文还在流时冻结背景漂移；两者都不是时恢复。
   const busy = running || chat.attempt !== null
@@ -1130,6 +1201,9 @@ export function App(): JSX.Element {
       >
         <Icon className="nav-icon" aria-hidden="true" />
         <span className="nav-label">{item.label}</span>
+        {item.id === 'history' && historyAttention ? (
+          <span className="nav-attention-dot" data-testid="nav-history-attention" aria-hidden="true" />
+        ) : null}
       </button>
     )
   }
@@ -1318,6 +1392,8 @@ export function App(): JSX.Element {
                   onReload={projection.reload}
                   onStartIntake={startIntake}
                   onStartSession={startSession}
+                  runSignals={taskRunSignals}
+                  onOpenHistory={openHistory}
                   onConfirmIntake={confirmIntake}
                   presetNames={flowRoleNames}
                   sessionLabels={sessionLabels}
@@ -1351,6 +1427,8 @@ export function App(): JSX.Element {
                   sessions={sessions}
                   onStartSession={startSession}
                   onOpenSession={openSession}
+                  runSignals={taskRunSignals}
+                  onOpenHistory={openHistory}
                   initialRequirementId={prototypeContext ?? undefined}
                   visible={page === 'prototype'}
                   onOpenRequirements={() => { setPage('requirements') }}
@@ -1369,6 +1447,7 @@ export function App(): JSX.Element {
                   onStartSession={startSession}
                   onContinueSession={continueSession}
                   onOpenSession={openSession}
+                  runSignals={taskRunSignals}
                   requirementFilter={taskRequirement}
                   onClearRequirementFilter={() => { setTaskRequirement(null) }}
                   stageFilter={taskStageFilter ?? undefined}
@@ -1376,6 +1455,30 @@ export function App(): JSX.Element {
                   initialTaskId={taskFocusId}
                   onClearInitialTask={() => { setTaskFocusId(null) }}
                   t={t}
+                />
+              )}
+
+              {page === 'history' && (
+                <TaskHistoryPage
+                  t={t}
+                  project={project}
+                  runs={taskRuns}
+                  talentNames={talents.presetNames}
+                  selectedRunId={taskHistoryFocus}
+                  onSelectRun={setTaskHistoryFocus}
+                  onOpenSession={openSession}
+                  onOpenRequirement={(id) => { openRequirements({ kind: 'focus', id }) }}
+                  onOpenTask={(id) => {
+                    setTaskRequirement(null)
+                    setTaskStageFilter(null)
+                    setTaskFocusId(id)
+                    setPage('tasks')
+                  }}
+                  onOpenPrototype={(requirementId) => {
+                    setPrototypeContext(requirementId)
+                    setPage('prototype')
+                  }}
+                  onReassemble={reassembleHistoryRun}
                 />
               )}
 

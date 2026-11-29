@@ -3,12 +3,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MAX_TASK_RUNS,
+  aggregateRunUsage,
   appendRunSteps,
   createTaskRun,
+  csvLine,
+  estimateRunCostCny,
+  filterTaskRuns,
   findRunBySessionId,
+  finishTaskRun,
+  groupTaskRuns,
   listTaskRuns,
+  sortTaskRuns,
   summarizeTaskRun,
   subscribeTaskRuns,
+  taskRunCsvRows,
   updateRunStep,
   type CreateTaskRunInput,
   type TaskRunRecord,
@@ -73,7 +81,7 @@ describe('createTaskRun', () => {
     expect(keys.filter(key => key.startsWith('lcoder.task-runs.'))).toEqual([])
   })
 
-  it('按发起时间倒序保留最近 30 轮', () => {
+  it('按发起时间倒序保留最近 200 轮', () => {
     for (let index = 0; index < MAX_TASK_RUNS + 2; index += 1) {
       newRun({ title: `第 ${index} 轮`, createdAt: index })
     }
@@ -217,6 +225,140 @@ describe('summarizeTaskRun', () => {
       durationMs: 10,
     }])
     expect(summarizeTaskRun(listTaskRuns(PROJECT)[0] as TaskRunRecord).status).toBe('done')
+  })
+})
+
+describe('运行编号与台账字段', () => {
+  it('RUN 编号按项目单调递增，同名任务也各自成轮', () => {
+    const first = newRun({ title: '生成项目原型' })
+    const second = newRun({ title: '生成项目原型' })
+    const third = newRun({ title: '生成项目原型' })
+    expect([first.displayId, second.displayId, third.displayId]).toEqual(['RUN-001', 'RUN-002', 'RUN-003'])
+    expect([first.runSeq, second.runSeq, third.runSeq]).toEqual([1, 2, 3])
+    const listed = listTaskRuns(PROJECT)
+    expect(listed.map(run => run.displayId)).toEqual(['RUN-003', 'RUN-002', 'RUN-001'])
+    // 重新读取仍按水位延续，不重复发号。
+    expect(newRun({ title: '生成项目原型' }).displayId).toBe('RUN-004')
+  })
+
+  it('多步 Token 与成本自动累加；未知费率不冒充 ¥0.00', () => {
+    const run = newRun()
+    appendRunSteps(PROJECT, run.runId, [
+      {
+        stepId: 'user',
+        role: 'subtask',
+        stageLabel: '用户端',
+        label: '用户端',
+        status: 'done',
+        usage: { inputTokens: 1000, cacheReadTokens: 200, outputTokens: 300, costCny: 0.12 },
+      },
+      {
+        stepId: 'admin',
+        role: 'subtask',
+        stageLabel: '管理端',
+        label: '管理端',
+        status: 'done',
+        usage: { inputTokens: 2000, cacheReadTokens: 400, outputTokens: 500, costCny: 0.24 },
+      },
+    ])
+    const updated = listTaskRuns(PROJECT)[0] as TaskRunRecord
+    expect(aggregateRunUsage(updated)).toEqual({
+      inputTokens: 3000,
+      cacheReadTokens: 600,
+      outputTokens: 800,
+      costCny: 0.36,
+    })
+    const free = estimateRunCostCny('hy4-flash-free', { inputTokens: 100, cacheReadTokens: 0, outputTokens: 10 })
+    expect(free).toBe(0)
+    expect(estimateRunCostCny('unknown-model', { inputTokens: 100, cacheReadTokens: 0, outputTokens: 10 })).toBeUndefined()
+    const noRate = newRun({ model: 'unknown-model' })
+    updateRunStep(PROJECT, noRate.runId, 'blueprint', {
+      status: 'done',
+      usage: { inputTokens: 10, cacheReadTokens: 0, outputTokens: 1 },
+    })
+    expect(aggregateRunUsage(listTaskRuns(PROJECT)[0] as TaskRunRecord).costCny).toBeUndefined()
+    const rated = newRun({ model: 'deepseek-flash' })
+    updateRunStep(PROJECT, rated.runId, 'blueprint', {
+      status: 'done',
+      usage: { inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 },
+    })
+    expect(aggregateRunUsage(listTaskRuns(PROJECT)[0] as TaskRunRecord).costCny).toBe(1)
+  })
+
+  it('按结束时刻收口并保留诊断与产出文件', () => {
+    const run = newRun()
+    const finished = finishTaskRun(PROJECT, run.runId, {
+      endedAt: 1_600,
+      diagnostic: '完整度校验失败',
+      artifacts: [{ path: '.spec/prototypes/__project__/blueprint.json' }],
+    })
+    expect(finished).toMatchObject({
+      endedAt: 1_600,
+      durationMs: 1_500,
+      diagnostic: '完整度校验失败',
+      artifacts: [{ path: '.spec/prototypes/__project__/blueprint.json' }],
+    })
+  })
+})
+
+describe('筛选、分组与排序', () => {
+  function seedRuns(): { readonly costRun: TaskRunRecord; readonly durationRun: TaskRunRecord } {
+    const costRun = newRun({ title: '评审', createdAt: 300, startedAt: 300, kind: 'requirement-review' })
+    updateRunStep(PROJECT, costRun.runId, 'blueprint', {
+      status: 'done',
+      startedAt: 300,
+      durationMs: 3_000,
+      usage: { inputTokens: 1, cacheReadTokens: 0, outputTokens: 1, costCny: 0.3 },
+    })
+    const durationRun = newRun({ title: '原型', createdAt: 200, startedAt: 200 })
+    updateRunStep(PROJECT, durationRun.runId, 'blueprint', { status: 'done', startedAt: 200, durationMs: 9_000 })
+    return { costRun, durationRun }
+  }
+
+  it('搜索 RUN 编号、任务与人员字段', () => {
+    const { costRun, durationRun } = seedRuns()
+    expect(filterTaskRuns(listTaskRuns(PROJECT), 'RUN-002', 'all').map(run => run.runId))
+      .toEqual([durationRun.runId])
+    expect(filterTaskRuns(listTaskRuns(PROJECT), '评审', 'all').map(run => run.runId))
+      .toEqual([costRun.runId])
+    expect(filterTaskRuns(listTaskRuns(PROJECT), '', 'running')).toEqual([])
+  })
+
+  it('按任务与类型聚合，组内汇总耗时及成本', () => {
+    seedRuns()
+    const runs = listTaskRuns(PROJECT)
+    const byTask = groupTaskRuns(runs, 'task')
+    expect(byTask[0]?.key).toBe('REQ-01')
+    expect(byTask[0]?.runs).toHaveLength(2)
+    expect(byTask[0]?.durationMs).toBeGreaterThanOrEqual(12_000)
+    const byKind = groupTaskRuns(runs, 'kind')
+    expect(byKind.map(group => group.key).sort()).toEqual(['prototype', 'requirement-review'])
+  })
+
+  it('按耗时与成本升降序排序，缺成本排最后', () => {
+    const { costRun, durationRun } = seedRuns()
+    const runs = listTaskRuns(PROJECT)
+    expect(sortTaskRuns(runs, 'durationMs', 'desc')[0]?.runId).toBe(durationRun.runId)
+    expect(sortTaskRuns(runs, 'costCny', 'asc').at(-1)?.runId).toBe(durationRun.runId)
+    expect(sortTaskRuns(runs, 'id', 'asc')[0]?.runId).toBe(costRun.runId)
+  })
+})
+
+describe('CSV 导出', () => {
+  it('含逗号、引号与换行的字段整体加引号并翻倍内部引号', () => {
+    expect(csvLine(['a,b', 'he said "hi"', 'line\nbreak']))
+      .toBe('"a,b","he said ""hi""","line\nbreak"')
+  })
+
+  it('按给定列生成表头与数据行', () => {
+    newRun()
+    const run = listTaskRuns(PROJECT)[0] as TaskRunRecord
+    const csv = taskRunCsvRows([run], [
+      { header: 'ID', value: item => item.displayId },
+      { header: 'Task', value: item => item.title },
+    ])
+    expect(csv.split('\r\n')[0]).toBe('ID,Task')
+    expect(csv).toContain(run.displayId)
   })
 })
 

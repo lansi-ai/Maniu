@@ -218,9 +218,10 @@ describe('评审后台发起', () => {
     // 从总览快捷入口进入对话页：会话已从空白壳转成运行中，不再被 visibleSessionsOf 过滤，并自动打开。
     await press('nav-dashboard')
     await press('dashboard-quick-chat')
-    const items = [...container.querySelectorAll('[data-testid="session-item"]')]
-    expect(items.map(node => node.getAttribute('data-session-id'))).toEqual(createdSessions)
-    expect(items.map(node => node.getAttribute('data-running'))).toEqual(['true'])
+    // 需求节点的后台会话现在归入同一份执行台账，在侧栏以编排步骤出现；运行态仍可见。
+    const runSteps = [...container.querySelectorAll('[data-testid="run-step"]')]
+    expect(runSteps.length).toBeGreaterThan(0)
+    expect(runSteps.some(step => step.getAttribute('data-status') === 'running')).toBe(true)
     expect(element('session-running')).not.toBeNull()
     expect(localStorage.getItem(SESSION_KEY)).toBe(createdSessions[0])
     const opened = followOpens()

@@ -18,6 +18,9 @@ import { readTaskEvidence, type TaskEvidenceState } from '../spec/evidence.ts'
 import { specFilesOf, TASKS_DIR } from '../spec/files.ts'
 import { MANAGER_PRESET_ID } from '../talents/model.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
+import {
+  appendRunSteps, createTaskRun, finishTaskRun, updateRunStep, type TaskRunSessionSignal,
+} from '../shell/task-runs.ts'
 import { DocumentReaderDialog } from '../markdown/document-viewer.tsx'
 import { renderMarkdown } from '../markdown/markdown.tsx'
 import { runCommand, type CommandOutcome } from '../commands/run.ts'
@@ -207,6 +210,8 @@ export interface TaskDetailProps {
     label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
+  /** 执行台账：结束一轮时读取会话模型与 Token 占用。 */
+  readonly runSignals?: ((sessionId: string) => TaskRunSessionSignal) | undefined
   readonly t?: Translate | undefined
 }
 
@@ -558,7 +563,11 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const [designFailed, setDesignFailed] = useState(false)
   /** 最近一次后台动作失败的现场；结果条旁的恢复按钮据此出现。 */
   const [flowFailure, setFlowFailure] = useState<FlowFailure | null>(null)
-  const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string } | null>(null)
+  const [bgOp, setBgOp] = useState<{
+    readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'
+    readonly sessionId: string
+    readonly runId?: string
+  } | null>(null)
   const [flowConfirm, setFlowConfirm] = useState<'start' | 'submit' | 'reopen' | 'accept' | 'merge' | null>(null)
   const [reopenReason, setReopenReason] = useState('')
   const [acceptReason, setAcceptReason] = useState('')
@@ -593,6 +602,41 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   /** 后台有活：本抽屉发起的后台会话，或认领会话仍在跑。 */
   const runningWork = bgOp !== null || taskRunningSession !== undefined
   const runningSessionId = bgOp?.sessionId ?? taskRunningSession?.sessionId
+
+  /** 新建一条任务执行台账：任务编号作为聚合键，补设计/开发/收口分开记类型。 */
+  const openTaskRun = (
+    kind: 'task-dev' | 'task-close',
+    agentPreset: string,
+    title: string,
+  ): string | null => {
+    return createTaskRun({
+      projectPath: props.project.path,
+      kind,
+      title,
+      agentPreset,
+      taskKey: task.id,
+      taskLabel: `${task.id} ${task.title}`,
+      startedAt: Date.now(),
+    }).runId
+  }
+
+  /** 登记本轮唯一会话步骤；结束态由 finishBgOp 收口。 */
+  const recordTaskRunStep = (
+    runId: string | null,
+    title: string,
+    sessionId: string,
+  ): void => {
+    if (runId === null) return
+    appendRunSteps(props.project.path, runId, [{
+      stepId: 'session',
+      role: 'orchestrator',
+      stageLabel: title,
+      label: title,
+      sessionId,
+      status: 'running',
+      startedAt: Date.now(),
+    }])
+  }
   const descriptionParts = useMemo(() => splitTaskDescription(task.description), [task.description])
 
   const officeEntries = useMemo(() => {
@@ -771,7 +815,11 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const devLiveFeed = liveFeedSessionId === undefined ? undefined : bgFeeds[liveFeedSessionId]
 
   const finishBgOp = useCallback(async (
-    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string },
+    op: {
+      readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'
+      readonly sessionId: string
+      readonly runId?: string
+    },
     turnEnd?: OpLiveFeed['turnEnd'],
     feed?: OpLiveFeed,
   ): Promise<void> => {
@@ -783,8 +831,26 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       graceTimerRef.current = null
     }
     setBgOp(null)
+    /** 收口本轮台账：成功只记完成，失败同时写诊断与步骤卡点。 */
+    const settleRun = (outcome: 'done' | 'failed', diagnostic?: string): void => {
+      if (op.runId === undefined) return
+      const signal = props.runSignals?.(op.sessionId)
+      updateRunStep(props.project.path, op.runId, 'session', {
+        status: outcome,
+        ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
+        ...(diagnostic === undefined ? {} : { errorSummary: diagnostic }),
+      })
+      finishTaskRun(props.project.path, op.runId, {
+        summary: t(outcome === 'done' ? 'taskHistory.summary.done' : 'taskHistory.summary.failed'),
+        diagnostic,
+        artifacts: [{ path: `.spec/tasks/${task.id}.yaml` }],
+        ...(signal?.model === undefined ? {} : { model: signal.model }),
+        ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
+      })
+    }
     if (turnEnd?.kind === 'error' || turnEnd?.kind === 'max-tokens') {
       const detail = turnEnd.kind === 'error' ? turnEnd.message : t('task.turn.maxTokens')
+      settleRun('failed', detail)
       if (op.kind === 'merge') {
         setResult({ ok: false, text: detail, sessionId: op.sessionId })
         return
@@ -819,6 +885,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       const state = await readTaskState(props.project.scopeSessionId, task.id)
       props.onReload()
       if (state === 'closed') {
+        settleRun('done')
         setFlowFailure(null)
         setResult({ ok: true, text: t('task.close.done') })
         return
@@ -827,6 +894,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       const detail = report?.trim() ?? ''
       const text = detail !== '' ? detail : (feed?.snippet.trim() ?? '')
       const failureText = text === '' ? t('task.close.failedFallback') : text
+      settleRun('failed', failureText)
       setFlowFailure({ kind: 'close', sessionId: op.sessionId, detail: failureText })
       setResult({ ok: false, text: failureText, sessionId: op.sessionId })
       return
@@ -834,6 +902,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     if (op.kind === 'dev') {
       const report = await readLastAssistantText(op.sessionId)
       const detail = report?.trim() ?? feed?.snippet.trim() ?? ''
+      settleRun('done')
       setFlowFailure(null)
       setResult({ ok: true, text: detail === '' ? t('task.dev.done') : detail, sessionId: op.sessionId })
       props.onReload()
@@ -842,11 +911,13 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     if (op.kind === 'merge') {
       const report = await readLastAssistantText(op.sessionId)
       const detail = report?.trim() ?? feed?.snippet.trim() ?? ''
+      settleRun('done')
       setResult({ ok: true, text: detail === '' ? t('task.merge.gitExpertRunning') : detail, sessionId: op.sessionId })
       props.onReload()
       return
     }
     if (op.kind === 'design') {
+      settleRun('done')
       setDesignFailed(false)
       setFlowFailure(null)
       setResult({ ok: true, text: t('task.design.done') })
@@ -854,6 +925,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       return
     }
     if (op.kind === 'modify') {
+      settleRun('done')
       setModifyOpen(false)
       setModifyNote('')
       setResult({ ok: true, text: t('task.modifyDone') })
@@ -864,10 +936,12 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     try {
       const outcome = await runCommand(props.project.scopeSessionId, `/task_split_ready ${task.id}`)
       if (outcome.ok) {
+        settleRun('done')
         setFlowFailure(null)
         setResult({ ok: true, text: t('task.advancePlanDone') })
         props.onReload()
       } else {
+        settleRun('failed', outcome.text)
         setFlowFailure({ kind: 'advance', sessionId: op.sessionId, detail: outcome.text })
         setResult({ ...outcome, sessionId: op.sessionId })
       }
@@ -878,7 +952,11 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
 
   /** 登记一条后台会话并记录启动时刻；宽限期从这一刻算。 */
   const beginBgOp = (
-    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string },
+    op: {
+      readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'
+      readonly sessionId: string
+      readonly runId?: string
+    },
     baselineFeed?: OpLiveFeed,
   ): void => {
     if (graceTimerRef.current !== null) {
@@ -1112,7 +1190,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       }
       setFlowFailure(null)
       if (started.sessionId !== undefined) {
-        beginBgOp({ kind: 'advance', sessionId: started.sessionId })
+        const title = t('task.opTitle.advancePlan', { id: task.id })
+        const runId = openTaskRun('task-dev', ARCHITECT_PRESET_ID, title)
+        recordTaskRunStep(runId, title, started.sessionId)
+        beginBgOp({ kind: 'advance', sessionId: started.sessionId, ...(runId === null ? {} : { runId }) })
       }
     } finally {
       setBusy(null)
@@ -1220,7 +1301,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        beginBgOp({ kind: 'dev', sessionId: started.sessionId })
+        const title = t('task.opTitle.dev', { id: task.id })
+        const runId = openTaskRun('task-dev', DEV_PRESET_ID, title)
+        recordTaskRunStep(runId, title, started.sessionId)
+        beginBgOp({ kind: 'dev', sessionId: started.sessionId, ...(runId === null ? {} : { runId }) })
       }
     } finally {
       setBusy(null)
@@ -1250,7 +1334,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       setFlowFailure(null)
       // 同一条会话重新开跑：允许再次收口，不被上一轮的去重标记挡住。
       finishedBgRef.current.delete(sessionId)
-      beginBgOp({ kind: 'dev', sessionId }, bgFeeds[sessionId])
+      const title = t('task.opTitle.dev', { id: task.id })
+      const runId = openTaskRun('task-dev', DEV_PRESET_ID, title)
+      recordTaskRunStep(runId, title, sessionId)
+      beginBgOp({ kind: 'dev', sessionId, ...(runId === null ? {} : { runId }) }, bgFeeds[sessionId])
     } finally {
       setBusy(null)
     }
@@ -1276,7 +1363,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        beginBgOp({ kind: 'merge', sessionId: started.sessionId })
+        const title = t('task.opTitle.merge', { id: task.id })
+        const runId = openTaskRun('task-dev', GIT_PRESET_ID, title)
+        recordTaskRunStep(runId, title, started.sessionId)
+        beginBgOp({ kind: 'merge', sessionId: started.sessionId, ...(runId === null ? {} : { runId }) })
       }
     } finally {
       setBusy(null)
@@ -1317,7 +1407,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        beginBgOp({ kind: 'close', sessionId: started.sessionId })
+        const title = t('task.opTitle.close', { id: task.id })
+        const runId = openTaskRun('task-close', REVIEW_PRESET_ID, title)
+        recordTaskRunStep(runId, title, started.sessionId)
+        beginBgOp({ kind: 'close', sessionId: started.sessionId, ...(runId === null ? {} : { runId }) })
       }
     } finally {
       setBusy(null)
@@ -1337,7 +1430,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        beginBgOp({ kind: 'modify', sessionId: started.sessionId })
+        const title = t('task.opTitle.modify', { id: task.id })
+        const runId = openTaskRun('task-dev', MANAGER_PRESET_ID, title)
+        recordTaskRunStep(runId, title, started.sessionId)
+        beginBgOp({ kind: 'modify', sessionId: started.sessionId, ...(runId === null ? {} : { runId }) })
       }
     } finally {
       setBusy(null)
@@ -1361,7 +1457,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         return
       }
       if (started.sessionId !== undefined) {
-        beginBgOp({ kind: 'design', sessionId: started.sessionId })
+        const title = t('task.opTitle.design', { id: task.id })
+        const runId = openTaskRun('task-dev', MANAGER_PRESET_ID, title)
+        recordTaskRunStep(runId, title, started.sessionId)
+        beginBgOp({ kind: 'design', sessionId: started.sessionId, ...(runId === null ? {} : { runId }) })
       }
     } finally {
       setBusy(null)

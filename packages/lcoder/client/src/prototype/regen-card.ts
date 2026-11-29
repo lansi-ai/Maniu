@@ -32,6 +32,8 @@ export interface PrototypeRegenCardInput {
   readonly planProgress?: PrototypeRegenPlanProgress | undefined
   /** 整轮开始的毫秒时间戳；跨子会话连续计时。 */
   readonly planStartedAt?: number | undefined
+  /** 本轮对应的执行台账记录。 */
+  readonly runId?: string | undefined
 }
 
 /** 整套生成计划的位置：第几步、共几步、当前步骤名与正在绘制的模块名。 */
@@ -323,6 +325,7 @@ export function prototypeRegenCardView(input: PrototypeRegenCardInput): Operatio
     ...(planText === undefined ? {} : { planText }),
     ...(detailText === undefined ? {} : { detailText }),
     ...(input.planStartedAt === undefined ? {} : { startedAt: input.planStartedAt }),
+    ...(input.runId === undefined ? {} : { runId: input.runId }),
     ...(liveFeed === undefined ? {} : { liveFeed }),
   }
 }

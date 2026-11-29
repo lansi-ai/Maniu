@@ -14,6 +14,7 @@ import {
   type TaskFilter, type TaskStage,
 } from '../spec/board.ts'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
+import type { TaskRunSessionSignal } from '../shell/task-runs.ts'
 import { TaskDetail } from './task-detail.tsx'
 import { ReaderOverlay } from './reader.tsx'
 import { FlowPanel } from './flow-panel.tsx'
@@ -41,6 +42,8 @@ export interface TasksPageProps {
     label?: string,
   ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>) | undefined
   readonly onOpenSession?: ((sessionId: string) => void) | undefined
+  /** 执行台账：结束一轮时读取会话模型与 Token 占用。 */
+  readonly runSignals?: ((sessionId: string) => TaskRunSessionSignal) | undefined
   /** 只显示该需求关联的任务；null 表示不过滤。 */
   readonly requirementFilter: string | null
   readonly onClearRequirementFilter: () => void
@@ -333,6 +336,7 @@ export function TasksPage(props: TasksPageProps): JSX.Element {
           onStartSession={props.onStartSession}
           onContinueSession={props.onContinueSession}
           onOpenSession={props.onOpenSession}
+          runSignals={props.runSignals}
         />
       )}
 

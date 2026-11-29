@@ -45,6 +45,10 @@ import { ChangeTriageModal, type ChangeTriageConfirmPayload } from './change-tri
 import { ProposalCompare } from './proposal-compare.tsx'
 import { DetailDrawer } from './detail-drawer.tsx'
 import { IntakeSummary } from './intake-summary.tsx'
+import {
+  appendRunSteps, createTaskRun, finishTaskRun, updateRunStep,
+  type TaskRunKind, type TaskRunSessionSignal, type TaskRunStepInput,
+} from '../shell/task-runs.ts'
 
 /** 工作台页面尚未全面接入词典，未传取词函数时沿用中文；新客户端可传入自己的取词函数。 */
 const zhText: Translate = (key, params) => translate('zh', key, params)
@@ -95,6 +99,32 @@ const OP_TITLE_KEY: Readonly<Record<OpKind, MessageKey>> = {
   split: 'requirement.opTitle.split',
 }
 
+/** 需求页操作到执行台账类型的映射。 */
+const OP_RUN_KIND: Readonly<Record<OpKind, TaskRunKind>> = {
+  intake: 'custom',
+  create: 'custom',
+  review: 'requirement-review',
+  revise: 'requirement-revise',
+  patch: 'requirement-revise',
+  amend: 'requirement-revise',
+  delta: 'requirement-revise',
+  milestone: 'requirement-revise',
+  split: 'split',
+}
+
+/** 需求页操作到台账标题的映射；带 `{name}` 的键由需求标题补齐。 */
+const OP_RUN_TITLE_KEY: Readonly<Record<OpKind, MessageKey>> = {
+  intake: 'requirement.opTitle.intake',
+  create: 'requirement.opTitle.create',
+  review: 'op.title.review',
+  revise: 'op.title.revise',
+  patch: 'op.title.patch',
+  amend: 'op.title.amend',
+  delta: 'op.title.delta',
+  milestone: 'op.title.delta',
+  split: 'op.title.split',
+}
+
 /** 需求状态到 HeroUI Chip 语义色的映射；文案仍走 board 的词典标签。 */
 function stateChipColor(value: string): 'default' | 'accent' | 'success' | 'warning' {
   if (value === 'draft') return 'warning'
@@ -130,6 +160,8 @@ interface OpRun {
   readonly prompt?: string | undefined
   /** 本次发起使用的岗位 preset；与 prompt 成对记录。 */
   readonly preset?: string | undefined
+  /** 本轮对应的执行台账记录；续跑与重试会新建一轮。 */
+  readonly runId?: string | undefined
 }
 
 /** 当前岗位的磁盘事实基线；完成判定只看投影相对基线的增量。 */
@@ -305,6 +337,10 @@ export interface RequirementsPageProps {
   readonly stateFilter?: RequirementStateFilter | undefined
   /** 总览页带来的入口意图：立项向导或指定需求详情。 */
   readonly intent?: RequirementsIntent | undefined
+  /** 执行台账：结束一轮时读取会话模型与 Token 占用。 */
+  readonly runSignals?: ((sessionId: string) => TaskRunSessionSignal) | undefined
+  /** 浮卡「全部历史」：打开执行台账并选中对应记录。 */
+  readonly onOpenHistory?: ((runId: string | null) => void) | undefined
 }
 
 /**
@@ -515,6 +551,114 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     }
   }
 
+  /** 台账标题：需求名跟随当前投影，立项没有需求时用项目名。 */
+  const runTitleOf = (kind: OpKind, requirementId: string | null): string => {
+    const row = requirementId === null
+      ? undefined
+      : props.projection.requirements.find(item => item.id === requirementId)
+    const name = row?.title ?? row?.id ?? props.project?.title ?? ''
+    return t(OP_RUN_TITLE_KEY[kind], { name })
+  }
+
+  /** 为一次需求节点执行新建台账记录；没有项目时只保留页内浮卡。 */
+  const openRunRecord = (run: Pick<OpRun, 'kind' | 'requirementId'>, preset: string): string | null => {
+    if (props.project === null) return null
+    const row = run.requirementId === null
+      ? undefined
+      : props.projection.requirements.find(item => item.id === run.requirementId)
+    const label = row === undefined ? undefined : `${row.id} ${row.title ?? row.id}`
+    return createTaskRun({
+      projectPath: props.project.path,
+      kind: OP_RUN_KIND[run.kind],
+      title: runTitleOf(run.kind, run.requirementId),
+      agentPreset: preset,
+      requirementId: run.requirementId ?? undefined,
+      requirementLabel: label,
+      taskKey: run.requirementId ?? 'general',
+      taskLabel: label,
+      startedAt: Date.now(),
+    }).runId
+  }
+
+  /** 登记一岗的台账步骤；同一轮里按角色序号就地更新。 */
+  const recordRunStep = (
+    runId: string | null,
+    kind: OpKind,
+    roleIndex: number,
+    preset: string,
+    sessionId: string | null,
+    status: TaskRunStepInput['status'],
+  ): void => {
+    if (runId === null || props.project === null) return
+    const roleId = preset
+    appendRunSteps(props.project.path, runId, [{
+      stepId: `role-${String(roleIndex)}`,
+      role: roleIndex === 0 ? 'orchestrator' : 'subtask',
+      stageLabel: t(OP_TITLE_KEY[kind]),
+      label: flowRoleLabel(roleId, {
+        roster: props.projection.roles,
+        t,
+        ...(props.presetNames === undefined ? {} : { presetNames: props.presetNames }),
+      }),
+      sessionId: sessionId ?? undefined,
+      status,
+      ...(status === 'running' ? { startedAt: Date.now() } : {}),
+    }])
+    if (status !== 'running') {
+      // 合并写入不会自动补耗时；终态再走一次补丁，让历史页按真实起止时间展示。
+      updateRunStep(props.project.path, runId, `role-${String(roleIndex)}`, { status })
+    }
+  }
+
+  /** 需求节点本轮预期产出文件；投影里还没有对应记录时返回 undefined。 */
+  const runArtifactsOf = (
+    kind: OpKind,
+    requirementId: string | null,
+  ): { readonly path: string }[] | undefined => {
+    if (requirementId === null) return undefined
+    const row = props.projection.requirements.find(item => item.id === requirementId)
+    if (row === undefined) return undefined
+    if (kind === 'review') {
+      const round = row.reviews.reduce((max, entry) => Math.max(max, entry.round), 0)
+      return round === 0 ? undefined : [{ path: `.spec/requirements/${row.id}/reviews/R${String(round)}.md` }]
+    }
+    if (kind === 'revise') {
+      const version = row.versions.reduce((max, entry) => Math.max(max, entry.n), 0)
+      return version === 0 ? undefined : [{ path: `.spec/requirements/${row.id}/versions/v${String(version)}.md` }]
+    }
+    if (kind === 'split') return [{ path: `.spec/requirements/${row.id}/split-plan.yaml` }]
+    return [{ path: `.spec/requirements/${row.id}.md` }]
+  }
+
+  /** 收口一轮需求节点执行：写入模型、用量、诊断与结果摘要。 */
+  const finishRunRecord = (
+    runId: string | null,
+    kind: OpKind,
+    requirementId: string | null,
+    roleIndex: number,
+    sessionId: string | null,
+    outcome: 'done' | 'failed',
+    diagnostic?: string,
+  ): void => {
+    if (runId === null || props.project === null) return
+    const signal = sessionId === null ? undefined : props.runSignals?.(sessionId)
+    if (sessionId !== null) {
+      updateRunStep(props.project.path, runId, `role-${String(roleIndex)}`, {
+        status: outcome,
+        ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
+        ...(diagnostic === undefined ? {} : { errorSummary: diagnostic }),
+      })
+    }
+    const artifacts = runArtifactsOf(kind, requirementId)
+    finishTaskRun(props.project.path, runId, {
+      summary: t(outcome === 'done' ? 'taskHistory.summary.done' : 'taskHistory.summary.failed'),
+      ...(diagnostic === undefined ? {} : { diagnostic }),
+      ...(signal?.model === undefined ? {} : { model: signal.model }),
+      ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
+      ...(artifacts === undefined ? {} : { artifacts }),
+    })
+  }
+
   /** 拆分回合明确结束：会话在册且不在跑；仅凭任务增量不足以判定拆分完成。 */
   const splitTurnEndedOf = (watch: OpWatch): boolean => {
     if (watch.sessionId === null) return false
@@ -536,31 +680,40 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     const preset = presetOfRole(roleId, props.projection.roles) ?? OP_PRESET[run.kind]
     const prompt = promptOf(run.kind, row, run.decisions, preset, previousProposalIds)
     setOpNotice(null)
+    const runId = run.runId ?? openRunRecord(run, preset)
     let answer: { readonly ok: boolean; readonly message: string; readonly sessionId?: string }
     try {
       answer = await props.onStartSession(prompt, preset)
     } catch (cause: unknown) {
       const message = cause instanceof Error ? cause.message : String(cause)
       setOpNotice(message)
+      recordRunStep(runId, run.kind, roleIndex, preset, null, 'failed')
+      finishRunRecord(runId, run.kind, run.requirementId, roleIndex, null, 'failed', message)
       if (roleIndex > 0) {
         setFinished(current => [...current, {
-          ...run, sessionId: null, status: 'failed', landed: roleIndex, prompt, preset, failureDetail: message,
+          ...run, runId: runId ?? undefined, sessionId: null, status: 'failed', landed: roleIndex, prompt, preset,
+          failureDetail: message,
         }])
       }
       return { ok: false, message }
     }
     if (!answer.ok) {
       setOpNotice(answer.message)
+      recordRunStep(runId, run.kind, roleIndex, preset, null, 'failed')
+      finishRunRecord(runId, run.kind, run.requirementId, roleIndex, null, 'failed', answer.message)
       if (roleIndex > 0) {
         setFinished(current => [...current, {
-          ...run, sessionId: null, status: 'failed', landed: roleIndex, prompt, preset, failureDetail: answer.message,
+          ...run, runId: runId ?? undefined, sessionId: null, status: 'failed', landed: roleIndex, prompt, preset,
+          failureDetail: answer.message,
         }])
       }
       return answer
     }
+    recordRunStep(runId, run.kind, roleIndex, preset, answer.sessionId ?? null, 'running')
     // 忙碌保持到磁盘事实出现增量或超时；发起成功只登记基线，不清忙碌。
     setWatches(current => [...current, {
       ...run,
+      runId: runId ?? undefined,
       roleIndex,
       sessionId: answer.sessionId ?? null,
       prompt,
@@ -593,6 +746,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       return answer
     }
     const node = flowNodeOf(flow, 'intake')
+    const runId = openRunRecord({ kind: 'intake', requirementId: null }, INTAKE_PRESET_ID)
+    recordRunStep(runId, 'intake', 0, INTAKE_PRESET_ID, answer.sessionId ?? null, 'running')
     setWatches(current => [...current, {
       key: `intake-${String(Date.now())}`,
       kind: 'intake',
@@ -601,6 +756,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       roleIndex: 0,
       auto: node.auto,
       sessionId: answer.sessionId ?? null,
+      ...(runId === null ? {} : { runId }),
       reviewRound: 0,
       versions: 0,
       related: 0,
@@ -652,6 +808,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       setOpNotice(answer.message)
       return answer
     }
+    const runId = openRunRecord({ kind: 'create', requirementId: null }, INTAKE_PRESET_ID)
+    recordRunStep(runId, 'create', 0, INTAKE_PRESET_ID, answer.sessionId ?? null, 'running')
     setWatches(current => [...current, {
       key: `create-${String(Date.now())}`,
       kind: 'create',
@@ -660,6 +818,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       roleIndex: 0,
       auto: false,
       sessionId: answer.sessionId ?? null,
+      ...(runId === null ? {} : { runId }),
       reviewRound: 0,
       versions: 0,
       related: 0,
@@ -698,6 +857,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       setOpNotice(answer.message)
       return answer
     }
+    const runId = openRunRecord({ kind, requirementId }, INTAKE_PRESET_ID)
+    recordRunStep(runId, kind, 0, INTAKE_PRESET_ID, answer.sessionId ?? null, 'running')
     setWatches(current => [...current, {
       key: `${kind}-${requirementId ?? 'new'}-${String(Date.now())}`,
       kind,
@@ -706,6 +867,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       roleIndex: 0,
       auto: false,
       sessionId: answer.sessionId ?? null,
+      ...(runId === null ? {} : { runId }),
       ...baselineOf(requirementId),
       roleSig: null,
       deadline: Date.now() + OP_TIMEOUT_MS,
@@ -874,6 +1036,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       setOpNotice(answer.message)
       return answer
     }
+    const runId = openRunRecord({ kind: 'patch', requirementId: row.id }, REQUIREMENT_EDITOR_PRESET_ID)
+    recordRunStep(runId, 'patch', 0, REQUIREMENT_EDITOR_PRESET_ID, answer.sessionId ?? null, 'running')
     setWatches(current => [...current, {
       key: `patch-${row.id}-${String(Date.now())}`,
       kind: 'patch',
@@ -882,6 +1046,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       roleIndex: 0,
       auto: false,
       sessionId: answer.sessionId ?? null,
+      ...(runId === null ? {} : { runId }),
       ...baselineOf(row.id),
       roleSig: null,
       deadline: Date.now() + OP_TIMEOUT_MS,
@@ -971,13 +1136,19 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       roles: watch.roles,
       auto: watch.auto,
       sessionId: watch.sessionId,
+      ...(watch.runId === undefined ? {} : { runId: watch.runId }),
       status: 'done',
       landed: watch.roleIndex,
       cancelled: true,
     }))
+    for (const watch of cancelledWatches) {
+      finishRunRecord(watch.runId ?? null, watch.kind, watch.requirementId, watch.roleIndex, watch.sessionId, 'done')
+    }
     for (const watch of doneWatches) {
       const next = watch.roleIndex + 1
+      recordRunStep(watch.runId ?? null, watch.kind, watch.roleIndex, watch.preset ?? OP_PRESET[watch.kind], watch.sessionId, 'done')
       if (next >= watch.roles.length) {
+        finishRunRecord(watch.runId ?? null, watch.kind, watch.requirementId, watch.roleIndex, watch.sessionId, 'done')
         finishedNow.push({
           key: watch.key,
           kind: watch.kind,
@@ -985,6 +1156,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
           roles: watch.roles,
           auto: watch.auto,
           sessionId: watch.sessionId,
+          ...(watch.runId === undefined ? {} : { runId: watch.runId }),
           status: 'done',
           landed: next,
         })
@@ -1191,6 +1363,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     liveFeeds,
     awaitingConfirmOf,
     pendingProposalOf,
+    recordRunStep,
+    finishRunRecord,
   })
   pollRef.current = {
     watches,
@@ -1201,6 +1375,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     liveFeeds,
     awaitingConfirmOf,
     pendingProposalOf,
+    recordRunStep,
+    finishRunRecord,
   }
   const hasWatches = watches.length > 0
 
@@ -1273,6 +1449,16 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
             : item))
       }
       if (earlyFailed.length > 0 || expired.length > 0) {
+        for (const { watch, reason } of earlyFailed) {
+          const detail = failureDetailOf(reason, feedOf(watch))
+          currentState.recordRunStep(watch.runId ?? null, watch.kind, watch.roleIndex, watch.preset ?? OP_PRESET[watch.kind], watch.sessionId, 'failed')
+          currentState.finishRunRecord(watch.runId ?? null, watch.kind, watch.requirementId, watch.roleIndex, watch.sessionId, 'failed', detail)
+        }
+        for (const watch of expired) {
+          const detail = failureDetailOf({ kind: 'timeout' }, feedOf(watch))
+          currentState.recordRunStep(watch.runId ?? null, watch.kind, watch.roleIndex, watch.preset ?? OP_PRESET[watch.kind], watch.sessionId, 'failed')
+          currentState.finishRunRecord(watch.runId ?? null, watch.kind, watch.requirementId, watch.roleIndex, watch.sessionId, 'failed', detail)
+        }
         const dropKeys = new Set([...earlyKeys, ...expired.map(item => item.key)])
         setWatches(current => current.filter(item => !dropKeys.has(item.key)))
         setFinished(current => [
@@ -1289,6 +1475,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
               ...(watch.decisions === undefined ? {} : { decisions: watch.decisions }),
               ...(watch.prompt === undefined ? {} : { prompt: watch.prompt }),
               ...(watch.preset === undefined ? {} : { preset: watch.preset }),
+              ...(watch.runId === undefined ? {} : { runId: watch.runId }),
               sessionId: watch.sessionId,
               status: 'failed' as const,
               landed: watch.roleIndex,
@@ -1310,6 +1497,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
               ...(watch.decisions === undefined ? {} : { decisions: watch.decisions }),
               ...(watch.prompt === undefined ? {} : { prompt: watch.prompt }),
               ...(watch.preset === undefined ? {} : { preset: watch.preset }),
+              ...(watch.runId === undefined ? {} : { runId: watch.runId }),
               sessionId: watch.sessionId,
               status: 'failed' as const,
               landed: watch.roleIndex,
@@ -1618,6 +1806,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
         ...(reviewProgress?.waiting === true ? { waiting: true } : {}),
         sessionId,
         minimized: minimizedKeys.includes(run.key),
+        ...(run.runId === undefined ? {} : { runId: run.runId }),
         ...(extra.nextRoleLabel === undefined ? {} : { nextRoleLabel: extra.nextRoleLabel }),
         ...(awaiting ? { awaitingConfirm: true } : {}),
         ...(extra.compareProposalId === undefined ? {} : { compareProposalId: extra.compareProposalId }),
@@ -2258,6 +2447,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
         onNextRole={nextRole}
         onCompare={(proposalId) => { setCompareId(proposalId) }}
         onViewSummary={(key) => { setSummaryKey(key) }}
+        {...(props.onOpenHistory === undefined ? {} : { onOpenHistory: props.onOpenHistory })}
         {...(props.onConfirmIntake === undefined ? {} : { onConfirmIntake: (key: string) => { void confirmIntake(key) } })}
         {...(props.onAnswerPending === undefined ? {} : { onAnswerRequest: answerPending })}
         t={t}

@@ -19,7 +19,8 @@ import type { SessionSummary } from '../store.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import {
-  appendRunSteps, createTaskRun, listTaskRuns, updateRunStep, type TaskRunStepInput,
+  appendRunSteps, createTaskRun, finishTaskRun, listTaskRuns, updateRunStep,
+  type TaskRunArtifact, type TaskRunSessionSignal, type TaskRunStepInput,
 } from '../shell/task-runs.ts'
 import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase, type PrototypeRegenPlanProgress } from '../prototype/regen-card.ts'
 import type { Translate } from '../locale.ts'
@@ -135,6 +136,10 @@ export interface PrototypePageProps {
   readonly onOpenRequirements: () => void
   /** 一元调用注入点；缺省走宿主 preload。 */
   readonly call?: UnaryCall | undefined
+  /** 本轮执行结束时读取会话模型与 Token 占用。 */
+  readonly runSignals?: ((sessionId: string) => TaskRunSessionSignal) | undefined
+  /** 浮卡「全部历史」：打开执行台账并选中本轮记录。 */
+  readonly onOpenHistory?: ((runId: string | null) => void) | undefined
 }
 
 type RegenMode = 'all' | 'single' | 'incremental'
@@ -342,6 +347,22 @@ function stepArtifactPath(step: RunStep): string | null {
 }
 
 /**
+ * 本轮计划预计落盘的文件；失败收口时也把已经写下的分片记进台账。
+ * @param plan - 当前计划；null 时只记蓝图路径。
+ * @returns 去重后的仓库相对路径。
+ */
+function planArtifacts(plan: RunPlan | null): readonly TaskRunArtifact[] {
+  const paths = [
+    BLUEPRINT_RELATIVE_PATH,
+    ...(plan?.steps ?? []).flatMap((step) => {
+      const path = stepArtifactPath(step)
+      return path === null ? [] : [path]
+    }),
+  ]
+  return [...new Set(paths)].map(path => ({ path }))
+}
+
+/**
  * 编排里一步的稳定标识：同一轮重跑同一步时按它就地合并。
  * @param step - 生成步骤。
  * @returns 步骤标识。
@@ -495,6 +516,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const runPlanRef = useRef<RunPlan | null>(null)
   // 本轮编排记录；侧栏聚合树与总览据此显示进度。
   const activeRunIdRef = useRef<string | null>(null)
+  /** 浮卡仍展示的那一轮执行；完成后 activeRunIdRef 清空，但「全部历史」仍要选中它。 */
+  const cardRunIdRef = useRef<string | null>(null)
   // 本轮最近一次子会话；失败条据此提供「查看该步对话」。
   const activeRunSessionRef = useRef<string | null>(null)
   // 整轮开始的时刻：浮卡计时跨子会话连续，不随步骤切换归零。
@@ -729,18 +752,25 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     [props.requirements],
   )
   const selectedTargetRequirement = useMemo(
-    () => activeRequirements.find(row => row.id === targetRequirementId) ?? activeRequirements[0],
+    () => activeRequirements.find(row => row.id === targetRequirementId) ?? activeRequirements.at(0),
     [activeRequirements, targetRequirementId],
   )
   const canStartGenerate = props.onStartSession !== undefined && activeRequirements.length > 0
   const isGenerating = generatingSessionId !== null
 
-  /** 把当前轮次的一步收口为完成或失败；进入终态时自动补齐耗时。 */
-  const settleRunStep = useCallback((stepId: string, status: 'done' | 'failed'): void => {
+  /** 把当前轮次的一步收口为完成或失败；进入终态时自动补齐耗时并记录会话用量。 */
+  const settleRunStep = useCallback((stepId: string, status: 'done' | 'failed', sessionId?: string): void => {
     const runId = activeRunIdRef.current
     if (runId === null) return
-    updateRunStep(runScope, runId, stepId, { status })
-  }, [runScope])
+    const signal = sessionId === undefined ? undefined : props.runSignals?.(sessionId)
+    updateRunStep(runScope, runId, stepId, {
+      status,
+      ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
+      ...(status === 'failed' && props.runSignals !== undefined
+        ? { errorSummary: t('prototypePage.regenNoResult') }
+        : {}),
+    })
+  }, [props.runSignals, runScope, t])
 
   /** 运行期自检修复挂到当前轮次；本轮已结束时挂到最近一轮。 */
   const resolveRunId = useCallback((): string | null => (
@@ -783,7 +813,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     const result = await props.onStartSession(step.prompt, PROTOTYPE_PRESET_ID, undefined, sessionTitle)
     if (!result.ok || result.sessionId === undefined) {
       const runId = activeRunIdRef.current
-      if (runId !== null) updateRunStep(runScope, runId, runStepId(step), { status: 'failed' })
+      if (runId !== null) {
+        updateRunStep(runScope, runId, runStepId(step), {
+          status: 'failed',
+          errorSummary: result.message,
+        })
+        finishTaskRun(runScope, runId, {
+          diagnostic: result.message,
+          summary: t('taskHistory.summary.failed'),
+        })
+      }
       activeRunIdRef.current = null
       activeRunSessionRef.current = null
       runPlanRef.current = null
@@ -907,9 +946,19 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         ? t('prototype.runDescBlueprint')
         : portalRunStepInput(failedStep, t).description
       const failureNote = t('prototype.runFailureReason', { reason })
+      const sessionId = activeRunSessionRef.current
+      const signal = sessionId === null ? undefined : props.runSignals?.(sessionId)
       updateRunStep(runScope, runId, runStepId(failedStep), {
         status: 'failed',
+        errorSummary: reason,
+        ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
         description: baseDescription === undefined ? failureNote : `${baseDescription} · ${failureNote}`,
+      })
+      finishTaskRun(runScope, runId, {
+        diagnostic: reason,
+        summary: t('taskHistory.summary.failed'),
+        artifacts: planArtifacts(plan),
+        ...(signal?.model === undefined ? {} : { model: signal.model }),
       })
     }
     // 蓝图之后的失败保留计划：磁盘上的外壳与前几片都在，可从这个失败步继续。
@@ -934,7 +983,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setOpCard(current => current === null ? current : { ...current, status: 'failed' })
     // 失败条自己展示原因；旧的温和提示让位，避免两段相似文案并存。
     setWarningNotice(undefined)
-  }, [clearQuietSessions, runScope, t])
+  }, [clearQuietSessions, props.runSignals, runScope, t])
 
   /**
    * 本地一键装配：把磁盘上已有的外壳与分片重新装成预览，不调用模型。
@@ -974,7 +1023,18 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       setRunFailure(null)
       setWarningNotice(undefined)
       if (plan !== null && step !== undefined) {
-        settleRunStep(runStepId(step), 'done')
+        const sessionId = activeRunSessionRef.current ?? undefined
+        settleRunStep(runStepId(step), 'done', sessionId)
+        const runId = activeRunIdRef.current
+        if (runId !== null) {
+          const signal = sessionId === undefined ? undefined : props.runSignals?.(sessionId)
+          finishTaskRun(runScope, runId, {
+            summary: t('taskHistory.summary.done'),
+            artifacts: planArtifacts(plan),
+            ...(signal?.model === undefined ? {} : { model: signal.model }),
+            ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
+          })
+        }
         activeRunIdRef.current = null
         activeRunSessionRef.current = null
         runPlanRef.current = null
@@ -1000,7 +1060,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       setReassembling(false)
     }
   }, [
-    clearQuietSessions, failRun, invoke, load, reassembling, scopeSessionId, settleRunStep, t,
+    clearQuietSessions, failRun, invoke, load, props.runSignals, reassembling, runScope, scopeSessionId,
+    settleRunStep, t,
   ])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
@@ -1022,6 +1083,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             && nextView.staged.createdAt !== fix.baseline
           if (fix.runId !== null && fix.stepId !== null) {
             updateRunStep(runScope, fix.runId, fix.stepId, { status: fixed ? 'done' : 'failed' })
+            finishTaskRun(runScope, fix.runId, fixed
+              ? { summary: t('taskHistory.summary.done') }
+              : {
+                summary: t('taskHistory.summary.failed'),
+                diagnostic: turnEnd?.kind === 'error'
+                  ? turnEnd.message
+                  : turnEnd?.kind === 'max-tokens'
+                    ? t('prototypePage.regenTruncated')
+                    : t('prototypePage.regenNoResult'),
+              })
           }
           setOpCard(current => current === null ? current : { ...current, status: fixed ? 'done' : 'failed' })
           if (!fixed) {
@@ -1124,7 +1195,18 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           return
         }
       }
-      settleRunStep(runStepId(step), 'done')
+      settleRunStep(runStepId(step), 'done', activeRunSessionRef.current ?? undefined)
+      const completedRunId = activeRunIdRef.current
+      if (completedRunId !== null) {
+        const sessionId = activeRunSessionRef.current
+        const signal = sessionId === null ? undefined : props.runSignals?.(sessionId)
+        finishTaskRun(runScope, completedRunId, {
+          summary: t('taskHistory.summary.done'),
+          artifacts: planArtifacts(plan),
+          ...(signal?.model === undefined ? {} : { model: signal.model }),
+          ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
+        })
+      }
       activeRunIdRef.current = null
       activeRunSessionRef.current = null
       runPlanRef.current = null
@@ -1136,8 +1218,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       finishingRef.current = false
     }
   }, [
-    clearQuietSessions, failRun, invoke, load, readBlueprintText, readWorkspaceText, reassembleNow, runScope,
-    scopeSessionId, settleRunStep, startStep, t,
+    clearQuietSessions, failRun, invoke, load, props.runSignals, readBlueprintText, readWorkspaceText,
+    reassembleNow, runScope, scopeSessionId, settleRunStep, startStep, t,
   ])
 
   useEffect(() => {
@@ -1546,6 +1628,11 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         requirementLabel: runRequirement === undefined
           ? undefined
           : `${runRequirement.id} ${runRequirement.title ?? runRequirement.id}`,
+        taskKey: runRequirement === undefined ? 'general' : runRequirement.id,
+        taskLabel: runRequirement === undefined
+          ? undefined
+          : `${runRequirement.id} ${runRequirement.title ?? runRequirement.id}`,
+        startedAt: planStartedAtRef.current,
         steps: [{
           stepId: 'blueprint',
           role: 'orchestrator',
@@ -1557,6 +1644,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         }],
       })
       activeRunIdRef.current = run.runId
+      cardRunIdRef.current = run.runId
       const started = await startStep({
         steps: [{ kind: 'blueprint', prompt: blueprintPrompt }],
         index: 0,
@@ -1763,6 +1851,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         runId: fixRunId,
         stepId: fixStepId,
       }
+      cardRunIdRef.current = fixRunId
       runPlanRef.current = null
       pendingRunRef.current = null
       sawGeneratingRunningRef.current = false
@@ -2808,8 +2897,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             ...(opCard.phase === undefined ? {} : { phase: opCard.phase }),
             ...(opCard.planProgress === undefined ? {} : { planProgress: opCard.planProgress }),
             ...(planStartedAtRef.current === null ? {} : { planStartedAt: planStartedAtRef.current }),
+            ...(cardRunIdRef.current === null ? {} : { runId: cardRunIdRef.current }),
             ...(liveFeeds[opCard.sessionId] === undefined ? {} : { liveFeed: liveFeeds[opCard.sessionId] }),
           })]}
+        {...(props.onOpenHistory === undefined ? {} : { onOpenHistory: props.onOpenHistory })}
         onToggleMinimize={(key) => {
           setOpCard(current => current !== null && prototypeRegenCardKey(current.sessionId) === key
             ? { ...current, minimized: !current.minimized }
@@ -2818,6 +2909,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         onOpenSession={(sessionId) => { props.onOpenSession?.(sessionId) }}
         onClose={(key) => {
           setOpCard(current => current !== null && prototypeRegenCardKey(current.sessionId) === key ? null : current)
+          if (opCard !== null && prototypeRegenCardKey(opCard.sessionId) === key) cardRunIdRef.current = null
         }}
         t={t}
       />
