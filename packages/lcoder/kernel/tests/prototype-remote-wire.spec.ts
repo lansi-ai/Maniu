@@ -33,7 +33,7 @@ const FACE = TYPERT as GeneratedHostFace
 const HTML = '<!doctype html><html><head><meta charset="utf-8"><title>Wire 测试</title><style>body{color:#123456}</style></head><body><nav>导航</nav><h1>Wire 测试</h1><section class="features"><ul><li>一段正文</li></ul></section><footer>页脚</footer></body></html>'
 const STAGED_HTML = HTML.replace('页脚', '暂存页脚')
 
-/** 11 个原型 Remote 的期望结果类型：裸业务值，不是 `PrototypeResult` 信封。 */
+/** 12 个原型 Remote 的期望结果类型：裸业务值，不是 `PrototypeResult` 信封。 */
 const BARE_RESULT_SYMBOLS: Readonly<Record<string, string>> = {
   'prototype/prefetch': '@maniu/kernel/prototype/summary#StyleSummary',
   'prototype/uploadRef': '@maniu/kernel/prototype/types#PrototypeRefValue',
@@ -45,6 +45,7 @@ const BARE_RESULT_SYMBOLS: Readonly<Record<string, string>> = {
   'prototype/listSnapshots': '@maniu/kernel/prototype/types#PrototypeListSnapshotsValue',
   'prototype/getSnapshot': '@maniu/kernel/prototype/types#PrototypeGetSnapshotValue',
   'prototype/restoreSnapshot': '@maniu/kernel/prototype/types#PrototypeRestoreSnapshotValue',
+  'prototype/reassemble': '@maniu/kernel/prototype/types#PrototypeReassembleValue',
   'prototype/syncDesignSystem': '@maniu/kernel/prototype/types#PrototypeSyncDesignSystemValue',
 }
 
@@ -57,6 +58,7 @@ const PROTOTYPE_CODES: readonly RemoteErrorCode[] = [
   'PROTOTYPE/INVALID_URL',
   'PROTOTYPE/WEB_UNAVAILABLE',
   'PROTOTYPE/UNSUPPORTED_CONTENT',
+  'PROTOTYPE/NOTHING_TO_ASSEMBLE',
   'PROTOTYPE/FAILED',
 ]
 
@@ -129,7 +131,7 @@ function recordOf(value: unknown): Record<string, unknown> {
 }
 
 describe('生成的 typert 结果 codec 与裸值一致', () => {
-  it('11 个原型方法的结果类型都是裸业务值，不再是 PrototypeResult', () => {
+  it('12 个原型方法的结果类型都是裸业务值，不再是 PrototypeResult', () => {
     for (const [endpoint, symbol] of Object.entries(BARE_RESULT_SYMBOLS)) {
       const result = descriptorOf(endpoint).result
       expect(result.mode).toBe('strict')
@@ -174,7 +176,7 @@ describe('生成的 typert 结果 codec 与裸值一致', () => {
   })
 
   it('失败是 RemoteError，PROTOTYPE/* 码原样过 wire', async () => {
-    expect(PROTOTYPE_CODES).toHaveLength(8)
+    expect(PROTOTYPE_CODES).toHaveLength(9)
     const { controller, id } = makeFixture()
     const error = await rejectsWithCode(
       controller.restoreSnapshot({ sessionId: SessionId('s1'), requirementId: id, snapshotId: '1769000000000-0' }),

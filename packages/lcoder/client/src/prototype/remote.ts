@@ -76,6 +76,30 @@ export interface PrototypeSnapshotMeta {
 export interface PrototypeStagedView {
   readonly staged: StagedPrototype | null
   readonly committedHtml: string | null
+  /** 磁盘上已有可装配产物而暂存与正式版都为空；界面据此提供一键装配。 */
+  readonly hasPendingPortals?: boolean
+}
+
+/** 本地装配后的一条缺失项提示。 */
+export interface PrototypeAssemblyWarning {
+  readonly code: string
+  readonly message: string
+}
+
+/** `prototype/reassemble` 的输入；`allowPartial` 缺省按宽松装配处理。 */
+export interface PrototypeReassembleInput {
+  readonly sessionId: string
+  readonly allowPartial?: boolean
+}
+
+/** `prototype/reassemble` 的回执。 */
+export interface PrototypeReassembleValue {
+  readonly assembledPortals: readonly ('user' | 'admin')[]
+  readonly chunkCounts: Readonly<Record<'user' | 'admin', number>>
+  readonly warnings: readonly PrototypeAssemblyWarning[]
+  readonly staged: boolean
+  readonly blocked: boolean
+  readonly reason?: string
 }
 
 /** `prototype/commitStaged` 的输入；`applyRequirementDiff` 为真才允许改需求正文。 */
@@ -347,6 +371,46 @@ export async function getStagedPrototype(
   return {
     staged: stagedOf(value.staged),
     committedHtml: text(value.committedHtml) ?? null,
+    ...(value.hasPendingPortals === true ? { hasPendingPortals: true } : {}),
+  }
+}
+
+/**
+ * 纯本地重新装配已有外壳与分片；不调用模型，秒级产出暂存预览。
+ * @param input - 会话号与是否允许带缺失项装配；服务端缺省按宽松装配。
+ * @param call - 一元调用；默认走 preload。
+ * @returns 参与装配的端、各端分片数、缺失项与暂存结果。
+ */
+export async function reassemblePrototype(
+  input: PrototypeReassembleInput,
+  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+): Promise<PrototypeReassembleValue> {
+  const answer = await call('prototype', 'reassemble', { input })
+  const value = unwrap(answer, '装配回执缺少字段')
+  if (!Array.isArray(value.assembledPortals)) throw new Error('装配回执缺少 assembledPortals')
+  if (typeof value.staged !== 'boolean' || typeof value.blocked !== 'boolean') {
+    throw new Error('装配回执缺少 staged 或 blocked')
+  }
+  const counts = isRecord(value.chunkCounts) ? value.chunkCounts : {}
+  const reason = text(value.reason)
+  return {
+    assembledPortals: stringList(value.assembledPortals)
+      .flatMap(portal => (portal === 'user' || portal === 'admin' ? [portal] : [])),
+    chunkCounts: {
+      user: typeof counts.user === 'number' ? counts.user : 0,
+      admin: typeof counts.admin === 'number' ? counts.admin : 0,
+    },
+    warnings: Array.isArray(value.warnings)
+      ? value.warnings.flatMap((entry) => {
+        if (!isRecord(entry)) return []
+        const code = text(entry.code)
+        const message = text(entry.message)
+        return code === undefined || message === undefined ? [] : [{ code, message }]
+      })
+      : [],
+    staged: value.staged,
+    blocked: value.blocked,
+    ...(reason === undefined ? {} : { reason }),
   }
 }
 

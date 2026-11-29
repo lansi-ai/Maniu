@@ -44,6 +44,7 @@ const UNARY_ALLOWED = new Set([
   'prototype/listSnapshots',
   'prototype/getSnapshot',
   'prototype/restoreSnapshot',
+  'prototype/reassemble',
   'prototype/syncDesignSystem',
   'workspace/create',
   'workspace/initializeDefault',

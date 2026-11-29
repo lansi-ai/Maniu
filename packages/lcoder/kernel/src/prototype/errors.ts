@@ -26,6 +26,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'PROTOTYPE/WEB_UNAVAILABLE': Record<string, never>
     /** 抓取结果不是 HTML，没有样式可抽取。 */
     'PROTOTYPE/UNSUPPORTED_CONTENT': Record<string, never>
+    /** 本地没有可装配的原型外壳或分片文件。 */
+    'PROTOTYPE/NOTHING_TO_ASSEMBLE': Record<string, never>
     /** 未分类的原型失败；`message` 带原始原因。 */
     'PROTOTYPE/FAILED': Record<string, never>
   }

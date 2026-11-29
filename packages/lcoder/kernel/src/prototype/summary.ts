@@ -22,6 +22,7 @@ export type PrototypeErrorCode =
   | 'PROTOTYPE/INVALID_URL'
   | 'PROTOTYPE/WEB_UNAVAILABLE'
   | 'PROTOTYPE/UNSUPPORTED_CONTENT'
+  | 'PROTOTYPE/NOTHING_TO_ASSEMBLE'
   | 'PROTOTYPE/FAILED'
 
 /** 原型相关的结构化失败；`code` 供界面与 Remote 回执分支。 */

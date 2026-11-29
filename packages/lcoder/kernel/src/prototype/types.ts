@@ -3,6 +3,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 import { z } from 'zod'
 
+import type { PrototypePortalSlot } from './paths.js'
+
 /** 网页 URL 预取的输入。 */
 export interface PrototypePrefetchInput {
   readonly url: string
@@ -97,6 +99,37 @@ export interface PrototypeSnapshotMeta {
 export interface PrototypeStagedView {
   readonly staged: StagedPrototype | null
   readonly committedHtml: string | null
+  /**
+   * 磁盘上的 `portals/` 已有可装配的外壳、分片或端产物，而暂存与正式版都为空；
+   * 界面据此提供「一键装配预览」。
+   */
+  readonly hasPendingPortals?: boolean
+}
+
+/** `reassemble` 的输入：会话号与是否允许带缺失项写暂存。 */
+export interface PrototypeReassembleInput {
+  readonly sessionId: SessionId
+  /** 为 false 时有缺失项不写盘；缺省或 true 时写暂存并回传缺失项。 */
+  readonly allowPartial?: boolean | undefined
+}
+
+/** 本地装配后的一条缺失项提示。 */
+export interface PrototypeAssemblyWarning {
+  readonly code: string
+  readonly message: string
+}
+
+/** `reassemble` 的回执：装了哪些端、各端分片数、缺失项与是否写入暂存。 */
+export interface PrototypeReassembleValue {
+  readonly assembledPortals: readonly PrototypePortalSlot[]
+  readonly chunkCounts: Readonly<Record<PrototypePortalSlot, number>>
+  readonly warnings: readonly PrototypeAssemblyWarning[]
+  /** 是否写入了 `staged.json`。 */
+  readonly staged: boolean
+  /** 有缺失项且不允许部分装配时为 true；此时没有写盘。 */
+  readonly blocked: boolean
+  /** 阻断或部分装配的可读说明。 */
+  readonly reason?: string
 }
 
 /** `commitStaged` 的回执：落盘时刻、归档编号与需求正文同步结果。 */
@@ -201,6 +234,32 @@ export const PrototypeRestoreSnapshotInputSchema = PrototypeScopeInputSchema.ext
 export const PrototypeStagedViewSchema = z.object({
   staged: StagedPrototypeSchema.nullable(),
   committedHtml: z.string().nullable(),
+  hasPendingPortals: z.boolean().optional(),
+}).strict()
+
+/** `reassemble` 的 wire 输入校验；缺省 `allowPartial` 按宽松装配处理。 */
+export const PrototypeReassembleInputSchema = z.object({
+  sessionId: z.string().min(1),
+  allowPartial: z.boolean().optional(),
+}).strict()
+
+/** 一条装配缺失项的 wire 校验。 */
+export const PrototypeAssemblyWarningSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+}).strict()
+
+/** `reassemble` 的 wire 输出校验。 */
+export const PrototypeReassembleValueSchema = z.object({
+  assembledPortals: z.array(z.enum(['user', 'admin'])),
+  chunkCounts: z.object({
+    user: z.number().int().min(0),
+    admin: z.number().int().min(0),
+  }).strict(),
+  warnings: z.array(PrototypeAssemblyWarningSchema),
+  staged: z.boolean(),
+  blocked: z.boolean(),
+  reason: z.string().optional(),
 }).strict()
 
 /** `commitStaged` 的 wire 输出校验。 */

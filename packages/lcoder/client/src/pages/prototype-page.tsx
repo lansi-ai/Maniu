@@ -23,7 +23,9 @@ import {
 } from '../shell/task-runs.ts'
 import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase, type PrototypeRegenPlanProgress } from '../prototype/regen-card.ts'
 import type { Translate } from '../locale.ts'
-import type { PrototypeSnapshotMeta, PrototypeStagedView, UnaryCall } from '../prototype/remote.ts'
+import type {
+  PrototypeAssemblyWarning, PrototypeSnapshotMeta, PrototypeStagedView, UnaryCall,
+} from '../prototype/remote.ts'
 import {
   commitStagedPrototype,
   discardStagedPrototype,
@@ -31,6 +33,7 @@ import {
   getStagedPrototype,
   listPrototypeSnapshots,
   prefetchStyle,
+  reassemblePrototype,
   restorePrototypeSnapshot,
   syncDesignSystem,
 } from '../prototype/remote.ts'
@@ -289,6 +292,25 @@ interface PendingRun {
   readonly dualProduct: boolean
 }
 
+/** 一次生成失败后的诊断：卡点、原因、进度、缺失项与还能走的恢复动作。 */
+interface PrototypeRunFailure {
+  /** 卡在哪一步；没有步骤计划时为页面标题。 */
+  readonly stepLabel: string
+  /** 具体原因，已折成人话；内核诊断附在后面。 */
+  readonly reason: string
+  readonly completedCount: number
+  readonly totalCount: number
+  /** 一键装配后仍缺的项；失败本身没有装配结果时为空。 */
+  readonly warnings: readonly PrototypeAssemblyWarning[]
+  /** 蓝图之后的失败保留计划；可从失败步继续。 */
+  readonly resumablePlan: RunPlan | null
+  readonly failedStepIndex: number | null
+  /** 失败步对应的生成会话；用于「查看该步对话」。 */
+  readonly sessionId: string | null
+  /** 本轮已有外壳或分片步骤，可尝试本地重新装配。 */
+  readonly canReassemble: boolean
+}
+
 function formatLocalTimestamp(iso: string): string {
   const ms = Date.parse(iso)
   if (Number.isNaN(ms)) return formatTimestamp(iso)
@@ -448,12 +470,11 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [warningNotice, setWarningNotice] = useState<string | undefined>(undefined)
-  // 失败后停在当前步：保留计划与失败步下标，供顶部「从失败步骤继续」一键续跑。
-  const [resumableRun, setResumableRun] = useState<{
-    readonly plan: RunPlan
-    readonly failedStepIndex: number
-    readonly stepLabel: string
-  } | null>(null)
+  // 失败后停在当前步：保留计划、卡点、进度与恢复动作，供失败条一键续跑或重新装配。
+  const [runFailure, setRunFailure] = useState<PrototypeRunFailure | null>(null)
+  // 一键装配成功但仍有缺失项时，在预览顶部逐条说明；不阻断预览。
+  const [assemblyWarnings, setAssemblyWarnings] = useState<readonly PrototypeAssemblyWarning[]>([])
+  const [reassembling, setReassembling] = useState(false)
   // 边生成边预览：自动刷新开关与暂存的最新画面。
   const [autoRefreshPreview, setAutoRefreshPreview] = useState(true)
   const [pendingLiveView, setPendingLiveView] = useState<PrototypeStagedView | null>(null)
@@ -474,6 +495,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const runPlanRef = useRef<RunPlan | null>(null)
   // 本轮编排记录；侧栏聚合树与总览据此显示进度。
   const activeRunIdRef = useRef<string | null>(null)
+  // 本轮最近一次子会话；失败条据此提供「查看该步对话」。
+  const activeRunSessionRef = useRef<string | null>(null)
   // 整轮开始的时刻：浮卡计时跨子会话连续，不随步骤切换归零。
   const planStartedAtRef = useRef<number | null>(null)
   // 本轮已发起、但还不是最后一步的子会话；全局完成提示对这些会话静默。
@@ -616,6 +639,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const staged = view?.staged ?? null
   const committedHtml = view?.committedHtml ?? null
   const hasPrototype = staged !== null || committedHtml !== null
+  const hasPendingPortals = view?.hasPendingPortals === true
   const studioRequirementId = props.initialRequirementId ?? props.requirementIds[0]
   const activeSelection = selection ?? defaultSelectionOf(view, snapshots)
 
@@ -761,6 +785,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       const runId = activeRunIdRef.current
       if (runId !== null) updateRunStep(runScope, runId, runStepId(step), { status: 'failed' })
       activeRunIdRef.current = null
+      activeRunSessionRef.current = null
       runPlanRef.current = null
       quietSessionsRef.current = []
       props.onIntermediateSessionsChange?.([])
@@ -770,6 +795,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       setWarningNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
       return false
     }
+    activeRunSessionRef.current = result.sessionId
     const runId = activeRunIdRef.current
     if (runId !== null) {
       updateRunStep(runScope, runId, runStepId(step), {
@@ -848,44 +874,134 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     props.onIntermediateSessionsChange?.([])
   }, [props.onIntermediateSessionsChange])
 
-  /** 把失败收口：停住整个计划，按触发原因给一句人话提示。 */
+  /**
+   * 把失败收口：停住整个计划，记录卡点、进度与还能走的恢复动作。
+   * @param turnEnd - 生成会话的结束帧；缺省表示由页面主动收口。
+   * @param kind - 失败类别：没有产出，或这一步缺产物。
+   * @param extra - 调用方已算好的具体原因与装配缺失项。
+   */
   const failRun = useCallback((
     turnEnd?: OpLiveFeed['turnEnd'],
-    reason: 'no-result' | 'step-missing' = 'step-missing',
+    kind: 'no-result' | 'step-missing' = 'step-missing',
+    extra?: { readonly detail?: string; readonly warnings?: readonly PrototypeAssemblyWarning[] },
   ): void => {
     const runId = activeRunIdRef.current
     const plan = runPlanRef.current
     const failedStep = plan?.steps[plan.index]
+    const blueprintOffset = plan?.blueprintCounted === true ? 1 : 0
+    const totalCount = plan === null ? 0 : plan.steps.length + blueprintOffset
+    const completedCount = plan === null ? 0 : plan.index + blueprintOffset
+    const stepLabel = failedStep === undefined
+      ? t('prototypePage.title')
+      : failedStep.kind === 'blueprint'
+        ? t('prototype.opStepBlueprint')
+        : portalRunStepInput(failedStep, t).label
+    const reason = extra?.detail
+      ?? (turnEnd?.kind === 'error'
+        ? t('prototypePage.regenStartFailed', { detail: turnEnd.message })
+        : turnEnd?.kind === 'max-tokens'
+          ? t('prototypePage.regenTruncated')
+          : t(kind === 'no-result' ? 'prototypePage.regenNoResult' : 'prototypePage.regenStepMissing'))
     if (runId !== null && failedStep !== undefined) {
-      updateRunStep(runScope, runId, runStepId(failedStep), { status: 'failed' })
+      const baseDescription = failedStep.kind === 'blueprint'
+        ? t('prototype.runDescBlueprint')
+        : portalRunStepInput(failedStep, t).description
+      const failureNote = t('prototype.runFailureReason', { reason })
+      updateRunStep(runScope, runId, runStepId(failedStep), {
+        status: 'failed',
+        description: baseDescription === undefined ? failureNote : `${baseDescription} · ${failureNote}`,
+      })
     }
     // 蓝图之后的失败保留计划：磁盘上的外壳与前几片都在，可从这个失败步继续。
-    if (plan !== null && plan.blueprintCounted === true && failedStep !== undefined) {
-      setResumableRun({
-        plan,
-        failedStepIndex: plan.index,
-        stepLabel: failedStep.kind === 'blueprint'
-          ? t('prototype.opStepBlueprint')
-          : portalRunStepInput(failedStep, t).label,
-      })
-    } else {
-      setResumableRun(null)
-    }
+    const resumable = plan !== null && plan.blueprintCounted === true && failedStep !== undefined
+    setRunFailure({
+      stepLabel,
+      reason,
+      completedCount,
+      totalCount,
+      warnings: extra?.warnings ?? [],
+      resumablePlan: resumable ? plan : null,
+      failedStepIndex: resumable ? plan.index : null,
+      sessionId: activeRunSessionRef.current,
+      canReassemble: plan !== null
+        && plan.steps.some(step => step.kind === 'shell' || step.kind === 'chunk'),
+    })
     activeRunIdRef.current = null
+    activeRunSessionRef.current = null
     runPlanRef.current = null
     pendingRunRef.current = null
     clearQuietSessions()
     setOpCard(current => current === null ? current : { ...current, status: 'failed' })
-    if (turnEnd?.kind === 'error') {
-      setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
-      return
-    }
-    if (turnEnd?.kind === 'max-tokens') {
-      setWarningNotice(t('prototypePage.regenTruncated'))
-      return
-    }
-    setWarningNotice(t(reason === 'no-result' ? 'prototypePage.regenNoResult' : 'prototypePage.regenStepMissing'))
+    // 失败条自己展示原因；旧的温和提示让位，避免两段相似文案并存。
+    setWarningNotice(undefined)
   }, [clearQuietSessions, runScope, t])
+
+  /**
+   * 本地一键装配：把磁盘上已有的外壳与分片重新装成预览，不调用模型。
+   *
+   * 这是收尾兜底：全部步骤跑完但暂存没更新时先走它，成功即把本轮置完成；
+   * 失败把内核诊断写进失败状态，界面仍可「查看该步对话」或从失败步继续。
+   * @param turnEnd - 触发兜底的会话结束帧；缺省表示人点按钮。
+   * @returns 是否拿到了可预览的暂存。
+   */
+  const reassembleNow = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<boolean> => {
+    if (scopeSessionId === null || reassembling) return false
+    setReassembling(true)
+    setError(null)
+    const plan = runPlanRef.current
+    const step = plan?.steps[plan.index]
+    try {
+      const result = await reassemblePrototype({ sessionId: scopeSessionId, allowPartial: true }, invoke)
+      if (!result.staged) {
+        const detail = result.reason === undefined
+          ? t('prototypePage.reassembleNothing')
+          : `${t('prototypePage.reassembleNothing')}：${result.reason}`
+        if (plan !== null && step !== undefined) {
+          failRun(turnEnd, 'no-result', { detail, warnings: result.warnings })
+        } else {
+          setRunFailure(current => current === null ? null : {
+            ...current,
+            reason: detail,
+            warnings: result.warnings,
+            canReassemble: true,
+          })
+        }
+        return false
+      }
+      await load(true)
+      setSelection({ kind: 'staged' })
+      setAssemblyWarnings(result.warnings)
+      setRunFailure(null)
+      setWarningNotice(undefined)
+      if (plan !== null && step !== undefined) {
+        settleRunStep(runStepId(step), 'done')
+        activeRunIdRef.current = null
+        activeRunSessionRef.current = null
+        runPlanRef.current = null
+        pendingRunRef.current = null
+        clearQuietSessions()
+        setOpCard(current => current === null ? current : { ...current, status: 'done' })
+      }
+      if (result.warnings.length === 0) {
+        setWarningNotice(t('prototypePage.reassembleDone', {
+          count: result.chunkCounts.user + result.chunkCounts.admin,
+        }))
+      }
+      return true
+    } catch (cause: unknown) {
+      const detail = `${t('prototypePage.regenNoResult')} ${t('prototypePage.reassembleFailed', { detail: causeText(cause) })}`
+      if (plan !== null && step !== undefined) {
+        failRun(turnEnd, 'no-result', { detail })
+      } else {
+        setRunFailure(current => current === null ? null : { ...current, reason: detail })
+      }
+      return false
+    } finally {
+      setReassembling(false)
+    }
+  }, [
+    clearQuietSessions, failRun, invoke, load, reassembling, scopeSessionId, settleRunStep, t,
+  ])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     if (finishingRef.current) return
@@ -958,6 +1074,11 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         const hasNewStaged = nextView?.staged !== null && nextView?.staged !== undefined
           && nextView.staged.createdAt !== baselineStagedAtRef.current
         if (!hasNewStaged) {
+          // 全部步骤已跑完却还没暂存：先本地装配已有外壳/分片，而不是直接判死。
+          if (plan.index + 1 >= plan.steps.length) {
+            await reassembleNow(turnEnd)
+            return
+          }
           failRun(turnEnd, 'no-result')
           return
         }
@@ -998,23 +1119,25 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         const hasNewStaged = finalView?.staged !== null && finalView?.staged !== undefined
           && finalView.staged.createdAt !== baselineStagedAtRef.current
         if (!hasNewStaged) {
-          failRun(turnEnd, 'no-result')
+          // 收尾兜底：外壳与分片都在磁盘上，本地装配秒级出预览，不让整轮死在这里。
+          await reassembleNow(turnEnd)
           return
         }
       }
       settleRunStep(runStepId(step), 'done')
       activeRunIdRef.current = null
+      activeRunSessionRef.current = null
       runPlanRef.current = null
       pendingRunRef.current = null
-      setResumableRun(null)
+      setRunFailure(null)
       clearQuietSessions()
       setOpCard(current => current === null ? current : { ...current, status: 'done' })
     } finally {
       finishingRef.current = false
     }
   }, [
-    clearQuietSessions, failRun, invoke, load, readBlueprintText, readWorkspaceText, runScope, scopeSessionId,
-    settleRunStep, startStep, t,
+    clearQuietSessions, failRun, invoke, load, readBlueprintText, readWorkspaceText, reassembleNow, runScope,
+    scopeSessionId, settleRunStep, startStep, t,
   ])
 
   useEffect(() => {
@@ -1383,7 +1506,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setSubmittingRegen(true)
     setError(null)
     setWarningNotice(undefined)
-    setResumableRun(null)
+    setRunFailure(null)
+    setAssemblyWarnings([])
     livePreviewShownRef.current = false
     setPendingLiveView(null)
     try {
@@ -1714,28 +1838,85 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       {error !== null && (
         <p className="problem" data-testid="prototype-page-error">{t('prototypePage.error', { detail: error })}</p>
       )}
-      {warningNotice !== undefined && (
-        <div className="prototype-generating-bar" data-testid="prototype-page-warning" role="status">
-          <p className="detail-note">{warningNotice}</p>
-          {resumableRun !== null && !isGenerating && (
+      {runFailure !== null && (
+        <div className="prototype-generating-bar prototype-failure-bar" data-testid="prototype-page-warning" role="alert">
+          <div className="prototype-failure-text">
+            <strong data-testid="prototype-failure-title">{t('prototypePage.failureTitle')}</strong>
+            <p className="detail-note" data-testid="prototype-failure-reason">{runFailure.reason}</p>
+            {runFailure.totalCount > 0 && (
+              <p className="prototype-failure-progress" data-testid="prototype-failure-progress">
+                {t('prototypePage.failureProgress', {
+                  done: runFailure.completedCount,
+                  total: runFailure.totalCount,
+                  step: runFailure.stepLabel,
+                })}
+              </p>
+            )}
+            {runFailure.warnings.length > 0 && (
+              <ul className="prototype-failure-warnings" data-testid="prototype-failure-warnings">
+                {runFailure.warnings.map((warning, index) => (
+                  <li key={`${warning.code}-${String(index)}`}>{warning.message}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="prototype-failure-actions">
+            {runFailure.canReassemble && (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="prototype-reassemble-run"
+                isDisabled={reassembling || scopeSessionId === null}
+                onPress={() => { void reassembleNow() }}
+              >
+                {reassembling ? t('prototypePage.reassembling') : t('prototypePage.reassembleAction')}
+              </Button>
+            )}
+            {runFailure.resumablePlan !== null && runFailure.failedStepIndex !== null && !isGenerating && (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="prototype-resume-run"
+                onPress={() => {
+                  const failure = runFailure
+                  if (failure.resumablePlan === null || failure.failedStepIndex === null) return
+                  setRunFailure(null)
+                  void startStep({ ...failure.resumablePlan, index: failure.failedStepIndex })
+                }}
+              >
+                {t('prototypePage.resumeFailedStep', {
+                  index: runFailure.failedStepIndex + 1,
+                  total: runFailure.resumablePlan.steps.length,
+                  step: runFailure.stepLabel,
+                })}
+              </Button>
+            )}
+            {runFailure.sessionId !== null && props.onOpenSession !== undefined && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="prototype-failure-session"
+                onPress={() => {
+                  if (runFailure.sessionId !== null) props.onOpenSession?.(runFailure.sessionId)
+                }}
+              >
+                {t('prototypePage.failureOpenSession')}
+              </Button>
+            )}
             <Button
               size="sm"
-              variant="secondary"
-              data-testid="prototype-resume-run"
-              onPress={() => {
-                const resume = resumableRun
-                setResumableRun(null)
-                setWarningNotice(undefined)
-                void startStep({ ...resume.plan, index: resume.failedStepIndex })
-              }}
+              variant="ghost"
+              data-testid="prototype-warning-dismiss"
+              onPress={() => { setRunFailure(null) }}
             >
-              {t('prototypePage.resumeFailedStep', {
-                index: resumableRun.failedStepIndex + 1,
-                total: resumableRun.plan.steps.length,
-                step: resumableRun.stepLabel,
-              })}
+              {t('prototypePage.regenWarningDismiss')}
             </Button>
-          )}
+          </div>
+        </div>
+      )}
+      {runFailure === null && warningNotice !== undefined && (
+        <div className="prototype-generating-bar" data-testid="prototype-page-warning" role="status">
+          <p className="detail-note">{warningNotice}</p>
           <Button
             size="sm"
             variant="ghost"
@@ -1782,6 +1963,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                       >
                         {t('prototypePage.emptyAction')}
                       </Button>
+                      {hasPendingPortals && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-testid="prototype-page-assemble-pending"
+                          isDisabled={reassembling || scopeSessionId === null}
+                          onPress={() => { void reassembleNow() }}
+                        >
+                          {reassembling ? t('prototypePage.reassembling') : t('prototypePage.pendingPortalsAssemble')}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2101,6 +2293,29 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                   )}
                 </div>
               </div>
+
+              {assemblyWarnings.length > 0 && (
+                <div className="prototype-assembly-notice" data-testid="prototype-assembly-notice" role="status">
+                  <div className="prototype-assembly-notice-main">
+                    <strong>{t('prototypePage.assemblyNoticeTitle')}</strong>
+                    <ul className="prototype-assembly-notice-list">
+                      {assemblyWarnings.map((warning, index) => (
+                        <li key={`${warning.code}-${String(index)}`} data-testid="prototype-assembly-notice-item">
+                          {warning.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-testid="prototype-assembly-notice-dismiss"
+                    onPress={() => { setAssemblyWarnings([]) }}
+                  >
+                    {t('prototypePage.regenWarningDismiss')}
+                  </Button>
+                </div>
+              )}
 
               {isGenerating && (
                 <div className="prototype-live-bar" data-testid="prototype-live-bar" role="status">

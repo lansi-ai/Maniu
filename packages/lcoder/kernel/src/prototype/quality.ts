@@ -234,16 +234,33 @@ function escapeRegExp(text: string): string {
 }
 
 /**
- * 判定一个功能模块是否在 HTML 里声明：模块容器带 `data-feature`，或脚本向
- * `window.__lcoderModules` 注册了同 id 的渲染函数。
+ * 判定一个功能模块是否在 HTML 里声明：模块容器带 `data-feature`（HTML 属性、
+ * `setAttribute` 或 `dataset.feature`），或脚本向 `window.__lcoderModules`
+ * 注册了同 id 的渲染函数（索引赋值、索引读取或对象字面量函数属性）。
+ *
+ * 每条规则都要求真实的赋值或 DOM 标记语法；功能 id 一律转义后当字面量匹配，
+ * 不会把 `user.login` 当成正则。索引赋值与对象字面量函数属性两条只在正文
+ * 提到 `__lcoderModules` 时启用，避免普通文案里的 `{ id: fn }` 误放行。
  * @param html - 完整 HTML 或分片脚本。
  * @param id - 功能标识。
  * @returns 已声明时为 true。
  */
 export function hasFeatureModule(html: string, id: string): boolean {
+  // 先剥 HTML 与块注释：注释里的示例标记不算实现。
+  const source = html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
   const escaped = escapeRegExp(id)
-  if (new RegExp(`data-feature\\s*=\\s*(["'])${escaped}\\1`).test(html)) return true
-  return new RegExp(`__lcoderModules\\s*\\[\\s*(["'])${escaped}\\1\\s*\\]`).test(html)
+  const quotedId = `(["'])${escaped}\\1`
+  if (new RegExp(`<[^>]*\\sdata-feature\\s*=\\s*${quotedId}`).test(source)) return true
+  if (new RegExp(`setAttribute\\(\\s*(["'])data-feature\\1\\s*,\\s*(["'])${escaped}\\2\\s*\\)`).test(source)) return true
+  if (new RegExp(`\\bdataset\\.feature\\s*=\\s*${quotedId}`).test(source)) return true
+  if (new RegExp(`__lcoderModules\\s*\\[\\s*${quotedId}\\s*\\]`).test(source)) return true
+  if (!source.includes('__lcoderModules')) return false
+  if (new RegExp(`\\[\\s*${quotedId}\\s*\\]\\s*=`).test(source)) return true
+  return new RegExp(
+    `${quotedId}\\s*:\\s*(?:async\\s+)?(?:function\\b|\\([^)]*\\)\\s*=>|[A-Za-z_$][\\w$]*\\s*=>)`,
+  ).test(source)
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
- * 原型宿主 Remote：`prefetch` / `uploadRef` / `clear` / `adopt`，以及暂存与快照的
+ * 原型宿主 Remote：`prefetch` / `uploadRef` / `clear` / `adopt`，暂存与快照的
  * `getStaged` / `commitStaged` / `discardStaged` / `listSnapshots` / `getSnapshot` / `restoreSnapshot`，
- * 外加设计系统包落盘的 `syncDesignSystem`。
+ * 本地一键装配的 `reassemble`，外加设计系统包落盘的 `syncDesignSystem`。
  *
  * `prefetch` 复用宿主已启用的 `ctx.web.fetch()`（web-fetch-http 提供方），
  * 只回结构化样式摘要；其余方法把原型产物写进会话工作区的
@@ -26,6 +26,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 
 import { assertRequirementId } from '../kernel/requirement-store.js'
 import { toRemoteError } from './errors.js'
+import { hasAssemblablePortals, reassemblePrototype } from './reassemble.js'
 import { isProjectScopeDir, PROJECT_SCOPE_DIR } from './paths.js'
 import { assertFetchableUrl, isHtmlBody, PrototypeError, summarizeHtml } from './summary.js'
 import type { StyleSummary } from './summary.js'
@@ -37,7 +38,8 @@ import {
 import type {
   PrototypeAdoptInput, PrototypeClearInput, PrototypeCommitStagedInput, PrototypeCommitResult,
   PrototypeGetSnapshotInput, PrototypeGetSnapshotValue,
-  PrototypeListSnapshotsValue, PrototypeOkValue, PrototypePrefetchInput, PrototypeRefValue,
+  PrototypeListSnapshotsValue, PrototypeOkValue, PrototypePrefetchInput, PrototypeReassembleInput,
+  PrototypeReassembleValue, PrototypeRefValue,
   PrototypeRestoreSnapshotInput, PrototypeRestoreSnapshotValue, PrototypeScopeInput,
   PrototypeStagedView, PrototypeSyncDesignSystemInput, PrototypeSyncDesignSystemValue, PrototypeUploadInput,
 } from './types.js'
@@ -119,6 +121,7 @@ export class PrototypeController extends TypertRemoteService {
 
   /**
    * 读暂存原型与当前正式版 HTML；需求编号缺省时读项目级统一活原型，需求自身尚无正式版时回退到项目级正式版。
+   * 两者都为空但磁盘上还有可装配产物时回传 `hasPendingPortals`，供界面提供一键装配。
    * @param input - 会话号与可选需求编号。
    * @returns 暂存视图；没有暂存或没有正式版时对应字段为 null。
    * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`，或读取失败折成的 `PROTOTYPE/FAILED`。
@@ -131,10 +134,30 @@ export class PrototypeController extends TypertRemoteService {
       const committedHtml = readPrototypeHtml(root, scopeDir)
         ?? (!isProjectScopeDir(scopeDir) ? readPrototypeHtml(root, PROJECT_SCOPE_DIR) : undefined)
         ?? null
+      const staged = readStagedPrototype(root, scopeDir)
       return {
-        staged: readStagedPrototype(root, scopeDir),
+        staged,
         committedHtml,
+        ...(staged === null && committedHtml === null && hasAssemblablePortals(root)
+          ? { hasPendingPortals: true }
+          : {}),
       }
+    })
+  }
+
+  /**
+   * 纯本地重新装配已有外壳与分片，不调用模型；默认把缺失项作为提示写入暂存，
+   * `allowPartial` 为 false 时缺项不写盘。
+   * @param input - 会话号与是否允许部分装配。
+   * @returns 参与装配的端、各端分片数、缺失项与暂存结果。
+   * @throws {RemoteError} `PROTOTYPE/NOTHING_TO_ASSEMBLE`、`PROTOTYPE/NO_WORKSPACE`，
+   * 或装配、校验、写盘失败折成的 `PROTOTYPE/FAILED`。
+   */
+  @Remote
+  reassemble(input: PrototypeReassembleInput): Promise<PrototypeReassembleValue> {
+    return this.perform(async () => {
+      const root = await this.specRootOf(input.sessionId)
+      return reassemblePrototype(root, input.allowPartial !== false)
     })
   }
 

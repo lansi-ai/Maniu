@@ -1,7 +1,9 @@
 /** 原型质量门禁：可解析、区块、可见正文占位、安全内联脚本放行与外链/网络请求拦截、体积、关键词命中与结构化失败项。 */
 import { describe, expect, it } from 'vitest'
 
-import { extractKeywords, isParseableHtml, keywordCoverage, MIN_KEYWORD_HIT_RATE, validatePrototypeHtml } from '../src/prototype/quality.js'
+import {
+  extractKeywords, hasFeatureModule, isParseableHtml, keywordCoverage, MIN_KEYWORD_HIT_RATE, validatePrototypeHtml,
+} from '../src/prototype/quality.js'
 
 const REQ = '# 登录页改造\n\n## 功能\n用户需要邮箱登录与验证码入口，支持记住登录状态。\n'
 
@@ -289,5 +291,53 @@ describe('STUB_PLACEHOLDER_DETECTED 空壳占位', () => {
     const realScript = GOOD.replace('</body>', "<script>document.addEventListener('click', function () {})</script></body>")
     expect(validatePrototypeHtml(realScript, REQ).failed.map(item => item.code)).not.toContain('STUB_PLACEHOLDER_DETECTED')
     expect(validatePrototypeHtml(GOOD, REQ).passed).toContain('no-stub-placeholder')
+  })
+})
+
+describe('hasFeatureModule 模块声明形态', () => {
+  it('setAttribute、dataset.feature、别名索引赋值与对象字面量函数属性都算声明，点号 id 按字面量匹配', () => {
+    expect(hasFeatureModule(
+      "<script>el.setAttribute('data-feature', 'user.login')</script>",
+      'user.login',
+    )).toBe(true)
+    expect(hasFeatureModule(
+      '<script>el.dataset.feature = "user.login"</script>',
+      'user.login',
+    )).toBe(true)
+    expect(hasFeatureModule(
+      "<script>var M = window.__lcoderModules; M['user.login'] = function () { return 'x' }</script>",
+      'user.login',
+    )).toBe(true)
+    expect(hasFeatureModule(
+      "<script>window.__lcoderModules = { 'user.login': async function () { return 'x' } }</script>",
+      'user.login',
+    )).toBe(true)
+    expect(hasFeatureModule(
+      "<script>window.__lcoderModules = { 'user.login': () => 'x' }</script>",
+      'user.login',
+    )).toBe(true)
+    expect(hasFeatureModule(
+      "<script>window.__lcoderModules = { 'admin.orders': (row) => row }</script>",
+      'admin.orders',
+    )).toBe(true)
+  })
+
+  it('普通文本提到 id、注释式片段或非函数属性都不放行', () => {
+    expect(hasFeatureModule('本页包含 user.login 的表单', 'user.login')).toBe(false)
+    expect(hasFeatureModule('// data-feature=user.login 待补', 'user.login')).toBe(false)
+    expect(hasFeatureModule('<p>data-feature = "user.login"</p>', 'user.login')).toBe(false)
+    expect(hasFeatureModule(
+      "<script>window.__lcoderModules = { 'user.login': 1 }</script>",
+      'user.login',
+    )).toBe(false)
+    expect(hasFeatureModule(
+      "<script>var routes = { 'user.login': true }</script>",
+      'user.login',
+    )).toBe(false)
+    // id 里的点不能被当成通配符：userXlogin 不算命中。
+    expect(hasFeatureModule(
+      "<script>el.setAttribute('data-feature', 'userXlogin')</script>",
+      'user.login',
+    )).toBe(false)
   })
 })

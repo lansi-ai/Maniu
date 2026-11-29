@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { buildPrototypePrompt, buildStudioCoDesignPrompt, styleSummaryText } from '../src/prototype/prompt.ts'
 import {
   adoptPrototype, clearPrototype, commitStagedPrototype, discardStagedPrototype, getPrototypeSnapshot,
-  getStagedPrototype, listPrototypeSnapshots, prefetchStyle, readPrototypeHtml, restorePrototypeSnapshot,
-  syncDesignSystem, uploadPrototypeRef,
+  getStagedPrototype, listPrototypeSnapshots, prefetchStyle, readPrototypeHtml, reassemblePrototype,
+  restorePrototypeSnapshot, syncDesignSystem, uploadPrototypeRef,
 } from '../src/prototype/remote.ts'
 import { WORKSPACE_READ_LINES } from '../src/spec/files.ts'
 import { requirementTextToRow } from '../src/spec/rows.ts'
@@ -281,6 +281,60 @@ describe('getPrototypeSnapshot', () => {
       input: { sessionId: 'session-1', snapshotId: '1769000000000-0' },
     })
     expect(value).toEqual({ html: '<html>历史版本</html>' })
+  })
+})
+
+describe('本地一键装配 Remote', () => {
+  it('reassemble 把 sessionId 与 allowPartial 包在 input 里并解出装配结果', async () => {
+    const call = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        assembledPortals: ['user', 'admin'],
+        chunkCounts: { user: 2, admin: 1 },
+        warnings: [{ code: 'MISSING_FEATURES', message: '缺少 user.orders' }],
+        staged: true,
+        blocked: false,
+        reason: 'MISSING_FEATURES: 缺少 user.orders',
+      },
+    }))
+    const value = await reassemblePrototype({ sessionId: 'session-1', allowPartial: true }, call)
+    expect(call).toHaveBeenCalledWith('prototype', 'reassemble', {
+      input: { sessionId: 'session-1', allowPartial: true },
+    })
+    expect(value).toEqual({
+      assembledPortals: ['user', 'admin'],
+      chunkCounts: { user: 2, admin: 1 },
+      warnings: [{ code: 'MISSING_FEATURES', message: '缺少 user.orders' }],
+      staged: true,
+      blocked: false,
+      reason: 'MISSING_FEATURES: 缺少 user.orders',
+    })
+  })
+
+  it('回执缺少装配字段或宿主失败时抛错', async () => {
+    const missing = vi.fn(async () => ({ ok: true as const, value: { assembledPortals: ['user'] } }))
+    await expect(reassemblePrototype({ sessionId: 's1' }, missing)).rejects.toThrow('装配回执缺少 staged 或 blocked')
+
+    const failed = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'PROTOTYPE/NOTHING_TO_ASSEMBLE', message: '本地没有可装配的原型外壳或分片文件' },
+    }))
+    await expect(reassemblePrototype({ sessionId: 's1' }, failed))
+      .rejects.toMatchObject({ name: 'PROTOTYPE/NOTHING_TO_ASSEMBLE' })
+  })
+
+  it('getStaged 只在宿主回 true 时标记 hasPendingPortals', async () => {
+    const pending = vi.fn(async () => ({
+      ok: true as const,
+      value: { staged: null, committedHtml: null, hasPendingPortals: true },
+    }))
+    expect(await getStagedPrototype('s1', undefined, pending)).toEqual({
+      staged: null,
+      committedHtml: null,
+      hasPendingPortals: true,
+    })
+    const plain = vi.fn(async () => ({ ok: true as const, value: { staged: null, committedHtml: null } }))
+    expect(await getStagedPrototype('s1', undefined, plain)).toEqual({ staged: null, committedHtml: null })
   })
 })
 

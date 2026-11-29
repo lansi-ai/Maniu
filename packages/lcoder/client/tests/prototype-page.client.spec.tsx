@@ -48,6 +48,8 @@ const ROW: RequirementDocRow = {
 interface ViewState {
   readonly staged: typeof STAGED | null
   readonly committedHtml: string | null
+  /** 磁盘上还有未收尾的分片成果；渲染空态时提供一键装配。 */
+  hasPendingPortals?: boolean
 }
 
 let container: HTMLDivElement
@@ -134,11 +136,20 @@ interface PageFiles {
   readonly missingArtifacts?: boolean
 }
 
+/** 本地一键装配的假回执；缺省让宿主返回「没有可装配产物」。 */
+interface ReassemblePlan {
+  /** 装配后仍缺的项。 */
+  readonly warnings?: readonly { readonly code: string; readonly message: string }[]
+  /** 为 false 时模拟宿主阻断，不写暂存。 */
+  readonly staged?: boolean
+}
+
 /** 只回答原型页需要的 Remote；支持按快照编号回传历史 HTML 与文件通道回执。 */
 function pageCall(
   view: ViewState,
   snapshots: readonly typeof SNAPSHOT[] = [SNAPSHOT],
   files: PageFiles = {},
+  reassemble?: ReassemblePlan,
 ) {
   return vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
     if (namespace === 'workspaceFiles' && method === 'read') {
@@ -154,7 +165,35 @@ function pageCall(
       return { ok: true as const, value: { text: 'ok' } }
     }
     if (namespace === 'prototype' && method === 'getStaged') {
-      return { ok: true as const, value: { staged: view.staged, committedHtml: view.committedHtml } }
+      return {
+        ok: true as const,
+        value: {
+          staged: view.staged,
+          committedHtml: view.committedHtml,
+          ...(view.hasPendingPortals === true ? { hasPendingPortals: true } : {}),
+        },
+      }
+    }
+    if (namespace === 'prototype' && method === 'reassemble') {
+      if (reassemble === undefined) {
+        return {
+          ok: false as const,
+          error: { code: 'PROTOTYPE/NOTHING_TO_ASSEMBLE', message: '本地没有可装配的原型外壳或分片文件' },
+        }
+      }
+      const staged = reassemble.staged !== false
+      if (staged) view.staged = { ...STAGED, createdAt: '2026-11-23T00:01:00.000Z' }
+      return {
+        ok: true as const,
+        value: {
+          assembledPortals: ['user'],
+          chunkCounts: { user: 1, admin: 0 },
+          warnings: reassemble.warnings ?? [],
+          staged,
+          blocked: !staged,
+          ...(staged ? {} : { reason: '缺少 user.f7' }),
+        },
+      }
     }
     if (namespace === 'prototype' && method === 'listSnapshots') {
       return { ok: true as const, value: { snapshots } }
@@ -1265,6 +1304,98 @@ describe('原型页重新生成与增量补充', () => {
     expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent)
       .toContain('设计系统落盘失败')
     expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent).toContain('规格目录只读')
+  })
+
+  it('分片全部跑完但暂存未更新时先本地装配：切到待确认修改并逐条列出缺失项', async () => {
+    const view: ViewState = { staged: null, committedHtml: null }
+    const call = pageCall(view, [], { blueprint: blueprintJson(8, 0) }, {
+      warnings: [{ code: 'MISSING_FEATURES', message: '缺少 user.f7（用户功能7）' }],
+    })
+    const ids = ['gen-blueprint', 'gen-shell', 'gen-c1', 'gen-c2']
+    let started = 0
+    const onStartSession = vi.fn(async () => {
+      const sessionId = ids[started] ?? 'gen-extra'
+      started += 1
+      return { ok: true, message: 'started', sessionId }
+    })
+    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-page-empty-generate"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
+    await chooseMenu('prototype-regen-scope', 'user')
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await finishSession(props, 'gen-blueprint')
+    await finishSession(props, 'gen-shell')
+    await finishSession(props, 'gen-c1')
+    await finishSession(props, 'gen-c2')
+
+    expect(call).toHaveBeenCalledWith('prototype', 'reassemble', {
+      input: { sessionId: 'session-1', allowPartial: true },
+    })
+    expect(container.querySelector('[data-testid="prototype-page-warning"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-version-staged"]')?.getAttribute('aria-current')).toBe('true')
+    const notice = container.querySelector('[data-testid="prototype-assembly-notice"]')
+    expect(notice?.textContent).toContain('已装配，但仍有缺失项')
+    expect(container.querySelector('[data-testid="prototype-assembly-notice-item"]')?.textContent)
+      .toContain('缺少 user.f7')
+    expect(document.body.querySelector('[data-testid="operation-cards"] .op-status')?.textContent)
+      .toBe('已生成，待确认')
+  })
+
+  it('本地装配被阻断时失败条给出原因、进度与三个恢复动作', async () => {
+    const view: ViewState = { staged: null, committedHtml: null }
+    const call = pageCall(view, [], { blueprint: blueprintJson(8, 0) }, { staged: false })
+    const ids = ['gen-blueprint', 'gen-shell', 'gen-c1', 'gen-c2']
+    let started = 0
+    const onStartSession = vi.fn(async () => {
+      const sessionId = ids[started] ?? 'gen-extra'
+      started += 1
+      return { ok: true, message: 'started', sessionId }
+    })
+    const onOpenSession = vi.fn()
+    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession, onOpenSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-page-empty-generate"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
+    await chooseMenu('prototype-regen-scope', 'user')
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await finishSession(props, 'gen-blueprint')
+    await finishSession(props, 'gen-shell')
+    await finishSession(props, 'gen-c1')
+    await finishSession(props, 'gen-c2')
+
+    const warning = container.querySelector('[data-testid="prototype-page-warning"]')
+    expect(warning?.textContent).toContain('这一轮生成没有走完')
+    expect(container.querySelector('[data-testid="prototype-failure-reason"]')?.textContent)
+      .toContain('本地没有可装配的原型外壳或分片文件')
+    expect(container.querySelector('[data-testid="prototype-failure-progress"]')?.textContent)
+      .toContain('卡在')
+    expect(container.querySelector('[data-testid="prototype-reassemble-run"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="prototype-resume-run"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="prototype-failure-session"]')).not.toBeNull()
+
+    await pressElement(container.querySelector('[data-testid="prototype-failure-session"]'))
+    expect(onOpenSession).toHaveBeenCalledWith('gen-c2')
+  })
+
+  it('空态探测到本地未收尾分片时提供一键装配预览', async () => {
+    const view: ViewState = { staged: null, committedHtml: null, hasPendingPortals: true }
+    const call = pageCall(view, [], {}, {})
+    await act(async () => { root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS })} />) })
+    await flush()
+
+    expect(container.querySelector('[data-testid="prototype-page-empty"]')?.textContent)
+      .toContain('本地已有未收尾的分片成果')
+    await pressElement(container.querySelector('[data-testid="prototype-page-assemble-pending"]'))
+    expect(call).toHaveBeenCalledWith('prototype', 'reassemble', {
+      input: { sessionId: 'session-1', allowPartial: true },
+    })
+    expect(container.querySelector('[data-testid="prototype-version-staged"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="prototype-page-iframe"]')).not.toBeNull()
   })
 })
 
