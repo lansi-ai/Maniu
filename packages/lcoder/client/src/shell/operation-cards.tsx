@@ -19,6 +19,15 @@ export interface OperationStep {
   readonly state: OperationStepState
 }
 
+/** 失败卡上的一个恢复动作；`onPress` 由持有操作状态的一方实现。 */
+export interface OperationFailureAction {
+  readonly id: string
+  readonly label: string
+  readonly tone?: 'primary' | 'secondary'
+  readonly disabled?: boolean
+  readonly onPress: () => void
+}
+
 /** 一张浮卡的呈现事实；状态与步骤由持有轮询判定的一方算好下传。 */
 export interface OperationCardView {
   readonly key: string
@@ -50,6 +59,10 @@ export interface OperationCardView {
   readonly pendingKey?: string
   /** 后台会话的实时过程与最新输出；运行中持续更新，失败时可留作最后现场。 */
   readonly liveFeed?: OpLiveFeed
+  /** 失败卡的具体卡点说明；缺省时用实时过程里的工具诊断。 */
+  readonly failureDetail?: string
+  /** 失败卡上的恢复动作；最多渲染两个，按顺序展示。 */
+  readonly failureActions?: readonly OperationFailureAction[]
   /** 操作开始时间（毫秒）；缺省时由浮卡在首次挂载时记录。 */
   readonly startedAt?: number
 }
@@ -350,7 +363,10 @@ function OpCardItem({
   const showCompare = card.compareProposalId !== undefined && card.status === 'running' && onCompare !== undefined
   const showNextRole = card.nextRoleLabel !== undefined && card.status === 'running' && onNextRole !== undefined
   const showViewSummary = sessionId !== null && card.awaitingConfirm === true
+  const failureDetail = card.status === 'failed' ? card.failureDetail ?? card.liveFeed?.lastToolDiagnostic : undefined
+  const failureActions = card.status === 'failed' ? (card.failureActions ?? []).slice(0, 2) : []
   const hasBottomActions = showAnswer || showConfirm || showCompare || showNextRole || showViewSummary
+    || failureActions.length > 0
 
   return (
     <article
@@ -463,11 +479,16 @@ function OpCardItem({
       {card.status !== 'running' && (
         <p className={card.status === 'failed' ? 'op-status op-status-error' : 'op-status'}>{card.statusText}</p>
       )}
+      {failureDetail !== undefined && failureDetail !== '' && (
+        <div className="op-failure-detail" data-testid="op-failure-detail">
+          {humanizeToolText(failureDetail, t)}
+        </div>
+      )}
       {card.liveFeed !== undefined && (
         <OpLivePanel feed={card.liveFeed} status={card.status} t={t} />
       )}
       {hasBottomActions && (
-        <div className="op-actions">
+        <div className={failureActions.length > 0 ? 'op-actions op-failure-actions' : 'op-actions'}>
           {showAnswer && (
             <Button
               size="sm"
@@ -522,6 +543,18 @@ function OpCardItem({
               {t('op.viewSummary')}
             </Button>
           )}
+          {failureActions.map(action => (
+            <Button
+              key={action.id}
+              size="sm"
+              variant={action.tone === 'secondary' ? 'secondary' : 'primary'}
+              data-testid={`op-failure-action-${action.id}`}
+              isDisabled={action.disabled === true}
+              onPress={() => { action.onPress() }}
+            >
+              {action.label}
+            </Button>
+          ))}
         </div>
       )}
     </article>

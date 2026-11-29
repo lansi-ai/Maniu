@@ -693,3 +693,102 @@ describe('在途操作并发互斥锁定', () => {
     expect(element('requirement-inline-compare')).not.toBeNull()
   })
 })
+
+describe('失败卡恢复动作', () => {
+  const RUNNING: readonly SessionSummary[] = [{ sessionId: 'session-op-1', updatedAt: 1, running: true, blank: false }]
+  const STOPPED: readonly SessionSummary[] = [{ sessionId: 'session-op-1', updatedAt: 2, running: false, blank: false }]
+
+  /** 发起评审后让会话跑起来再结束，触发「回合结束但未落盘」的失败卡。 */
+  async function failReviewByEnded(h: Harness): Promise<void> {
+    h.render(projectionOf([DRAFT]))
+    await press('requirement-op-review')
+    h.render(projectionOf([DRAFT]), false, { sessions: RUNNING })
+    await tick(10)
+    h.render(projectionOf([DRAFT]), false, { sessions: STOPPED })
+    await tick(9_000)
+  }
+
+  it('回合结束但没落盘：失败卡说明卡点，并在原会话续跑完成落盘', async () => {
+    const sent: string[] = []
+    Object.defineProperty(window, 'lcoder', {
+      configurable: true,
+      value: {
+        call: vi.fn(async (
+          namespace: string,
+          method: string,
+          args: { request?: { sessionId?: string; content?: readonly { readonly text?: string }[] } },
+        ) => {
+          if (namespace === 'session' && method === 'prompt') sent.push(args.request?.content?.[0]?.text ?? '')
+          return { ok: true, value: { text: '' } }
+        }),
+      },
+    })
+    const h = harness()
+    await failReviewByEnded(h)
+
+    expect(element('requirement-op-timeout')).not.toBeNull()
+    expect(element('op-failure-detail')?.textContent).toContain('未调用落盘工具')
+    expect(element('op-failure-action-continue')?.textContent).toBe('继续完成落盘')
+
+    await press('op-failure-action-continue')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('直接调用对应落盘工具')
+    expect(sent[0]).toContain('不要重复读取已完成的内容')
+    expect(element('requirement-op-timeout')).toBeNull()
+    expect(element('requirement-op-running')).not.toBeNull()
+  })
+
+  it('「重新发起」用原提示词与岗位重跑，并撤掉失败卡', async () => {
+    const h = harness()
+    await failReviewByEnded(h)
+
+    expect(element('op-failure-action-retry')?.textContent).toBe('重新发起')
+    await press('op-failure-action-retry')
+    expect(h.started).toHaveLength(2)
+    expect(h.started[1]?.prompt).toBe(h.started[0]?.prompt)
+    expect(h.started[1]?.preset).toBe('maniu-pm')
+    expect(element('requirement-op-timeout')).toBeNull()
+    expect(element('requirement-op-running')).not.toBeNull()
+  })
+
+  it('双棒拆分研发经理失败时，主按钮只重跑拆任务并复用已落盘技术方案', async () => {
+    const flow = {
+      source: 'file' as const,
+      nodes: [{ node: 'split' as const, roles: ['maniu-architect', 'maniu-manager'], auto: true }],
+    }
+    const techPlan: ProposalRow = {
+      id: 'P-01',
+      title: '[REQ-02] 报表中心技术方案',
+      problem: '明确后端与数据库选型',
+      options: [{ name: '方案一', summary: 'TypeScript + PostgreSQL', cost: '低' }],
+      recommendation: '采用 TypeScript + PostgreSQL',
+      decision: 'draft',
+      decidedAt: null,
+    }
+    const h = harness()
+    h.render({ ...projectionOf([CONFIRMED]), flow })
+    await press('requirement-op-split')
+    expect(h.started[0]?.preset).toBe('maniu-architect')
+
+    // 架构师会话先跑起来再结束；方案落盘后自动接力研发经理。
+    h.render({ ...projectionOf([CONFIRMED]), flow }, false, { sessions: RUNNING })
+    await tick(10)
+    h.render({ ...projectionOf([CONFIRMED], [], [techPlan]), flow }, false, { sessions: STOPPED })
+    await tick(10)
+    expect(h.started).toHaveLength(2)
+    expect(h.started[1]?.preset).toBe('maniu-manager')
+    // 研发经理会话跑起来后再结束，任务仍未落盘。
+    h.render({ ...projectionOf([CONFIRMED], [], [techPlan]), flow }, false, { sessions: RUNNING })
+    await tick(10)
+    h.render({ ...projectionOf([CONFIRMED], [], [techPlan]), flow }, false, { sessions: STOPPED })
+    await tick(9_000)
+
+    expect(element('requirement-op-timeout')).not.toBeNull()
+    expect(element('op-failure-action-retry-split')?.textContent).toBe('仅重试拆任务')
+    await press('op-failure-action-retry-split')
+    expect(h.started).toHaveLength(3)
+    expect(h.started[2]?.preset).toBe('maniu-manager')
+    expect(h.started[2]?.prompt).toContain('P-01')
+    expect(element('requirement-op-timeout')).toBeNull()
+  })
+})

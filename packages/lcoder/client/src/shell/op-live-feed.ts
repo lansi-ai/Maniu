@@ -1,7 +1,7 @@
 /** 后台操作浮卡的实时过程订阅：被动跟随 session/follow（activate: false），折叠思考、正文与工具调用进度。 */
 
 import { useEffect, useRef, useState } from 'react'
-import { resultSummary } from '../store.ts'
+import { resultOutput, resultSummary } from '../store.ts'
 
 /** 实时过程阶段。 */
 export type OpLivePhase =
@@ -48,6 +48,8 @@ export interface OpLiveFeed {
   readonly reasoning?: string | undefined
   /** 最近一次工具返回结果的简短摘要。 */
   readonly lastToolNote?: string | undefined
+  /** 最近一次工具失败的具体诊断（来自结果 JSON 的 reason/note/error 或报错正文）。 */
+  readonly lastToolDiagnostic?: string | undefined
   /** 已执行与进行中的工具步骤轨迹（最多保留最近 6 步）。 */
   readonly trail?: readonly OpLiveTrailItem[] | undefined
   /** 最近一次收到任意有效帧或事件的本机时间戳（毫秒）。 */
@@ -177,6 +179,83 @@ function errorMessageOf(error: unknown): string {
   return raw
 }
 
+/** 失败诊断的展示上限：够写清卡点，又不把浮卡撑成日志面板。 */
+const DIAGNOSTIC_LIMIT = 260
+
+/** 从字符串或带 `message` 的对象里取一段可读诊断文本。 */
+function diagnosticText(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return trimmed === '' ? undefined : trimmed
+  }
+  if (isRecord(value) && typeof value.message === 'string') {
+    const trimmed = value.message.trim()
+    return trimmed === '' ? undefined : trimmed
+  }
+  return undefined
+}
+
+/** 合并结果 JSON 里报告失败的具体字段：reason、note、error 与 failed 列表。 */
+function diagnosticDetailOf(parsed: Record<string, unknown>): string {
+  const parts: string[] = []
+  const push = (text: string | undefined): void => {
+    if (text !== undefined && !parts.includes(text)) parts.push(text)
+  }
+  push(diagnosticText(parsed.reason))
+  push(diagnosticText(parsed.note))
+  push(diagnosticText(parsed.error))
+  const failed = parsed.failed
+  if (Array.isArray(failed)) {
+    for (const item of failed) push(diagnosticText(item))
+  }
+  return parts.join('；')
+}
+
+/** 压成一行并截断，避免把整段工具输出或多行堆栈塞进失败卡。 */
+function clampDiagnostic(text: string): string {
+  const clean = text.replace(/\s+/gu, ' ').trim()
+  return clean.length > DIAGNOSTIC_LIMIT ? `${clean.slice(0, DIAGNOSTIC_LIMIT - 1)}…` : clean
+}
+
+/** 解析工具结果里的 JSON 记录；报错前缀里夹带 JSON 时从第一个花括号重试。 */
+function parseResultRecord(text: string): Record<string, unknown> | undefined {
+  const tryParse = (candidate: string): Record<string, unknown> | undefined => {
+    try {
+      const value: unknown = JSON.parse(candidate)
+      return isRecord(value) ? value : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const direct = tryParse(text.trim())
+  if (direct !== undefined) return direct
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) return undefined
+  return tryParse(text.slice(start, end + 1))
+}
+
+/** 一次工具结果对失败诊断的处置：写新诊断、清空旧诊断或保持不变。 */
+type DiagnosticUpdate = { readonly kind: 'write'; readonly text: string } | { readonly kind: 'clear' } | { readonly kind: 'keep' }
+
+function diagnosticUpdateOf(message: Record<string, unknown> | undefined, summary: string, ephemeral: boolean): DiagnosticUpdate {
+  if (message === undefined) return { kind: 'keep' }
+  const isError = message.isError === true
+  const raw = resultOutput(message.content).trim()
+  const parsed = raw === '' ? undefined : parseResultRecord(raw)
+  const failed = isError || parsed?.ok === false || parsed?.complete === false
+  if (failed) {
+    // 探测路径导致的 ENOENT 属于正常试探，不向用户浮卡暴露系统绝对路径报错。
+    if (ephemeral) return { kind: 'keep' }
+    const detail = parsed === undefined ? '' : diagnosticDetailOf(parsed)
+    const text = detail !== '' ? detail : (summary !== '' ? summary : raw)
+    const clamped = clampDiagnostic(text)
+    return clamped === '' ? { kind: 'keep' } : { kind: 'write', text: clamped }
+  }
+  if (parsed !== undefined && parsed.ok === true && parsed.complete !== false) return { kind: 'clear' }
+  return { kind: 'keep' }
+}
+
 /** 创建初始实时进度状态。 */
 export function emptyOpLiveFeed(now = Date.now()): OpLiveFeed {
   return {
@@ -269,9 +348,13 @@ function applyDurableEvent(state: OpLiveFeed, event: Record<string, unknown>, no
       const transientMiss = isError && /\bENOENT\b|no such file or directory/iu.test(summary)
       const note = summary === '' || transientMiss ? state.lastToolNote : (isError ? `⚠ ${summary}` : summary)
       const nextTrail = settleTrail(state.trail)
+      const diagnostic = diagnosticUpdateOf(message, summary, transientMiss)
       return {
         ...state,
         ...(note === undefined ? {} : { lastToolNote: note }),
+        ...(diagnostic.kind === 'write'
+          ? { lastToolDiagnostic: diagnostic.text }
+          : diagnostic.kind === 'clear' ? { lastToolDiagnostic: undefined } : {}),
         ...(nextTrail === undefined ? {} : { trail: nextTrail }),
         lastActivityAt: now,
       }

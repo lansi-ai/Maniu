@@ -2293,6 +2293,19 @@ html body {
   white-space: nowrap;
 }
 .op-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.op-failure-detail {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 12%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  color: color-mix(in oklab, var(--foreground) 78%, var(--muted));
+  font-size: 11.5px;
+  line-height: 1.5;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.op-failure-actions { padding-top: 2px; }
 .op-capsule { display: flex; align-items: center; gap: 8px; align-self: flex-end; padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--overlay); box-shadow: var(--overlay-shadow); color: var(--foreground); font-size: 12px; cursor: pointer; }
 .op-capsule.op-running { border-color: var(--accent); }
 .op-capsule.op-done { border-color: var(--success); }

@@ -33,7 +33,7 @@ import { translate, type MessageKey, type Translate } from '../locale.ts'
 import {
   pendingForSession, questionCountForSession, unmappedPending, type PendingInteraction,
 } from '../chat/pending.ts'
-import type { OperationCardView, OperationStep, OperationStepState } from '../shell/operation-cards.tsx'
+import type { OperationCardView, OperationFailureAction, OperationStep, OperationStepState } from '../shell/operation-cards.tsx'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import { useOpLiveFeeds, type OpLiveFeed, type OpLiveTrailItem } from '../shell/op-live-feed.ts'
 import { BUILTIN_PERSON_INFO } from '../shell/session-groups.ts'
@@ -52,6 +52,9 @@ const zhText: Translate = (key, params) => translate('zh', key, params)
 /** 后台操作的轮询间隔与等待上限。 */
 const OP_POLL_MS = 4000
 const OP_TIMEOUT_MS = 5 * 60 * 1000
+
+/** 失败卡上「继续完成落盘」发给原会话的指令；模型可见文本，保持中文。 */
+const RESUME_LANDING_PROMPT = '请基于上面的分析直接调用对应落盘工具完成提交，不要重复读取已完成的内容'
 
 /** 后台操作类型；立项调研、新建需求、草稿修改与 S/M/L 变更通道都走后台浮卡，不强制跳转对话。 */
 type OpKind = 'intake' | 'create' | 'review' | 'revise' | 'patch' | 'amend' | 'delta' | 'milestone' | 'split'
@@ -123,6 +126,10 @@ interface OpRun {
   readonly auto: boolean
   /** 改稿节点携带的用户逐条裁决；其它节点不带。 */
   readonly decisions?: ReviewDecisions | undefined
+  /** 本次发起使用的原始提示词；失败卡据此「重新发起」，不重算上下文。 */
+  readonly prompt?: string | undefined
+  /** 本次发起使用的岗位 preset；与 prompt 成对记录。 */
+  readonly preset?: string | undefined
 }
 
 /** 当前岗位的磁盘事实基线；完成判定只看投影相对基线的增量。 */
@@ -167,6 +174,8 @@ interface FinishedOp extends OpRun {
   readonly cancelled?: boolean
   /** 失败原因；未设置时按等待超时处理。 */
   readonly failReason?: OpFailReason
+  /** 失败卡展示的具体卡点：工具诊断、会话报错或「回复完未落盘」说明。 */
+  readonly failureDetail?: string
   /** 失败瞬间保留的最后一段实时输出，方便用户在卡上直接看到停在哪里。 */
   readonly liveFeed?: OpLiveFeed
 }
@@ -192,6 +201,41 @@ const WRITE_STAGE_TOOLS = new Set([
 ])
 
 const VERIFY_STAGE_TOOLS = new Set(['cmd_run', 'evidence_attach', 'task_close'])
+
+function newRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
+ * 向既有后台会话追加一条指令；需求页没有宿主续发回调，直接经 IPC 入队。
+ * @param sessionId - 原操作会话。
+ * @param prompt - 追加的模型可见指令。
+ * @param unavailable - 宿主通道不可用时的本地化说明。
+ * @returns 入队是否成功，以及失败原因。
+ */
+async function sendSessionPrompt(
+  sessionId: string,
+  prompt: string,
+  unavailable: string,
+): Promise<{ readonly ok: boolean; readonly message: string }> {
+  if (!('lcoder' in window)) return { ok: false, message: unavailable }
+  try {
+    const answer = await window.lcoder.call('session', 'prompt', {
+      request: {
+        requestId: newRequestId(),
+        sessionId,
+        mode: 'queue',
+        content: [{ type: 'text', text: prompt }],
+      },
+    })
+    if (!answer.ok) return { ok: false, message: `${answer.error.code}: ${answer.error.message}` }
+    return { ok: true, message: sessionId.slice(0, 8) }
+  } catch (cause: unknown) {
+    return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
+  }
+}
 
 function cleanSessionTitle(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined
@@ -490,22 +534,27 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       ? null
       : props.projection.requirements.find(item => item.id === run.requirementId) ?? null
     const preset = presetOfRole(roleId, props.projection.roles) ?? OP_PRESET[run.kind]
+    const prompt = promptOf(run.kind, row, run.decisions, preset, previousProposalIds)
     setOpNotice(null)
     let answer: { readonly ok: boolean; readonly message: string; readonly sessionId?: string }
     try {
-      answer = await props.onStartSession(promptOf(run.kind, row, run.decisions, preset, previousProposalIds), preset)
+      answer = await props.onStartSession(prompt, preset)
     } catch (cause: unknown) {
       const message = cause instanceof Error ? cause.message : String(cause)
       setOpNotice(message)
       if (roleIndex > 0) {
-        setFinished(current => [...current, { ...run, sessionId: null, status: 'failed', landed: roleIndex }])
+        setFinished(current => [...current, {
+          ...run, sessionId: null, status: 'failed', landed: roleIndex, prompt, preset, failureDetail: message,
+        }])
       }
       return { ok: false, message }
     }
     if (!answer.ok) {
       setOpNotice(answer.message)
       if (roleIndex > 0) {
-        setFinished(current => [...current, { ...run, sessionId: null, status: 'failed', landed: roleIndex }])
+        setFinished(current => [...current, {
+          ...run, sessionId: null, status: 'failed', landed: roleIndex, prompt, preset, failureDetail: answer.message,
+        }])
       }
       return answer
     }
@@ -514,6 +563,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       ...run,
       roleIndex,
       sessionId: answer.sessionId ?? null,
+      prompt,
+      preset,
       ...baselineOf(run.requirementId),
       roleSig: run.kind === 'review' && reviewConfigured ? entryRoot(roleId, props.projection.roles) ?? null : null,
       deadline: Date.now() + OP_TIMEOUT_MS,
@@ -559,6 +610,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       proposalIds: props.projection.proposals.map(item => item.id),
       roleSig: null,
       deadline: Date.now() + OP_TIMEOUT_MS,
+      prompt,
+      preset: INTAKE_PRESET_ID,
     }])
     setWizard(false)
     return answer
@@ -616,6 +669,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       proposalIds: props.projection.proposals.map(item => item.id),
       roleSig: null,
       deadline: Date.now() + OP_TIMEOUT_MS,
+      prompt,
+      preset: INTAKE_PRESET_ID,
     }])
     return answer
   }
@@ -654,6 +709,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       ...baselineOf(requirementId),
       roleSig: null,
       deadline: Date.now() + OP_TIMEOUT_MS,
+      prompt,
+      preset: INTAKE_PRESET_ID,
     }])
     return answer
   }
@@ -804,12 +861,10 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
   /** 草稿修改后台会话：按用户说明生成「修改当前草稿」提案；完成看提案批准或拒绝，不看版本增量。 */
   const launchPatch = async (note: string, row: RequirementDocRow): Promise<{ readonly ok: boolean; readonly message: string }> => {
     setOpNotice(null)
+    const prompt = buildRequirementPatchPrompt({ id: row.id, title: row.title ?? row.id }, row.text, note)
     let answer: { readonly ok: boolean; readonly message: string; readonly sessionId?: string }
     try {
-      answer = await props.onStartSession(
-        buildRequirementPatchPrompt({ id: row.id, title: row.title ?? row.id }, row.text, note),
-        REQUIREMENT_EDITOR_PRESET_ID,
-      )
+      answer = await props.onStartSession(prompt, REQUIREMENT_EDITOR_PRESET_ID)
     } catch (cause: unknown) {
       const message = cause instanceof Error ? cause.message : String(cause)
       setOpNotice(message)
@@ -830,6 +885,8 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       ...baselineOf(row.id),
       roleSig: null,
       deadline: Date.now() + OP_TIMEOUT_MS,
+      prompt,
+      preset: REQUIREMENT_EDITOR_PRESET_ID,
     }])
     return answer
   }
@@ -956,6 +1013,142 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
     if (run === undefined) return
     setPaused(current => current.filter(item => item.key !== key))
     void launchRole(run, run.roleIndex)
+  }
+
+  /** 失败卡的具体卡点：回合已结束但没落盘时给可操作说明，其余优先展示工具诊断。 */
+  const failureDetailOf = (reason: OpFailReason, feed: OpLiveFeed | undefined): string | undefined => {
+    if (reason.kind === 'ended') return t('requirement.opFailedEndedDetail')
+    const diagnostic = feed?.lastToolDiagnostic
+    if (diagnostic !== undefined && diagnostic !== '') return diagnostic
+    if (reason.kind === 'error' && reason.message !== '') return reason.message
+    const turnEnd = feed?.turnEnd
+    return turnEnd?.kind === 'error' && turnEnd.message !== '' ? turnEnd.message : undefined
+  }
+
+  /** 失败卡「继续完成落盘」：向原会话追加落盘指令，并把同一会话重新挂回完成判定。 */
+  const resumeFinished = async (item: FinishedOp): Promise<void> => {
+    const sessionId = item.sessionId
+    if (sessionId === null) return
+    setOpNotice(null)
+    const outcome = await sendSessionPrompt(sessionId, RESUME_LANDING_PROMPT, t('requirement.resumeUnavailable'))
+    if (!outcome.ok) {
+      setOpNotice(outcome.message)
+      return
+    }
+    const roleIndex = Math.min(item.landed, Math.max(0, item.roles.length - 1))
+    const key = `${item.kind}-resume-${String(Date.now())}`
+    setFinished(current => current.filter(entry => entry.key !== item.key))
+    setWatches(current => [...current, {
+      key,
+      kind: item.kind,
+      requirementId: item.requirementId,
+      roles: item.roles,
+      auto: item.auto,
+      ...(item.decisions === undefined ? {} : { decisions: item.decisions }),
+      roleIndex,
+      sessionId,
+      ...baselineOf(item.requirementId),
+      roleSig: item.kind === 'review' && reviewConfigured
+        ? entryRoot(item.roles[roleIndex] ?? '', props.projection.roles) ?? null
+        : null,
+      deadline: Date.now() + OP_TIMEOUT_MS,
+      ...(item.prompt === undefined ? {} : { prompt: item.prompt }),
+      ...(item.preset === undefined ? {} : { preset: item.preset }),
+    }])
+    // 续跑指令刚发出：本条卡已确认跑过，回合结束时可直接判「回复完未落盘」。
+    setSawRunning(current => current.includes(key) ? current : [...current, key])
+  }
+
+  /** 失败卡「重新发起」：用原始提示词与 preset 重跑整个节点。 */
+  const rerunFinished = async (item: FinishedOp): Promise<void> => {
+    const prompt = item.prompt
+    if (prompt === undefined) return
+    setOpNotice(null)
+    let answer: { readonly ok: boolean; readonly message: string; readonly sessionId?: string }
+    try {
+      answer = await props.onStartSession(prompt, item.preset)
+    } catch (cause: unknown) {
+      setOpNotice(cause instanceof Error ? cause.message : String(cause))
+      return
+    }
+    if (!answer.ok) {
+      setOpNotice(answer.message)
+      return
+    }
+    setFinished(current => current.filter(entry => entry.key !== item.key))
+    setWatches(current => [...current, {
+      key: `${item.kind}-${item.requirementId ?? 'new'}-${String(Date.now())}`,
+      kind: item.kind,
+      requirementId: item.requirementId,
+      roles: item.roles,
+      auto: item.auto,
+      ...(item.decisions === undefined ? {} : { decisions: item.decisions }),
+      roleIndex: 0,
+      sessionId: answer.sessionId ?? null,
+      ...baselineOf(item.requirementId),
+      roleSig: item.kind === 'review' && reviewConfigured
+        ? entryRoot(item.roles[0] ?? '', props.projection.roles) ?? null
+        : null,
+      deadline: Date.now() + OP_TIMEOUT_MS,
+      prompt,
+      ...(item.preset === undefined ? {} : { preset: item.preset }),
+    }])
+  }
+
+  /** 双棒拆分失败：复用已落盘技术方案，跳过架构师只重跑研发经理拆任务。 */
+  const retrySplitStep = async (item: FinishedOp): Promise<void> => {
+    if (item.requirementId === null) return
+    const roleIndex = Math.max(1, Math.min(item.landed, item.roles.length - 1))
+    const outcome = await launchRole({
+      key: `${item.kind}-retry-${String(Date.now())}`,
+      kind: item.kind,
+      requirementId: item.requirementId,
+      roles: item.roles,
+      auto: item.auto,
+      ...(item.decisions === undefined ? {} : { decisions: item.decisions }),
+    }, roleIndex)
+    if (outcome.ok) setFinished(current => current.filter(entry => entry.key !== item.key))
+  }
+
+  /** 失败卡的恢复动作：双棒拆分只重试研发经理，其余给「继续完成落盘」与「重新发起」。 */
+  const failureActionsOf = (item: FinishedOp): readonly OperationFailureAction[] | undefined => {
+    if (item.status !== 'failed') return undefined
+    if (item.kind === 'split' && item.landed > 0 && item.requirementId !== null) {
+      return [
+        {
+          id: 'retry-split',
+          label: t('op.failure.retrySplit'),
+          tone: 'primary',
+          onPress: () => { void retrySplitStep(item) },
+        },
+        ...(item.prompt === undefined
+          ? []
+          : [{
+            id: 'retry',
+            label: t('op.failure.retry'),
+            tone: 'secondary' as const,
+            onPress: () => { void rerunFinished(item) },
+          }]),
+      ]
+    }
+    const actions: OperationFailureAction[] = []
+    if (item.sessionId !== null) {
+      actions.push({
+        id: 'continue',
+        label: t('op.failure.continue'),
+        tone: 'primary',
+        onPress: () => { void resumeFinished(item) },
+      })
+    }
+    if (item.prompt !== undefined) {
+      actions.push({
+        id: 'retry',
+        label: t('op.failure.retry'),
+        tone: actions.length === 0 ? 'primary' : 'secondary',
+        onPress: () => { void rerunFinished(item) },
+      })
+    }
+    return actions.length === 0 ? undefined : actions.slice(0, 2)
   }
 
   // 立项等待确认：会话回合结束（跑过且不在跑）而需求条数未增；发过确认的卡等回合再次跑起前不重复判定。
@@ -1086,31 +1279,42 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
           ...current,
           ...earlyFailed.map(({ watch, reason }) => {
             const feed = feedOf(watch)
+            const failureDetail = failureDetailOf(reason, feed)
             return {
               key: watch.key,
               kind: watch.kind,
               requirementId: watch.requirementId,
               roles: watch.roles,
               auto: watch.auto,
+              ...(watch.decisions === undefined ? {} : { decisions: watch.decisions }),
+              ...(watch.prompt === undefined ? {} : { prompt: watch.prompt }),
+              ...(watch.preset === undefined ? {} : { preset: watch.preset }),
               sessionId: watch.sessionId,
               status: 'failed' as const,
               landed: watch.roleIndex,
               failReason: reason,
+              ...(failureDetail === undefined ? {} : { failureDetail }),
               ...(feed === undefined ? {} : { liveFeed: feed }),
             }
           }),
           ...expired.map((watch) => {
             const feed = feedOf(watch)
+            const reason: OpFailReason = { kind: 'timeout' }
+            const failureDetail = failureDetailOf(reason, feed)
             return {
               key: watch.key,
               kind: watch.kind,
               requirementId: watch.requirementId,
               roles: watch.roles,
               auto: watch.auto,
+              ...(watch.decisions === undefined ? {} : { decisions: watch.decisions }),
+              ...(watch.prompt === undefined ? {} : { prompt: watch.prompt }),
+              ...(watch.preset === undefined ? {} : { preset: watch.preset }),
               sessionId: watch.sessionId,
               status: 'failed' as const,
               landed: watch.roleIndex,
-              failReason: { kind: 'timeout' } as const,
+              failReason: reason,
+              ...(failureDetail === undefined ? {} : { failureDetail }),
               ...(feed === undefined ? {} : { liveFeed: feed }),
             }
           }),
@@ -1383,17 +1587,22 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
       sessionId: string | null,
       status: OperationCardView['status'],
       statusText: string,
-      active: boolean,
-      nextRoleLabel?: string,
-      awaiting = false,
-      compareProposalId?: string,
-      liveFeed?: OpLiveFeed,
+      extra: {
+        readonly active?: boolean
+        readonly nextRoleLabel?: string
+        readonly awaiting?: boolean
+        readonly compareProposalId?: string
+        readonly liveFeed?: OpLiveFeed
+        readonly failureDetail?: string
+        readonly failureActions?: readonly OperationFailureAction[]
+      } = {},
     ): OperationCardView => {
       const roleId = idOf(run, current)
       const personName = personNameOf(roleId)
       const pendingCount = sessionId === null ? 0 : questionCountForSession(pendingItems, sessionId)
+      const awaiting = extra.awaiting === true
       const reviewProgress = run.kind === 'review' && run.roles.length <= 1
-        ? reviewStepsOf(run.key, status, liveFeed, pendingCount)
+        ? reviewStepsOf(run.key, status, extra.liveFeed, pendingCount)
         : undefined
       return {
         key: run.key,
@@ -1405,14 +1614,16 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
         statusText,
         steps: reviewProgress !== undefined
           ? reviewProgress.steps
-          : stepsOf(run, current, status, active, awaiting, compareProposalId !== undefined),
+          : stepsOf(run, current, status, extra.active === true, awaiting, extra.compareProposalId !== undefined),
         ...(reviewProgress?.waiting === true ? { waiting: true } : {}),
         sessionId,
         minimized: minimizedKeys.includes(run.key),
-        ...(nextRoleLabel === undefined ? {} : { nextRoleLabel }),
+        ...(extra.nextRoleLabel === undefined ? {} : { nextRoleLabel: extra.nextRoleLabel }),
         ...(awaiting ? { awaitingConfirm: true } : {}),
-        ...(compareProposalId === undefined ? {} : { compareProposalId }),
-        ...(liveFeed === undefined ? {} : { liveFeed }),
+        ...(extra.compareProposalId === undefined ? {} : { compareProposalId: extra.compareProposalId }),
+        ...(extra.liveFeed === undefined ? {} : { liveFeed: extra.liveFeed }),
+        ...(extra.failureDetail === undefined ? {} : { failureDetail: extra.failureDetail }),
+        ...(extra.failureActions === undefined ? {} : { failureActions: extra.failureActions }),
       }
     }
     const failStatusOf = (item: FinishedOp, idText: string): string => {
@@ -1438,6 +1649,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
         const awaiting = awaitingConfirmOf(watch)
         const pendingProposal = pendingProposalOf(watch)
         const feed = watch.sessionId === null ? undefined : liveFeeds[watch.sessionId]
+        const showFeed = !awaiting && pendingProposal === undefined
         return withPending(viewOf(
           watch, watch.roleIndex, watch.sessionId, 'running',
           awaiting
@@ -1449,26 +1661,37 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
                 : watch.kind === 'intake'
                   ? t(OP_RUNNING_KEY[watch.kind])
                   : t(OP_RUNNING_KEY[watch.kind], { id: idTextOf(watch) }),
-          !awaiting && pendingProposal === undefined, undefined, awaiting, pendingProposal?.id,
-          !awaiting && pendingProposal === undefined ? feed : undefined,
+          {
+            active: showFeed,
+            awaiting,
+            ...(pendingProposal === undefined ? {} : { compareProposalId: pendingProposal.id }),
+            ...(showFeed && feed !== undefined ? { liveFeed: feed } : {}),
+          },
         ), watch.sessionId)
       }),
       ...paused.map(run => withPending(viewOf(
         run, run.roleIndex, run.sessionId, 'running',
         t('op.awaitNext', { done: labelOf(idOf(run, run.roleIndex - 1)), next: labelOf(idOf(run, run.roleIndex)) }),
-        false, labelOf(idOf(run, run.roleIndex)),
+        { nextRoleLabel: labelOf(idOf(run, run.roleIndex)) },
       ), run.sessionId)),
-      ...finished.map(item => withPending(viewOf(
-        item, Math.min(item.landed, item.roles.length - 1), item.sessionId, item.status,
-        item.status === 'done'
-          ? item.cancelled === true
-            ? t('requirement.proposalRejected')
-            : item.kind === 'intake'
-              ? t(OP_DONE_KEY[item.kind])
-              : t(OP_DONE_KEY[item.kind], { id: idTextOf(item) })
-          : failStatusOf(item, idTextOf(item)),
-        false, undefined, false, undefined, item.status === 'failed' ? item.liveFeed : undefined,
-      ), item.sessionId)),
+      ...finished.map((item) => {
+        const actions = failureActionsOf(item)
+        return withPending(viewOf(
+          item, Math.min(item.landed, item.roles.length - 1), item.sessionId, item.status,
+          item.status === 'done'
+            ? item.cancelled === true
+              ? t('requirement.proposalRejected')
+              : item.kind === 'intake'
+                ? t(OP_DONE_KEY[item.kind])
+                : t(OP_DONE_KEY[item.kind], { id: idTextOf(item) })
+            : failStatusOf(item, idTextOf(item)),
+          {
+            ...(item.status === 'failed' && item.liveFeed !== undefined ? { liveFeed: item.liveFeed } : {}),
+            ...(item.failureDetail === undefined ? {} : { failureDetail: item.failureDetail }),
+            ...(actions === undefined ? {} : { failureActions: actions }),
+          },
+        ), item.sessionId)
+      }),
       ...orphanSessionIds.map((sessionId) => {
         const key = `recovered-${sessionId}`
         const feed = liveFeeds[sessionId]

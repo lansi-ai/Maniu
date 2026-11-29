@@ -144,6 +144,16 @@ interface RenderOptions {
     readonly message: string
     readonly sessionId?: string
   }>
+  readonly onContinueSession?: (
+    sessionId: string,
+    prompt: string,
+    openChat?: boolean,
+    label?: string,
+  ) => Promise<{
+    readonly ok: boolean
+    readonly message: string
+    readonly sessionId?: string
+  }>
   readonly onReload?: () => void
   readonly onOpenSession?: (sessionId: string) => void
   readonly projection?: SpecProjection
@@ -162,6 +172,7 @@ async function render(task: TaskRow, options: RenderOptions = {}): Promise<void>
         onOpenSession={options.onOpenSession ?? vi.fn()}
         onReload={options.onReload ?? vi.fn()}
         {...(options.onStartSession === undefined ? {} : { onStartSession: options.onStartSession })}
+        {...(options.onContinueSession === undefined ? {} : { onContinueSession: options.onContinueSession })}
       />,
     )
   })
@@ -497,5 +508,107 @@ describe('收口失败保留会话入口', () => {
     expect(element('task-action-result')?.getAttribute('data-ok')).toBe('false')
     expect(element('task-action-result-text')?.textContent).toContain('P4 缺少证据：test')
     expect(element('task-action-result-open-session')).not.toBeNull()
+  })
+})
+
+describe('失败恢复动作', () => {
+  it('开发报错给「继续开发」，向原会话续发断点指令并在中断后再次给出入口', async () => {
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: '已启动', sessionId: 'session-dev' })
+    const onContinueSession = vi.fn<(
+      sessionId: string,
+      prompt: string,
+      openChat?: boolean,
+      label?: string,
+    ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>>()
+      .mockResolvedValue({ ok: true, message: '已续跑', sessionId: 'session-dev' })
+    await render({ ...TASK, state: 'implementing' }, { onStartSession, onContinueSession })
+    await press('task-dev-start')
+    await flush()
+
+    emitFrame({
+      kind: 'item',
+      value: {
+        type: 'event',
+        event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '模型调用失败' } } } },
+      },
+    })
+    await settleFeed()
+
+    expect(element('task-action-result-text')?.textContent).toContain('模型调用失败')
+    const cont = element('task-result-action-dev-continue')
+    expect(cont?.textContent).toBe('继续开发')
+
+    await press('task-result-action-dev-continue')
+    await flush()
+    expect(onContinueSession).toHaveBeenCalledTimes(1)
+    const [sessionId, prompt, openChat] = onContinueSession.mock.calls[0] ?? []
+    expect(sessionId).toBe('session-dev')
+    expect(prompt).toContain('继续完成剩余实现与必跑检查')
+    expect(prompt).toContain('并挂载证据')
+    expect(openChat).toBe(false)
+    expect(element('task-bg-running')).not.toBeNull()
+
+    // 续跑后再次撞上输出上限：仍给「继续开发」，不必重开开发会话。
+    emitFrame({
+      kind: 'item',
+      value: {
+        type: 'event',
+        event: { type: 'turn/end', data: { reason: { kind: 'max-tokens' } } },
+      },
+    })
+    await settleFeed()
+    expect(element('task-action-result-text')?.textContent).toContain('本轮开发中断')
+    expect(element('task-result-action-dev-continue')).not.toBeNull()
+  })
+
+  it('收口失败给「退回开发」与「重新核验」，退回原因写本次违规摘要', async () => {
+    state.assistantText = 'P4 缺少证据：test\n下一步：补测试证据后再收口'
+    const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: '已启动', sessionId: 'session-new' })
+    await render({ ...TASK, state: 'verifying' }, { onStartSession })
+    await press('task-close-start')
+    await flush()
+
+    emitFrame({
+      kind: 'item',
+      value: { type: 'event', event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } },
+    })
+    await settleFeed()
+
+    expect(element('task-action-result')?.getAttribute('data-ok')).toBe('false')
+    expect(element('task-result-action-close-reopen')?.textContent).toBe('退回开发')
+    expect(element('task-result-action-close-recheck')?.textContent).toBe('重新核验')
+
+    await press('task-result-action-close-reopen')
+    await flush()
+    expect(state.commandLines).toHaveLength(1)
+    expect(state.commandLines[0]).toContain('/task_reopen T-06')
+    expect(state.commandLines[0]).toContain('P4 缺少证据：test')
+  })
+
+  it('「重新核验」用评审 preset 再发一次收口会话', async () => {
+    state.assistantText = 'D1 证据不可读：test'
+    const onStartSession = vi.fn<(
+      prompt: string,
+      preset?: string,
+      taskId?: string,
+      label?: string,
+    ) => Promise<{ readonly ok: boolean; readonly message: string; readonly sessionId?: string }>>()
+      .mockResolvedValue({ ok: true, message: '已启动', sessionId: 'session-new' })
+    await render({ ...TASK, state: 'verifying' }, { onStartSession })
+    await press('task-close-start')
+    await flush()
+
+    emitFrame({
+      kind: 'item',
+      value: { type: 'event', event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } },
+    })
+    await settleFeed()
+    expect(element('task-result-action-close-recheck')).not.toBeNull()
+
+    await press('task-result-action-close-recheck')
+    await flush()
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    expect(onStartSession.mock.calls[1]?.[1]).toBe('maniu-review')
+    expect(element('task-bg-running')).not.toBeNull()
   })
 })

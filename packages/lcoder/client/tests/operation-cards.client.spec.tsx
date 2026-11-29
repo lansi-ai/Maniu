@@ -510,6 +510,64 @@ describe('浮卡实时工作过程面板', () => {
   })
 })
 
+describe('失败卡恢复动作', () => {
+  it('失败卡展示诊断灰块与最多两个恢复按钮，点击触发对应回调', () => {
+    const onContinue = vi.fn()
+    const onRetry = vi.fn()
+    render([cardOf({
+      status: 'failed',
+      statusText: '执行失败：REQ-01 的会话报错，可重新发起。',
+      failureDetail: '写入失败：权限不足',
+      liveFeed: {
+        phase: 'idle',
+        step: 2,
+        snippet: '',
+        lastActivityAt: 1000,
+        lastToolDiagnostic: '实时诊断不该胜出',
+      },
+      failureActions: [
+        { id: 'continue', label: '继续完成落盘', tone: 'primary', onPress: onContinue },
+        { id: 'retry', label: '重新发起', tone: 'secondary', onPress: onRetry },
+      ],
+    })])
+
+    expect(element('op-failure-detail')?.textContent).toBe('写入失败：权限不足')
+    expect(container.querySelector('.op-failure-actions')).not.toBeNull()
+    press('op-failure-action-continue')
+    expect(onContinue).toHaveBeenCalledTimes(1)
+    press('op-failure-action-retry')
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('未给 failureDetail 时回落实时工具诊断，第三个动作不渲染', () => {
+    render([cardOf({
+      status: 'failed',
+      liveFeed: {
+        phase: 'idle',
+        step: 1,
+        snippet: '',
+        lastActivityAt: 1000,
+        lastToolDiagnostic: '模型已完成回复但未调用落盘工具',
+      },
+      failureActions: [
+        { id: 'a', label: '甲', onPress: vi.fn() },
+        { id: 'b', label: '乙', onPress: vi.fn() },
+        { id: 'c', label: '丙', onPress: vi.fn() },
+      ],
+    })])
+
+    expect(element('op-failure-detail')?.textContent).toContain('未调用落盘工具')
+    expect(container.querySelectorAll('[data-testid^="op-failure-action-"]')).toHaveLength(2)
+  })
+
+  it('无诊断与无动作的失败卡仍保留红框与关闭入口，不画空动作区', () => {
+    render([cardOf({ status: 'failed' })])
+    expect(element('op-failure-detail')).toBeNull()
+    expect(container.querySelector('.op-failure-actions')).toBeNull()
+    expect(element('requirement-op-timeout-reload')).not.toBeNull()
+  })
+})
+
 describe('浮卡实时耗时', () => {
   it('运行中每秒递增，切到完成后定格最终用时', () => {
     vi.useFakeTimers()

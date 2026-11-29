@@ -41,6 +41,29 @@ const DEV_PRESET_ID = 'maniu'
 /** 后台会话启动宽限期：`session/list` 的瞬时 running=false 不算回合结束。 */
 const BG_START_GRACE_MS = 3_000
 
+/** 「继续开发」发给原开发会话的指令；模型可见文本，保持中文。 */
+const DEV_CONTINUE_PROMPT = '请从上次中断处继续完成剩余实现与必跑检查，并挂载证据'
+
+/** 失败动作的归属：决定结果条旁给出哪组恢复按钮。 */
+type FlowFailureKind = 'advance' | 'design' | 'close' | 'dev'
+
+/** 一次失败的后台动作现场：恢复动作据此续跑或退回。 */
+interface FlowFailure {
+  readonly kind: FlowFailureKind
+  /** 原后台会话；发起阶段就失败时没有会话。 */
+  readonly sessionId?: string
+  /** 失败摘要或检查器违规项，可直接作为退回原因。 */
+  readonly detail: string
+}
+
+/** 结果条旁的一个恢复动作。 */
+interface ResultAction {
+  readonly id: string
+  readonly label: string
+  readonly tone: 'primary' | 'secondary'
+  readonly onPress: () => void
+}
+
 /** 后台动作结束后展示的回执；失败时带上会话，便于回看检查器清单。 */
 type TaskActionResult = CommandOutcome & { readonly sessionId?: string }
 
@@ -533,6 +556,8 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   const [modifyNote, setModifyNote] = useState('')
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const [designFailed, setDesignFailed] = useState(false)
+  /** 最近一次后台动作失败的现场；结果条旁的恢复按钮据此出现。 */
+  const [flowFailure, setFlowFailure] = useState<FlowFailure | null>(null)
   const [bgOp, setBgOp] = useState<{ readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string } | null>(null)
   const [flowConfirm, setFlowConfirm] = useState<'start' | 'submit' | 'reopen' | 'accept' | 'merge' | null>(null)
   const [reopenReason, setReopenReason] = useState('')
@@ -557,6 +582,8 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   /** 已结束的会话：同一条会话只收口一次，避免宽限复查与 feed 回调重复处理。 */
   const finishedBgRef = useRef(new Set<string>())
   const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** 续跑前已经存在的实时快照；同一会话续跑时用它区分上一轮的旧输出。 */
+  const bgBaselineFeedRef = useRef<OpLiveFeed | undefined>(undefined)
   /** 宽限期到点后递增，强制重新读一次当前 sessions 再决定是否收口。 */
   const [graceTick, setGraceTick] = useState(0)
   /** 认领会话仍在运行：运行态从会话列表派生，抽屉关掉再打开也不会退回空闲。 */
@@ -756,21 +783,34 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       graceTimerRef.current = null
     }
     setBgOp(null)
-    if (turnEnd?.kind === 'error') {
-      if (op.kind === 'merge' || op.kind === 'dev') {
-        setResult({ ok: false, text: turnEnd.message, sessionId: op.sessionId })
+    if (turnEnd?.kind === 'error' || turnEnd?.kind === 'max-tokens') {
+      const detail = turnEnd.kind === 'error' ? turnEnd.message : t('task.turn.maxTokens')
+      if (op.kind === 'merge') {
+        setResult({ ok: false, text: detail, sessionId: op.sessionId })
+        return
+      }
+      if (op.kind === 'dev') {
+        setFlowFailure({ kind: 'dev', sessionId: op.sessionId, detail })
+        setResult({
+          ok: false,
+          text: turnEnd.kind === 'max-tokens' ? t('task.dev.interrupted', { detail }) : detail,
+          sessionId: op.sessionId,
+        })
         return
       }
       if (op.kind === 'design') {
         setDesignFailed(true)
+        setFlowFailure({ kind: 'design', sessionId: op.sessionId, detail })
         setResult({ ok: false, text: t('task.design.failed'), sessionId: op.sessionId })
         return
       }
       if (op.kind === 'close') {
-        setResult({ ok: false, text: t('task.close.turnFailed', { detail: turnEnd.message }), sessionId: op.sessionId })
+        setFlowFailure({ kind: 'close', sessionId: op.sessionId, detail })
+        setResult({ ok: false, text: t('task.close.turnFailed', { detail }), sessionId: op.sessionId })
         return
       }
-      setResult({ ok: false, text: t('task.advancePlanFailed', { detail: turnEnd.message }), sessionId: op.sessionId })
+      setFlowFailure({ kind: 'advance', sessionId: op.sessionId, detail })
+      setResult({ ok: false, text: t('task.advancePlanFailed', { detail }), sessionId: op.sessionId })
       return
     }
     if (op.kind === 'close') {
@@ -779,18 +819,22 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       const state = await readTaskState(props.project.scopeSessionId, task.id)
       props.onReload()
       if (state === 'closed') {
+        setFlowFailure(null)
         setResult({ ok: true, text: t('task.close.done') })
         return
       }
       // 优先助手原文；读不到原文时用实时片段；仍为空才用兜底文案。
       const detail = report?.trim() ?? ''
       const text = detail !== '' ? detail : (feed?.snippet.trim() ?? '')
-      setResult({ ok: false, text: text === '' ? t('task.close.failedFallback') : text, sessionId: op.sessionId })
+      const failureText = text === '' ? t('task.close.failedFallback') : text
+      setFlowFailure({ kind: 'close', sessionId: op.sessionId, detail: failureText })
+      setResult({ ok: false, text: failureText, sessionId: op.sessionId })
       return
     }
     if (op.kind === 'dev') {
       const report = await readLastAssistantText(op.sessionId)
       const detail = report?.trim() ?? feed?.snippet.trim() ?? ''
+      setFlowFailure(null)
       setResult({ ok: true, text: detail === '' ? t('task.dev.done') : detail, sessionId: op.sessionId })
       props.onReload()
       return
@@ -804,6 +848,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     }
     if (op.kind === 'design') {
       setDesignFailed(false)
+      setFlowFailure(null)
       setResult({ ok: true, text: t('task.design.done') })
       props.onReload()
       return
@@ -818,28 +863,41 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setBusy('ready')
     try {
       const outcome = await runCommand(props.project.scopeSessionId, `/task_split_ready ${task.id}`)
-      setResult(outcome.ok
-        ? { ok: true, text: t('task.advancePlanDone') }
-        : { ...outcome, sessionId: op.sessionId })
-      if (outcome.ok) props.onReload()
+      if (outcome.ok) {
+        setFlowFailure(null)
+        setResult({ ok: true, text: t('task.advancePlanDone') })
+        props.onReload()
+      } else {
+        setFlowFailure({ kind: 'advance', sessionId: op.sessionId, detail: outcome.text })
+        setResult({ ...outcome, sessionId: op.sessionId })
+      }
     } finally {
       setBusy(null)
     }
   }, [props, t, task.id])
 
   /** 登记一条后台会话并记录启动时刻；宽限期从这一刻算。 */
-  const beginBgOp = (op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string }): void => {
+  const beginBgOp = (
+    op: { readonly kind: 'advance' | 'modify' | 'design' | 'close' | 'merge' | 'dev'; readonly sessionId: string },
+    baselineFeed?: OpLiveFeed,
+  ): void => {
     if (graceTimerRef.current !== null) {
       clearTimeout(graceTimerRef.current)
       graceTimerRef.current = null
     }
     bgStartedAtRef.current = Date.now()
+    bgBaselineFeedRef.current = baselineFeed
     setBgOp(op)
   }
 
+  /** 只把续跑之后新到达的实时活动当作本轮的结束信号。 */
+  const freshBgFeed = (feed: OpLiveFeed | undefined): OpLiveFeed | undefined =>
+    feed === undefined || feed === bgBaselineFeedRef.current ? undefined : feed
+
   useEffect(() => {
-    if (bgOp === null || activeBgFeed?.turnEnd === undefined) return
-    void finishBgOp(bgOp, activeBgFeed.turnEnd, activeBgFeed)
+    const fresh = freshBgFeed(activeBgFeed)
+    if (bgOp === null || fresh?.turnEnd === undefined) return
+    void finishBgOp(bgOp, fresh.turnEnd, fresh)
   }, [activeBgFeed, bgOp, finishBgOp])
 
   useEffect(() => {
@@ -853,15 +911,16 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       }
       return
     }
-    if (hasBgActivity(activeBgFeed)) {
-      // 已经看到实际输出：列表里的 false 就是回合结束，不必再等宽限期。
-      void finishBgOp(bgOp, activeBgFeed?.turnEnd, activeBgFeed)
+    const fresh = freshBgFeed(activeBgFeed)
+    if (hasBgActivity(fresh)) {
+      // 已经看到本轮实际输出：列表里的 false 就是回合结束，不必再等宽限期。
+      void finishBgOp(bgOp, fresh?.turnEnd, fresh)
       return
     }
     const wait = Math.max(0, bgStartedAtRef.current + BG_START_GRACE_MS - Date.now())
     if (wait === 0) {
       // 宽限期已过且复查仍不在运行：按结束处理；没有原文时由结果分支给兜底文案。
-      void finishBgOp(bgOp, undefined, activeBgFeed)
+      void finishBgOp(bgOp, undefined, fresh)
       return
     }
     if (graceTimerRef.current !== null) return
@@ -1024,11 +1083,13 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     }
     setBusy('advance')
     setResult(null)
+    setFlowFailure(null)
     try {
       const assignRole = targetRole !== '' ? targetRole : suggestedRole
       if (assignRole !== undefined && assignRole !== task.role) {
         const assigned = await runCommand(props.project.scopeSessionId, `/task_assign ${task.id} ${assignRole}`)
         if (!assigned.ok) {
+          setFlowFailure({ kind: 'advance', detail: assigned.text })
           setResult(assigned)
           return
         }
@@ -1036,6 +1097,8 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       }
       if (props.onStartSession === undefined) {
         const outcome = await runCommand(props.project.scopeSessionId, `/task_split_ready ${task.id}`)
+        if (outcome.ok) setFlowFailure(null)
+        else setFlowFailure({ kind: 'advance', detail: outcome.text })
         setResult(outcome)
         if (outcome.ok) props.onReload()
         return
@@ -1043,9 +1106,11 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       const prompt = buildTaskImplementPlanPrompt(task, siblingTasks, technicalPlan)
       const started = await props.onStartSession(prompt, ARCHITECT_PRESET_ID, task.id)
       if (!started.ok) {
+        setFlowFailure({ kind: 'advance', detail: started.message })
         setResult({ ok: false, text: started.message })
         return
       }
+      setFlowFailure(null)
       if (started.sessionId !== undefined) {
         beginBgOp({ kind: 'advance', sessionId: started.sessionId })
       }
@@ -1072,6 +1137,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     if (busy !== null || runningWork) return
     setBusy(kind)
     setResult(null)
+    setFlowFailure(null)
     if (kind === 'merge') {
       setMergeError(null)
       setManualMergeOpen(false)
@@ -1114,6 +1180,13 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     await runFlowCommand('reopen', reason === '' ? `/task_reopen ${task.id}` : `/task_reopen ${task.id} ${reason}`)
   }
 
+  /** 失败卡「退回开发」：把本次失败摘要或违规项作为退回原因。 */
+  const reopenAfterFailure = async (): Promise<void> => {
+    if (flowFailure === null) return
+    const reason = flowFailure.detail.replace(/\s+/gu, ' ').trim().slice(0, 300)
+    await runFlowCommand('reopen', reason === '' ? `/task_reopen ${task.id}` : `/task_reopen ${task.id} ${reason}`)
+  }
+
   const acceptTask = async (): Promise<void> => {
     if (verifyChecklistIncomplete) return
     const reason = acceptReason.trim()
@@ -1133,6 +1206,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     }
     setBusy('dev')
     setResult(null)
+    setFlowFailure(null)
     try {
       const started = await props.onStartSession(
         buildTaskDevPrompt(task, contract),
@@ -1141,12 +1215,42 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         t('task.opTitle.dev', { id: task.id }),
       )
       if (!started.ok) {
+        setFlowFailure({ kind: 'dev', detail: started.message })
         setResult({ ok: false, text: started.message })
         return
       }
       if (started.sessionId !== undefined) {
         beginBgOp({ kind: 'dev', sessionId: started.sessionId })
       }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** 「继续开发」：向原开发会话续发断点指令，并重新挂回后台判定。 */
+  const continueDevelopment = async (sessionId: string): Promise<void> => {
+    if (props.onContinueSession === undefined) {
+      setResult({ ok: false, text: t('task.close.unavailable') })
+      return
+    }
+    if (busy !== null || runningWork) return
+    setBusy('dev')
+    setResult(null)
+    try {
+      const sent = await props.onContinueSession(
+        sessionId,
+        DEV_CONTINUE_PROMPT,
+        false,
+        t('task.opTitle.dev', { id: task.id }),
+      )
+      if (!sent.ok) {
+        setResult({ ok: false, text: t('task.dev.continueFailed', { detail: sent.message }), sessionId })
+        return
+      }
+      setFlowFailure(null)
+      // 同一条会话重新开跑：允许再次收口，不被上一轮的去重标记挡住。
+      finishedBgRef.current.delete(sessionId)
+      beginBgOp({ kind: 'dev', sessionId }, bgFeeds[sessionId])
     } finally {
       setBusy(null)
     }
@@ -1199,6 +1303,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     }
     setBusy('close')
     setResult(null)
+    setFlowFailure(null)
     try {
       const started = await props.onStartSession(
         buildTaskClosePrompt(task),
@@ -1207,6 +1312,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
         t('task.opTitle.close', { id: task.id }),
       )
       if (!started.ok) {
+        setFlowFailure({ kind: 'close', detail: started.message })
         setResult({ ok: false, text: started.message })
         return
       }
@@ -1243,12 +1349,14 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setBusy('design')
     setResult(null)
     setDesignFailed(false)
+    setFlowFailure(null)
     try {
       const requirementText = props.projection.requirements.find(row => row.id === task.requirement)?.text ?? ''
       const prompt = buildTaskDesignPrompt(task, requirementText)
       const started = await props.onStartSession(prompt, MANAGER_PRESET_ID, task.id)
       if (!started.ok) {
         setDesignFailed(true)
+        setFlowFailure({ kind: 'design', detail: started.message })
         setResult({ ok: false, text: started.message })
         return
       }
@@ -1280,6 +1388,51 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     && props.onOpenSession !== undefined
     ? { sessionId: result.sessionId, open: props.onOpenSession }
     : undefined
+  const recoveryActions = ((): readonly ResultAction[] => {
+    if (result === null || result.ok || flowFailure === null) return []
+    if (flowFailure.kind === 'dev') {
+      const sessionId = flowFailure.sessionId
+      if (sessionId === undefined || props.onContinueSession === undefined) return []
+      return [{
+        id: 'dev-continue',
+        label: t('task.dev.continue'),
+        tone: 'primary',
+        onPress: () => { void continueDevelopment(sessionId) },
+      }]
+    }
+    if (flowFailure.kind === 'close') {
+      return [
+        ...(task.state === 'verifying'
+          ? [{
+            id: 'close-reopen',
+            label: t('task.reopen'),
+            tone: 'secondary' as const,
+            onPress: () => { void reopenAfterFailure() },
+          }]
+          : []),
+        {
+          id: 'close-recheck',
+          label: t('task.close.recheck'),
+          tone: 'primary' as const,
+          onPress: () => { void startAcceptanceCloseout() },
+        },
+      ]
+    }
+    if (flowFailure.kind === 'design') {
+      return [{
+        id: 'design-retry',
+        label: t('task.design.retry'),
+        tone: 'primary',
+        onPress: () => { void generateDesign() },
+      }]
+    }
+    return [{
+      id: 'advance-retry',
+      label: t('task.design.retry'),
+      tone: 'primary',
+      onPress: () => { void confirmAndAdvance() },
+    }]
+  })()
   const startBlockedHint = blockingDeps.length === 0
     ? undefined
     : t('task.start.blocked', { deps: blockingDeps.join('、') })
@@ -1929,6 +2082,22 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
                   <span data-testid="task-action-result-text">{result.text}</span>
                 </p>
               )
+          )}
+          {recoveryActions.length > 0 && (
+            <div className="task-detail-action-buttons task-result-actions" data-testid="task-result-actions">
+              {recoveryActions.map(action => (
+                <Button
+                  key={action.id}
+                  size="sm"
+                  variant={action.tone}
+                  data-testid={`task-result-action-${action.id}`}
+                  isDisabled={busy !== null || runningWork}
+                  onPress={() => { action.onPress() }}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
           )}
         </section>
 

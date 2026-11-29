@@ -368,4 +368,82 @@ describe('foldOpLiveFrame', () => {
       { toolName: 'env_command_upsert', detail: 'dev', done: false },
     ])
   })
+
+  it('tool/result 记录失败诊断：isError 正文、JSON ok:false/reason 与 complete:false/note，成功落盘后清空', () => {
+    let feed = emptyOpLiveFeed(9000)
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'tool/result',
+        seq: 1,
+        time: 9100,
+        data: { message: { isError: true, content: [{ type: 'text', text: '写入失败：权限不足' }] } },
+      },
+    }, 9100)
+    expect(feed.lastToolDiagnostic).toBe('写入失败：权限不足')
+
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'tool/result',
+        seq: 2,
+        time: 9200,
+        data: {
+          message: {
+            content: [{ type: 'text', text: JSON.stringify({ ok: false, reason: '需求编号 REQ-01 不存在' }) }],
+          },
+        },
+      },
+    }, 9200)
+    expect(feed.lastToolDiagnostic).toBe('需求编号 REQ-01 不存在')
+
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'tool/result',
+        seq: 3,
+        time: 9300,
+        data: {
+          message: {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                complete: false,
+                note: '任务拆到一半，T-03 缺少负责人',
+                failed: [{ message: 'T-04 路径越界' }],
+              }),
+            }],
+          },
+        },
+      },
+    }, 9300)
+    expect(feed.lastToolDiagnostic).toContain('任务拆到一半')
+    expect(feed.lastToolDiagnostic).toContain('T-04 路径越界')
+
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'tool/result',
+        seq: 4,
+        time: 9400,
+        data: { message: { content: [{ type: 'text', text: JSON.stringify({ ok: true, path: 'requirements/REQ-01.md' }) }] } },
+      },
+    }, 9400)
+    expect(feed.lastToolDiagnostic).toBeUndefined()
+  })
+
+  it('失败诊断压成一行并截断到约 260 字', () => {
+    const feed = foldOpLiveFrame(emptyOpLiveFeed(9500), {
+      type: 'event',
+      event: {
+        type: 'tool/result',
+        seq: 1,
+        time: 9600,
+        data: { message: { isError: true, content: [{ type: 'text', text: `错误行\n${'详'.repeat(400)}` }] } },
+      },
+    }, 9600)
+    expect(feed.lastToolDiagnostic).toBeDefined()
+    expect(feed.lastToolDiagnostic?.length).toBeLessThanOrEqual(260)
+    expect(feed.lastToolDiagnostic).not.toContain('\n')
+  })
 })

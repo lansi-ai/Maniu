@@ -460,6 +460,33 @@ describe('TaskDetail', () => {
     expect(container.querySelector('[data-testid="task-bg-running"]')).not.toBeNull()
   })
 
+  it('补充技术实施细节失败时，提示条旁给「重试」并再次走架构师补写', async () => {
+    const onStartSession = vi.fn()
+      .mockResolvedValueOnce({ ok: false, message: '规划会话未能启动：模型繁忙' })
+      .mockResolvedValueOnce({ ok: true, message: '已启动', sessionId: 'session-arch' })
+    await renderTask({ ...TASK, role: '后端开发工程师' }, PROJECTION, { onStartSession, onOpenSession: vi.fn() })
+
+    const confirmBtn = container.querySelector('[data-testid="task-confirm-advance"]') as HTMLButtonElement | null
+    await act(async () => { confirmBtn?.click() })
+    const start = document.body.querySelector('[data-testid="task-advance-confirm-start"]') as HTMLButtonElement | null
+    await act(async () => { start?.click() })
+
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="task-action-result-text"]')?.textContent).toContain('规划会话未能启动')
+    const retry = container.querySelector('[data-testid="task-result-action-advance-retry"]') as HTMLButtonElement | null
+    expect(retry?.textContent).toBe('重试')
+
+    await act(async () => { retry?.click() })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    expect(onStartSession).toHaveBeenLastCalledWith(
+      expect.stringContaining('补充开发实施方案：任务 T-06'),
+      'maniu-architect',
+      'T-06',
+    )
+    expect(container.querySelector('[data-testid="task-bg-running"]')).not.toBeNull()
+  })
+
   it('未分配负责人时点击确认沿用缺人提示，不弹二次确认', async () => {
     const onStartSession = vi.fn().mockResolvedValue({ ok: true, message: '已启动' })
     await renderTask(TASK, PROJECTION, { onStartSession })
