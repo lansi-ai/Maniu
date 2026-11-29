@@ -95,13 +95,13 @@ let container: HTMLDivElement
 let root: Root
 let call: ReturnType<typeof vi.fn>
 
-function renderPage(): void {
+function renderPage(runs: readonly TaskRunRecord[] = RECORDS): void {
   act(() => {
     root.render(
       <TaskHistoryPage
         t={t}
         project={PROJECT}
-        runs={RECORDS}
+        runs={runs}
         talentNames={{}}
         onOpenSession={() => {}}
       />,
@@ -205,5 +205,43 @@ describe('任务执行历史', () => {
     expect(call).toHaveBeenCalledWith('workspaceFiles', 'read', expect.objectContaining({
       path: '.spec/prototypes/__project__/blueprint.json',
     }))
+    expect(document.querySelector('[data-testid="chat-file-viewer"]')).not.toBeNull()
+  })
+
+  it('步骤行在没有单步成本时省略成本列，且不再提供直达对话入口', () => {
+    const base = RECORDS[0]
+    const step = base.steps[0]
+    if (step === undefined) throw new Error('缺少步骤样本')
+    renderPage([{ ...base, steps: [{ ...step, usage: undefined }] }])
+    const row = container.querySelector('[data-testid="task-history-step"]')
+    expect(row).not.toBeNull()
+    expect(row?.textContent).not.toContain('—')
+    expect(container.textContent).not.toContain('点击直达对话')
+    expect(row?.tagName).toBe('DIV')
+    expect(row?.closest('button')).toBeNull()
+  })
+
+  it('有运行中记录时按秒刷新耗时，结束后不再跳动', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 0, 1, 10, 0, 0))
+    const base = RECORDS[0]
+    const step = base.steps[0]
+    if (step === undefined) throw new Error('缺少步骤样本')
+    const running: TaskRunRecord = {
+      ...base,
+      startedAt: Date.now(),
+      endedAt: undefined,
+      durationMs: undefined,
+      steps: [{ ...step, status: 'running', startedAt: Date.now(), durationMs: undefined }],
+    }
+    renderPage([running])
+    const durationOf = (): string | null =>
+      container.querySelector('[data-testid="task-history-step"] .th-tl-meta span:nth-child(2)')?.textContent ?? null
+    expect(durationOf()).toBe('0.0s')
+
+    await act(async () => { vi.advanceTimersByTime(3_000) })
+    expect(durationOf()).toBe('3s')
+    expect(container.querySelector('[data-testid="task-history-kpi"]')?.textContent).toContain('3s')
+    vi.useRealTimers()
   })
 })

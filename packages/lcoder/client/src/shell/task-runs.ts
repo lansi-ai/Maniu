@@ -861,13 +861,14 @@ export function filterTaskRuns(
  * 显式 `durationMs` 优先；其次用结束时刻减开始时刻；已全部落终态但两个字段都缺时
  * 退回子步骤耗时之和，避免历史记录随时间持续变大；仍在运行时才按当前时间估算。
  * @param run - 一轮执行。
+ * @param now - 计算运行中耗时的当前时刻；调用方定时刷新即可驱动实时跳动。
  * @returns 展示用毫秒数。
  */
-export function runDuration(run: TaskRunRecord): number {
+export function runDuration(run: TaskRunRecord, now: number = Date.now()): number {
   if (run.durationMs !== undefined) return run.durationMs
   if (run.endedAt !== undefined) return Math.max(0, run.endedAt - run.startedAt)
   if (stepsTerminal(run.steps)) return run.steps.reduce((total, step) => total + (step.durationMs ?? 0), 0)
-  return Math.max(0, Date.now() - run.startedAt)
+  return Math.max(0, now - run.startedAt)
 }
 
 function costOf(run: TaskRunRecord): number | undefined {

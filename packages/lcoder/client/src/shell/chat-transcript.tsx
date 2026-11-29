@@ -2,12 +2,12 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import {
   Check, CheckSquare, ClipboardCheck, Copy, FilePenLine, FileText, FolderOpen, GitBranch, Layers,
-  ListTree, MessageCircleQuestion, Search, Sparkles, Terminal, Wrench, X, type LucideIcon,
+  ListTree, MessageCircleQuestion, Search, Sparkles, Terminal, Wrench, type LucideIcon,
 } from 'lucide-react'
 import type { MessageKey, Translate } from '../locale.ts'
+import { FilePreviewDialog } from '../markdown/file-preview-dialog.tsx'
 import { renderMarkdown } from '../markdown/markdown.tsx'
 import type {
   ChatAttachment, ChatImageAttachment, ChatRow, ChatState, ProcessItem, ToolOutcome,
@@ -783,44 +783,13 @@ export function ChatTranscript({
   const thinking = chat.attempt !== null && chat.liveText === ''
   const seedId = seedHidden === true ? chat.rows.find(row => row.kind === 'user')?.id : undefined
 
-  // 工具详情里的路径点击后按仓库相对路径读取，.md 按 Markdown 渲染，其余按等宽展示。
-  const [viewer, setViewer] = useState<{
-    readonly path: string
-    readonly loading: boolean
-    readonly text: string | null
-    readonly error: string | null
-  } | null>(null)
-  const closeViewer = useCallback((): void => { setViewer(null) }, [])
+  // 工具详情里的路径点击后交给共享文件预览：.md 按 Markdown 渲染，代码带行号与轻量着色。
+  const [viewerPath, setViewerPath] = useState<string | null>(null)
+  const closeViewer = useCallback((): void => { setViewerPath(null) }, [])
   const openFile = useCallback((path: string): void => {
     if (sessionId === null || path === '') return
-    setViewer({ path, loading: true, text: null, error: null })
-    void window.lcoder.call('workspaceFiles', 'read', {
-      workspaceFileScopeId: sessionId,
-      path,
-      range: { offset: 1, limit: 4000 },
-    }).then((answer) => {
-      setViewer((current) => {
-        if (current === null || current.path !== path) return current
-        if (!answer.ok) {
-          return { ...current, loading: false, error: `${answer.error.code}: ${answer.error.message}` }
-        }
-        const text = isRecord(answer.value) && typeof answer.value.text === 'string' ? answer.value.text : ''
-        return { ...current, loading: false, text }
-      })
-    }).catch((cause: unknown) => {
-      setViewer(current => current === null || current.path !== path
-        ? current
-        : { ...current, loading: false, error: cause instanceof Error ? cause.message : String(cause) })
-    })
+    setViewerPath(path)
   }, [sessionId])
-  useEffect(() => {
-    if (viewer === null) return undefined
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') closeViewer()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => { window.removeEventListener('keydown', onKeyDown) }
-  }, [closeViewer, viewer])
 
   const userAnchors = chat.rows
     .filter((row): row is ChatRow & { readonly kind: 'user' } => row.kind === 'user' && row.id !== seedId)
@@ -932,40 +901,8 @@ export function ChatTranscript({
           {pending}
         </div>
       </div>
-      {viewer === null ? null : createPortal(
-        <div
-          className="chat-file-backdrop"
-          data-testid="chat-file-viewer"
-          onClick={(event) => { if (event.target === event.currentTarget) closeViewer() }}
-        >
-          <section className="chat-file-panel" role="dialog" aria-modal="true" aria-label={t('chat.fileViewerTitle')}>
-            <header className="chat-file-head">
-              <span className="chat-file-path" title={viewer.path}>{viewer.path}</span>
-              <button
-                type="button"
-                className="chat-file-close"
-                data-testid="chat-file-viewer-close"
-                aria-label={t('chat.fileViewerClose')}
-                title={t('chat.fileViewerClose')}
-                onClick={closeViewer}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </header>
-            <div className="chat-file-body">
-              {viewer.loading
-                ? <p className="chat-file-note">{t('chat.fileViewerLoading')}</p>
-                : viewer.error !== null
-                  ? <p className="chat-file-note" data-testid="chat-file-error">{t('chat.fileViewerFailed', { detail: viewer.error })}</p>
-                  : viewer.text === null || viewer.text.trim() === ''
-                    ? <p className="chat-file-note">{t('chat.fileViewerEmpty')}</p>
-                    : viewer.path.endsWith('.md')
-                      ? <div className="markdown-body" data-testid="chat-file-markdown">{renderMarkdown(viewer.text)}</div>
-                      : <pre className="chat-file-code" data-testid="chat-file-code">{viewer.text}</pre>}
-            </div>
-          </section>
-        </div>,
-        document.body,
+      {viewerPath === null || sessionId === null ? null : (
+        <FilePreviewDialog t={t} sessionId={sessionId} path={viewerPath} onClose={closeViewer} />
       )}
     </div>
   )

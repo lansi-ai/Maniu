@@ -31,7 +31,13 @@ import {
   updateCustomLibrary,
   type LibraryStorage,
 } from '../src/prototype/libraries.ts'
-import { buildPrototypePrompt, buildProjectPrototypeRegeneratePrompt, scopeDesignSystemCss } from '../src/prototype/prompt.ts'
+import {
+  buildPortalChunkPrompt,
+  buildPortalShellPrompt,
+  buildPrototypePrompt,
+  buildProjectPrototypeRegeneratePrompt,
+  scopeDesignSystemCss,
+} from '../src/prototype/prompt.ts'
 
 const REQUIRED_TOKENS = [
   '--bg-canvas',
@@ -205,6 +211,9 @@ describe('设计系统包四文件与规范包往返', () => {
       density: crisp.densityLabel,
       files: ['tokens.css', 'base.css', 'DESIGN.md', 'manifest.json'],
     })
+    // 页面落盘设计系统时把该端设备形态一起写进 manifest，研发阶段据此识别形态。
+    const mobileFiles = buildDesignSystemFiles(crisp, 'mobile')
+    expect(JSON.parse(mobileFiles['manifest.json'])).toMatchObject({ device: 'mobile' })
   })
 
   it('serializeLibraryPack 与 parseLibraryPackJson 可无损往返', () => {
@@ -540,7 +549,7 @@ describe('单端与双端提示词的作用域 CSS 注入', () => {
     expect(prompt).toContain('window.self !== window.top')
     expect(prompt).toContain('data-lcoder-standalone-only')
     expect(prompt).toContain('position: fixed')
-    expect(prompt).toContain('4 到 5 个等分底栏')
+    expect(prompt).toContain('底部固定 4 到 5 个等分 Tab')
     expect(prompt).toContain('登录态与退出入口')
     expect(prompt).toContain('内联 SVG')
     expect(prompt).toContain('Toast')
@@ -649,6 +658,45 @@ describe('单端与双端提示词的作用域 CSS 注入', () => {
     expect(prompt).toContain('业务偏向：沉浸式叙事营销页')
     expect(prompt).not.toContain('业务偏向：商城零售')
     expect(prompt).toContain('设备形态：手机端')
+  })
+
+  it('按端分流：手机端要求底部 Tab 直达页面并禁止多列表格，桌面端只写宽屏约束', () => {    if (softCard === undefined) throw new Error('缺少 soft-card')
+    const requirement = { id: 'REQ-01', title: '商城', state: '已确认', text: '商品与订单。' }
+    const portalConfig = (device: 'mobile' | 'desktop') => ({
+      portal: 'user' as const,
+      library: softCard,
+      scene: '商城零售',
+      device,
+      darkTheme: true,
+    })
+    const mobile = buildProjectPrototypeRegeneratePrompt({
+      mode: 'single',
+      requirement,
+      portals: [portalConfig('mobile')],
+    })
+    expect(mobile).toContain('严禁用多列 `<table>`')
+    expect(mobile).toContain('底部固定 4 到 5 个等分 Tab')
+    expect(mobile).toContain('点击任意 Tab 立刻把主视图切到对应页面')
+    expect(mobile).not.toContain('按不小于 1280px 的宽屏设计')
+
+    const desktop = buildProjectPrototypeRegeneratePrompt({
+      mode: 'single',
+      requirement,
+      portals: [portalConfig('desktop')],
+    })
+    expect(desktop).toContain('按不小于 1280px 的宽屏设计')
+    expect(desktop).toContain('不渲染手机底栏导航')
+    expect(desktop).not.toContain('底部固定 4 到 5 个等分 Tab')
+    expect(desktop).not.toContain('点击任意 Tab 立刻把主视图切到对应页面')
+
+    const shell = buildPortalShellPrompt('user', [], portalConfig('mobile'))
+    expect(shell).toContain('底部固定 4 到 5 个等分 Tab')
+    const desktopShell = buildPortalShellPrompt('user', [], portalConfig('desktop'))
+    expect(desktopShell).toContain('按不小于 1280px 的宽屏设计')
+    expect(desktopShell).not.toContain('底部固定 4 到 5 个等分 Tab')
+
+    const chunk = buildPortalChunkPrompt('user', { chunkId: 'user-1', index: 1, total: 1 }, [], portalConfig('mobile'))
+    expect(chunk).toContain('点击任意 Tab 立刻把主视图切到对应页面')
   })
 
   it('补齐缺失端时注入保留已存在端与共享内存数据的硬指令', () => {

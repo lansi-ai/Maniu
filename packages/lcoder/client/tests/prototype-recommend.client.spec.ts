@@ -9,6 +9,7 @@ import {
   inferBias,
   portalMismatch,
   rankLibraries,
+  recommendPortalDevice,
   recommendPrototype,
   sceneLabelKey,
   USER_BIAS_PRESETS,
@@ -57,6 +58,19 @@ describe('recommendPrototype 范围与场景推断', () => {
     expect(recommendation.portals.map(plan => plan.portal)).toEqual(['user', 'admin'])
     expect(recommendation.portals.map(plan => plan.libraryId)).toEqual(['soft-card', 'crisp-compact'])
     expect(recommendation.portals.map(plan => plan.device)).toEqual(['mobile', 'desktop'])
+  })
+
+  it('用户端默认手机端，只有明确桌面/PC 工具需求才推荐桌面端', () => {
+    expect(recommendPortalDevice('user', [{ title: '会员商城', text: '商品浏览与下单。' }])).toBe('mobile')
+    expect(recommendPortalDevice('user', [{
+      title: '桌面工具',
+      text: '这是一个 PC 端桌面软件，带 Windows 客户端。',
+    }])).toBe('desktop')
+    expect(recommendPortalDevice('admin', [{ title: '商城', text: '商品与订单。' }])).toBe('desktop')
+    expect(recommendPrototype({
+      requirements: [{ title: '桌面工具', text: 'PC 端桌面应用，管理本地文件。' }],
+      libraries: LIBS,
+    }).portals[0]?.device).toBe('desktop')
   })
 
   it('推荐是纯函数：同样输入得到同样结果，缺失的推荐库回落到可用库', () => {
@@ -145,7 +159,7 @@ describe('业务偏向规则、稳定排序与动态错配', () => {
       const rule = biasRuleFor('user', { kind: 'preset', id })
       expect(rule.recommendedLibraryId).toBe(recommended)
       expect(rule.avoidLibraryIds).toEqual(avoid)
-      expect(rule.device).toBe(id === 'tool' ? 'desktop' : 'responsive')
+      expect(rule.device).toBe('mobile')
     }
   })
 
@@ -155,7 +169,7 @@ describe('业务偏向规则、稳定排序与动态错配', () => {
     expect(user.customText).toBe('高端酒旅营销页')
     expect(user.recommendedLibraryId).toBe('modern-glass')
     expect(user.avoidLibraryIds).toEqual([])
-    expect(user.device).toBe('responsive')
+    expect(user.device).toBe('mobile')
 
     const admin = biasRuleFor('admin', { kind: 'custom', text: '内部审批台' })
     expect(admin.recommendedLibraryId).toBe('crisp-compact')

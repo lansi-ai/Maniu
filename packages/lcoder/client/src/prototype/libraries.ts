@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
 import { ZH } from '../locale-zh.ts'
 import { browserStorage } from '../prefs.ts'
+import type { PrototypeDevice } from './recommend.ts'
 
 /** 素材库的适用与不适用场景；条目都是界面词典键。 */
 export interface LibrarySuitability {
@@ -1545,9 +1546,10 @@ export function effectivePreviewHtml(library: PrototypeLibrary): string {
 /**
  * 生成设计系统包的四份内容；`base.css` 是统一基础层加风格增强。
  * @param library - 设计系统。
+ * @param device - 该端本次生成采用的设备形态；写入 manifest 供后续研发阶段识别。
  * @returns 以文件名为键的四份内容。
  */
-export function buildDesignSystemFiles(library: PrototypeLibrary): DesignSystemFiles {
+export function buildDesignSystemFiles(library: PrototypeLibrary, device?: PrototypeDevice): DesignSystemFiles {
   const base = library.baseCss.trim() === ''
     ? SHARED_SPECIMEN_BASE_CSS
     : `${SHARED_SPECIMEN_BASE_CSS}\n/* 风格增强 */\n${library.baseCss.trim()}\n`
@@ -1556,6 +1558,7 @@ export function buildDesignSystemFiles(library: PrototypeLibrary): DesignSystemF
     name: library.name,
     version: 1,
     density: library.densityLabel,
+    ...(device === undefined ? {} : { device }),
     suitability: {
       bestFor: [...library.suitability.bestFor],
       avoidFor: [...library.suitability.avoidFor],

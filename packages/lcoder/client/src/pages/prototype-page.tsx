@@ -16,6 +16,7 @@ import {
 import { ChevronDown, Loader2, Monitor, Moon, RotateCcw, Smartphone, Sun, Tablet } from 'lucide-react'
 
 import type { SessionSummary } from '../store.ts'
+import { browserStorage } from '../prefs.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import {
@@ -78,6 +79,7 @@ import {
   biasRuleFor,
   inferBias,
   rankLibraries,
+  recommendPortalDevice,
   type PrototypeBiasId,
   type PrototypeBiasSelection,
   type PrototypeDevice,
@@ -162,6 +164,70 @@ function deviceLabel(device: PrototypeDevice, t: Translate): string {
   if (device === 'mobile') return t('prototypePage.deviceMobile')
   if (device === 'desktop') return t('prototypePage.deviceDesktop')
   return t('prototypePage.regenDeviceResponsive')
+}
+
+/** 项目级端设备缓存键前缀：按项目路径隔离，刷新或重启后仍能识别上次选择。 */
+const PORTAL_DEVICES_KEY_PREFIX = 'lcoder.prototype.portal-devices.'
+
+/** 缓存里各端上次选择的设备形态；缺省表示还没选过。 */
+interface PortalDeviceCache {
+  readonly user?: PrototypeDevice
+  readonly admin?: PrototypeDevice
+}
+
+function isPrototypeDevice(value: unknown): value is PrototypeDevice {
+  return value === 'mobile' || value === 'desktop' || value === 'responsive'
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * 读取某个项目缓存的两端设备选择；没有项目或存储不可用时返回空缓存。
+ * @param projectPath - 项目根目录。
+ * @returns 已持久化的端设备；缺省字段表示还没选过。
+ */
+function readPortalDevices(projectPath: string | undefined): PortalDeviceCache {
+  if (projectPath === undefined || projectPath === '') return {}
+  try {
+    const raw = browserStorage()?.getItem(`${PORTAL_DEVICES_KEY_PREFIX}${projectPath}`)
+    if (raw === null || raw === undefined) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!isPlainRecord(parsed)) return {}
+    return {
+      ...(isPrototypeDevice(parsed['user']) ? { user: parsed['user'] } : {}),
+      ...(isPrototypeDevice(parsed['admin']) ? { admin: parsed['admin'] } : {}),
+    }
+  } catch {
+    // 坏数据或存储不可用时按未选过处理，界面回到默认设备。
+    return {}
+  }
+}
+
+/**
+ * 把两端设备选择按项目写进本地缓存；写入失败只影响下次启动的默认值。
+ * @param projectPath - 项目根目录。
+ * @param devices - 当前两端设备。
+ */
+function writePortalDevices(projectPath: string | undefined, devices: PortalDeviceCache): void {
+  if (projectPath === undefined || projectPath === '') return
+  try {
+    browserStorage()?.setItem(`${PORTAL_DEVICES_KEY_PREFIX}${projectPath}`, JSON.stringify(devices))
+  } catch {
+    // 配额满或被禁用时保留本次内存选择，不阻塞生成。
+  }
+}
+
+/**
+ * 端设备到预览框的映射：手机端套手机框，桌面端与自适应铺满宽屏。
+ * @param device - 该端生成设备。
+ * @param portal - 目标端，用于缺省兜底。
+ * @returns 预览设备。
+ */
+function previewDeviceOf(device: PrototypeDevice | undefined, portal: PrototypePortal): PreviewDevice {
+  const resolved = device ?? (portal === 'user' ? 'mobile' : 'desktop')
+  return resolved === 'mobile' ? 'mobile' : 'desktop'
 }
 
 /** 自定义尺寸的两个输入框草稿；保留原始文本便于连续输入。 */
@@ -552,7 +618,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
 
   // 画布交互：业务端、预览设备、设备尺寸与锁定端。
   const [activePortal, setActivePortal] = useState<PrototypePortal>('user')
-  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('desktop')
+  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>(
+    () => previewDeviceOf(readPortalDevices(props.projectPath).user, 'user'),
+  )
   const [deviceSizeId, setDeviceSizeId] = useState(() => defaultPresetId('mobile'))
   const [deviceFlipped, setDeviceFlipped] = useState(false)
   const [customDrafts, setCustomDrafts] = useState<Readonly<Record<SizedPreviewDevice, CustomSizeDraft>>>(DEFAULT_CUSTOM_DRAFTS)
@@ -580,11 +648,34 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [adminBias, setAdminBias] = useState<BiasDraft>({ biasId: 'admin', custom: '' })
   const [userLibraryId, setUserLibraryId] = useState('')
   const [adminLibraryId, setAdminLibraryId] = useState('')
-  const [userDevice, setUserDevice] = useState<PrototypeDevice>('responsive')
-  const [adminDevice, setAdminDevice] = useState<PrototypeDevice>('desktop')
+  const [userDevice, setUserDevice] = useState<PrototypeDevice>(
+    () => readPortalDevices(props.projectPath).user ?? 'mobile',
+  )
+  const [adminDevice, setAdminDevice] = useState<PrototypeDevice>(
+    () => readPortalDevices(props.projectPath).admin ?? 'desktop',
+  )
   const [librariesExpanded, setLibrariesExpanded] = useState(false)
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const biasInitializedRef = useRef(false)
+  // 设备缓存对齐到当前项目：切换项目时先读该项目缓存，再允许写回，避免串账。
+  const [devicesProject, setDevicesProject] = useState(props.projectPath)
+  useEffect(() => {
+    const stored = readPortalDevices(props.projectPath)
+    setUserDevice(stored.user ?? 'mobile')
+    setAdminDevice(stored.admin ?? 'desktop')
+    setDevicesProject(props.projectPath)
+  }, [props.projectPath])
+  useEffect(() => {
+    if (devicesProject !== props.projectPath) return
+    writePortalDevices(props.projectPath, { user: userDevice, admin: adminDevice })
+  }, [adminDevice, devicesProject, props.projectPath, userDevice])
+  // 点「用户端 / 管理端」或首次确定活动端时，预览框按该端设备自动切换；之后仍可手动切平板/横屏/自定义。
+  useEffect(() => {
+    if (devicesProject !== props.projectPath) return
+    const stored = readPortalDevices(props.projectPath)
+    const device = stored[activePortal] ?? (activePortal === 'user' ? userDevice : adminDevice)
+    setPreviewDevice(previewDeviceOf(device, activePortal))
+  }, [activePortal, adminDevice, devicesProject, props.projectPath, userDevice])
 
   const liveSessionIds = useMemo(() => {
     const ids: string[] = []
@@ -782,7 +873,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const settleRunStep = useCallback((stepId: string, status: 'done' | 'failed', sessionId?: string): void => {
     const runId = activeRunIdRef.current
     if (runId === null) return
-    const signal = sessionId === undefined ? undefined : props.runSignals?.(sessionId)
+    // 逐步收口时多数调用只拿得到当前会话；统一从活动会话补读用量，避免只有最后一步有成本。
+    const resolvedSession = sessionId ?? activeRunSessionRef.current ?? undefined
+    const signal = resolvedSession === undefined ? undefined : props.runSignals?.(resolvedSession)
     updateRunStep(runScope, runId, stepId, {
       status,
       ...(signal?.usage === undefined ? {} : { usage: signal.usage }),
@@ -1235,7 +1328,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         }
         const runId = activeRunIdRef.current
         if (runId !== null) {
-          updateRunStep(runScope, runId, runStepId(step), { status: 'done' })
+          settleRunStep(runStepId(step), 'done', activeRunSessionRef.current ?? undefined)
           appendRunSteps(runScope, runId, next.steps.flatMap(item => (
             item.kind === 'blueprint' ? [] : [portalRunStepInput(item, t)]
           )))
@@ -1445,20 +1538,21 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   /** 需求文本只在首次打开弹窗时推断一次偏向，之后完全跟随用户选择。 */
   const applyBiasDefaults = useCallback((): void => {
     const requirements = activeRequirements.map(row => ({ title: row.title ?? row.id, text: row.text }))
+    const stored = readPortalDevices(props.projectPath)
     for (const portal of ['user', 'admin'] as const) {
       const id = inferBias(portal, requirements)
       const rule = biasRuleFor(portal, { kind: 'preset', id })
       if (portal === 'user') {
         setUserBias({ biasId: id, custom: '' })
         setUserLibraryId(availableLibraryId(rule.recommendedLibraryId))
-        setUserDevice(rule.device)
+        setUserDevice(stored.user ?? recommendPortalDevice(portal, requirements))
       } else {
         setAdminBias({ biasId: id, custom: '' })
         setAdminLibraryId(availableLibraryId(rule.recommendedLibraryId))
-        setAdminDevice(rule.device)
+        setAdminDevice(stored.admin ?? recommendPortalDevice(portal, requirements))
       }
     }
-  }, [activeRequirements, availableLibraryId])
+  }, [activeRequirements, availableLibraryId, props.projectPath])
 
   const openRegenModal = (lockCurrent: boolean, supplement?: PrototypePortal): void => {
     if (isGenerating || busy || activeRequirements.length === 0) return
@@ -1649,15 +1743,22 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   /** 把各端设计系统包落盘成研发阶段的单一真相源；双端按用户端、管理端顺序写。 */
   const syncDesignSystems = async (dualProduct: boolean): Promise<void> => {
     if (scopeSessionId === null) return
-    const targets: readonly { readonly portal: 'default' | PrototypePortal; readonly libraryId: string }[] =
-      dualProduct
-        ? [{ portal: 'user', libraryId: userLibraryId }, { portal: 'admin', libraryId: adminLibraryId }]
-        : [{
-          portal: 'default',
-          libraryId: portalScope === 'admin' ? adminLibraryId : userLibraryId,
-        }]
+    const targets: readonly {
+      readonly portal: 'default' | PrototypePortal
+      readonly libraryId: string
+      readonly device: PrototypeDevice
+    }[] = dualProduct
+      ? [
+        { portal: 'user', libraryId: userLibraryId, device: userDevice },
+        { portal: 'admin', libraryId: adminLibraryId, device: adminDevice },
+      ]
+      : [{
+        portal: 'default',
+        libraryId: portalScope === 'admin' ? adminLibraryId : userLibraryId,
+        device: portalScope === 'admin' ? adminDevice : userDevice,
+      }]
     for (const target of targets) {
-      const files = buildDesignSystemFiles(resolvePrototypeLibrary(target.libraryId, libraryState))
+      const files = buildDesignSystemFiles(resolvePrototypeLibrary(target.libraryId, libraryState), target.device)
       await syncDesignSystem({
         sessionId: scopeSessionId,
         portal: target.portal,
@@ -2780,9 +2881,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                         ariaLabel={t('prototypePage.regenDeviceAria')}
                         label={deviceLabel(modalDevice, t)}
                         options={[
-                          { id: 'responsive' as const, label: t('prototypePage.regenDeviceResponsive') },
-                          { id: 'desktop' as const, label: t('prototypePage.deviceDesktop') },
                           { id: 'mobile' as const, label: t('prototypePage.deviceMobile') },
+                          { id: 'desktop' as const, label: t('prototypePage.deviceDesktop') },
+                          { id: 'responsive' as const, label: t('prototypePage.regenDeviceResponsive') },
                         ]}
                         selected={modalDevice}
                         align="end"

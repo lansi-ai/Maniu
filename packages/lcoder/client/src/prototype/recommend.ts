@@ -31,12 +31,11 @@ export const PROTOTYPE_SCENES: readonly PrototypeSceneId[] = [
   'game',
 ]
 
-/** 一条场景规则：关键词、默认设备与各端推荐素材库。 */
+/** 一条场景规则：关键词与各端推荐素材库。 */
 export interface PrototypeSceneRule {
   readonly id: PrototypeSceneId
   readonly labelKey: MessageKey
   readonly keywords: readonly string[]
-  readonly device: PrototypeDevice
   readonly userLibraryId: string
   readonly adminLibraryId: string
 }
@@ -47,7 +46,6 @@ export const PROTOTYPE_SCENE_RULES: readonly PrototypeSceneRule[] = [
     id: 'mall',
     labelKey: 'prototypePage.sceneMall',
     keywords: ['商城', '电商', '零售', '购物', '下单', '支付', '商品', '促销', '优惠券', '门店'],
-    device: 'mobile',
     userLibraryId: 'soft-card',
     adminLibraryId: 'crisp-compact',
   },
@@ -55,7 +53,6 @@ export const PROTOTYPE_SCENE_RULES: readonly PrototypeSceneRule[] = [
     id: 'admin',
     labelKey: 'prototypePage.sceneAdmin',
     keywords: ['后台', '管理', '审批', '流程', '权限', '组织', '员工', '报销', '合同', '台账', 'ERP', 'CRM'],
-    device: 'desktop',
     userLibraryId: 'minimal-linear',
     adminLibraryId: 'crisp-compact',
   },
@@ -63,7 +60,6 @@ export const PROTOTYPE_SCENE_RULES: readonly PrototypeSceneRule[] = [
     id: 'tool',
     labelKey: 'prototypePage.sceneTool',
     keywords: ['工具', '工作台', '编辑器', '文档', '知识库', '协作', 'SaaS', '效率', '笔记', '项目'],
-    device: 'desktop',
     userLibraryId: 'modern-glass',
     adminLibraryId: 'crisp-compact',
   },
@@ -71,7 +67,6 @@ export const PROTOTYPE_SCENE_RULES: readonly PrototypeSceneRule[] = [
     id: 'dashboard',
     labelKey: 'prototypePage.sceneDashboard',
     keywords: ['看板', '报表', '数据', '统计', '指标', '图表', '分析', '监控', '增长'],
-    device: 'desktop',
     userLibraryId: 'modern-glass',
     adminLibraryId: 'crisp-compact',
   },
@@ -79,7 +74,6 @@ export const PROTOTYPE_SCENE_RULES: readonly PrototypeSceneRule[] = [
     id: 'community',
     labelKey: 'prototypePage.sceneCommunity',
     keywords: ['社区', '内容', '帖子', '动态', '关注', '评论', '资讯', '直播', '粉丝'],
-    device: 'mobile',
     userLibraryId: 'soft-card',
     adminLibraryId: 'crisp-compact',
   },
@@ -87,7 +81,6 @@ export const PROTOTYPE_SCENE_RULES: readonly PrototypeSceneRule[] = [
     id: 'game',
     labelKey: 'prototypePage.sceneGame',
     keywords: ['游戏', '关卡', '角色', '战斗', '装备', '抽奖', '养成', '积分', '排行'],
-    device: 'mobile',
     userLibraryId: 'rpg-fantasy',
     adminLibraryId: 'crisp-compact',
   },
@@ -171,6 +164,25 @@ const USER_KEYWORDS: readonly string[] = [
   '用户', '客户', '买家', '游客', '会员', '浏览', '下单', '购买', '前台', 'C 端', 'C端',
 ]
 
+/**
+ * 明确是桌面/PC 工具的措辞；只有命中这些词才给用户端推荐桌面形态。
+ * 手机 App、商城、社区等常见需求一律按手机端优先。
+ */
+const DESKTOP_TOOL_KEYWORDS: readonly string[] = [
+  '桌面端', '桌面版', '桌面软件', '桌面应用', '桌面客户端', '桌面工具',
+  'PC 端', 'PC端', 'PC 客户端', 'PC客户端', '电脑端', 'Windows 客户端', 'Windows客户端',
+  'macOS 客户端', 'macOS客户端', '单机应用', '单机软件', '.exe',
+]
+
+/**
+ * 判断需求是否明确是纯桌面/PC 工具；仅这类需求把用户端默认设备设为桌面端。
+ * @param text - 合并后的需求标题与正文。
+ * @returns 命中桌面/PC 工具措辞时为 true。
+ */
+function wantsDesktopTool(text: string): boolean {
+  return countKeyword(text, DESKTOP_TOOL_KEYWORDS) > 0
+}
+
 function ruleOf(sceneId: PrototypeSceneId): PrototypeSceneRule {
   const rule = PROTOTYPE_SCENE_RULES.find(item => item.id === sceneId)
   if (rule === undefined) throw new Error(`未知的原型场景：${sceneId}`)
@@ -236,15 +248,31 @@ function planOf(
   portal: PrototypePortal,
   rule: PrototypeSceneRule,
   libraries: readonly PrototypeLibrary[],
+  desktopTool = false,
 ): PrototypePortalPlan {
   return {
     portal,
     sceneId: rule.id,
     sceneLabelKey: rule.labelKey,
     libraryId: pickLibraryId(portal === 'user' ? rule.userLibraryId : rule.adminLibraryId, libraries),
-    device: portal === 'admin' ? 'desktop' : rule.device,
+    device: portal === 'admin' ? 'desktop' : desktopTool ? 'desktop' : 'mobile',
     darkTheme: true,
   }
+}
+
+/**
+ * 按需求文本推荐某一端的生成设备：管理端固定桌面端，用户端默认手机端，
+ * 只有需求明确是桌面/PC 工具时才推荐桌面端。
+ * @param portal - 目标端。
+ * @param requirements - 需求标题与正文。
+ * @returns 该端的默认设备形态。
+ */
+export function recommendPortalDevice(
+  portal: PrototypePortal,
+  requirements: readonly PrototypeRecommendationRequirement[],
+): PrototypeDevice {
+  if (portal === 'admin') return 'desktop'
+  return wantsDesktopTool(requirementsText(requirements)) ? 'desktop' : 'mobile'
 }
 
 /**
@@ -257,9 +285,10 @@ export function recommendPrototype(input: PrototypeRecommendationInput): Prototy
   const sceneId = inferScene(text)
   const rule = ruleOf(sceneId)
   const scope = inferScope(text)
+  const desktopTool = wantsDesktopTool(text)
   const portals: PrototypePortalPlan[] = []
-  if (scope !== 'admin') portals.push(planOf('user', rule, input.libraries))
-  if (scope !== 'user') portals.push(planOf('admin', rule, input.libraries))
+  if (scope !== 'admin') portals.push(planOf('user', rule, input.libraries, desktopTool))
+  if (scope !== 'user') portals.push(planOf('admin', rule, input.libraries, desktopTool))
   return { scope, sceneId, portals }
 }
 
@@ -444,7 +473,7 @@ export function biasRuleFor(portal: PrototypePortal, bias: PrototypeBiasSelectio
         customText: '',
         recommendedLibraryId: fallback.recommendedLibraryId,
         avoidLibraryIds: fallback.avoidLibraryIds,
-        device: portal === 'admin' ? 'desktop' : 'responsive',
+        device: portal === 'admin' ? 'desktop' : 'mobile',
       }
     }
     const custom = CUSTOM_BIAS_RULES[portal]
@@ -455,7 +484,7 @@ export function biasRuleFor(portal: PrototypePortal, bias: PrototypeBiasSelectio
       customText: text,
       recommendedLibraryId: custom.recommendedLibraryId,
       avoidLibraryIds: custom.avoidLibraryIds,
-      device: portal === 'admin' ? 'desktop' : 'responsive',
+      device: portal === 'admin' ? 'desktop' : 'mobile',
     }
   }
   const definition = BIAS_RULES[bias.id]
@@ -466,9 +495,7 @@ export function biasRuleFor(portal: PrototypePortal, bias: PrototypeBiasSelectio
     customText: '',
     recommendedLibraryId: definition.recommendedLibraryId,
     avoidLibraryIds: definition.avoidLibraryIds,
-    device: portal === 'admin'
-      ? 'desktop'
-      : bias.id === 'tool' ? 'desktop' : 'responsive',
+    device: portal === 'admin' ? 'desktop' : 'mobile',
   }
 }
 

@@ -2712,12 +2712,12 @@ html body {
 .chat-file-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--glass-divider);
 }
 .chat-file-path {
+  flex: 1 1 auto;
   min-width: 0;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
@@ -2726,6 +2726,20 @@ html body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-file-meta {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chat-file-tools {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.chat-file-tool,
 .chat-file-close {
   display: grid;
   place-items: center;
@@ -2737,6 +2751,12 @@ html body {
   color: var(--muted);
   cursor: pointer;
 }
+.chat-file-tool[data-wrap='true'] {
+  background: var(--glass-nav-hover);
+  color: var(--foreground);
+}
+.chat-file-tool[data-copied='true'] { color: var(--success, var(--foreground)); }
+.chat-file-tool:hover,
 .chat-file-close:hover { background: var(--glass-nav-hover); color: var(--foreground); }
 .chat-file-body { padding: 14px 18px 20px; overflow: auto; min-height: 120px; }
 .chat-file-code {
@@ -2744,10 +2764,70 @@ html body {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12.5px;
   line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
   color: var(--foreground);
 }
+.chat-file-code.is-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-file-code.is-nowrap { white-space: pre; overflow-x: auto; }
+.file-preview-line {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+.chat-file-code.is-nowrap .file-preview-line {
+  width: max-content;
+  min-width: 100%;
+}
+.file-preview-line-no {
+  position: sticky;
+  left: 0;
+  flex: 0 0 auto;
+  width: 3.6em;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.7;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+}
+.file-preview-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
+
+/* 代码着色的明暗两套语义色：键名、字符串、数字、关键字、注释、HTML 标签与属性。 */
+:root {
+  --code-key: #b45309;
+  --code-string: #15803d;
+  --code-number: #1d4ed8;
+  --code-keyword: #7c3aed;
+  --code-comment: #64748b;
+  --code-tag: #be123c;
+  --code-attr: #0f766e;
+  --code-literal: #c2410c;
+}
+.dark,
+[data-theme='dark'] {
+  --code-key: #fbbf24;
+  --code-string: #86efac;
+  --code-number: #93c5fd;
+  --code-keyword: #c4b5fd;
+  --code-comment: #94a3b8;
+  --code-tag: #fda4af;
+  --code-attr: #5eead4;
+  --code-literal: #fdba74;
+}
+.file-token-key { color: var(--code-key); }
+.file-token-string { color: var(--code-string); }
+.file-token-number { color: var(--code-number); }
+.file-token-keyword { color: var(--code-keyword); }
+.file-token-comment { color: var(--code-comment); font-style: italic; }
+.file-token-tag { color: var(--code-tag); }
+.file-token-attr { color: var(--code-attr); }
+.file-token-literal { color: var(--code-literal); }
 .chat-file-note { margin: 24px 0; color: var(--muted); font-size: 13px; text-align: center; }
 
 /* 执行历史导航提示点：运行中或需处理的台账记录用一个小圆点提醒。 */
@@ -3227,10 +3307,7 @@ html body {
   background: transparent;
   color: inherit;
   text-align: left;
-  cursor: pointer;
-  transition: background 110ms ease;
 }
-.th-tl-row:hover { background: var(--glass-nav-hover); }
 .th-tl-name {
   flex: 1 1 auto;
   min-width: 0;
@@ -3248,7 +3325,6 @@ html body {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.th-tl-hint { flex: 0 0 auto; font-size: 10.5px; color: var(--muted); opacity: 0.7; }
 
 .th-toast {
   position: fixed;

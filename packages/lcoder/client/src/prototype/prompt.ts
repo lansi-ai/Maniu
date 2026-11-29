@@ -64,6 +64,31 @@ const PROTOTYPE_STANDARD_REF = '`.spec/standards/prototype-standard.md`'
  */
 const MOBILE_LAYOUT_RULE = '手机端排版铁律（mobile 或视口 <520px 时按此渲染）：① 严禁用多列 `<table>` 展示商品、订单或流水——商品用移动端商品卡片或 2 列商品网格（封面/图标 + 右侧横排标题、价格、状态标签与独立操作按钮），订单与流水用卡片行或键值列表；严禁任何列被压成 1–2 字一行的竖排文字。② 导航分组去套娃：按 navGroup 渲染时，某分组下只有 1 个功能模块就直接渲染单行可点击菜单项，禁止「分组标题 + 缩进同名子项」两层结构。③ 禁止页面顶部堆大段规则说明：不得把 PRD 操作说明整段贴到首屏，规则放进表单占位提示、行内校验或确认弹窗，首屏直接呈现真实商品与核心操作。'
 
+/**
+ * 按端注入的形态铁律：手机端、桌面端与自适应各有独立渲染口径，避免双端互相污染。
+ * @param config - 该端的素材库、业务偏向与设备形态。
+ * @returns 一段模型可读的形态约束。
+ */
+function deviceLayoutRule(config: PrototypePortalPromptConfig): string {
+  const label = portalLabel(config)
+  if (config.device === 'mobile') {
+    return `【${label}形态铁律：手机端】按 390px 移动优先，只写手机 App / 小程序结构：禁止 PC 固定侧边栏；严禁用多列 \`<table>\` 展示商品、订单或账单，改用移动卡片列表、双列网格或键值列表，标题横排、价格突出、触控区不小于 44px；底部固定 4 到 5 个等分 Tab，点击任意 Tab 立刻把主视图切到对应页面，严禁拦截 Tab 弹半屏菜单或导航抽屉；同一 Tab 下有多个子功能时，用页面顶部可横向滑动的二级 Tab / 分段标签或页内入口卡片切换。`
+  }
+  if (config.device === 'desktop') {
+    return `【${label}形态铁律：桌面端】按不小于 1280px 的宽屏设计：左侧固定导航 + 顶部筛选与操作栏 + 宽屏数据表格（列宽充足、内容不换行成竖排）+ 右侧抽屉或居中弹窗承载表单与详情；不渲染手机底栏导航，也不退化成 390px 单列移动布局。`
+  }
+  return `【${label}形态：自适应（仅简单展示页）】同一份页面同时适配桌面与手机：桌面按宽屏布局，手机按 390px 单列布局，导航形态按断点切换；只用于简单展示页，不承载复杂业务操作。`
+}
+
+/**
+ * 本次所有端是否包含手机或自适应形态；纯桌面端不注入手机端排版铁律。
+ * @param resolved - 已解析的端配置。
+ * @returns 需要手机端排版约束时为 true。
+ */
+function needsMobileLayout(resolved: ResolvedPortals): boolean {
+  return resolved.configs.some(config => config.device !== 'desktop')
+}
+
 /** 需求文档超过这个行数或字节数就提示先看大纲、再分段精读。 */
 const LARGE_DOC_LINES = 2000
 const LARGE_DOC_BYTES = 128 * 1024
@@ -506,8 +531,9 @@ function deliveryRules(resolved: ResolvedPortals): readonly string[] {
   const single = !resolved.dual
   return [
     '产出完整单文件 HTML：内联 CSS + 自包含内联 `<script>` 交互逻辑，零外部依赖、无 `<script src>`、无 http(s) 外链、不调用 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`window.open`。',
-    `开工前先 file_read ${PROTOTYPE_STANDARD_REF}：单文件 SPA 多视图与表单/列表分离、禁止把 PRD 元信息画成界面卡片、手机端 4 到 5 个等分底栏、登录态与退出入口、脚本判空、分片 \`window.__lcoderStore\` / \`window.__lcoderModules\` 契约、严禁空壳占位，全部以该标准为准；视觉令牌与作用域以 \`.spec/design-system/\` 为准。`,
-    MOBILE_LAYOUT_RULE,
+    `开工前先 file_read ${PROTOTYPE_STANDARD_REF}：单文件 SPA 多视图与表单/列表分离、禁止把 PRD 元信息画成界面卡片、登录态与退出入口、脚本判空、分片 \`window.__lcoderStore\` / \`window.__lcoderModules\` 契约、严禁空壳占位，全部以该标准为准；视觉令牌与作用域以 \`.spec/design-system/\` 为准。`,
+    ...(needsMobileLayout(resolved) ? [MOBILE_LAYOUT_RULE] : []),
+    ...resolved.configs.map(deviceLayoutRule),
     ...behaviorRules(resolved),
     '覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词；示例数据真实可信，至少覆盖 3 到 6 条典型记录。',
     resolved.focused !== undefined
@@ -726,8 +752,8 @@ export function buildPortalShellPrompt(
     '模块表与共享数据只做补空初始化，严禁用 `= {}` 重新赋空覆盖另一端；视图容器、路由函数都按端命名，双端装配后互不覆盖。',
     '**绝对不要写带 `data-feature` 的模块容器，也不要实现任何功能页**：外壳只有导航、视图容器、Mock 数据与路由，功能内容由后续分片提交。',
     ...behaviorRules(resolved),
-    '手机端底部导航严格使用 4 到 5 个等分 Tab（`grid-template-columns: repeat(N, 1fr)`），禁止横向溢出滚动。',
-    MOBILE_LAYOUT_RULE,
+    ...(needsMobileLayout(resolved) ? [MOBILE_LAYOUT_RULE] : []),
+    deviceLayoutRule(resolved.configs[0] ?? singleConfig(DEFAULT_PROTOTYPE_LIBRARY)),
     `调用 prototype_stage_chunk：portal 填 '${portal}'，kind 填 'shell'，content 填完整 HTML，summary 填 1 到 4 条人话摘要。`,
     '工具返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
   ]
@@ -780,7 +806,8 @@ export function buildPortalChunkPrompt(
     '不要重新定义 `window.__lcoderModules = {}`（会覆盖其他分片），只往这个对象上加自己的功能。',
     '复用外壳里的 `window.__lcoderStore`；数据改动直接写回该对象，切到其他功能或另一端时能看到同一份数据。',
     '逐条实现上面列出的 keyRules：表单要有必填与格式校验，列表要能筛选，弹窗要能开关并回写数据，操作按钮要有结果反馈（Toast 或行内提示）。',
-    MOBILE_LAYOUT_RULE,
+    ...(needsMobileLayout(resolved) ? [MOBILE_LAYOUT_RULE] : []),
+    deviceLayoutRule(resolved.configs[0] ?? singleConfig(DEFAULT_PROTOTYPE_LIBRARY)),
     'Mock 数据真实可信，每个列表至少 3 条记录；禁止在界面上渲染 `undefined` / `NaN` 文本。',
     '单次输出控制在 15–20KB 以内，只写这一片的功能，不写导航与整体样式。',
     '严禁空壳占位（敬请期待、功能开发中、暂未实现、TODO、coming soon），每个模块都要有真实内容与可点击的交互。',

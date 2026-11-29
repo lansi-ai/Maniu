@@ -9,6 +9,7 @@ import {
   buildPrototypeRuntimeFixPrompt,
 } from '../src/prototype/prompt.ts'
 import type { PrototypeBlueprintFeature } from '../src/prototype/blueprint.ts'
+import { DEFAULT_PROTOTYPE_LIBRARY } from '../src/prototype/libraries.ts'
 import {
   createRuntimeAuditId,
   parseRuntimeAuditResult,
@@ -69,13 +70,24 @@ describe('手机端排版铁律进入三段提示词与规范引用', () => {
   ]
 
   it('整端提示词、外壳提示词与分片提示词都带三条铁律', () => {
+    const mobileConfig = {
+      portal: 'user' as const,
+      library: DEFAULT_PROTOTYPE_LIBRARY,
+      scene: '商城零售',
+      device: 'mobile' as const,
+      darkTheme: true,
+    }
     const prompts = [
       buildProjectPrototypeRegeneratePrompt({
         mode: 'single',
         requirement: { id: 'REQ-01', title: '商城', state: '已确认', text: '' },
+        portals: [mobileConfig],
       }),
-      buildPortalShellPrompt('user', [feature('user.orders', '订单', '订单')]),
-      buildPortalChunkPrompt('admin', { chunkId: 'c1', index: 1, total: 1 }, [feature('admin.orders', '订单', '订单')]),
+      buildPortalShellPrompt('user', [feature('user.orders', '订单', '订单')], mobileConfig),
+      buildPortalChunkPrompt('admin', { chunkId: 'c1', index: 1, total: 1 }, [feature('admin.orders', '订单', '订单')], {
+        ...mobileConfig,
+        portal: 'admin',
+      }),
     ]
     for (const prompt of prompts) {
       expect(prompt).toContain('手机端排版铁律')

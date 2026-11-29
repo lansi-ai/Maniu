@@ -12,6 +12,7 @@ import {
 import type { Translate, MessageKey } from '../locale.ts'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import { presetWorkerInfo } from '../shell/session-groups.ts'
+import { FilePreviewDialog } from '../markdown/file-preview-dialog.tsx'
 import {
   aggregateRunUsage,
   filterTaskRuns,
@@ -31,7 +32,6 @@ import {
   type TaskRunStep,
   type TaskRunUsage,
 } from '../shell/task-runs.ts'
-import { ReaderOverlay } from './reader.tsx'
 
 /** 执行类型到词典键。 */
 const KIND_KEYS: Readonly<Record<TaskRunRecord['kind'], MessageKey>> = {
@@ -171,9 +171,22 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   const [sortDirection, setSortDirection] = useState<TaskRunSortDirection>('desc')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [selectedId, setSelectedId] = useState<string | null>(props.selectedRunId ?? null)
-  const [readerPath, setReaderPath] = useState<string | null>(null)
+  const [previewPath, setPreviewPath] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 运行中的记录与步骤按秒刷新，KPI、行内耗时与详情总耗时同步跳动；没有运行任务时不挂定时器。
+  const [now, setNow] = useState(() => Date.now())
+  const live = useMemo(
+    () => runs.some(run => taskRunStatus(run) === 'running'
+      || run.steps.some(step => step.status === 'running')),
+    [runs],
+  )
+  useEffect(() => {
+    if (!live) return undefined
+    setNow(Date.now())
+    const timer = window.setInterval(() => { setNow(Date.now()) }, 1_000)
+    return () => { window.clearInterval(timer) }
+  }, [live])
 
   const notify = useCallback((message: string) => {
     setToast(message)
@@ -216,7 +229,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
     let outputTokens = 0
     let cost: number | undefined = 0
     for (const run of runs) {
-      durationMs += runDuration(run)
+      durationMs += runDuration(run, now)
       const usage = aggregateRunUsage(run)
       inputTokens += usage.inputTokens
       cacheReadTokens += usage.cacheReadTokens
@@ -232,7 +245,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
       tokens: inputTokens + cacheReadTokens + outputTokens,
       cost: cost === undefined ? undefined : Math.round(cost * 100) / 100,
     }
-  }, [runs])
+  }, [runs, now])
 
   const select = (runId: string): void => {
     setSelectedId(runId)
@@ -373,7 +386,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
           </span>
         </span>
         <span className="th-num">{formatRunStamp(run.startedAt).slice(5, 16)}</span>
-        <span className="th-num">{formatRunDuration(runDuration(run))}</span>
+        <span className="th-num">{formatRunDuration(runDuration(run, now))}</span>
         <span className="th-cost-cell">
           <span className="th-cost-cny">{costText(usage.costCny)}</span>
           <span className="th-cost-tok">{formatRunTokens(totalTokens(usage))}</span>
@@ -419,7 +432,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
                 </span>
                 <span className="th-group-right">
                   <span>{t('taskHistory.groupCount', { count: group.runs.length })}</span>
-                  <span>{formatRunDuration(group.durationMs)}</span>
+                  <span>{formatRunDuration(group.runs.reduce((total, run) => total + runDuration(run, now), 0))}</span>
                   <span>{costText(group.costCny)}</span>
                 </span>
               </button>
@@ -498,7 +511,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
         <div className="th-meta-list">
           <div><span className="th-meta-k">{t('taskHistory.meta.startedAt')}</span><span className="th-meta-v">{formatRunStamp(run.startedAt)}</span></div>
           <div><span className="th-meta-k">{t('taskHistory.meta.endedAt')}</span><span className="th-meta-v">{run.endedAt === undefined ? t('taskHistory.meta.running') : formatRunStamp(run.endedAt)}</span></div>
-          <div><span className="th-meta-k">{t('taskHistory.meta.duration')}</span><span className="th-meta-v">{formatRunDuration(runDuration(run))}</span></div>
+          <div><span className="th-meta-k">{t('taskHistory.meta.duration')}</span><span className="th-meta-v">{formatRunDuration(runDuration(run, now))}</span></div>
           <div><span className="th-meta-k">{t('taskHistory.meta.cost', { model: run.model ?? t('taskHistory.unknownModel') })}</span><span className="th-meta-v">{costText(usage.costCny)}</span></div>
           <div className="th-meta-wide">
             <span className="th-meta-k">{t('taskHistory.meta.tokens')}</span>
@@ -558,7 +571,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
                   className="th-file-row"
                   data-testid="task-history-artifact"
                   title={artifact.path}
-                  onClick={() => { setReaderPath(artifact.path) }}
+                  onClick={() => { setPreviewPath(artifact.path) }}
                 >
                   <span className="th-file-path">{artifact.path}</span>
                   <span className="th-file-size">
@@ -572,22 +585,11 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
 
         <div className="th-sec-head">
           <span>{t('taskHistory.section.steps', { count: run.steps.length })}</span>
-          <span className="th-sec-hint">{t('taskHistory.stepsHint')}</span>
         </div>
         <div className="th-timeline">
           {run.steps.length === 0
             ? <p className="th-summary-empty">{t('taskHistory.stepsEmpty')}</p>
-            : run.steps.map(item => (
-              <StepRow
-                key={item.stepId}
-                step={item}
-                t={t}
-                onOpen={() => {
-                  if (item.sessionId !== undefined) props.onOpenSession(item.sessionId)
-                  else notify(t('taskHistory.stepNoSession'))
-                }}
-              />
-            ))}
+            : run.steps.map(item => <StepRow key={item.stepId} step={item} now={now} />)}
         </div>
       </>
     )
@@ -721,11 +723,12 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
         </div>
       )}
 
-      {readerPath !== null && props.project !== null && (
-        <ReaderOverlay
-          scopeSessionId={props.project.scopeSessionId}
-          path={readerPath}
-          onClose={() => { setReaderPath(null) }}
+      {previewPath !== null && props.project !== null && (
+        <FilePreviewDialog
+          t={t}
+          sessionId={props.project.scopeSessionId}
+          path={previewPath}
+          onClose={() => { setPreviewPath(null) }}
         />
       )}
 
@@ -750,32 +753,32 @@ function formatBytes(bytes: number): string {
 
 function StepRow(props: {
   readonly step: TaskRunStep
-  readonly t: Translate
-  readonly onOpen: () => void
+  readonly now: number
 }): JSX.Element {
-  const { step, t } = props
+  const { step, now } = props
   const value = step.status
   const dot = value === 'running' ? 'th-dot th-dot-running'
     : value === 'failed' ? 'th-dot th-dot-failed'
       : value === 'done' ? 'th-dot th-dot-done' : 'th-dot'
+  // 运行中的步骤按当前时刻实时走表；已结束的步骤只认落盘的耗时。
+  const durationMs = step.durationMs
+    ?? (value === 'running' && step.startedAt !== undefined ? Math.max(0, now - step.startedAt) : undefined)
+  const cost = step.usage?.costCny
   return (
-    <button
-      type="button"
+    <div
       className="th-tl-row"
       data-testid="task-history-step"
       data-status={value}
       title={step.description ?? step.label}
-      onClick={props.onOpen}
     >
       <span className={dot} aria-hidden="true" />
       <span className="th-tl-name">{step.label}</span>
       <span className="th-tl-meta">
         <span>{clockOf(step.startedAt)}</span>
-        <span>{formatRunDuration(step.durationMs)}</span>
-        <span>{costText(step.usage?.costCny)}</span>
+        <span>{formatRunDuration(durationMs)}</span>
+        {cost === undefined ? null : <span>{costText(cost)}</span>}
       </span>
-      {step.sessionId === undefined ? <span className="th-tl-hint">{t('taskHistory.stepNoSessionShort')}</span> : null}
-    </button>
+    </div>
   )
 }
 

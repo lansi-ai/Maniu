@@ -638,7 +638,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(document.body.querySelector('[data-testid="prototype-regen-expand"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="prototype-regen-dark-theme"]')).toBeNull()
 
-    // 需求正文推断出商城偏向，默认推荐柔和卡片与自适应；管理端默认经典规整 + 桌面端。
+    // 需求正文推断出商城偏向，默认推荐柔和卡片与手机端；管理端默认经典规整 + 桌面端。
     expect(document.body.querySelector('[data-testid="prototype-regen-bias-mall"]')?.getAttribute('data-selected')).toBe('true')
     expect(document.body.querySelector('[data-testid="prototype-regen-bias-custom"]')).not.toBeNull()
     expect(libraryOrder()).toEqual(['soft-card', 'modern-glass', 'minimal-linear', 'pixel-8bit'])
@@ -646,7 +646,7 @@ describe('原型页重新生成与增量补充', () => {
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-expand"]'))
     expect(document.body.querySelector('[data-testid="prototype-regen-library-card-crisp-compact"]')?.textContent).toContain('不推荐')
     expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toBe('将生成：用户端（柔和卡片 · 自适应） + 管理端（经典规整 · 桌面端）')
+      .toBe('将生成：用户端（柔和卡片 · 手机端） + 管理端（经典规整 · 桌面端）')
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
@@ -674,7 +674,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(prompt).toContain('REQ-02')
     expect(prompt).not.toContain('REQ-03')
     expect(prompt).toContain('业务偏向：商城零售')
-    expect(prompt).toContain('设备形态：自适应（桌面与手机都要可用）')
+    expect(prompt).toContain('设备形态：手机端')
     expect(prompt).not.toContain('业务偏向：企业后台')
     expect(prompt).toContain('只专注编写用户端')
     expect(prompt).toContain('统一加上 `.portal-user` 作用域')
@@ -947,7 +947,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(document.body.querySelector('[data-testid="prototype-regen-portal-user"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="prototype-regen-portal-admin"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toBe('将生成：用户端（柔和卡片 · 自适应）')
+      .toBe('将生成：用户端（柔和卡片 · 手机端）')
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     const syncs = callsOf(call, 'syncDesignSystem')
@@ -994,7 +994,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    expect(menuLabel('prototype-regen-device')).toBe('自适应')
+    expect(menuLabel('prototype-regen-device')).toBe('手机端')
     await chooseMenu('prototype-regen-device', 'mobile')
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-portal-admin"]'))
     expect(menuLabel('prototype-regen-device')).toBe('桌面端')
@@ -1441,7 +1441,7 @@ describe('单端 / 双端对称闭环', () => {
     expect(document.body.querySelector('[data-testid="prototype-regen-mode-label"]')?.textContent).toBe('增量补充')
     expect(document.body.querySelector('[data-testid="prototype-regen-portal-admin"]')?.getAttribute('aria-selected')).toBe('true')
     expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toBe('将生成：用户端（柔和卡片 · 自适应） + 管理端（经典规整 · 桌面端）')
+      .toBe('将生成：用户端（柔和卡片 · 手机端） + 管理端（经典规整 · 桌面端）')
 
     await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
@@ -1531,21 +1531,28 @@ describe('画布双端、设备与管理端消息同步', () => {
     await pressElement(container.querySelector('[data-testid="prototype-portal-admin"]'))
     expect(postMessage).toHaveBeenCalledWith({ type: 'switch-portal', portal: 'admin' }, '*')
 
+    // 管理端默认桌面预览，切端会联动换成宽屏 iframe；重新拿到新窗口再验证主题消息。
+    const adminPostMessage = vi.fn()
+    const adminTarget = container.querySelector<HTMLIFrameElement>('iframe[data-testid="prototype-page-iframe"]')?.contentWindow
+    if (adminTarget !== null && adminTarget !== undefined) {
+      Object.defineProperty(adminTarget, 'postMessage', { configurable: true, value: adminPostMessage })
+    }
     postMessage.mockClear()
     await act(async () => {
       document.documentElement.classList.add('dark')
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await flush()
-    expect(postMessage).toHaveBeenCalledWith({ type: 'set-theme', theme: 'dark' }, '*')
+    expect(adminPostMessage).toHaveBeenCalledWith({ type: 'set-theme', theme: 'dark' }, '*')
   })
 
   it('桌面端铺满，手机与平板套严格等比设备框，预设、翻转与自定义尺寸即时生效', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML }, [])
     await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
     await flush()
-    expect(container.querySelector('[data-testid="prototype-device-caption"]')).toBeNull()
-    expect(container.querySelector('[data-testid="prototype-device-frame"]')).toBeNull()
+    // 用户端默认手机框；切到桌面端后铺满宽屏。
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('标准屏 · 390 × 844')
+    expect(container.querySelector('[data-testid="prototype-device-frame"]')).not.toBeNull()
 
     // 平板默认 iPad Air：内屏 820×1180，外框四边各 10px 即 840×1200。
     await pressElement(container.querySelector('[data-testid="prototype-device-tablet"]'))
@@ -1559,8 +1566,8 @@ describe('画布双端、设备与管理端消息同步', () => {
     expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('iPad Air · 820 × 1180')
 
     const sizeSelect = container.querySelector('[data-testid="prototype-device-size"] select') as HTMLSelectElement
-    expect([...sizeSelect.options].map(option => option.value).filter(value => value !== '')).toEqual(
-      ['tablet-mini', 'tablet-air', 'tablet-pro', 'tablet-android', 'custom'],
+    expect([...sizeSelect.options].map(option => option.value).filter(value => value !== '').sort()).toEqual(
+      ['custom', 'tablet-air', 'tablet-android', 'tablet-mini', 'tablet-pro'],
     )
     await act(async () => {
       sizeSelect.value = 'tablet-pro'
@@ -1581,6 +1588,20 @@ describe('画布双端、设备与管理端消息同步', () => {
     await pressElement(container.querySelector('[data-testid="prototype-device-desktop"]'))
     expect(container.querySelector('[data-testid="prototype-device-caption"]')).toBeNull()
     expect(container.querySelector('[data-testid="prototype-device-frame"]')).toBeNull()
+  })
+
+  it('切到管理端自动换桌面预览，切回用户端恢复手机框', async () => {
+    const call = pageCall({ staged: null, committedHtml: HTML }, [])
+    await act(async () => { root.render(<PrototypePage {...pageProps(call)} />) })
+    await flush()
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('标准屏 · 390 × 844')
+
+    await pressElement(container.querySelector('[data-testid="prototype-portal-admin"]'))
+    expect(container.querySelector('[data-testid="prototype-device-frame"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')).toBeNull()
+
+    await pressElement(container.querySelector('[data-testid="prototype-portal-user"]'))
+    expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('标准屏 · 390 × 844')
   })
 
   it('自定义尺寸即时生效并钳制在 280..2560', async () => {
@@ -1643,6 +1664,7 @@ describe('画布双端、设备与管理端消息同步', () => {
     Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 1000 })
     Object.defineProperty(stage, 'clientHeight', { configurable: true, value: 600 })
 
+    await pressElement(container.querySelector('[data-testid="prototype-device-desktop"]'))
     await pressElement(container.querySelector('[data-testid="prototype-device-mobile"]'))
     // (600 - 48) / 864 = 0.6389，取 64%。
     expect(container.querySelector('[data-testid="prototype-device-caption"]')?.textContent).toBe('标准屏 · 390 × 844 · 64%')
