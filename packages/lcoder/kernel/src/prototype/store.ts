@@ -222,6 +222,8 @@ export function writeDesignSystemPack(
   if (portal === 'default') {
     for (const legacy of ['user', 'admin'] as const) {
       rmSync(designSystemDir(specRoot, legacy), { recursive: true, force: true })
+      // 单端产品的设计系统与原型端目录一起收敛：清掉旧双端残留，避免单端原型被强行拼回双端。
+      clearPortalArtifacts(specRoot, legacy)
     }
   }
   return {
@@ -330,6 +332,27 @@ export function writePrototypePortalHtml(specRoot: string, portal: PrototypePort
 export function readPrototypePortalHtml(specRoot: string, portal: PrototypePortalSlot): string | undefined {
   const path = prototypePortalPath(specRoot, portal)
   return existsSync(path) ? readFileSync(path, 'utf8') : undefined
+}
+
+/**
+ * 清空一端的旧分片目录，保留外壳；新一轮外壳落盘前调用，避免旧分片混入新原型。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ */
+export function clearPortalChunks(specRoot: string, portal: PrototypePortalSlot): void {
+  const dir = prototypePortalChunksDir(specRoot, portal)
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir, { recursive: true })
+}
+
+/**
+ * 删除一端的正式装配产物与整个端目录（外壳与分片）；单端收敛或蓝图移除该端时调用。
+ * @param specRoot - 规格根。
+ * @param portal - 端；只接受 `user` 或 `admin`。
+ */
+export function clearPortalArtifacts(specRoot: string, portal: PrototypePortalSlot): void {
+  rmSync(prototypePortalPath(specRoot, portal), { force: true })
+  rmSync(dirname(prototypePortalShellPath(specRoot, portal)), { recursive: true, force: true })
 }
 
 /**

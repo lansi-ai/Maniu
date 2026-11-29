@@ -637,7 +637,7 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
     ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
     stageRule,
     `${String(retryRuleIndex)}. 若 prototype_stage 返回失败项，按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。`,
-    `${String(reportRuleIndex)}. 最后用 1 到 2 句人话总结本次生成或补充了哪些页面/模块，不复述内部工具细节或文件路径。`,
+    `${String(reportRuleIndex)}. 最后用简洁 Markdown 汇报：先用 1 句话总括，再按模块用无序列表「- **模块名**：一句话说明核心功能与交互」逐条列出；涉及多个模块或变更点时禁止挤成一大段无换行流水账，不复述内部工具细节、文件路径或字节数。`,
   ].join('\n')
 }
 
@@ -710,10 +710,13 @@ export function buildPortalShellPrompt(
   const label = portalLabelOf(portal)
   const resolved = focusedResolved(portal, config)
   const groups = [...new Set(features.map(feature => feature.navGroup))]
+  const routeName = portal === 'user' ? '__lcoderRouteUser' : '__lcoderRouteAdmin'
+  const viewId = `app-view-${portal}`
   const rules = [
     '完整单文件 HTML：内联 CSS 与内联 `<script>`，零外部依赖、无 `<script src>`、无 http(s) 外链、不调用 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`window.open`。',
-    `导航按分组组织：${groups.length === 0 ? '按功能清单分组' : groups.join('、')}；每个功能在导航里有入口，点击调用 \`window.__lcoderRoute('<功能id>')\`。`,
-    '主视图区放一个 `#app-view` 容器；脚本里定义 `window.__lcoderStore`（至少 3 条 Mock 业务数据）、`window.__lcoderModules = {}` 与 `window.__lcoderRoute = function (featureId) { ... }`：从 `window.__lcoderModules` 取渲染函数挂到 `#app-view`，取不到时显示中性的「请选择左侧功能」提示。',
+    `导航按分组组织：${groups.length === 0 ? '按功能清单分组' : groups.join('、')}；每个功能在导航里有入口，点击调用 \`window.${routeName}('<功能id>')\`。`,
+    `主视图区放一个 \`#${viewId}\` 容器并带 \`data-app-view="${portal}"\`；脚本里定义 \`window.__lcoderStore = window.__lcoderStore || { ... }\`（至少 3 条 Mock 业务数据）、\`window.__lcoderModules = window.__lcoderModules || {}\` 与 \`window.${routeName} = function (featureId) { ... }\`：从 \`window.__lcoderModules\` 取渲染函数挂到 \`#${viewId}\`，取不到时显示中性的「该模块正在生成中，请先浏览已就绪的功能」提示。`,
+    '模块表与共享数据只做补空初始化，严禁用 `= {}` 重新赋空覆盖另一端；视图容器、路由函数都按端命名，双端装配后互不覆盖。',
     '**绝对不要写带 `data-feature` 的模块容器，也不要实现任何功能页**：外壳只有导航、视图容器、Mock 数据与路由，功能内容由后续分片提交。',
     ...behaviorRules(resolved),
     '手机端底部导航严格使用 4 到 5 个等分 Tab（`grid-template-columns: repeat(N, 1fr)`），禁止横向溢出滚动。',
@@ -762,6 +765,8 @@ export function buildPortalChunkPrompt(
   const label = portalLabelOf(portal)
   const resolved = focusedResolved(portal, config)
   const featureIds = features.map(feature => feature.id)
+  const routeName = portal === 'user' ? '__lcoderRouteUser' : '__lcoderRouteAdmin'
+  const viewId = `app-view-${portal}`
   const rules = [
     '只写这一片的 JavaScript：每个功能用 `window.__lcoderModules[\'<功能id>\'] = function () { ... }` 注册渲染函数，渲染出的模块容器必须带 `data-feature="<功能id>"`。',
     '不要重新定义 `window.__lcoderModules = {}`（会覆盖其他分片），只往这个对象上加自己的功能。',
@@ -780,9 +785,9 @@ export function buildPortalChunkPrompt(
     features.map(describeBlueprintFeature).join('\n'),
     '',
     '【外壳契约（已存在，不要重写）】',
-    '- `#app-view` 是主视图容器；导航点击时由外壳调用 `window.__lcoderRoute(featureId)`。',
+    `- \`#${viewId}\` 是本端主视图容器（带 \`data-app-view="${portal}"\`）；导航点击时由外壳调用 \`window.${routeName}(featureId)\`。`,
     '- `window.__lcoderStore` 是共享 Mock 数据；`window.__lcoderModules` 是功能渲染函数注册表。',
-    '- 渲染函数负责把本功能的 DOM 写进 `#app-view`（或返回节点），事件统一用 `addEventListener` 绑定。',
+    `- 渲染函数负责把本功能的 DOM 写进 \`#${viewId}\`（或返回节点），事件统一用 \`addEventListener\` 绑定；不要用 \`getElementById('app-view')\` 这类无端后缀的容器。`,
     '- 整体样式与设计令牌已在外壳里：只复用 `.ui-*` 基础类与 CSS 变量，不要另起一套配色。',
     '',
     ...designSystemRules(resolved),
@@ -906,7 +911,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const kindRule = "只动表现时 changeKind 填 'visual'；涉及业务规则、口径或字段增删时 changeKind 填 'business'，并同时给出 requirementProposedContent（提案后的需求正文全文），由人确认后才会同步。"
   const retryRule = 'prototype_stage 返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。'
   const removeRule = '用户对某个选中元素填写「不需要 / 不要 / 去掉 / 删掉」等简短否定词时，代表「将该元素从界面上移除」，请直接删除该元素并暂存，切勿误解为「保持不变」。'
-  const reportRule = '最后汇报只用 1 到 2 句人话说清最终改成了什么样；不复述工具调用与内部重试过程，也不要提 .spec/prototypes/ 这类内部文件路径。'
+  const reportRule = '最后用简洁 Markdown 汇报：先用 1 句话总括，再按模块用无序列表「- **模块名**：一句话说明核心功能与交互」逐条列出；涉及多个模块或变更点时禁止挤成一大段无换行流水账；不复述工具调用与内部重试过程，也不要提 .spec/prototypes/ 这类内部文件路径或字节数。'
   const noAskRule = '暂存预览不会覆盖正式文件，因此除非指令完全空白，否则直接按最合理的界面设计调用 prototype_stage 产出暂存结果供用户看图确认，严禁调用 ask_user_question 反问打断。'
   const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系。'
 

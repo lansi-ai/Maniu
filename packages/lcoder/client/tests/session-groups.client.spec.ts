@@ -2,7 +2,10 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionSummary } from '../src/store.ts'
 import type { ProjectScope, WorkspaceRow } from '../src/workspace/use-workspaces.ts'
-import { isFlowSession, normalizedPath, seedHiddenOf, visibleSessionsOf } from '../src/shell/session-groups.ts'
+import {
+  groupSessionsWithRuns, isFlowSession, normalizedPath, seedHiddenOf, visibleSessionsOf,
+} from '../src/shell/session-groups.ts'
+import type { TaskRunRecord } from '../src/shell/task-runs.ts'
 import { sessionLabel } from '../src/shell/chat-view.tsx'
 
 function row(sessionId: string, extra: Partial<SessionSummary> = {}): SessionSummary {
@@ -91,5 +94,90 @@ describe('sessionLabel', () => {
     expect(sessionLabel(row('s1', { title: '投影标题', cwd: 'E:/seed-sandbox' }), { s1: '最新改名' })).toBe('最新改名')
     expect(sessionLabel(row('s1', { title: '投影标题', cwd: 'E:/seed-sandbox' }), {})).toBe('投影标题')
     expect(sessionLabel(row('s1', { cwd: 'E:/seed-sandbox' }), {})).toBe('seed-sandbox')
+  })
+})
+
+function taskRun(overrides: Partial<TaskRunRecord> = {}): TaskRunRecord {
+  return {
+    runId: 'run-1',
+    kind: 'prototype',
+    title: '生成项目原型（双端）',
+    agentPreset: 'maniu-prototype',
+    requirementId: 'REQ-01',
+    requirementLabel: 'REQ-01 直销系统需求整理稿',
+    createdAt: 10,
+    steps: [
+      {
+        stepId: 'blueprint',
+        role: 'orchestrator',
+        stageLabel: '主执行编排',
+        label: '蓝图梳理',
+        status: 'done',
+        sessionId: 'run-blueprint',
+      },
+      {
+        stepId: 'portal-user',
+        role: 'subtask',
+        stageLabel: '用户端（1 步）',
+        label: '用户端 · 整体生成',
+        status: 'running',
+        sessionId: 'run-user',
+      },
+    ],
+    ...overrides,
+  }
+}
+
+const TALENTS = { 'maniu-prototype': '原型设计师-若汐' }
+const FALLBACKS = { role: '通用对话', person: '团队通用', task: '项目运维与日常' }
+
+describe('groupSessionsWithRuns', () => {
+  const sessions = [
+    row('run-user', { agentPreset: 'maniu-prototype', title: '用户端 · 整体生成' }),
+    row('plain-chat', { title: '普通对话' }),
+  ]
+
+  it('被编排收纳的会话不再平铺，三种维度都保持聚合树', () => {
+    const runs = [taskRun()]
+    for (const mode of ['task', 'role', 'person'] as const) {
+      const buckets = groupSessionsWithRuns(sessions, runs, mode, {}, {}, [], '', FALLBACKS)
+      const flat = buckets.flatMap(bucket => bucket.sessions.map(session => session.sessionId))
+      expect(flat).not.toContain('run-user')
+      expect(flat).toContain('plain-chat')
+      expect(buckets.flatMap(bucket => bucket.runs.map(run => run.runId))).toEqual(['run-1'])
+    }
+  })
+
+  it('任务维度按 requirementId 归入需求分组，无关联时归缺省任务组', () => {
+    const grouped = groupSessionsWithRuns(
+      sessions,
+      [taskRun(), taskRun({ runId: 'run-2', requirementId: undefined, requirementLabel: undefined })],
+      'task',
+      {}, {}, [], '', FALLBACKS,
+    )
+    const requirementBucket = grouped.find(bucket => bucket.label === 'REQ-01 直销系统需求整理稿')
+    expect(requirementBucket?.runs.map(run => run.runId)).toEqual(['run-1'])
+    const fallbackBucket = grouped.find(bucket => bucket.label === FALLBACKS.task)
+    expect(fallbackBucket?.runs.map(run => run.runId)).toEqual(['run-2'])
+    expect(fallbackBucket?.sessions.map(session => session.sessionId)).toEqual(['plain-chat'])
+  })
+
+  it('岗位与人员维度按 run.agentPreset 解析，原型设计师归到若汐名下', () => {
+    const asRole = groupSessionsWithRuns(sessions, [taskRun()], 'role', {}, TALENTS, [], '', FALLBACKS)
+    expect(asRole.find(bucket => bucket.runs.length > 0)?.label).toBe('原型设计师')
+    const asPerson = groupSessionsWithRuns(sessions, [taskRun()], 'person', {}, TALENTS, [], '', FALLBACKS)
+    expect(asPerson.find(bucket => bucket.runs.length > 0)?.label).toBe('原型设计师 · 若汐')
+  })
+
+  it('搜索命中子步骤名时命中编排树，命中需求名或父标题同样保留', () => {
+    const runs = [taskRun()]
+    const byStep = groupSessionsWithRuns(sessions, runs, 'task', {}, TALENTS, [], '整体生成', FALLBACKS)
+    expect(byStep.flatMap(bucket => bucket.runs.map(run => run.runId))).toEqual(['run-1'])
+    const byRequirement = groupSessionsWithRuns(sessions, runs, 'task', {}, TALENTS, [], '直销系统', FALLBACKS)
+    expect(byRequirement.flatMap(bucket => bucket.runs.map(run => run.runId))).toEqual(['run-1'])
+    const byTitle = groupSessionsWithRuns(sessions, runs, 'task', {}, TALENTS, [], '双端', FALLBACKS)
+    expect(byTitle.flatMap(bucket => bucket.runs.map(run => run.runId))).toEqual(['run-1'])
+    const miss = groupSessionsWithRuns(sessions, runs, 'task', {}, TALENTS, [], '不存在的内容', FALLBACKS)
+    expect(miss).toEqual([])
   })
 })

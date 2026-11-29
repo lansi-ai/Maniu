@@ -1,4 +1,4 @@
-/** 对话页的会话侧栏：顶行返回/新建/收起，过滤区与按岗位、人员、任务分组的会话列表。 */
+/** 对话页的会话侧栏：顶行返回/新建/收起，过滤区与按岗位、人员、任务分组的会话与编排树。 */
 
 import { useMemo, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
@@ -8,8 +8,9 @@ import type { Translate } from '../locale.ts'
 import type { SessionSummary } from '../store.ts'
 import type { TaskRow } from '../spec/rows.ts'
 import {
-  groupSessionsBy, sessionWorkerInfo, type SessionGroupBucket, type SessionGroupMode,
+  groupSessionsWithRuns, presetWorkerInfo, sessionWorkerInfo, type SessionGroupMode, type SessionGroupRunBucket,
 } from './session-groups.ts'
+import { summarizeTaskRun, type TaskRunRecord, type TaskRunStep } from './task-runs.ts'
 import { sessionLabel } from './chat-view.tsx'
 
 /** 会话侧栏属性。 */
@@ -20,11 +21,17 @@ export interface ChatSidebarProps {
   readonly active: string | null
   readonly talentNames: Readonly<Record<string, string>>
   readonly tasks?: readonly TaskRow[] | undefined
+  /** 当前项目的多窗口任务编排，按发起时间倒序；缺省时只列单条会话。 */
+  readonly runs?: readonly TaskRunRecord[] | undefined
+  /** 正在查看编排总览的轮次；null 表示在看具体会话。 */
+  readonly activeRunId?: string | null | undefined
   /** 当前侧栏宽度（像素）；由页面持有并持久化。 */
   readonly width?: number | undefined
   /** 拖拽右边缘时回报新宽度。 */
   readonly onResize?: ((width: number) => void) | undefined
   readonly onSelect: (sessionId: string) => void
+  /** 点击编排父节点：在右侧打开编排总览。 */
+  readonly onSelectRun?: ((runId: string) => void) | undefined
   readonly onCreate: () => void
   readonly onBack: () => void
   readonly onCollapse: () => void
@@ -42,42 +49,148 @@ const MODES: readonly (readonly [SessionGroupMode, 'chat.groupByRole' | 'chat.gr
 
 /**
  * 分组标题：岗位分组在同一组只有一个人时补上人名，人员分组已带岗位。
- * @param bucket - 会话分组。
+ * @param bucket - 会话与编排分组。
  * @param mode - 当前分组维度。
  * @param talentNames - 人才预设显示名。
  * @returns 分组标题。
  */
 function groupTitle(
-  bucket: SessionGroupBucket,
+  bucket: SessionGroupRunBucket,
   mode: SessionGroupMode,
   talentNames: Readonly<Record<string, string>>,
 ): string {
   if (mode !== 'role') return bucket.label
-  const persons = new Set(
-    bucket.items
-      .map(session => sessionWorkerInfo(session, talentNames).person)
-      .filter((person): person is string => person !== undefined && person !== ''),
-  )
+  const persons = new Set([
+    ...bucket.sessions.map(session => sessionWorkerInfo(session, talentNames).person),
+    ...bucket.runs.map(run => presetWorkerInfo(run.agentPreset, talentNames).person),
+  ].filter((person): person is string => person !== undefined && person !== ''))
   const person = persons.size === 1 ? [...persons][0] : undefined
   return person === undefined ? bucket.label : `${bucket.label} · ${person}`
 }
 
+/** 一步是否已经有可跳转的窗口。 */
+function stepClickable(step: TaskRunStep): boolean {
+  return step.sessionId !== undefined && step.status !== 'pending'
+}
+
+/**
+ * 编排树的一轮：父节点折叠箭头只控制展开，点击父节点打开编排总览。
+ * @param props - 本轮记录、展开态与选择回调。
+ * @returns 编排父节点与按阶段分组的子步骤。
+ */
+function RunTree(props: {
+  readonly t: Translate
+  readonly run: TaskRunRecord
+  readonly open: boolean
+  readonly activeRunId: string | null
+  readonly activeSession: string | null
+  readonly onToggle: () => void
+  readonly onSelectRun: (runId: string) => void
+  readonly onSelect: (sessionId: string) => void
+}): JSX.Element {
+  const { t, run, open } = props
+  const summary = summarizeTaskRun(run)
+  return (
+    <li className="chat-run-tree" data-testid="run-tree" data-run-id={run.runId}>
+      <div
+        className={props.activeRunId === run.runId ? 'chat-run-parent active' : 'chat-run-parent'}
+        data-testid="run-parent"
+        data-run-id={run.runId}
+        role="button"
+        tabIndex={0}
+        aria-label={run.title}
+        title={run.title}
+        onClick={() => { props.onSelectRun(run.runId) }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          props.onSelectRun(run.runId)
+        }}
+      >
+        <button
+          type="button"
+          className="chat-run-toggle"
+          data-testid="run-toggle"
+          aria-expanded={open}
+          aria-label={t(open ? 'chat.runCollapse' : 'chat.runExpand')}
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onToggle()
+          }}
+        >
+          <svg className="chat-run-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+        <span className={`chat-run-dot ${summary.status}`} aria-hidden="true" />
+        <span className="chat-run-title">{run.title}</span>
+        <span className="chat-run-progress">{`${summary.done}/${summary.total}`}</span>
+      </div>
+      <div className="chat-run-children" data-testid="run-children" hidden={!open}>
+        {run.steps.map((step, index) => {
+          const stageStart = step.stageLabel !== run.steps[index - 1]?.stageLabel
+          const clickable = stepClickable(step)
+          return (
+            <div className="chat-run-step-slot" key={step.stepId}>
+              {stageStart ? <div className="chat-run-sub-group">{step.stageLabel}</div> : null}
+              <button
+                type="button"
+                className={[
+                  'chat-run-step',
+                  step.sessionId !== undefined && step.sessionId === props.activeSession ? 'active' : '',
+                  clickable ? '' : 'disabled',
+                ].filter(part => part !== '').join(' ')}
+                data-testid="run-step"
+                data-step-id={step.stepId}
+                data-status={step.status}
+                disabled={!clickable}
+                title={step.label}
+                onClick={() => {
+                  if (step.sessionId !== undefined) props.onSelect(step.sessionId)
+                }}
+              >
+                <span className={`chat-run-dot ${step.status}`} aria-hidden="true" />
+                <span className="chat-run-step-label">{step.label}</span>
+                {step.role === 'orchestrator' ? (
+                  <span className="chat-run-role" data-testid="run-step-orchestrator">{t('chat.runMainTag')}</span>
+                ) : null}
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    </li>
+  )
+}
+
 /**
  * 对话页的会话侧栏；与主导航共用左侧唯一一栏，原地切换。
- * @param props - 会话、标题、当前选中、分组维度与动作回调。
+ * @param props - 会话、编排、标题、当前选中、分组维度与动作回调。
  * @returns 会话侧栏。
  */
 export function ChatSidebar({
-  t, sessions, titles, active, talentNames, tasks = [], width, onResize, onSelect, onCreate, onBack, onCollapse,
+  t, sessions, titles, active, talentNames, tasks = [], runs = [], activeRunId = null,
+  width, onResize, onSelect, onSelectRun, onCreate, onBack, onCollapse,
 }: ChatSidebarProps): JSX.Element {
   const [groupMode, setGroupMode] = useState<SessionGroupMode>('role')
   const [search, setSearch] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
-  const grouped = useMemo(() => groupSessionsBy(sessions, groupMode, titles, talentNames, tasks, search, {
-    role: t('chat.groupFallbackRole'),
-    person: t('chat.groupFallbackPerson'),
-    task: t('chat.groupFallbackTask'),
-  }), [groupMode, search, sessions, talentNames, tasks, t, titles])
+  const [runToggles, setRunToggles] = useState<Readonly<Record<string, boolean>>>({})
+  const grouped = useMemo(() => groupSessionsWithRuns(
+    sessions,
+    runs,
+    groupMode,
+    titles,
+    talentNames,
+    tasks,
+    search,
+    {
+      role: t('chat.groupFallbackRole'),
+      person: t('chat.groupFallbackPerson'),
+      task: t('chat.groupFallbackTask'),
+    },
+  ), [groupMode, runs, search, sessions, talentNames, tasks, t, titles])
+  const newestRunId = runs[0]?.runId ?? null
 
   const startResize = (event: ReactPointerEvent<HTMLElement>): void => {
     if (onResize === undefined) return
@@ -197,10 +310,31 @@ export function ChatSidebar({
                   <path d="m9 18 6-6-6-6" />
                 </svg>
                 <span className="session-group-label">{groupTitle(bucket, groupMode, talentNames)}</span>
-                <span className="session-group-count">{bucket.items.length}</span>
+                <span className="session-group-count">{bucket.runs.length + bucket.sessions.length}</span>
               </button>
               <ul className="session-group-items" hidden={!open}>
-                {bucket.items.map((session) => {
+                {bucket.runs.map((run) => {
+                  const defaultOpen = search.trim() !== ''
+                    || summarizeTaskRun(run).status === 'running'
+                    || run.runId === newestRunId
+                  const runOpen = search.trim() !== '' || (runToggles[run.runId] ?? defaultOpen)
+                  return (
+                    <RunTree
+                      key={run.runId}
+                      t={t}
+                      run={run}
+                      open={runOpen}
+                      activeRunId={activeRunId}
+                      activeSession={activeRunId === null ? active : null}
+                      onToggle={() => {
+                        setRunToggles(current => ({ ...current, [run.runId]: !runOpen }))
+                      }}
+                      onSelectRun={(runId) => { onSelectRun?.(runId) }}
+                      onSelect={onSelect}
+                    />
+                  )
+                })}
+                {bucket.sessions.map((session) => {
                   const label = sessionLabel(session, titles)
                   return (
                     <li key={session.sessionId}>
@@ -209,7 +343,7 @@ export function ChatSidebar({
                         data-testid="session-item"
                         data-session-id={session.sessionId}
                         data-running={session.running ? 'true' : 'false'}
-                        className={session.sessionId === active ? 'session active' : 'session'}
+                        className={session.sessionId === active && activeRunId === null ? 'session active' : 'session'}
                         title={label}
                         onClick={() => { onSelect(session.sessionId) }}
                       >

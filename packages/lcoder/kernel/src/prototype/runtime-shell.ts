@@ -578,10 +578,41 @@ export function assemblePortalModules(
 }
 
 /**
+ * 端内视图容器与全局命名空间的隔离规则。
+ * @param body - 端 body 片段。
+ * @param portal - 端名。
+ * @returns 视图容器带端后缀、路由按端改名的 body。
+ */
+function isolatePortalBody(body: string, portal: 'user' | 'admin'): string {
+  const viewId = `app-view-${portal}`
+  return body
+    .replace(/id=(["'])app-view\1/gi, `id="${viewId}" data-app-view="${portal}"`)
+    .replace(/\b__lcoderRoute\b/gu, portal === 'user' ? '__lcoderRouteUser' : '__lcoderRouteAdmin')
+}
+
+/**
+ * 端内脚本的隔离规则：视图查询按端改 ID、模块表只补空、路由按端改名。
+ * @param scripts - 该端全部脚本正文。
+ * @param portal - 端名。
+ * @returns 已隔离的脚本正文。
+ */
+function isolatePortalScripts(scripts: readonly string[], portal: 'user' | 'admin'): readonly string[] {
+  const viewId = `app-view-${portal}`
+  const route = portal === 'user' ? '__lcoderRouteUser' : '__lcoderRouteAdmin'
+  return scripts.map(script => script
+    .replace(/getElementById\(\s*(['"])app-view\1\s*\)/gu, `getElementById('${viewId}')`)
+    .replace(/querySelector\(\s*(['"])#app-view\1\s*\)/gu, `querySelector('#${viewId}')`)
+    .replace(/window\.__lcoderModules\s*=\s*\{\s*\}/gu, 'window.__lcoderModules = window.__lcoderModules || {}')
+    .replace(/window\.__lcoderStore\s*=\s*\{/gu, 'window.__lcoderStore = window.__lcoderStore || {')
+    .replace(/\b__lcoderRoute\b/gu, route))
+}
+
+/**
  * 把两份独立生成的单端 HTML 装配成一份自包含双端文件。
  *
  * 用户端容器在前且默认可见，管理端带 `hidden`；指示器由 `switch-portal`
  * 消息切换。装配完成后统一注入运行时外壳，因此结果本身即可直接预览。
+ * 装配层还会兜底改写视图容器 ID、模块表与端内路由，避免两端互相覆盖。
  * @param userHtml - 用户端 HTML。
  * @param adminHtml - 管理端 HTML。
  * @returns 自包含双端 HTML。
@@ -589,6 +620,10 @@ export function assemblePortalModules(
 export function assembleDualPortalHtml(userHtml: string, adminHtml: string): string {
   const user = portalParts(userHtml)
   const admin = portalParts(adminHtml)
+  const userBody = isolatePortalBody(user.body, 'user')
+  const adminBody = isolatePortalBody(admin.body, 'admin')
+  const userScripts = isolatePortalScripts(user.scripts, 'user')
+  const adminScripts = isolatePortalScripts(admin.scripts, 'admin')
   const title = user.title ?? admin.title ?? '原型'
   const blocks: string[] = [
     '<!doctype html>',
@@ -601,11 +636,11 @@ export function assembleDualPortalHtml(userHtml: string, adminHtml: string): str
   if (user.styles.trim() !== '') blocks.push(`<style>\n${scopePortalCss(user.styles, PORTAL_SCOPES.user)}\n</style>`)
   if (admin.styles.trim() !== '') blocks.push(`<style>\n${scopePortalCss(admin.styles, PORTAL_SCOPES.admin)}\n</style>`)
   blocks.push('</head>', '<body>')
-  blocks.push(`<div id="portal-user" class="portal-user">${user.body}</div>`)
-  blocks.push(`<div id="portal-admin" class="portal-admin" hidden>${admin.body}</div>`)
-  const userScript = wrappedScripts(user.scripts)
+  blocks.push(`<div id="portal-user" class="portal-user">${userBody}</div>`)
+  blocks.push(`<div id="portal-admin" class="portal-admin" hidden>${adminBody}</div>`)
+  const userScript = wrappedScripts(userScripts)
   if (userScript !== undefined) blocks.push(userScript)
-  const adminScript = wrappedScripts(admin.scripts)
+  const adminScript = wrappedScripts(adminScripts)
   if (adminScript !== undefined) blocks.push(adminScript)
   blocks.push('</body>', '</html>')
   return injectPrototypeRuntimeShell(blocks.join('\n'))

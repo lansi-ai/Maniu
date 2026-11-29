@@ -3,6 +3,7 @@
 import type { TaskRow } from '../spec/rows.ts'
 import type { SessionSummary } from '../store.ts'
 import type { ProjectScope, WorkspaceRow } from '../workspace/use-workspaces.ts'
+import type { TaskRunRecord } from './task-runs.ts'
 import { currentPresetId, isFlowPreset, isFlowSeedText, isIntakePreset } from '../talents/model.ts'
 
 /** 会话历史抽屉的三种分类维度：按岗位、按人员、按任务。 */
@@ -30,6 +31,14 @@ export interface SessionGroupBucket {
   readonly items: readonly SessionSummary[]
 }
 
+/** 聚合树分组：同一分组里既有整轮编排，也有不归属任何编排的单条会话。 */
+export interface SessionGroupRunBucket {
+  readonly key: string
+  readonly label: string
+  readonly runs: readonly TaskRunRecord[]
+  readonly sessions: readonly SessionSummary[]
+}
+
 function cleanTitleText(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined
   const trimmed = raw.trim()
@@ -40,16 +49,15 @@ function cleanTitleText(raw: string | undefined): string | undefined {
 }
 
 /**
- * 解析一条会话对应的岗位人员姓名与岗位头衔。
- * @param session - 会话摘要。
+ * 解析一个角色预设对应的岗位头衔与人员姓名。
+ * @param preset - 角色预设 id。
  * @param talentNames - 人才预设显示名映射。
  * @returns 人员姓名与岗位头衔。
  */
-export function sessionWorkerInfo(
-  session: SessionSummary,
+export function presetWorkerInfo(
+  preset: string | undefined,
   talentNames: Readonly<Record<string, string>>,
 ): { readonly person?: string; readonly role?: string } {
-  const preset = session.agentPreset
   if (preset === undefined || preset === '') return {}
   const normalized = currentPresetId(preset)
   const builtin = BUILTIN_PERSON_INFO[normalized]
@@ -64,6 +72,19 @@ export function sessionWorkerInfo(
     return { person: trimmed }
   }
   return {}
+}
+
+/**
+ * 解析一条会话对应的岗位人员姓名与岗位头衔。
+ * @param session - 会话摘要。
+ * @param talentNames - 人才预设显示名映射。
+ * @returns 人员姓名与岗位头衔。
+ */
+export function sessionWorkerInfo(
+  session: SessionSummary,
+  talentNames: Readonly<Record<string, string>>,
+): { readonly person?: string; readonly role?: string } {
+  return presetWorkerInfo(session.agentPreset, talentNames)
 }
 
 /**
@@ -95,6 +116,118 @@ export function formatChatHeadTitle(
 }
 
 /**
+ * 按「岗位 / 人员 / 任务」三种维度确定一条记录归入哪个分组。
+ * @param mode - 分类维度。
+ * @param worker - 归属人员的岗位与姓名。
+ * @param task - 任务维度使用的分组键与标题。
+ * @param fallbacks - 缺省分组名。
+ * @returns 分组键与标题。
+ */
+function bucketOf(
+  mode: SessionGroupMode,
+  worker: { readonly person?: string | undefined; readonly role?: string | undefined },
+  task: { readonly key: string; readonly label: string },
+  fallbacks: { readonly role: string; readonly person: string; readonly task: string },
+): { readonly key: string; readonly label: string } {
+  if (mode === 'role') {
+    const label = worker.role ?? fallbacks.role
+    return { key: `role:${label}`, label }
+  }
+  if (mode === 'person') {
+    const label = worker.person !== undefined && worker.role !== undefined
+      ? `${worker.role} · ${worker.person}`
+      : worker.person ?? worker.role ?? fallbacks.person
+    return { key: `person:${label}`, label }
+  }
+  return { key: `task:${task.key}`, label: task.label }
+}
+
+/**
+ * 按「岗位 / 人员 / 任务」三种维度对会话列表进行搜索过滤并分组；
+ * 已被编排轮次收纳的会话不再平铺，编排按任务优先归入需求分组。
+ * @param sessions - 可见会话列表。
+ * @param runs - 当前项目的编排轮次，按发起时间倒序。
+ * @param mode - 分类维度。
+ * @param titles - 会话标题映射。
+ * @param talentNames - 人才预设显示名。
+ * @param tasks - 项目任务列表。
+ * @param query - 搜索关键字；同时匹配父标题、需求名与全部子步骤名。
+ * @param fallbacks - 缺省分组名。
+ * @returns 分组后的编排树与单条会话。
+ */
+export function groupSessionsWithRuns(
+  sessions: readonly SessionSummary[],
+  runs: readonly TaskRunRecord[],
+  mode: SessionGroupMode,
+  titles: Readonly<Record<string, string>>,
+  talentNames: Readonly<Record<string, string>>,
+  tasks: readonly TaskRow[],
+  query: string,
+  fallbacks: { readonly role: string; readonly person: string; readonly task: string },
+): readonly SessionGroupRunBucket[] {
+  const q = query.trim().toLowerCase()
+  const buckets = new Map<string, { label: string; runs: TaskRunRecord[]; sessions: SessionSummary[] }>()
+  const bucketFor = (key: string, label: string): { label: string; runs: TaskRunRecord[]; sessions: SessionSummary[] } => {
+    const existing = buckets.get(key)
+    if (existing !== undefined) return existing
+    const created = { label, runs: [], sessions: [] }
+    buckets.set(key, created)
+    return created
+  }
+  const claimed = new Set(
+    runs.flatMap(run => run.steps.flatMap(step => (step.sessionId === undefined ? [] : [step.sessionId]))),
+  )
+
+  for (const run of runs) {
+    const worker = presetWorkerInfo(run.agentPreset, talentNames)
+    const requirementKey = run.requirementId ?? fallbacks.task
+    const requirementLabel = run.requirementLabel ?? run.requirementId ?? fallbacks.task
+    if (q !== '') {
+      const hay = [
+        run.title,
+        run.requirementId ?? '',
+        run.requirementLabel ?? '',
+        worker.person ?? '',
+        worker.role ?? '',
+        ...run.steps.flatMap(step => [step.label, step.stageLabel, step.description ?? '']),
+      ].join(' ').toLowerCase()
+      if (!hay.includes(q)) continue
+    }
+    const bucket = bucketOf(mode, worker, { key: requirementKey, label: requirementLabel }, fallbacks)
+    bucketFor(bucket.key, bucket.label).runs.push(run)
+  }
+
+  for (const session of sessions) {
+    if (claimed.has(session.sessionId)) continue
+    const worker = sessionWorkerInfo(session, talentNames)
+    const rawTitle = cleanTitleText(titles[session.sessionId]) ?? cleanTitleText(session.title) ?? session.sessionId.slice(0, 8)
+    const matchedTask = tasks.find(task =>
+      task.session === session.sessionId
+      || rawTitle.includes(task.id),
+    )
+    const reqMatch = /\bREQ-\d+\b/u.exec(rawTitle)?.[0]
+    const taskLabel = matchedTask !== undefined
+      ? `${matchedTask.id} ${matchedTask.title}`
+      : reqMatch ?? fallbacks.task
+
+    if (q !== '') {
+      const hay = `${rawTitle} ${worker.person ?? ''} ${worker.role ?? ''} ${taskLabel}`.toLowerCase()
+      if (!hay.includes(q)) continue
+    }
+
+    const bucket = bucketOf(mode, worker, { key: taskLabel, label: taskLabel }, fallbacks)
+    bucketFor(bucket.key, bucket.label).sessions.push(session)
+  }
+
+  return Array.from(buckets.entries()).map(([key, value]) => ({
+    key,
+    label: value.label,
+    runs: value.runs,
+    sessions: value.sessions,
+  }))
+}
+
+/**
  * 按「岗位 / 人员 / 任务」三种维度对会话列表进行搜索过滤并分组。
  * @param sessions - 可见会话列表。
  * @param mode - 分类维度。
@@ -114,54 +247,8 @@ export function groupSessionsBy(
   query: string,
   fallbacks: { readonly role: string; readonly person: string; readonly task: string },
 ): readonly SessionGroupBucket[] {
-  const q = query.trim().toLowerCase()
-  const buckets = new Map<string, { label: string; items: SessionSummary[] }>()
-
-  for (const session of sessions) {
-    const worker = sessionWorkerInfo(session, talentNames)
-    const rawTitle = cleanTitleText(titles[session.sessionId]) ?? cleanTitleText(session.title) ?? session.sessionId.slice(0, 8)
-    const matchedTask = tasks.find(task =>
-      task.session === session.sessionId
-      || rawTitle.includes(task.id),
-    )
-    const reqMatch = /\bREQ-\d+\b/u.exec(rawTitle)?.[0]
-    const taskLabel = matchedTask !== undefined
-      ? `${matchedTask.id} ${matchedTask.title}`
-      : reqMatch ?? fallbacks.task
-
-    if (q !== '') {
-      const hay = `${rawTitle} ${worker.person ?? ''} ${worker.role ?? ''} ${taskLabel}`.toLowerCase()
-      if (!hay.includes(q)) continue
-    }
-
-    let key: string
-    let label: string
-    if (mode === 'role') {
-      label = worker.role ?? fallbacks.role
-      key = `role:${label}`
-    } else if (mode === 'person') {
-      label = worker.person !== undefined && worker.role !== undefined
-        ? `${worker.role} · ${worker.person}`
-        : worker.person ?? worker.role ?? fallbacks.person
-      key = `person:${label}`
-    } else {
-      label = taskLabel
-      key = `task:${label}`
-    }
-
-    const bucket = buckets.get(key)
-    if (bucket === undefined) {
-      buckets.set(key, { label, items: [session] })
-    } else {
-      bucket.items.push(session)
-    }
-  }
-
-  return Array.from(buckets.entries()).map(([key, value]) => ({
-    key,
-    label: value.label,
-    items: value.items,
-  }))
+  return groupSessionsWithRuns(sessions, [], mode, titles, talentNames, tasks, query, fallbacks)
+    .map(bucket => ({ key: bucket.key, label: bucket.label, items: bucket.sessions }))
 }
 
 /**

@@ -37,8 +37,8 @@ import {
   assembleDualPortalHtml, assemblePortalModules, injectPrototypeRuntimeShell,
 } from '../prototype/runtime-shell.js'
 import {
-  listPortalChunks, readPrototypeHtml, readPrototypePortalHtml, readPortalShell, readStagedPrototype,
-  writePortalChunk, writePortalShell, writePrototypePortalHtml, writeStagedPrototype,
+  clearPortalArtifacts, clearPortalChunks, listPortalChunks, readPrototypeHtml, readPrototypePortalHtml, readPortalShell,
+  readStagedPrototype, writePortalChunk, writePortalShell, writePrototypePortalHtml, writeStagedPrototype,
 } from '../prototype/store.js'
 import type { StagedPrototype } from '../prototype/types.js'
 import type { RequirementPrototype } from '../schema/spec.js'
@@ -958,6 +958,10 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           }
         }
         writeBlueprint(root, blueprint)
+        // 蓝图不再包含的一端是从双端切回单端：清掉该端历史端产物，避免残留把单端拼回双端。
+        for (const slot of ['user', 'admin'] as const) {
+          if (blueprintFeaturesOf(blueprint, slot).length === 0) clearPortalArtifacts(root, slot)
+        }
         const plan = (features: readonly BlueprintFeature[]): { chunkId: string; featureIds: string[] }[] =>
           features.length === 0
             ? []
@@ -1042,8 +1046,11 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           }
         }
 
-        if (kind === 'shell') writePortalShell(root, portal, content)
-        else if (chunkId !== undefined) writePortalChunk(root, portal, chunkId, content)
+        if (kind === 'shell') {
+          // 新一轮外壳落盘前清掉旧分片：旧轮次多出来的 c4.js 不能混进新原型。
+          clearPortalChunks(root, portal)
+          writePortalShell(root, portal, content)
+        } else if (chunkId !== undefined) writePortalChunk(root, portal, chunkId, content)
 
         const blueprint = readBlueprint(root)
         const features = blueprint === undefined ? [] : blueprintFeaturesOf(blueprint, portal)
@@ -1067,11 +1074,42 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           complete,
         }
 
+        const createdAt = new Date().toISOString()
+        const stagedOf = (html: string): StagedPrototype => ({
+          requirementId: '__project__',
+          html,
+          changeKind: 'visual',
+          summary,
+          changedDomPaths: [],
+          createdAt,
+        })
+
         if (!complete) {
+          // 边生成边预览：外壳与已落盘分片先拼一份可交互的半成品暂存；
+          // 不覆盖正式端产物，最终 complete 仍走完整质量校验。
+          let partialStaged = false
+          if (shell !== undefined) {
+            try {
+              const partial = assemblePortalModules(shell, chunks)
+              const other: PrototypePortalSlot = portal === 'user' ? 'admin' : 'user'
+              const otherHtml = readPrototypePortalHtml(root, other)
+              const preview = otherHtml === undefined
+                ? injectPrototypeRuntimeShell(partial)
+                : assembleDualPortalHtml(
+                  portal === 'user' ? partial : otherHtml,
+                  portal === 'admin' ? partial : otherHtml,
+                )
+              writeStagedPrototype(root, '__project__', stagedOf(preview))
+              partialStaged = true
+            } catch {
+              // 半成品装配失败不阻断继续提交分片：保留上一版预览，最终仍会全量校验。
+            }
+          }
           return {
             ok: true,
             ...base,
             assembled: false,
+            partial_staged: partialStaged,
             note: missing.length === 0
               ? '这一片已落盘；继续提交其余分片，或先补该端外壳。'
               : `这一片已落盘；该端还缺 ${String(missing.length)} 个功能模块：${missing.slice(0, 8).join('、')}。`,
@@ -1096,15 +1134,6 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
 
         const other: PrototypePortalSlot = portal === 'user' ? 'admin' : 'user'
         const otherHtml = readPrototypePortalHtml(root, other)
-        const createdAt = new Date().toISOString()
-        const stagedOf = (html: string): StagedPrototype => ({
-          requirementId: '__project__',
-          html,
-          changeKind: 'visual',
-          summary,
-          changedDomPaths: [],
-          createdAt,
-        })
         if (otherHtml === undefined) {
           writeStagedPrototype(root, '__project__', stagedOf(shelled))
           return {

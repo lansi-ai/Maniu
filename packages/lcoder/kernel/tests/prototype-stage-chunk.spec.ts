@@ -1,5 +1,5 @@
 /** 分片装配与分片工具：脚本内联顺序、运行时可执行、覆盖率点名、齐全后自动装配。 */
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -250,12 +250,14 @@ describe('prototype_stage_chunk', () => {
       content: shellHtml('用户端'),
       summary: ['用户端骨架'],
     })
-    expect(shell).toMatchObject({ ok: true, complete: false, assembled: false, chunk_count: 0 })
+    expect(shell).toMatchObject({ ok: true, complete: false, assembled: false, chunk_count: 0, partial_staged: true })
     expect(shell.coverage).toEqual({
       required: ['user.login', 'user.list', 'user.mine'],
       covered: [],
       missing: ['user.login', 'user.list', 'user.mine'],
     })
+    // 外壳一出就先给一份可预览的暂存，但不写正式端产物。
+    expect(readStagedPrototype(spec, '__project__')?.html).toContain('用户端')
 
     const first = await call(spec, 'prototype_stage_chunk', {
       portal: 'user',
@@ -265,10 +267,13 @@ describe('prototype_stage_chunk', () => {
       featureIds: ['user.login', 'user.list'],
       summary: ['登录与订单列表'],
     })
-    expect(first).toMatchObject({ ok: true, complete: false, assembled: false })
+    expect(first).toMatchObject({ ok: true, complete: false, assembled: false, partial_staged: true })
     expect((first.coverage as { readonly missing: readonly string[] }).missing).toEqual(['user.mine'])
     expect(existsSync(join(spec, 'prototypes', '__project__', 'portals', 'user', 'chunks', 'c1.js'))).toBe(true)
     expect(readPrototypePortalHtml(spec, 'user')).toBeUndefined()
+    const partial = readStagedPrototype(spec, '__project__')
+    expect(partial?.html).toContain('data-lcoder-chunk="c1"')
+    expect(partial?.html).not.toContain('data-lcoder-chunk="c2"')
 
     const second = await call(spec, 'prototype_stage_chunk', {
       portal: 'user',
@@ -332,6 +337,82 @@ describe('prototype_stage_chunk', () => {
     expect(report.failed).toEqual([])
   })
 
+  it('重新提交外壳会清空旧轮次分片，旧分片不会混进新原型', async () => {
+    const spec = makeSpec()
+    await stageBlueprint(spec)
+    await call(spec, 'prototype_stage_chunk', { portal: 'user', kind: 'shell', content: shellHtml('用户端'), summary: ['用户端骨架'] })
+    for (const id of ['c1', 'c2', 'c3', 'c4']) {
+      await call(spec, 'prototype_stage_chunk', {
+        portal: 'user',
+        kind: 'chunk',
+        chunkId: id,
+        content: chunkScript(['user.login']),
+        featureIds: ['user.login'],
+        summary: [id],
+      })
+    }
+    const dir = join(spec, 'prototypes', '__project__', 'portals', 'user', 'chunks')
+    expect(readdirSync(dir).sort()).toEqual(['c1.js', 'c2.js', 'c3.js', 'c4.js'])
+
+    await call(spec, 'prototype_stage_chunk', { portal: 'user', kind: 'shell', content: shellHtml('用户端新版'), summary: ['重写外壳'] })
+    expect(readdirSync(dir)).toEqual([])
+    expect(readStagedPrototype(spec, '__project__')?.html ?? '').not.toContain('data-lcoder-chunk="c4"')
+  })
+
+  it('蓝图从双端切回单端时清掉另一端的端产物', async () => {
+    const spec = makeSpec()
+    await stageBlueprint(spec)
+    await call(spec, 'prototype_stage_chunk', { portal: 'admin', kind: 'shell', content: shellHtml('管理端'), summary: ['管理端骨架'] })
+    await call(spec, 'prototype_stage_chunk', {
+      portal: 'admin',
+      kind: 'chunk',
+      chunkId: 'c1',
+      content: chunkScript(['admin.audit']),
+      featureIds: ['admin.audit'],
+      summary: ['审核列表'],
+    })
+    expect(readPrototypePortalHtml(spec, 'admin')).toBeDefined()
+
+    // 新蓝图只保留用户端：管理端历史产物必须清掉，避免单端被强行拼成双端。
+    await call(spec, 'prototype_blueprint', {
+      blueprint: {
+        version: 1,
+        generatedAt: '2026-11-29T00:00:00.000Z',
+        portals: { user: BLUEPRINT.portals.user },
+      },
+    })
+    expect(readPrototypePortalHtml(spec, 'admin')).toBeUndefined()
+    expect(existsSync(join(spec, 'prototypes', '__project__', 'portals', 'admin', 'shell.html'))).toBe(false)
+  })
+
+  it('另一端已装配时，半成品也自动组成可预览的双端暂存', async () => {    const spec = makeSpec()
+    await stageBlueprint(spec)
+    // 管理端先跑完，形成完整端产物。
+    await call(spec, 'prototype_stage_chunk', { portal: 'admin', kind: 'shell', content: shellHtml('管理端'), summary: ['管理端骨架'] })
+    await call(spec, 'prototype_stage_chunk', {
+      portal: 'admin',
+      kind: 'chunk',
+      chunkId: 'c1',
+      content: chunkScript(['admin.audit']),
+      featureIds: ['admin.audit'],
+      summary: ['审核列表'],
+    })
+    // 用户端只到外壳：半成品暂存应与已完成的另一端一起可见。
+    const userShell = await call(spec, 'prototype_stage_chunk', {
+      portal: 'user',
+      kind: 'shell',
+      content: shellHtml('用户端'),
+      summary: ['用户端骨架'],
+    })
+    expect(userShell).toMatchObject({ ok: true, complete: false, partial_staged: true })
+    const partial = readStagedPrototype(spec, '__project__')?.html ?? ''
+    expect(partial).toContain('id="portal-user"')
+    expect(partial).toContain('id="portal-admin"')
+    expect(partial).toContain("__lcoderModules['admin.audit']")
+    // 半成品不提前写用户端的正式端产物。
+    expect(readPrototypePortalHtml(spec, 'user')).toBeUndefined()
+  })
+
   it('脚本语法、外链、iframe、原生 alert 与空壳占位都拒收且不落盘', async () => {
     const spec = makeSpec()
     await stageBlueprint(spec)
@@ -386,7 +467,7 @@ describe('prototype_stage_chunk', () => {
     expect(existsSync(join(spec, 'prototypes', '__project__', 'portals', 'user', 'shell.html'))).toBe(false)
   })
 
-  it('没有蓝图时只落盘外壳与分片，不猜覆盖率也不提前暂存', async () => {
+  it('没有蓝图时外壳即可预览，分片齐全后才正式装配', async () => {
     const spec = makeSpec()
     const shell = await call(spec, 'prototype_stage_chunk', {
       portal: 'user',
@@ -394,8 +475,10 @@ describe('prototype_stage_chunk', () => {
       content: shellHtml('用户端'),
       summary: ['用户端骨架'],
     })
-    expect(shell).toMatchObject({ ok: true, complete: false, assembled: false, shell_present: true })
+    expect(shell).toMatchObject({ ok: true, complete: false, assembled: false, shell_present: true, partial_staged: true })
     expect(shell.coverage).toEqual({ required: [], covered: [], missing: [] })
+    expect(readStagedPrototype(spec, '__project__')).not.toBeNull()
+    expect(readPrototypePortalHtml(spec, 'user')).toBeUndefined()
     const chunk = await call(spec, 'prototype_stage_chunk', {
       portal: 'user',
       kind: 'chunk',

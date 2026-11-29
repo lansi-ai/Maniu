@@ -426,6 +426,35 @@ describe('assembleDualPortalHtml', () => {
     expect(windowObject.__adminRender()).toBe('admin-9')
   })
 
+  it('两端视图容器、模块表与路由按端隔离，管理端不会覆盖用户端', () => {
+    const page = (label: string): string => `<!doctype html><html><head><title>${label}</title></head><body>
+<div id="app-view"></div>
+<button onclick="__lcoderRoute('home')">首页</button>
+<script>
+window.__lcoderModules = {}
+window.__lcoderRoute = function (view) {
+  var host = document.getElementById('app-view')
+  if (host) host.textContent = '${label} ' + view
+}
+window.__lcoderModules['${label}.home'] = window.__lcoderRoute
+</script>
+</body></html>`
+    const dual = assembleDualPortalHtml(page('用户端'), page('管理端'))
+    expect(dual).toContain('id="app-view-user"')
+    expect(dual).toContain('id="app-view-admin"')
+    expect(dual).not.toMatch(/id="app-view"/u)
+    expect(dual).toContain('data-app-view="user"')
+    expect(dual).toContain('data-app-view="admin"')
+    expect(dual).toContain('window.__lcoderModules = window.__lcoderModules || {}')
+    expect(dual).toContain('__lcoderRouteUser')
+    expect(dual).toContain('__lcoderRouteAdmin')
+    expect(dual).toContain("getElementById('app-view-user')")
+    expect(dual).toContain("getElementById('app-view-admin')")
+    expect(dual).not.toContain("getElementById('app-view')")
+    expect(dual).toContain("onclick=\"__lcoderRouteUser('home')\"")
+    expect(dual).toContain("onclick=\"__lcoderRouteAdmin('home')\"")
+  })
+
   it('装配结果通过双端校验，且没有 iframe 与外链', () => {
     const html = assembleDualPortalHtml(USER_HTML, ADMIN_HTML)
     const report = validatePrototypeHtml(html, REQ, {

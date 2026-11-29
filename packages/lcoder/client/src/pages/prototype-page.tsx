@@ -18,6 +18,9 @@ import { ChevronDown, Loader2, Monitor, Moon, RotateCcw, Smartphone, Sun, Tablet
 import type { SessionSummary } from '../store.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
+import {
+  appendRunSteps, createTaskRun, listTaskRuns, updateRunStep, type TaskRunStepInput,
+} from '../shell/task-runs.ts'
 import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase, type PrototypeRegenPlanProgress } from '../prototype/regen-card.ts'
 import type { Translate } from '../locale.ts'
 import type { PrototypeSnapshotMeta, PrototypeStagedView, UnaryCall } from '../prototype/remote.ts'
@@ -102,6 +105,8 @@ export interface PrototypePageProps {
   readonly t: Translate
   /** 作用域会话号；没有项目时为 null，页面只画空态。 */
   readonly scopeSessionId: string | null
+  /** 当前项目根目录；多窗口任务编排按它隔离持久化。 */
+  readonly projectPath?: string | undefined
   /** 现有需求编号，按新到旧排列；打开协作修改时需要一个需求作为上下文。 */
   readonly requirementIds: readonly string[]
   /** 投影里的需求列表，用于多需求汇总重新生成与增量补充。 */
@@ -314,6 +319,74 @@ function stepArtifactPath(step: RunStep): string | null {
   return null
 }
 
+/**
+ * 编排里一步的稳定标识：同一轮重跑同一步时按它就地合并。
+ * @param step - 生成步骤。
+ * @returns 步骤标识。
+ */
+function runStepId(step: RunStep): string {
+  if (step.kind === 'blueprint') return 'blueprint'
+  if (step.kind === 'shell') return `shell-${step.portal}`
+  if (step.kind === 'chunk') return `chunk-${step.portal}-${step.chunkId ?? String(step.index)}`
+  return `portal-${step.portal}`
+}
+
+/**
+ * 本轮编排标题：双端、单端一或多端补充各自一句话。
+ * @param portals - 本轮要生成的端。
+ * @param supplement - 正在补充的一端；整体重新生成时为 null。
+ * @param t - 取词函数。
+ * @returns 侧栏父节点标题。
+ */
+function prototypeRunTitle(
+  portals: readonly PrototypePortal[],
+  supplement: PrototypePortal | null,
+  t: Translate,
+): string {
+  if (portals.length > 1) return t('prototype.runTitleDual')
+  const portal = portals[0] ?? 'user'
+  if (supplement !== null) {
+    return t(portal === 'admin' ? 'prototype.runTitleSupplementAdmin' : 'prototype.runTitleSupplementUser')
+  }
+  return t(portal === 'admin' ? 'prototype.runTitleAdmin' : 'prototype.runTitleUser')
+}
+
+/**
+ * 把一个子任务步骤登记成编排记录里的等待项。
+ * @param step - 外壳、分片或整端步骤。
+ * @param t - 取词函数。
+ * @returns 待登记的步骤字段。
+ */
+function portalRunStepInput(step: PortalRunStep, t: Translate): TaskRunStepInput {
+  const portalLabel = step.portal === 'admin'
+    ? t('prototype.opCardPortalAdminShort')
+    : t('prototype.opCardPortalUserShort')
+  const stageLabel = t('prototype.runStagePortal', { portal: portalLabel, count: step.total })
+  const label = step.kind === 'shell'
+    ? t('prototype.runLabelShell', { portal: portalLabel })
+    : step.kind === 'chunk'
+      ? (step.moduleNames?.[0] === undefined
+        ? t('prototype.runLabelChunkPlain', { portal: portalLabel, index: step.index, total: step.total })
+        : t('prototype.runLabelChunk', {
+          portal: portalLabel,
+          index: step.index,
+          total: step.total,
+          module: step.moduleNames[0],
+        }))
+      : t('prototype.runLabelPortal', { portal: portalLabel })
+  const modules = step.moduleNames ?? []
+  return {
+    stepId: runStepId(step),
+    role: 'subtask',
+    stageLabel,
+    label,
+    description: modules.length === 0
+      ? undefined
+      : t('prototype.runDescModules', { modules: modules.join(t('prototype.runModuleSeparator')) }),
+    status: 'pending',
+  }
+}
+
 function defaultSelectionOf(
   view: PrototypeStagedView | null,
   snapshots: readonly PrototypeSnapshotMeta[],
@@ -359,6 +432,8 @@ function useDocumentTheme(): 'light' | 'dark' {
 export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const t = props.t
   const scopeSessionId = props.scopeSessionId
+  // 编排记录按项目隔离；没有项目时走进程内账本，不串到别的仓库。
+  const runScope = props.projectPath ?? null
   // 默认调用闭包按 props.call 记忆：否则每次渲染都换新函数，load 跟着换身份，effect 会反复重读。
   const invoke = useMemo<UnaryCall>(
     () => props.call ?? ((namespace, method, args) => window.lcoder.call(namespace, method, args)),
@@ -373,6 +448,19 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [warningNotice, setWarningNotice] = useState<string | undefined>(undefined)
+  // 失败后停在当前步：保留计划与失败步下标，供顶部「从失败步骤继续」一键续跑。
+  const [resumableRun, setResumableRun] = useState<{
+    readonly plan: RunPlan
+    readonly failedStepIndex: number
+    readonly stepLabel: string
+  } | null>(null)
+  // 边生成边预览：自动刷新开关与暂存的最新画面。
+  const [autoRefreshPreview, setAutoRefreshPreview] = useState(true)
+  const [pendingLiveView, setPendingLiveView] = useState<PrototypeStagedView | null>(null)
+  const autoRefreshPreviewRef = useRef(true)
+  const livePreviewShownRef = useRef(false)
+  const applyLiveViewRef = useRef<((next: PrototypeStagedView) => void) | null>(null)
+  useEffect(() => { autoRefreshPreviewRef.current = autoRefreshPreview }, [autoRefreshPreview])
   const [regenOpen, setRegenOpen] = useState(false)
   const [regenMode, setRegenMode] = useState<RegenMode>('all')
   const [targetRequirementId, setTargetRequirementId] = useState('')
@@ -384,6 +472,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const baselineStagedAtRef = useRef<string | null>(null)
   // 一次生成要顺序跑完的步骤（蓝图 → 各端/各片）；换新生成任务时整体替换。
   const runPlanRef = useRef<RunPlan | null>(null)
+  // 本轮编排记录；侧栏聚合树与总览据此显示进度。
+  const activeRunIdRef = useRef<string | null>(null)
   // 整轮开始的时刻：浮卡计时跨子会话连续，不随步骤切换归零。
   const planStartedAtRef = useRef<number | null>(null)
   // 本轮已发起、但还不是最后一步的子会话；全局完成提示对这些会话静默。
@@ -407,8 +497,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [auditFixing, setAuditFixing] = useState(false)
   const auditIdRef = useRef<string | null>(null)
   const auditTimerRef = useRef<number | null>(null)
-  // 自动修复会话完成后要确认暂存确实更新过；与常规生成计划分开记。
-  const auditFixRef = useRef<{ readonly baseline: string | null } | null>(null)
+  // 自动修复会话完成后要确认暂存确实更新过；与常规生成计划分开记，并记住它挂在哪一轮的哪一步。
+  const auditFixRef = useRef<{
+    readonly baseline: string | null
+    readonly runId: string | null
+    readonly stepId: string | null
+  } | null>(null)
 
   // 重新生成弹窗：宽度全展开，业务偏向驱动素材库推荐，两端各自保存设备。
   const [portalScope, setPortalScope] = useState<PrototypePortalScope>('both')
@@ -492,6 +586,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     }
     return nextView
   }, [invoke, scopeSessionId])
+
+  // 边生成边预览：把最新暂存直接切到画布；首片出现时立即亮画面。
+  const applyLiveView = useCallback((next: PrototypeStagedView): void => {
+    setView(next)
+    setSelection({ kind: 'staged' })
+    if (next.staged !== null) baselineStagedAtRef.current = next.staged.createdAt
+    livePreviewShownRef.current = true
+    setPendingLiveView(null)
+  }, [])
+  applyLiveViewRef.current = applyLiveView
 
   useEffect(() => {
     setSnapshotCache({})
@@ -607,6 +711,18 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const canStartGenerate = props.onStartSession !== undefined && activeRequirements.length > 0
   const isGenerating = generatingSessionId !== null
 
+  /** 把当前轮次的一步收口为完成或失败；进入终态时自动补齐耗时。 */
+  const settleRunStep = useCallback((stepId: string, status: 'done' | 'failed'): void => {
+    const runId = activeRunIdRef.current
+    if (runId === null) return
+    updateRunStep(runScope, runId, stepId, { status })
+  }, [runScope])
+
+  /** 运行期自检修复挂到当前轮次；本轮已结束时挂到最近一轮。 */
+  const resolveRunId = useCallback((): string | null => (
+    activeRunIdRef.current ?? listTaskRuns(runScope)[0]?.runId ?? null
+  ), [runScope])
+
   /**
    * 发起计划里当前步骤的生成会话，并按阶段切换浮卡。
    * 第一步启动失败标失败；后续步骤启动失败保留已完成的卡片，只给温和提示。
@@ -642,6 +758,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           : t('prototype.opTitlePortal', { portal: portalLabel })
     const result = await props.onStartSession(step.prompt, PROTOTYPE_PRESET_ID, undefined, sessionTitle)
     if (!result.ok || result.sessionId === undefined) {
+      const runId = activeRunIdRef.current
+      if (runId !== null) updateRunStep(runScope, runId, runStepId(step), { status: 'failed' })
+      activeRunIdRef.current = null
       runPlanRef.current = null
       quietSessionsRef.current = []
       props.onIntermediateSessionsChange?.([])
@@ -650,6 +769,14 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       }
       setWarningNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
       return false
+    }
+    const runId = activeRunIdRef.current
+    if (runId !== null) {
+      updateRunStep(runScope, runId, runStepId(step), {
+        sessionId: result.sessionId,
+        status: 'running',
+        startedAt: Date.now(),
+      })
     }
     setGeneratingSessionId(result.sessionId)
     // 蓝图汇总前的步骤总数未知：此时只用开头一小段进度，拿到清单后再摊进整套计划。
@@ -685,7 +812,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         : { portalStep: { portal: step.portal, index: step.index, total: step.total } }),
     })
     return true
-  }, [props.onIntermediateSessionsChange, props.onStartSession, t])
+  }, [props.onIntermediateSessionsChange, props.onStartSession, runScope, t])
 
   /**
    * 读宿主文件通道里的一段文本。
@@ -726,6 +853,25 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     turnEnd?: OpLiveFeed['turnEnd'],
     reason: 'no-result' | 'step-missing' = 'step-missing',
   ): void => {
+    const runId = activeRunIdRef.current
+    const plan = runPlanRef.current
+    const failedStep = plan?.steps[plan.index]
+    if (runId !== null && failedStep !== undefined) {
+      updateRunStep(runScope, runId, runStepId(failedStep), { status: 'failed' })
+    }
+    // 蓝图之后的失败保留计划：磁盘上的外壳与前几片都在，可从这个失败步继续。
+    if (plan !== null && plan.blueprintCounted === true && failedStep !== undefined) {
+      setResumableRun({
+        plan,
+        failedStepIndex: plan.index,
+        stepLabel: failedStep.kind === 'blueprint'
+          ? t('prototype.opStepBlueprint')
+          : portalRunStepInput(failedStep, t).label,
+      })
+    } else {
+      setResumableRun(null)
+    }
+    activeRunIdRef.current = null
     runPlanRef.current = null
     pendingRunRef.current = null
     clearQuietSessions()
@@ -739,7 +885,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       return
     }
     setWarningNotice(t(reason === 'no-result' ? 'prototypePage.regenNoResult' : 'prototypePage.regenStepMissing'))
-  }, [clearQuietSessions, t])
+  }, [clearQuietSessions, runScope, t])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     if (finishingRef.current) return
@@ -758,6 +904,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           const nextView = await load(true)
           const fixed = nextView?.staged !== null && nextView?.staged !== undefined
             && nextView.staged.createdAt !== fix.baseline
+          if (fix.runId !== null && fix.stepId !== null) {
+            updateRunStep(runScope, fix.runId, fix.stepId, { status: fixed ? 'done' : 'failed' })
+          }
           setOpCard(current => current === null ? current : { ...current, status: fixed ? 'done' : 'failed' })
           if (!fixed) {
             if (turnEnd?.kind === 'error') setWarningNotice(t('prototypePage.regenStartFailed', { detail: turnEnd.message }))
@@ -793,6 +942,13 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           failRun(turnEnd)
           return
         }
+        const runId = activeRunIdRef.current
+        if (runId !== null) {
+          updateRunStep(runScope, runId, runStepId(step), { status: 'done' })
+          appendRunSteps(runScope, runId, next.steps.flatMap(item => (
+            item.kind === 'blueprint' ? [] : [portalRunStepInput(item, t)]
+          )))
+        }
         await startStep(next)
         return
       }
@@ -814,9 +970,24 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           failRun(turnEnd)
           return
         }
+        // 边生成边预览：每片完成立刻拉一次暂存，首片直接亮画面，其余按自动刷新策略应用。
+        if (scopeSessionId !== null) {
+          const live = await getStagedPrototype(scopeSessionId, undefined, invoke)
+          if (live.staged !== null) {
+            const changed = live.staged.createdAt !== baselineStagedAtRef.current
+            if (!livePreviewShownRef.current) {
+              applyLiveViewRef.current?.(live)
+            } else if (changed && autoRefreshPreviewRef.current) {
+              applyLiveViewRef.current?.(live)
+            } else if (changed) {
+              setPendingLiveView(live)
+            }
+          }
+        }
       }
 
       if (plan.index + 1 < plan.steps.length) {
+        settleRunStep(runStepId(step), 'done')
         await startStep({ ...plan, index: plan.index + 1 })
         return
       }
@@ -831,14 +1002,20 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           return
         }
       }
+      settleRunStep(runStepId(step), 'done')
+      activeRunIdRef.current = null
       runPlanRef.current = null
       pendingRunRef.current = null
+      setResumableRun(null)
       clearQuietSessions()
       setOpCard(current => current === null ? current : { ...current, status: 'done' })
     } finally {
       finishingRef.current = false
     }
-  }, [clearQuietSessions, failRun, load, readBlueprintText, readWorkspaceText, startStep, t])
+  }, [
+    clearQuietSessions, failRun, invoke, load, readBlueprintText, readWorkspaceText, runScope, scopeSessionId,
+    settleRunStep, startStep, t,
+  ])
 
   useEffect(() => {
     if (generatingSessionId === null || activeFeed?.turnEnd === undefined) return
@@ -895,9 +1072,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     return () => { window.removeEventListener('message', onMessage) }
   }, [])
 
-  // 暂存版加载完成后才自检；历史快照与正式版不反复打扰。
+  // 暂存版加载完成后才自检；生成中的增量帧不打断，等全部完成后再做最终自检。
   const requestRuntimeAudit = useCallback((): void => {
     if (activeSelection?.kind !== 'staged') return
+    if (isGenerating) return
     const target = frameRef.current?.contentWindow
     if (target === null || target === undefined) return
     const auditId = createRuntimeAuditId()
@@ -907,12 +1085,18 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       auditTimerRef.current = null
       frameRef.current?.contentWindow?.postMessage({ type: 'lcoder-run-audit', auditId }, '*')
     }, 150)
-  }, [activeSelection?.kind])
+  }, [activeSelection?.kind, isGenerating])
 
   const handleFrameLoad = useCallback((): void => {
     syncFrame()
     requestRuntimeAudit()
   }, [requestRuntimeAudit, syncFrame])
+
+  // 生成结束：对最终装配版补一次运行期自检。
+  useEffect(() => {
+    if (isGenerating) return
+    requestRuntimeAudit()
+  }, [isGenerating, requestRuntimeAudit])
 
   useEffect(() => () => {
     if (auditTimerRef.current !== null) window.clearTimeout(auditTimerRef.current)
@@ -1199,6 +1383,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setSubmittingRegen(true)
     setError(null)
     setWarningNotice(undefined)
+    setResumableRun(null)
+    livePreviewShownRef.current = false
+    setPendingLiveView(null)
     try {
       const { references, warning } = await collectReferences(mergedNote)
       const extraInstruction = withoutFirstUrl(mergedNote)
@@ -1225,6 +1412,27 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         state: requirementStateLabel(row.state, t),
         text: row.text,
       })))
+      const runRequirement = regenMode === 'all' ? activeRequirements[0] : selectedTargetRequirement
+      const run = createTaskRun({
+        projectPath: runScope,
+        kind: 'prototype',
+        title: prototypeRunTitle(portals, supplementPortal, t),
+        agentPreset: PROTOTYPE_PRESET_ID,
+        requirementId: runRequirement?.id,
+        requirementLabel: runRequirement === undefined
+          ? undefined
+          : `${runRequirement.id} ${runRequirement.title ?? runRequirement.id}`,
+        steps: [{
+          stepId: 'blueprint',
+          role: 'orchestrator',
+          stageLabel: t('prototype.runStageOrchestrator'),
+          label: t('prototype.opTitleBlueprint'),
+          description: t('prototype.runDescBlueprint'),
+          status: 'running',
+          startedAt: Date.now(),
+        }],
+      })
+      activeRunIdRef.current = run.runId
       const started = await startStep({
         steps: [{ kind: 'blueprint', prompt: blueprintPrompt }],
         index: 0,
@@ -1404,7 +1612,33 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         setWarningNotice(t('prototypePage.regenStartFailed', { detail: result.message }))
         return
       }
-      auditFixRef.current = { baseline: staged?.createdAt ?? null }
+      // 自检修复作为当前轮次的一条子步骤追加；本轮结束较久时挂到最近一轮。
+      const runId = resolveRunId()
+      let fixRunId: string | null = null
+      let fixStepId: string | null = null
+      if (runId !== null) {
+        const used = new Set(
+          listTaskRuns(runScope).find(run => run.runId === runId)?.steps.map(step => step.stepId) ?? [],
+        )
+        fixRunId = runId
+        fixStepId = 'runtime-fix'
+        for (let suffix = 2; used.has(fixStepId); suffix += 1) fixStepId = `runtime-fix-${suffix}`
+        appendRunSteps(runScope, runId, [{
+          stepId: fixStepId,
+          role: 'subtask',
+          stageLabel: t('prototype.runStageFix'),
+          label: t('prototype.opTitleFix'),
+          description: t('prototype.runDescFix'),
+          sessionId: result.sessionId,
+          status: 'running',
+          startedAt: Date.now(),
+        }])
+      }
+      auditFixRef.current = {
+        baseline: staged?.createdAt ?? null,
+        runId: fixRunId,
+        stepId: fixStepId,
+      }
       runPlanRef.current = null
       pendingRunRef.current = null
       sawGeneratingRunningRef.current = false
@@ -1483,6 +1717,25 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       {warningNotice !== undefined && (
         <div className="prototype-generating-bar" data-testid="prototype-page-warning" role="status">
           <p className="detail-note">{warningNotice}</p>
+          {resumableRun !== null && !isGenerating && (
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="prototype-resume-run"
+              onPress={() => {
+                const resume = resumableRun
+                setResumableRun(null)
+                setWarningNotice(undefined)
+                void startStep({ ...resume.plan, index: resume.failedStepIndex })
+              }}
+            >
+              {t('prototypePage.resumeFailedStep', {
+                index: resumableRun.failedStepIndex + 1,
+                total: resumableRun.plan.steps.length,
+                step: resumableRun.stepLabel,
+              })}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -1753,7 +2006,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                         size="sm"
                         variant="primary"
                         data-testid="prototype-action-commit"
-                        isDisabled={busy || scopeSessionId === null}
+                        isDisabled={busy || isGenerating || scopeSessionId === null}
                         onPress={() => { void commitStaged() }}
                       >
                         {t('prototypePage.actionCommit')}
@@ -1762,7 +2015,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                         size="sm"
                         variant="ghost"
                         data-testid="prototype-action-discard"
-                        isDisabled={busy || scopeSessionId === null}
+                        isDisabled={busy || isGenerating || scopeSessionId === null}
                         onPress={() => { void discardStaged() }}
                       >
                         {t('prototypePage.actionDiscard')}
@@ -1848,6 +2101,42 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                   )}
                 </div>
               </div>
+
+              {isGenerating && (
+                <div className="prototype-live-bar" data-testid="prototype-live-bar" role="status">
+                  <span className="prototype-live-dot" aria-hidden="true" />
+                  <span className="prototype-live-text" data-testid="prototype-live-text">
+                    {opCard?.planProgress === undefined || opCard.planProgress.totalSteps <= 0
+                      ? t('prototypePage.liveGenerating')
+                      : t('prototypePage.liveProgress', {
+                        index: opCard.planProgress.stepIndex + 1,
+                        total: opCard.planProgress.totalSteps,
+                        stage: opCard.planProgress.stageLabel,
+                      })}
+                  </span>
+                  <div className="prototype-live-actions">
+                    {pendingLiveView !== null && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="prototype-live-refresh"
+                        onPress={() => { applyLiveView(pendingLiveView) }}
+                      >
+                        {t('prototypePage.liveRefresh')}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-testid="prototype-live-auto"
+                      aria-pressed={autoRefreshPreview}
+                      onPress={() => { setAutoRefreshPreview(current => !current) }}
+                    >
+                      {autoRefreshPreview ? t('prototypePage.liveAutoOn') : t('prototypePage.liveAutoOff')}
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               <div
                 ref={stageRef}

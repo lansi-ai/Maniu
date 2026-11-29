@@ -17,6 +17,7 @@ kind: "package-reference"
 - `src/prefs.ts`：皮肤、字体与语言以主进程 userData 的偏好文件为权威值，localStorage 只作渲染端缓存；启动时先经 `lcoder:preferences-read` 取回落盘值再挂载，点击即经 `lcoder:preferences-write` 同步落盘。
 - `src/store.ts`：`session.follow` 三帧（snapshot / event / assistant-stream）的纯折叠；按 seq 检测缺口并要求重开快照，折叠会话标题、投影水位、按回合收敛的过程组与工具结果摘要；入口 `session.list` + `api-session/*` 事件。
 - `src/chat/`：审批/提问回执编码（`approvalOutcome` / `questionOutcome` 原样发回宿主结果）、模型与上下文用量判定、图片上限与提示词拼装、附件读取与 `session/attachment` 预览、`session/control` 投影流。
+- `src/shell/task-runs.ts` / `chat-sidebar.tsx` / `chat-view.tsx`：多窗口任务编排按项目持久化最近 30 轮（主编排与子任务步骤、状态、耗时）；侧栏把被收纳的会话收进按任务/岗位/人员聚合的树，点父任务看编排总览，子窗口顶部面包屑可回父任务并前后切换步骤。
 - `src/account/use-cloud-models.ts`、`src/chat/composer.ts`：模型 chip 的可选集合来自 `lcoderCloud/models`；`lcoder.displayName` 只用于展示，空值回退 id。会话记录的模型已下线时自动切到列表第一条并提示；列表为空显示「云端暂无可用模型」并禁用发送；429 按 `retryAfterSeconds` 退避，不立即重试。
 - `src/spec/`：`.spec` 文件投影（任务、规则、契约、方案、需求、交付物、联调组、岗位、流程配置、项目与本地密钥），全部经宿主 `workspaceFiles` 读取；方案投影含需求变更载荷。
 - `src/pages/`：总览（默认主页：项目头部与切换入口、按「空项目 → 待裁决评审 → 暂存原型 → 待验收 → 待开工」推出的唯一主行动、需求与任务漏斗数字卡、活原型状态与近期动态；项目信息收进总览弹窗）、需求、任务（六列看板/列表、详情按状态给出开始开发 / 提交验收 / 发起验收收口 / 退回开发、附件）、项目、人才库（内置角色并入全局库、只读查看详情、下发宿主preset、老项目自动补projectId）、设置；详情抽屉统一带放大/还原（放大铺满工作区并独立滚动）；Markdown 渲染器与全屏阅读器。需求详情状态先行：标题/徽标/指引/随状态操作栏置顶，阶段chips、正文与报告折叠摘要。

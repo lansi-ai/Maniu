@@ -1,4 +1,4 @@
-/** 对话页：极简无框阅读流；会话列表在左侧唯一侧栏原地展示。 */
+/** 对话页：极简无框阅读流；会话列表在左侧唯一侧栏原地展示；编排总览与子窗口面包屑共用对话头下方。 */
 
 import { useState } from 'react'
 import type { JSX, RefObject } from 'react'
@@ -12,7 +12,10 @@ import type {
 } from '../chat/composer.ts'
 import type { PendingInteraction } from '../chat/pending.ts'
 import type { ChatState, SessionSummary } from '../store.ts'
-import { formatChatHeadTitle, seedHiddenOf } from './session-groups.ts'
+import { formatChatHeadTitle, presetWorkerInfo, seedHiddenOf } from './session-groups.ts'
+import {
+  matchRunSession, summarizeTaskRun, type TaskRunMatch, type TaskRunRecord, type TaskRunStatus, type TaskRunStep,
+} from './task-runs.ts'
 import { useChatDisplayPrefs } from '../chat/display-prefs.ts'
 import { Composer } from './composer.tsx'
 import { ChatTranscript } from './chat-transcript.tsx'
@@ -37,6 +40,10 @@ export interface ChatViewProps {
   readonly composerRef: RefObject<HTMLTextAreaElement | null>
   /** 人才 preset id → 显示名；会话列表据此标注归属。 */
   readonly talentNames: Readonly<Record<string, string>>
+  /** 当前项目的多窗口任务编排，按发起时间倒序。 */
+  readonly runs?: readonly TaskRunRecord[] | undefined
+  /** 正在查看编排总览的轮次；null 表示在看具体会话。 */
+  readonly activeRunId?: string | null | undefined
   /** 等待人处理的审批与提问；在对话列内渲染，不再走右下浮层。 */
   readonly pending: readonly PendingInteraction[]
   readonly onAnswer: (interaction: PendingInteraction, outcome: EventOutcome) => Promise<AnswerResult>
@@ -45,6 +52,10 @@ export interface ChatViewProps {
   readonly onRename: (title: string) => Promise<boolean>
   readonly ensureSession: () => Promise<string | null>
   readonly onSelectModel: (provider: string, model: string) => Promise<boolean>
+  /** 打开某一轮编排的总览。 */
+  readonly onSelectRun?: ((runId: string) => void) | undefined
+  /** 面包屑上下步跳转到另一个子窗口。 */
+  readonly onSelectSession?: ((sessionId: string) => void) | undefined
 }
 
 /**
@@ -65,6 +76,221 @@ export function sessionLabel(session: SessionSummary, titles: Readonly<Record<st
   return session.sessionId.slice(0, 8)
 }
 
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+/**
+ * 编排发起时间的短格式；只含数字，不随界面语言变化。
+ * @param ms - 发起时刻。
+ * @returns `YYYY-MM-DD HH:mm`。
+ */
+function runTimeText(ms: number): string {
+  const date = new Date(ms)
+  return `${String(date.getFullYear())}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+}
+
+/**
+ * 步骤耗时展示。
+ * @param step - 编排里的一步。
+ * @param t - 取词函数。
+ * @returns 一位小数的秒数；还没结束时给占位符。
+ */
+function stepDurationText(step: TaskRunStep, t: Translate): string {
+  if (step.durationMs === undefined) return t('chat.runDurationNone')
+  return t('chat.runDurationSeconds', { seconds: (step.durationMs / 1000).toFixed(1) })
+}
+
+function stepStatusText(status: TaskRunStatus, t: Translate): string {
+  if (status === 'done') return t('chat.runStatusDone')
+  if (status === 'running') return t('chat.runStatusRunning')
+  if (status === 'failed') return t('chat.runStatusFailed')
+  return t('chat.runStatusPending')
+}
+
+/** 一步在总览里是否可跳转。 */
+function stepStarted(step: TaskRunStep): boolean {
+  return step.sessionId !== undefined
+}
+
+/**
+ * 沿步骤顺序找最近一个已启动的邻居；跳过未启动的步骤。
+ * @param steps - 全部步骤。
+ * @param index - 当前步骤序号。
+ * @param direction - -1 向前，1 向后。
+ * @returns 邻居步骤；没有时为 undefined。
+ */
+function neighborStep(
+  steps: readonly TaskRunStep[],
+  index: number,
+  direction: -1 | 1,
+): TaskRunStep | undefined {
+  for (let cursor = index + direction; cursor >= 0 && cursor < steps.length; cursor += direction) {
+    const step = steps[cursor]
+    if (step !== undefined && stepStarted(step)) return step
+  }
+  return undefined
+}
+
+/**
+ * 编排总览：标题、归属与进度，并按阶段分段列出全部步骤。
+ * @param props - 本轮记录、人才名册与跳转回调。
+ * @returns 编排总览面板。
+ */
+function RunOverview(props: {
+  readonly t: Translate
+  readonly run: TaskRunRecord
+  readonly talentNames: Readonly<Record<string, string>>
+  readonly onSelectSession: ((sessionId: string) => void) | undefined
+}): JSX.Element {
+  const { t, run } = props
+  const summary = summarizeTaskRun(run)
+  const worker = presetWorkerInfo(run.agentPreset, props.talentNames)
+  const workerText = worker.role !== undefined && worker.person !== undefined
+    ? `${worker.role} · ${worker.person}`
+    : worker.person ?? worker.role ?? t('chat.runWorkerUnknown')
+  const requirementText = run.requirementLabel ?? run.requirementId ?? t('chat.runRequirementNone')
+  const stageMap = new Map<string, TaskRunStep[]>()
+  for (const step of run.steps) {
+    const list = stageMap.get(step.stageLabel)
+    if (list === undefined) stageMap.set(step.stageLabel, [step])
+    else list.push(step)
+  }
+  const stages = [...stageMap.entries()].map(([label, steps]) => ({ label, steps }))
+  return (
+    <div className="chat-run-overview" data-testid="run-overview" data-run-id={run.runId}>
+      <header className="chat-run-overview-head">
+        <h2 className="chat-run-overview-title">{run.title}</h2>
+        <div className="chat-run-overview-sub">
+          <span>{t('chat.runRequirementLine', { value: requirementText })}</span>
+          <span>{t('chat.runWorkerLine', { value: workerText })}</span>
+          <span>{t('chat.runStartedAtLine', { value: runTimeText(run.createdAt) })}</span>
+          <span>{t('chat.runProgressLine', { done: summary.done, total: summary.total })}</span>
+          {summary.failed === 0 ? null : <span className="chat-run-overview-failed">{t('chat.runFailedLine', { count: summary.failed })}</span>}
+        </div>
+        <div
+          className="chat-run-bar-track"
+          role="progressbar"
+          aria-label={t('chat.runProgressAria')}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={summary.percent}
+        >
+          <span className="chat-run-bar-fill" style={{ width: `${summary.percent}%` }} />
+        </div>
+      </header>
+      {stages.map(stage => (
+        <section className="chat-run-stage" key={stage.label}>
+          <div className="chat-run-stage-title">{stage.label}</div>
+          <div className="chat-run-stage-steps">
+            {stage.steps.map((step) => {
+              const started = stepStarted(step)
+              return (
+                <button
+                  key={step.stepId}
+                  type="button"
+                  className={started ? 'chat-run-overview-step' : 'chat-run-overview-step disabled'}
+                  data-testid="run-overview-step"
+                  data-step-id={step.stepId}
+                  disabled={!started}
+                  onClick={() => {
+                    if (step.sessionId !== undefined) props.onSelectSession?.(step.sessionId)
+                  }}
+                >
+                  <span className={`chat-run-dot ${step.status}`} aria-hidden="true" />
+                  <span className="chat-run-overview-step-main">
+                    <span className="chat-run-overview-step-name">
+                      <span>{step.label}</span>
+                      {step.role === 'orchestrator' ? (
+                        <span className="chat-run-role">{t('chat.runMainTagLong')}</span>
+                      ) : null}
+                    </span>
+                    {step.description === undefined ? null : (
+                      <span className="chat-run-overview-step-desc">{step.description}</span>
+                    )}
+                  </span>
+                  <span className="chat-run-overview-step-right">
+                    <span>{stepDurationText(step, t)}</span>
+                    <span className={`chat-run-status ${step.status}`}>{stepStatusText(step.status, t)}</span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * 子窗口面包屑：左侧回到父任务总览，右侧在已启动步骤之间前后移动。
+ * @param props - 命中的轮次、步骤与跳转回调。
+ * @returns 面包屑条。
+ */
+function RunBreadcrumb(props: {
+  readonly t: Translate
+  readonly match: TaskRunMatch
+  readonly onSelectRun: ((runId: string) => void) | undefined
+  readonly onSelectSession: ((sessionId: string) => void) | undefined
+}): JSX.Element {
+  const { t, match } = props
+  const { run, step, stepIndex } = match
+  const previous = neighborStep(run.steps, stepIndex, -1)
+  const next = neighborStep(run.steps, stepIndex, 1)
+  return (
+    <div className="chat-run-bar" data-testid="run-bar">
+      <div className="chat-run-breadcrumb">
+        <button
+          type="button"
+          className="chat-run-crumb"
+          data-testid="run-crumb-overview"
+          title={run.title}
+          onClick={() => { props.onSelectRun?.(run.runId) }}
+        >
+          {run.title}
+        </button>
+        <span className="chat-run-crumb-sep" aria-hidden="true">/</span>
+        <span className="chat-run-crumb-current" data-testid="run-crumb-step">
+          {t('chat.runStepIndex', { label: step.label, index: stepIndex + 1, total: run.steps.length })}
+        </span>
+      </div>
+      <div className="chat-run-bar-nav">
+        <button
+          type="button"
+          className="chat-run-nav"
+          data-testid="run-prev"
+          disabled={previous === undefined}
+          onClick={() => {
+            if (previous?.sessionId !== undefined) props.onSelectSession?.(previous.sessionId)
+          }}
+        >
+          {t('chat.runPrev')}
+        </button>
+        <button
+          type="button"
+          className="chat-run-nav"
+          data-testid="run-next"
+          disabled={next === undefined}
+          onClick={() => {
+            if (next?.sessionId !== undefined) props.onSelectSession?.(next.sessionId)
+          }}
+        >
+          {t('chat.runNext')}
+        </button>
+        <button
+          type="button"
+          className="chat-run-nav"
+          data-testid="run-overview-open"
+          onClick={() => { props.onSelectRun?.(run.runId) }}
+        >
+          {t('chat.runOverview')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /**
  * 对话页。
  * @param props - 会话、聊天状态、交互与动作。
@@ -73,17 +299,21 @@ export function sessionLabel(session: SessionSummary, titles: Readonly<Record<st
 export function ChatView({
   t, sessions, active, chat, notice, sending, running, limits, models, selection,
   availability, usage, composerRef, talentNames, titles, pending, onAnswer, onSend, onStop,
-  onRename, ensureSession, onSelectModel,
+  onRename, ensureSession, onSelectModel, runs = [], activeRunId = null, onSelectRun, onSelectSession,
 }: ChatViewProps): JSX.Element {
   const activeSession = sessions.find(item => item.sessionId === active) ?? null
   const firstRow = chat.rows.find(row => row.kind === 'user')
   const firstUserText = firstRow?.text ?? ''
   const seedHidden = seedHiddenOf(activeSession, firstUserText)
-  const headTitle = active === null
-    ? t('chat.noSession')
-    : activeSession === null
-      ? active.slice(0, 8)
-      : formatChatHeadTitle(activeSession, titles, talentNames, t('chat.noSession'))
+  const overviewRun = activeRunId === null ? null : runs.find(run => run.runId === activeRunId) ?? null
+  const runMatch = active === null ? null : matchRunSession(runs, active)
+  const headTitle = overviewRun !== null
+    ? t('chat.runOverviewTitle', { title: overviewRun.title })
+    : active === null
+      ? t('chat.noSession')
+      : activeSession === null
+        ? active.slice(0, 8)
+        : formatChatHeadTitle(activeSession, titles, talentNames, t('chat.noSession'))
 
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -159,7 +389,7 @@ export function ChatView({
             ) : (
               <>
                 <span data-testid="active-session">{headTitle}</span>
-                {active === null ? null : (
+                {active === null || overviewRun !== null ? null : (
                   <Button
                     isIconOnly
                     className="rename-action"
@@ -172,48 +402,64 @@ export function ChatView({
                     <Pencil size={13} aria-hidden="true" />
                   </Button>
                 )}
-                {running ? <span className="running" data-testid="session-running">{t('chat.running')}</span> : null}
+                {running && overviewRun === null ? <span className="running" data-testid="session-running">{t('chat.running')}</span> : null}
               </>
             )}
           </div>
         </div>
 
-        <div className={`chat-column width-${display.width}`}>
-          {notice !== null && <p className="notice" data-testid="notice">{notice}</p>}
-          <ChatTranscript
-            t={t}
-            sessionId={active}
-            chat={chat}
-            seedHidden={seedHidden}
-            pendingCount={pending.length}
-            pending={pending.length === 0 ? null : (
-              <div className="chat-pending" data-testid="chat-pending">
-                <PendingCards t={t} items={pending} onAnswer={onAnswer} />
-              </div>
-            )}
-          />
-
-          <div className="chat-composer-dock">
-            <div className="chat-composer-inner">
-              <Composer
+        {overviewRun !== null ? (
+          <RunOverview t={t} run={overviewRun} talentNames={talentNames} onSelectSession={onSelectSession} />
+        ) : (
+          <>
+            {runMatch === null
+              ? null
+              : (
+                <RunBreadcrumb
+                  t={t}
+                  match={runMatch}
+                  onSelectRun={onSelectRun}
+                  onSelectSession={onSelectSession}
+                />
+              )}
+            <div className={`chat-column width-${display.width}`}>
+              {notice !== null && <p className="notice" data-testid="notice">{notice}</p>}
+              <ChatTranscript
                 t={t}
                 sessionId={active}
-                running={running}
-                sending={sending}
-                limits={limits}
-                models={models}
-                selection={selection}
-                availability={availability}
-                usage={usage}
-                composerRef={composerRef}
-                ensureSession={ensureSession}
-                onSend={onSend}
-                onStop={onStop}
-                onSelectModel={onSelectModel}
+                chat={chat}
+                seedHidden={seedHidden}
+                pendingCount={pending.length}
+                pending={pending.length === 0 ? null : (
+                  <div className="chat-pending" data-testid="chat-pending">
+                    <PendingCards t={t} items={pending} onAnswer={onAnswer} />
+                  </div>
+                )}
               />
+
+              <div className="chat-composer-dock">
+                <div className="chat-composer-inner">
+                  <Composer
+                    t={t}
+                    sessionId={active}
+                    running={running}
+                    sending={sending}
+                    limits={limits}
+                    models={models}
+                    selection={selection}
+                    availability={availability}
+                    usage={usage}
+                    composerRef={composerRef}
+                    ensureSession={ensureSession}
+                    onSend={onSend}
+                    onStop={onStop}
+                    onSelectModel={onSelectModel}
+                  />
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          </>
+        )}
       </section>
     </div>
   )

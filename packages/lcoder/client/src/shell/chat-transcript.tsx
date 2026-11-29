@@ -504,7 +504,7 @@ const ProcessGroup = memo(function ProcessGroup({ row, tools, t, onOpenFile }: {
 }): JSX.Element {
   const [open, setOpen] = useState(false)
   const toolCount = row.items.reduce((count, item) => count + (item.kind === 'tool' ? 1 : 0), 0)
-  const thoughtCount = row.items.length - toolCount
+  const thoughtCount = row.items.reduce((count, item) => count + (item.kind === 'reasoning' ? 1 : 0), 0)
   const title = toolCount > 0
     ? t('chat.processSteps', { count: toolCount })
     : t('chat.processThinking', { count: thoughtCount })
@@ -520,9 +520,18 @@ const ProcessGroup = memo(function ProcessGroup({ row, tools, t, onOpenFile }: {
           : null}
       </button>
       <ol className="process-list" hidden={!open}>
-        {row.items.map((item, index) => item.kind === 'reasoning'
-          ? <ReasoningItem key={`reasoning-${String(index)}`} item={item} t={t} />
-          : (
+        {row.items.map((item, index) => {
+          if (item.kind === 'reasoning') {
+            return <ReasoningItem key={`reasoning-${String(index)}`} item={item} t={t} />
+          }
+          if (item.kind === 'note') {
+            return (
+              <li key={`note-${String(index)}`} className="process-note" data-testid="process-note">
+                {item.text}
+              </li>
+            )
+          }
+          return (
             <ToolItem
               key={`tool-${String(index)}`}
               item={item}
@@ -530,7 +539,8 @@ const ProcessGroup = memo(function ProcessGroup({ row, tools, t, onOpenFile }: {
               t={t}
               onOpenFile={onOpenFile}
             />
-          ))}
+          )
+        })}
       </ol>
     </section>
   )

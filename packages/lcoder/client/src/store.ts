@@ -34,7 +34,7 @@ export type ChatAttachment =
   | { readonly kind: 'image'; readonly image: ChatImageAttachment }
   | { readonly kind: 'file'; readonly file: ChatFileAttachment }
 
-/** 一段过程里的一个条目：思考，或一次工具调用。 */
+/** 一段过程里的一个条目：思考、过程旁白，或一次工具调用。 */
 export type ProcessItem =
   | {
     readonly kind: 'reasoning'
@@ -43,6 +43,11 @@ export type ProcessItem =
     readonly startedAt?: number
     /** 思考结束时间；与 startedAt 一起用于展示耗时。 */
     readonly endedAt?: number
+  }
+  | {
+    /** 工具调用之间的过程旁白：归属当前时间线，不进入最终正文。 */
+    readonly kind: 'note'
+    readonly text: string
   }
   | {
     readonly kind: 'tool'
@@ -457,6 +462,8 @@ function collectAssistant(state: ChatState, data: unknown, seq: number): ChatSta
   const started: TurnBuffer = base.turn ?? { id: String(seq), number, items: [], texts: [] }
   const items: ProcessItem[] = [...started.items]
   const texts: string[] = [...started.texts]
+  // 同一条消息里出现工具调用时，它前面的文本是过程旁白，不是最终回复。
+  const hasToolCall = data.message.content.some(block => isRecord(block) && block.type === 'tool-call')
   for (const block of data.message.content) {
     if (!isRecord(block)) continue
     if (block.type === 'reasoning' && typeof block.text === 'string' && block.text.trim() !== '') {
@@ -464,7 +471,8 @@ function collectAssistant(state: ChatState, data: unknown, seq: number): ChatSta
       continue
     }
     if (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
-      texts.push(block.text)
+      if (hasToolCall) items.push({ kind: 'note', text: block.text })
+      else texts.push(block.text)
       continue
     }
     if (block.type === 'tool-call' && typeof block.id === 'string' && typeof block.name === 'string') {

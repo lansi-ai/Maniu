@@ -28,6 +28,7 @@ import type { TaskStage } from './spec/board.ts'
 import { ChatView } from './shell/chat-view.tsx'
 import { ChatSidebar } from './shell/chat-sidebar.tsx'
 import { visibleSessionsOf } from './shell/session-groups.ts'
+import { useTaskRuns } from './shell/task-runs.ts'
 import { PendingLayer, type AnswerResult } from './shell/pending-notification.tsx'
 import { GateChrome } from './shell/gate-chrome.tsx'
 import { GateView } from './shell/gate-view.tsx'
@@ -174,6 +175,8 @@ export function App(): JSX.Element {
   // 多步原型生成里的中间子会话：它们结束时不算「刚完成的工作」，不触发全局去验收提示。
   const [quietSessions, setQuietSessions] = useState<ReadonlySet<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
+  /** 正在查看编排总览的轮次；点父任务设置，点具体会话或新建对话清空。 */
+  const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [chat, dispatch] = useReducer(chatReducer, emptyChat)
   const [notice, setNotice] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
@@ -225,6 +228,8 @@ export function App(): JSX.Element {
     projectPath: project?.path ?? null,
     hostReady: host.kind === 'ready',
   })
+  // 多窗口任务编排按项目落盘；切项目即换一组记录，总览随之清空。
+  const taskRuns = useTaskRuns(project?.path ?? null)
 
   const streamRef = useRef<string | null>(null)
   const activeRef = useRef<string | null>(null)
@@ -286,6 +291,7 @@ export function App(): JSX.Element {
   const selectSession = useCallback((sessionId: string) => {
     // 用户或宿主主动选中会话后，不再让切页自动跳到更早的后台生成会话。
     backgroundSessionRef.current = null
+    setActiveRunId(null)
     setActive(sessionId)
     activeRef.current = sessionId
     localStorage.setItem(SESSION_KEY, sessionId)
@@ -1087,6 +1093,9 @@ export function App(): JSX.Element {
     if (page !== 'chat') setChatSidebarOpen(true)
   }, [page])
   useEffect(() => {
+    setActiveRunId(null)
+  }, [project?.path])
+  useEffect(() => {
     try {
       browserStorage()?.setItem(CHAT_SIDEBAR_WIDTH_KEY, String(chatSidebarWidth))
     } catch {
@@ -1172,9 +1181,12 @@ export function App(): JSX.Element {
                   active={active}
                   talentNames={talents.presetNames}
                   tasks={projection.projection.tasks}
+                  runs={taskRuns}
+                  activeRunId={activeRunId}
                   width={chatSidebarWidth}
                   onResize={setChatSidebarWidth}
                   onSelect={selectSession}
+                  onSelectRun={setActiveRunId}
                   onCreate={createSession}
                   onBack={() => { setPage(prevPageRef.current === 'chat' ? 'dashboard' : prevPageRef.current) }}
                   onCollapse={() => { setChatSidebarOpen(false) }}
@@ -1278,6 +1290,10 @@ export function App(): JSX.Element {
                   usage={usage}
                   composerRef={composerRef}
                   talentNames={talents.presetNames}
+                  runs={taskRuns}
+                  activeRunId={activeRunId}
+                  onSelectRun={setActiveRunId}
+                  onSelectSession={selectSession}
                   pending={pending}
                   onAnswer={answer}
                   onSend={send}
@@ -1329,6 +1345,7 @@ export function App(): JSX.Element {
                 <PrototypePage
                   t={t}
                   scopeSessionId={project?.scopeSessionId ?? null}
+                  projectPath={project?.path}
                   requirementIds={requirementIds}
                   requirements={projection.projection.requirements}
                   sessions={sessions}

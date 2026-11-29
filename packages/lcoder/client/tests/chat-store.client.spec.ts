@@ -508,3 +508,40 @@ describe('完整工具输出与思考耗时', () => {
     expect(item?.kind === 'reasoning' ? item.startedAt : undefined).toBeUndefined()
   })
 })
+
+describe('中间过程旁白与最终回复分离', () => {
+  it('带工具调用的文本进入过程组，最终正文只留无工具调用的最后一条', () => {
+    const records = [
+      record('user/message', 1, { source: { kind: 'user' }, content: [{ type: 'text', text: '开始' }] }),
+      record('assistant/message', 2, {
+        turn: 1,
+        step: 1,
+        message: { content: [
+          { type: 'text', text: '我先读设计规范' },
+          { type: 'tool-call', id: 'c1', name: 'file_read', arguments: '{}' },
+        ] },
+      }),
+      record('assistant/message', 3, {
+        turn: 1,
+        step: 2,
+        message: { content: [
+          { type: 'text', text: '再写分片' },
+          { type: 'tool-call', id: 'c2', name: 'prototype_stage_chunk', arguments: '{}' },
+        ] },
+      }),
+      record('assistant/message', 4, {
+        turn: 1,
+        step: 3,
+        message: { content: [{ type: 'text', text: '已完成：- **会员**：支持筛选' }] },
+      }),
+    ]
+    const state = snapshot(records, 4)
+    const process = state.rows.find(row => row.kind === 'process')
+    const notes = process?.kind === 'process'
+      ? process.items.filter(item => item.kind === 'note').map(item => item.text)
+      : []
+    expect(notes).toEqual(['我先读设计规范', '再写分片'])
+    expect(state.rows.filter(row => row.kind === 'assistant').map(row => row.kind === 'assistant' ? row.text : ''))
+      .toEqual(['已完成：- **会员**：支持筛选'])
+  })
+})
