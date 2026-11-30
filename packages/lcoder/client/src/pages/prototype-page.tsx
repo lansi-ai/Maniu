@@ -2692,11 +2692,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                             <div
                               className="prototype-device-screen"
                               data-testid="prototype-device-screen"
+                              data-preview-theme={previewTheme}
                               style={{
                                 width: `${String(deviceViewport.width)}px`,
                                 height: `${String(deviceViewport.height)}px`,
                               }}
                             >
+                              <div className="prototype-device-status" aria-hidden="true">
+                                <span>9:41</span>
+                                <span className="prototype-device-notch" />
+                                <span>{t('prototypePage.phoneStatus')}</span>
+                              </div>
                               <iframe
                                 ref={frameRef}
                                 title={t('prototypePage.title')}
@@ -2706,11 +2712,6 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                                 srcDoc={interactiveHtml}
                                 onLoad={handleFrameLoad}
                               />
-                              <div className="prototype-device-status" aria-hidden="true">
-                                <span>9:41</span>
-                                <span className="prototype-device-notch" />
-                                <span>{t('prototypePage.phoneStatus')}</span>
-                              </div>
                               <div className="prototype-device-home" aria-hidden="true">
                                 <span />
                               </div>
