@@ -27,6 +27,13 @@ export interface OpLiveTrailItem {
   readonly done: boolean
 }
 
+/** 单条后台会话累计的真实 Token 明细：输入按未命中缓存部分计，缓存写入并入输入。 */
+export interface OpLiveUsage {
+  readonly inputTokens: number
+  readonly cacheReadTokens: number
+  readonly outputTokens: number
+}
+
 /** 单条后台会话的实时进度快照。 */
 export interface OpLiveFeed {
   readonly phase: OpLivePhase
@@ -58,6 +65,10 @@ export interface OpLiveFeed {
   readonly turnEnd?: OpTurnEnd | undefined
   /** 内部标记：新步骤已开始、下一段增量将覆盖旧片段，避免步骤切换瞬间闪白。 */
   readonly freshStep?: boolean | undefined
+  /** 已从 `assistant/message` 累加出来的真实 Token；一次都没收到时为 undefined。 */
+  readonly usage?: OpLiveUsage | undefined
+  /** 内部标记：已累加的最大事件序号，避免重连重放同一事件重复计数。 */
+  readonly usageSeq?: number | undefined
 }
 
 const SNIPPET_LIMIT = 280
@@ -66,6 +77,30 @@ const FLUSH_INTERVAL_MS = 120
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function countOf(record: Record<string, unknown>, key: string): number {
+  const value = record[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+/**
+ * 读出一条 `assistant/message` 上报的 Token：优先 `data.usage`，退回消息自身的 `usage`。
+ * @param data - 事件载荷。
+ * @returns 本次调用的 Token 明细；没上报时为 undefined。
+ */
+function usageOf(data: Record<string, unknown> | undefined): OpLiveUsage | undefined {
+  if (data === undefined) return undefined
+  const message = isRecord(data.message) ? data.message : undefined
+  const raw = isRecord(data.usage)
+    ? data.usage
+    : message !== undefined && isRecord(message.usage) ? message.usage : undefined
+  if (raw === undefined) return undefined
+  return {
+    inputTokens: countOf(raw, 'inputTokens') + countOf(raw, 'cacheWriteTokens'),
+    cacheReadTokens: countOf(raw, 'cacheReadTokens'),
+    outputTokens: countOf(raw, 'outputTokens'),
+  }
 }
 
 function clampTail(text: string, limit = SNIPPET_LIMIT): string {
@@ -377,11 +412,23 @@ function applyDurableEvent(state: OpLiveFeed, event: Record<string, unknown>, no
       }
       const nextSnippet = text !== '' ? extractKeySnippet(text) : state.snippet
       const nextReasoning = reasoning !== '' ? clampTail(reasoning, REASONING_LIMIT) : state.reasoning
+      const seq = typeof event.seq === 'number' ? event.seq : undefined
+      const reported = usageOf(data)
+      const seen = seq === undefined || state.usageSeq === undefined || seq > state.usageSeq
+      const accumulated = reported !== undefined && seen
+        ? {
+          inputTokens: (state.usage?.inputTokens ?? 0) + reported.inputTokens,
+          cacheReadTokens: (state.usage?.cacheReadTokens ?? 0) + reported.cacheReadTokens,
+          outputTokens: (state.usage?.outputTokens ?? 0) + reported.outputTokens,
+        }
+        : undefined
       return {
         ...state,
         ...(toolName === undefined ? {} : { toolName }),
         snippet: nextSnippet,
         ...(nextReasoning === undefined ? {} : { reasoning: nextReasoning }),
+        ...(accumulated === undefined ? {} : { usage: accumulated }),
+        ...(accumulated === undefined || seq === undefined ? {} : { usageSeq: seq }),
         freshStep: true,
         lastActivityAt: now,
       }

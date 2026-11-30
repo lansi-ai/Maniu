@@ -49,6 +49,7 @@ import {
 import { interactionOf, type PendingInteraction } from './chat/pending.ts'
 import { reassemblePrototype } from './prototype/remote.ts'
 import { useSessionControl } from './chat/use-session-control.ts'
+import { useOpLiveFeeds } from './shell/op-live-feed.ts'
 import { createFrameBatcher, type FrameBatcher } from './chat/stream-batch.ts'
 import { useTalents } from './talents/use-talents.ts'
 import { studioDockApi } from './prototype-studio/dock-api.ts'
@@ -1058,13 +1059,30 @@ export function App(): JSX.Element {
     })
   }, [active, chat.failure, cloudOptions, recorded, selectModel, t])
   const usage = contextUsageOf(mergedProjection.contextPressure)
-  /** 执行台账的会话信号：结束一轮时把模型与上下文占用记进记录。 */
+  /** 台账里仍在途的步骤会话：跟随它们的实时过程流，用真实上报的 Token 而不是上下文占用记账。 */
+  const ledgerSessionIds = useMemo(
+    () => [...new Set(taskRuns.flatMap(run => (run.endedAt !== undefined
+      ? []
+      : run.steps.flatMap(step => (step.status === 'running' && step.sessionId !== undefined ? [step.sessionId] : [])))))],
+    [taskRuns],
+  )
+  const ledgerFeeds = useOpLiveFeeds(ledgerSessionIds)
+  const ledgerFeedsRef = useRef(ledgerFeeds)
+  ledgerFeedsRef.current = ledgerFeeds
+  /** 执行台账的会话信号：结束一轮时把模型与 Token 记进记录。 */
   const taskRunSignals = useCallback((sessionId: string): TaskRunSessionSignal => {
     const table = control.bySession[sessionId]
     const recorded = recordedModelOf(table?.modelSelection?.value)
-    const occupancy = contextUsageOf(table?.contextPressure?.value)
-    const used = occupancy.used
     const model = recorded?.model
+    const reported = ledgerFeedsRef.current[sessionId]?.usage
+    if (reported !== undefined) {
+      const reportedCost = estimateRunCostCny(model, reported)
+      return {
+        ...(model === undefined ? {} : { model }),
+        usage: { ...reported, ...(reportedCost === undefined ? {} : { costCny: reportedCost }) },
+      }
+    }
+    const used = contextUsageOf(table?.contextPressure?.value).used
     const inputTokens = used === undefined ? 0 : Math.max(0, Math.round(used))
     const base = { inputTokens, cacheReadTokens: 0, outputTokens: 0 }
     const cost = estimateRunCostCny(model, base)

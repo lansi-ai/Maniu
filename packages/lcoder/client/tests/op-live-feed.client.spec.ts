@@ -446,4 +446,66 @@ describe('foldOpLiveFrame', () => {
     expect(feed.lastToolDiagnostic?.length).toBeLessThanOrEqual(260)
     expect(feed.lastToolDiagnostic).not.toContain('\n')
   })
+
+  it('累加 assistant/message 上报的真实 Token，并按 seq 去重', () => {
+    const message = {
+      type: 'event',
+      event: {
+        type: 'assistant/message',
+        seq: 10,
+        time: 9800,
+        data: {
+          message: { content: [{ type: 'text', text: '第一步完成。' }] },
+          usage: { inputTokens: 1_200, cacheReadTokens: 8_000, cacheWriteTokens: 300, outputTokens: 240 },
+        },
+      },
+    }
+    let feed = foldOpLiveFrame(emptyOpLiveFeed(9700), message, 9800)
+    expect(feed.usage).toEqual({ inputTokens: 1_500, cacheReadTokens: 8_000, outputTokens: 240 })
+
+    feed = foldOpLiveFrame(feed, message, 9900)
+    expect(feed.usage).toEqual({ inputTokens: 1_500, cacheReadTokens: 8_000, outputTokens: 240 })
+
+    feed = foldOpLiveFrame(feed, {
+      type: 'event',
+      event: {
+        type: 'assistant/message',
+        seq: 12,
+        time: 10_000,
+        data: { message: { content: [], usage: { outputTokens: 60 } } },
+      },
+    }, 10_000)
+    expect(feed.usage).toEqual({ inputTokens: 1_500, cacheReadTokens: 8_000, outputTokens: 300 })
+  })
+
+  it('快照回放同样累加 Token，未上报 usage 时保持缺省', () => {
+    const feed = foldOpLiveFrame(emptyOpLiveFeed(11_000), {
+      type: 'snapshot',
+      records: [
+        {
+          type: 'event',
+          event: {
+            type: 'assistant/message',
+            seq: 3,
+            time: 11_100,
+            data: { usage: { inputTokens: 10, cacheReadTokens: 5, outputTokens: 2 } },
+          },
+        },
+        {
+          type: 'event',
+          event: {
+            type: 'assistant/message',
+            seq: 4,
+            time: 11_200,
+            data: { usage: { inputTokens: 20, cacheReadTokens: 0, outputTokens: 8 } },
+          },
+        },
+        {
+          type: 'event',
+          event: { type: 'assistant/message', seq: 5, time: 11_300, data: { message: { content: [] } } },
+        },
+      ],
+    }, 11_300)
+    expect(feed.usage).toEqual({ inputTokens: 30, cacheReadTokens: 5, outputTokens: 10 })
+  })
 })
