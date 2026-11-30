@@ -29,6 +29,7 @@ function controller(
     tokens: { authenticated: authenticate } as never,
     guest: {} as never,
     fingerprint: () => 'fingerprint',
+    cache: {} as never,
   })
 }
 

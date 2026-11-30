@@ -6,12 +6,13 @@
  * 从工作区保存时会跳过依赖、构建产物、环境文件与数据库，并对单文件体积与总数量设上限。
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { extract, list } from 'tar'
 
 import {
   BUILTIN_PROJECT_TEMPLATES, builtinDesignSystemFiles, builtinRequirementText,
@@ -25,6 +26,7 @@ import type {
   ProjectTemplateFile,
   ProjectTemplateMeta,
   ProjectTemplatePortal,
+  ReleaseCloudProjectStarterInput,
   SaveProjectTemplateInput,
   SaveProjectTemplateValue,
 } from './types.js'
@@ -212,6 +214,29 @@ function walkFiles(root: string): readonly { readonly relativePath: string; read
     }
   }
   return result
+}
+
+/** 云端 starter 打包沿用的单文件上限。 */
+export const CLOUD_STARTER_MAX_FILE_BYTES = MAX_FILE_BYTES
+
+/** 云端 starter 打包沿用的文件数上限。 */
+export const CLOUD_STARTER_MAX_FILES = MAX_FILES
+
+/** 一条可进入全栈 starter 包的工作区文件。 */
+export interface WorkspacePackageEntry {
+  readonly relativePath: string
+  readonly size: number
+}
+
+/**
+ * 按项目模板的脱敏黑名单遍历工作区；不跟随符号链接。
+ * @param workspacePath - 工作区根目录。
+ * @returns 相对路径与字节数；目录不存在时为空数组。
+ */
+export function listWorkspacePackageEntries(workspacePath: string): readonly WorkspacePackageEntry[] {
+  const root = resolve(workspacePath)
+  if (!existsSync(root) || !statSync(root).isDirectory()) return []
+  return [...walkFiles(root)].sort((left, right) => left.relativePath.localeCompare(right.relativePath))
 }
 
 function readUserFiles(dir: string): readonly ProjectTemplateFile[] {
@@ -523,6 +548,118 @@ export function saveProjectTemplateFromWorkspace(
   }
 
   return { template: meta, fileCount: selected.length, skipped }
+}
+
+/**
+ * 从已校验的云端 project-starter 归档包释放一套项目。
+ *
+ * 解压前校验整包 SHA-256；归档条目必须是普通文件或目录，拒绝绝对路径、
+ * `..` 与符号链接。释放仍沿用空目录校验、`.spec` 初始化与顶层 rename。
+ * @param input - 归档路径、摘要、starter 元数据与目标目录。
+ * @returns 目标目录、需求路径与已写入文件。
+ * @throws 摘要不匹配、条目不安全、目标目录不合法或写盘失败。
+ */
+export async function releaseCloudProjectStarter(
+  input: ReleaseCloudProjectStarterInput,
+): Promise<CreateProjectFromTemplateValue> {
+  const archivePath = resolve(input.archivePath)
+  if (!existsSync(archivePath) || !statSync(archivePath).isFile()) {
+    throw new Error(`归档包不存在：${input.archivePath}`)
+  }
+  const expectedSha = input.archiveSha256.trim().toLowerCase()
+  if (!/^[0-9a-f]{64}$/u.test(expectedSha)) throw new Error('归档包 SHA-256 不合法')
+  const actualSha = createHash('sha256').update(readFileSync(archivePath)).digest('hex')
+  if (actualSha !== expectedSha) throw new Error('归档包 SHA-256 校验失败')
+
+  const projectName = input.projectName.trim()
+  if (projectName === '') throw new Error('项目名称不能为空')
+  const starterId = input.starterId.trim()
+  if (!TEMPLATE_ID.test(starterId)) throw new Error(`starter id 不合法：${input.starterId}`)
+  const targetDir = resolve(input.targetDir)
+  assertTargetDirectory(targetDir)
+
+  const stageDir = join(dirname(targetDir), `.${basename(targetDir)}.lcoder-stage-${randomUUID()}`)
+  const moved: string[] = []
+  try {
+    mkdirSync(stageDir, { recursive: true })
+    const entries: { readonly path: string; readonly type: string }[] = []
+    await list({
+      file: archivePath,
+      onReadEntry: (entry) => {
+        entries.push({ path: entry.path, type: entry.type })
+      },
+    })
+    for (const entry of entries) {
+      if (entry.type !== 'File' && entry.type !== 'Directory') {
+        throw new Error(`归档包包含不允许的条目类型：${entry.path}`)
+      }
+      const normalized = entry.path.replace(/\/+$/u, '')
+      if (!isSafeRelativePath(normalized)) throw new Error(`归档包包含不安全的路径：${entry.path}`)
+    }
+    await extract({
+      file: archivePath,
+      cwd: stageDir,
+      strict: true,
+      preservePaths: false,
+      chmod: false,
+      noMtime: true,
+    })
+
+    const meta: ProjectTemplateMeta = {
+      id: starterId,
+      name: input.starterName,
+      category: 'custom',
+      portal: 'dual',
+      libraryId: input.libraryId === undefined || input.libraryId.trim() === ''
+        ? DEFAULT_LIBRARY_ID
+        : input.libraryId.trim(),
+      summary: '',
+      modules: [],
+      builtin: false,
+    }
+    const required = new Map<string, string>()
+    required.set('.spec/project.yaml', projectYaml(starterId))
+    const requirementPath = '.spec/requirements/REQ-01.md'
+    required.set(requirementPath, genericRequirementText(meta, projectName, input.customNote))
+    for (const file of builtinDesignSystemFiles(meta.libraryId)) {
+      if (!required.has(file.path)) required.set(file.path, file.content)
+    }
+    for (const [path, content] of required) {
+      const target = join(stageDir, ...path.split('/'))
+      if (existsSync(target)) continue
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, content, 'utf8')
+    }
+
+    const topLevel = new Set(readdirSync(stageDir))
+    for (const entry of topLevel) {
+      if (existsSync(join(targetDir, entry))) {
+        throw new Error(`目标目录已存在同名条目：${entry}`)
+      }
+    }
+    for (const entry of topLevel) {
+      renameSync(join(stageDir, entry), join(targetDir, entry))
+      moved.push(entry)
+    }
+    rmSync(stageDir, { recursive: true, force: true })
+    return {
+      templateId: starterId,
+      targetDir,
+      requirementPath,
+      designSystemDir: '.spec/design-system',
+      files: walkFiles(targetDir).map(entry => entry.relativePath),
+    }
+  } catch (error: unknown) {
+    for (const entry of moved) {
+      try {
+        rmSync(join(targetDir, entry), { recursive: true, force: true })
+      } catch {
+        // 回滚尽力而为；原始错误更重要。
+      }
+    }
+    rmSync(stageDir, { recursive: true, force: true })
+    throw error
+  }
 }
 
 /**

@@ -11,6 +11,7 @@ import { CloudApi } from './api.ts'
 import { CloudController } from './controller.ts'
 import { cloudDeviceFingerprint } from './fingerprint.ts'
 import { CloudGuestManager } from './guest.ts'
+import { CloudResourceCache } from './resources-cache.ts'
 import { CloudTokenManager, cloudErrorInfo } from './tokens.ts'
 import type { CloudSecretStore } from './tokens.ts'
 import { CLOUD_GUEST_ROUTE, CLOUD_USER_ROUTE } from './types.ts'
@@ -73,7 +74,8 @@ export function apply(ctx: Context, config: CloudPluginConfig = {}): void {
   const guest = new CloudGuestManager(api, store, fingerprint, {
     ...clientVersion === undefined ? {} : { clientVersion },
   })
-  new CloudController(ctx, { api, tokens, guest, fingerprint })
+  const cache = new CloudResourceCache()
+  new CloudController(ctx, { api, tokens, guest, fingerprint, cache })
   void tokens.hydrate()
 
   /** 每次重试只对同一 step 放行一次。 */

@@ -144,6 +144,22 @@ export class CloudGuestManager {
     await this.store.remove(CLOUD_GUEST_REF)
   }
 
+  /**
+   * 取当前仍有效的匿名令牌；过期时清本地并返回 undefined。
+   * @returns 匿名令牌；没有领取或已过期时为 undefined。
+   */
+  async currentToken(): Promise<string | undefined> {
+    await this.hydrate()
+    if (this.token === undefined) return undefined
+    const expiresAt = jwtExpiresAt(this.token)
+    if (expiresAt !== undefined && expiresAt - this.now() <= 5_000) {
+      await this.clear()
+      this.expired = true
+      return undefined
+    }
+    return this.token
+  }
+
   private async doClaim(input: CloudGuestClaimInput): Promise<CloudGuestView> {
     if (this.token !== undefined) {
       const existing = await this.status(true)

@@ -7,32 +7,104 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CloudApiError } from './api.ts'
-import type { CloudAuthApi, CloudAuthSession, CloudModelApi, CloudTalentApi } from './api.ts'
+import type { CloudAuthApi, CloudAuthSession, CloudModelApi, CloudResourceApi, CloudTalentApi } from './api.ts'
 import type { CloudGuestManager } from './guest.ts'
 import { cloudErrorInfo, type CloudTokenManager } from './tokens.ts'
+import { packWorkspaceForCloudStarter } from './resources-cache.ts'
+import type { CloudResourceCache } from './resources-cache.ts'
 import type {
   CloudAuthValue, CloudCreateTalentInput, CloudDeleteTalentInput, CloudErrorInfo, CloudGuestClaimInput,
-  CloudGuestView, CloudLoginPasswordInput, CloudLoginSmsInput, CloudModels, CloudOkValue, CloudQuota,
-  CloudRegisterInput, CloudResult, CloudSendSmsInput, CloudSmsValue, CloudState, CloudTalent, CloudTalents,
-  CloudTalentsQuery, CloudUpdateTalentInput, CloudUsagePage, CloudUsageQuery, CloudUser,
+  CloudGuestView, CloudLoginPasswordInput, CloudLoginSmsInput, CloudModels, CloudOkValue,
+  CloudPublishProjectStarterInput, CloudPublishProjectStarterValue, CloudQuota, CloudRegisterInput,
+  CloudResourceCreateInput, CloudResourceDeleteInput, CloudResourceDeleteValue, CloudResourceDetail,
+  CloudResourceDetailInput, CloudResourceDetailValue, CloudResourceListInput, CloudResourceListValue,
+  CloudResourceSummary, CloudResourceUpdateInput, CloudResult, CloudSendSmsInput, CloudSmsValue, CloudState,
+  CloudTalent, CloudTalents, CloudTalentsQuery, CloudUpdateTalentInput, CloudUsagePage, CloudUsageQuery, CloudUser,
 } from './types.ts'
+
+/** 把归档字节 PUT 到预签名地址。 */
+export type CloudObjectPut = (url: string, body: Buffer, contentType: string) => Promise<void>
+
+/**
+ * 默认 PUT 实现：只发一次请求，非 2xx 折成上传失败。
+ * @param url - 预签名地址。
+ * @param body - 归档字节。
+ * @param contentType - 对象类型。
+ */
+async function putObject(url: string, body: Buffer, contentType: string): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      headers: { 'content-type': contentType },
+      body: new Uint8Array(body),
+    })
+  } catch {
+    throw new CloudApiError({ code: 'upload_failed', message: '上传全栈项目包失败，请检查网络。' })
+  }
+  if (!response.ok) {
+    throw new CloudApiError({
+      code: 'upload_failed',
+      message: `上传全栈项目包失败（${String(response.status)}）。`,
+      status: response.status,
+    })
+  }
+}
 
 /** 控制器依赖；由插件入口装配。 */
 export interface CloudControllerDeps {
-  readonly api: CloudAuthApi & CloudTalentApi & CloudModelApi
+  readonly api: CloudAuthApi & CloudTalentApi & CloudModelApi & CloudResourceApi
   readonly tokens: CloudTokenManager
   readonly guest: CloudGuestManager
   readonly fingerprint: () => string | Promise<string>
+  /** 官方资源缓存；测试传临时根目录。 */
+  readonly cache: CloudResourceCache
+  /** 预签名 PUT；缺省用全局 fetch。 */
+  readonly putObject?: CloudObjectPut | undefined
 }
 
 /** 把登录会话折成公开结果。 */
 function authOf(session: CloudAuthSession): CloudAuthValue {
-  return { user: session.user, quota: session.user.quota, expiresIn: session.expiresIn }
+  return {
+    user: {
+      ...session.user,
+      canManageOfficialResources: session.user.canManageOfficialResources === true,
+    },
+    quota: session.user.quota,
+    expiresIn: session.expiresIn,
+  }
 }
 
 /** 把一次失败折成界面可直接分支的结果。 */
 function failureOf(error: unknown): { readonly ok: false; readonly error: CloudErrorInfo } {
   return { ok: false, error: cloudErrorInfo(error) }
+}
+
+/** 这些失败说明网络或登录态不可用，读取类接口可以回退本地缓存。 */
+function canFallbackToCache(code: string): boolean {
+  return code === 'offline'
+    || code === 'needs_login'
+    || code === 'token_expired'
+    || code === 'unauthorized'
+    || code === 'guest_missing'
+    || code === 'guest_expired'
+}
+
+/** 从名称生成稳定 slug；全中文名回退时间戳。 */
+function starterSlug(name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
+  return slug === '' ? `starter-${Date.now().toString(36)}` : slug
+}
+
+/** 离线回退时按当前查询过滤缓存，避免把草稿或其它 kind 混进列表。 */
+function cachedItemsFor(
+  items: readonly CloudResourceSummary[],
+  input: CloudResourceListInput,
+): readonly CloudResourceSummary[] {
+  return items.filter(item => (
+    (input.kind === undefined || item.kind === input.kind)
+    && (input.includeDrafts === true || item.status !== 'draft')
+  ))
 }
 
 /** 云端 Remote 服务。 */
@@ -216,6 +288,204 @@ export class CloudController extends TypertRemoteService {
     } catch (error: unknown) {
       return failureOf(error)
     }
+  }
+
+  /**
+   * 拉取官方资源目录；304 与离线都回退本地缓存。
+   * @param input - kind、草稿开关与强制刷新。
+   * @returns 资源列表与来源标记。
+   */
+  @Remote
+  async resources(input: CloudResourceListInput): Promise<CloudResult<CloudResourceListValue>> {
+    const cached = this.deps.cache.readCatalog()
+    try {
+      const token = await this.resourceToken()
+      const etag = input.forceRefresh === true ? undefined : cached?.etag ?? undefined
+      let response = await this.deps.api.listResources(token, input, etag)
+      if (response.notModified) {
+        if (cached === null) response = await this.deps.api.listResources(token, input)
+        else {
+          return {
+            ok: true,
+            value: {
+              items: cachedItemsFor(cached.items, input),
+              fromCache: true,
+              etag: response.etag ?? cached.etag,
+              updatedAt: cached.updatedAt,
+            },
+          }
+        }
+      }
+      const next = this.deps.cache.writeCatalog(response.etag, response.items)
+      return {
+        ok: true,
+        value: {
+          items: response.items,
+          fromCache: false,
+          etag: response.etag,
+          updatedAt: next.updatedAt,
+        },
+      }
+    } catch (error: unknown) {
+      const code = cloudErrorInfo(error).code
+      if (cached !== null && canFallbackToCache(code)) {
+        return {
+          ok: true,
+          value: {
+            items: cachedItemsFor(cached.items, input),
+            fromCache: true,
+            etag: cached.etag,
+            updatedAt: cached.updatedAt,
+          },
+        }
+      }
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 读单条资源详情；离线时回退缓存。
+   * @param input - 资源 id。
+   * @returns 详情与来源标记。
+   */
+  @Remote
+  async resourceDetail(input: CloudResourceDetailInput): Promise<CloudResult<CloudResourceDetailValue>> {
+    try {
+      const detail = await this.deps.api.getResource(await this.resourceToken(), input.id)
+      this.deps.cache.writeDetail(detail)
+      return { ok: true, value: { detail, fromCache: false } }
+    } catch (error: unknown) {
+      const cached = this.deps.cache.readDetail(input.id)
+      if (cached !== null && canFallbackToCache(cloudErrorInfo(error).code)) {
+        return { ok: true, value: { detail: cached, fromCache: true } }
+      }
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 新建官方资源。
+   * @param input - 资源字段。
+   * @returns 落库后的详情。
+   */
+  @Remote
+  async createResource(input: CloudResourceCreateInput): Promise<CloudResult<CloudResourceDetail>> {
+    try {
+      const detail = await this.deps.tokens.authenticated(token => this.deps.api.createResource(token, input))
+      this.remember(detail)
+      return { ok: true, value: detail }
+    } catch (error: unknown) {
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 更新官方资源；`expectedRevision` 不一致时返回 conflict。
+   * @param input - 资源 id、期望版本与要改的字段。
+   * @returns 更新后的详情。
+   */
+  @Remote
+  async updateResource(input: CloudResourceUpdateInput): Promise<CloudResult<CloudResourceDetail>> {
+    try {
+      const detail = await this.deps.tokens.authenticated(token => this.deps.api.updateResource(token, input))
+      this.remember(detail)
+      return { ok: true, value: detail }
+    } catch (error: unknown) {
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 删除草稿资源。
+   * @param input - 资源 id。
+   * @returns 删除标记。
+   */
+  @Remote
+  async deleteResource(input: CloudResourceDeleteInput): Promise<CloudResult<CloudResourceDeleteValue>> {
+    try {
+      await this.deps.tokens.authenticated(token => this.deps.api.deleteResource(token, input.id))
+      this.deps.cache.removeResource(input.id)
+      this.deps.cache.removeCatalogItem(input.id)
+      return { ok: true, value: { id: input.id, deleted: true } }
+    } catch (error: unknown) {
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 脱敏打包本机项目并发布为官方 project-starter。
+   *
+   * 未提供 id 时先建草稿；拿到 id 后申请直传地址、PUT 归档，再按
+   * `expectedRevision` 绑定 `objectKey`、SHA-256 与字节数，并把状态切到目标状态。
+   * @param input - 工作区、展示元数据与可选已有资源 id。
+   * @returns 资源摘要与最终状态。
+   */
+  @Remote
+  async publishProjectStarter(
+    input: CloudPublishProjectStarterInput,
+  ): Promise<CloudResult<CloudPublishProjectStarterValue>> {
+    try {
+      const packageValue = await packWorkspaceForCloudStarter(input.workspacePath)
+      const token = await this.deps.tokens.ensureFresh()
+      let detail: CloudResourceDetail
+      if (input.id === undefined) {
+        detail = await this.deps.api.createResource(token, {
+          slug: input.slug ?? starterSlug(input.name),
+          kind: 'project-starter',
+          status: 'draft',
+          name: input.name,
+          category: input.category,
+          summary: input.summary,
+          portal: input.portal,
+          manifest: {
+            ...(input.libraryId === undefined ? {} : { libraryId: input.libraryId }),
+            modules: [...(input.modules ?? [])],
+            ...(input.designGuide === undefined ? {} : { designGuide: input.designGuide }),
+          },
+          payload: {},
+        })
+      } else {
+        detail = await this.deps.api.getResource(token, input.id)
+      }
+      const upload = await this.deps.api.requestResourceUploadUrl(token, {
+        id: detail.id,
+        contentType: 'application/gzip',
+        contentLength: packageValue.byteLength,
+        sha256: packageValue.sha256,
+      })
+      await (this.deps.putObject ?? putObject)(upload.uploadUrl, packageValue.bytes, 'application/gzip')
+      const targetStatus = input.status ?? 'published'
+      const updated = await this.deps.api.updateResource(token, {
+        id: detail.id,
+        expectedRevision: input.expectedRevision ?? detail.revision,
+        payloadObjectKey: upload.objectKey,
+        payloadSha256: packageValue.sha256,
+        payloadBytes: packageValue.byteLength,
+        status: targetStatus,
+      })
+      this.remember(updated)
+      return { ok: true, value: { resource: updated, status: updated.status } }
+    } catch (error: unknown) {
+      return failureOf(error)
+    }
+  }
+
+  /** 用用户令牌优先、匿名令牌兜底地读公开资源。 */
+  private async resourceToken(): Promise<string | undefined> {
+    if (this.deps.tokens.hasRefreshToken()) {
+      try {
+        return await this.deps.tokens.ensureFresh()
+      } catch {
+        // 登录态失效时公开资源仍可用匿名令牌读取；真正无权限的请求会返回 401/403。
+      }
+    }
+    return this.deps.guest.currentToken()
+  }
+
+  /** 写详情与列表缓存。 */
+  private remember(detail: CloudResourceDetail): void {
+    this.deps.cache.writeDetail(detail)
+    this.deps.cache.upsertCatalogItem(detail)
   }
 
   /**

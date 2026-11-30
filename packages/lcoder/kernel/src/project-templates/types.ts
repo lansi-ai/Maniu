@@ -134,3 +134,18 @@ export interface DeleteUserProjectTemplateValue {
   readonly id: string
   readonly deleted: boolean
 }
+
+/** 从云端缓存的 project-starter 归档包释放项目。 */
+export interface ReleaseCloudProjectStarterInput {
+  /** 已校验并落盘的 `.tar.gz` 绝对路径。 */
+  readonly archivePath: string
+  /** 下载时写进缓存的 SHA-256。 */
+  readonly archiveSha256: string
+  readonly starterId: string
+  readonly starterName: string
+  readonly projectName: string
+  readonly libraryId?: string
+  readonly customNote?: string
+  /** 已存在且为空（或仅含 .git 与隐藏文件）的目标目录。 */
+  readonly targetDir: string
+}

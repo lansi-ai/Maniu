@@ -72,8 +72,166 @@ export interface CloudUser {
   readonly displayName: string | null
   readonly phoneMasked: string | null
   readonly status: string
+  /** 仅作界面显隐提示；写接口仍由服务端独立鉴权。 */
+  readonly canManageOfficialResources?: boolean
   readonly createdAt?: string
   readonly lastLoginAt?: string | null
+}
+
+/** 官方资源种类。 */
+export type CloudResourceKind =
+  | 'design-system'
+  | 'page-pattern'
+  | 'prototype-template'
+  | 'project-starter'
+
+/** 资源作用域；本期只开放 official。 */
+export type CloudResourceScope = 'official' | 'user'
+
+/** 资源生命周期：草稿、已上线、已下架。 */
+export type CloudResourceStatus = 'draft' | 'published' | 'archived'
+
+/** 列表与详情共用的轻量元数据；值必须能 JSON round trip。 */
+export type CloudResourceManifest = Readonly<Record<string, JsonValue>>
+
+/** 小资源正文；大资源走对象存储。 */
+export type CloudResourcePayload = Readonly<Record<string, JsonValue>>
+
+/** 列表中的一条官方资源。 */
+export interface CloudResourceSummary {
+  readonly id: string
+  readonly slug: string
+  readonly kind: CloudResourceKind
+  readonly scope: CloudResourceScope
+  readonly status: CloudResourceStatus
+  readonly name: string
+  readonly category: string
+  readonly summary: string
+  /** 模板与全栈项目必填。 */
+  readonly portal?: 'dual' | 'mobile' | 'desktop'
+  readonly manifest: CloudResourceManifest
+  readonly revision: number
+  readonly minClientVersion?: string
+  readonly updatedAt: string
+}
+
+/** 单条完整资源；大资源附短期下载地址与完整性字段。 */
+export interface CloudResourceDetail extends CloudResourceSummary {
+  readonly payload?: CloudResourcePayload
+  readonly payloadUrl?: string
+  readonly payloadSha256?: string
+  readonly payloadBytes?: number
+}
+
+/** 新建官方资源。 */
+export interface CloudResourceCreateInput {
+  readonly slug: string
+  readonly kind: CloudResourceKind
+  /** 缺省为 draft；发布走更新。 */
+  readonly status?: CloudResourceStatus
+  readonly name: string
+  readonly category: string
+  readonly summary: string
+  readonly portal?: 'dual' | 'mobile' | 'desktop'
+  readonly manifest: CloudResourceManifest
+  readonly payload?: CloudResourcePayload
+  readonly payloadObjectKey?: string
+  readonly payloadSha256?: string
+  readonly payloadBytes?: number
+}
+
+/** 部分更新；`expectedRevision` 不一致时服务端返回 conflict。 */
+export interface CloudResourceUpdateInput {
+  readonly id: string
+  readonly expectedRevision: number
+  readonly name?: string
+  readonly category?: string
+  readonly summary?: string
+  readonly portal?: 'dual' | 'mobile' | 'desktop'
+  readonly manifest?: CloudResourceManifest
+  readonly payload?: CloudResourcePayload
+  readonly payloadObjectKey?: string
+  readonly payloadSha256?: string
+  readonly payloadBytes?: number
+  readonly status?: CloudResourceStatus
+}
+
+/** 大资源直传申请；服务端签发短期单对象 PUT。 */
+export interface CloudResourceUploadUrlInput {
+  readonly id: string
+  readonly contentType: 'application/gzip' | 'application/zip'
+  readonly contentLength: number
+  readonly sha256: string
+}
+
+/** 预签名直传结果。 */
+export interface CloudResourceUploadUrlValue {
+  readonly uploadUrl: string
+  readonly objectKey: string
+  readonly expiresInSeconds: number
+}
+
+/** 资源列表查询。 */
+export interface CloudResourceListInput {
+  readonly kind?: CloudResourceKind
+  /** 仅管理员生效；普通账号与匿名请求由服务端强制忽略。 */
+  readonly includeDrafts?: boolean
+  /** 跳过本地缓存直接取云端。 */
+  readonly forceRefresh?: boolean
+}
+
+/** 资源列表结果；`fromCache` 表示本次没有拿到云端新列表。 */
+export interface CloudResourceListValue {
+  readonly items: readonly CloudResourceSummary[]
+  readonly fromCache: boolean
+  readonly etag: string | null
+  readonly updatedAt?: string
+}
+
+/** 单条资源查询。 */
+export interface CloudResourceDetailInput {
+  readonly id: string
+}
+
+/** 单条资源结果；离线时回退缓存。 */
+export interface CloudResourceDetailValue {
+  readonly detail: CloudResourceDetail
+  readonly fromCache: boolean
+}
+
+/** 删除草稿的结果。 */
+export interface CloudResourceDeleteValue {
+  readonly id: string
+  readonly deleted: boolean
+}
+
+/** 删除资源输入。 */
+export interface CloudResourceDeleteInput {
+  readonly id: string
+}
+
+/** 把本机全栈项目发布为官方 starter 的输入。 */
+export interface CloudPublishProjectStarterInput {
+  readonly workspacePath: string
+  readonly name: string
+  readonly category: string
+  readonly summary: string
+  readonly portal: 'dual' | 'mobile' | 'desktop'
+  readonly libraryId?: string
+  readonly modules?: readonly string[]
+  readonly designGuide?: string
+  readonly slug?: string
+  /** 已有资源 id 时走更新；缺省新建草稿。 */
+  readonly id?: string
+  readonly expectedRevision?: number
+  /** 上传完成后的状态；缺省 published。 */
+  readonly status?: CloudResourceStatus
+}
+
+/** 发布完成后的资源摘要与最终状态。 */
+export interface CloudPublishProjectStarterValue {
+  readonly resource: CloudResourceSummary
+  readonly status: CloudResourceStatus
 }
 
 /** 云端判定 token 预估不可用的原因；界面按这个分支。 */

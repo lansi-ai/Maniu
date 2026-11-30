@@ -8,9 +8,11 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
   CloudCreateTalentInput, CloudEstimateReason, CloudGuestClaimInput, CloudGuestLimits, CloudGuestView,
   CloudLoginPasswordInput, CloudLoginSmsInput, CloudModel, CloudModels, CloudQuota, CloudRegisterInput,
-  CloudSendSmsInput, CloudSmsValue, CloudTalent, CloudTalentConfig, CloudTalents, CloudTalentsQuery,
-  CloudTokenEstimate, CloudTokenPrice, CloudUpdateTalentInput, CloudUsageItem, CloudUsagePage, CloudUsageQuery,
-  CloudUser,
+  CloudResourceCreateInput, CloudResourceDetail, CloudResourceKind, CloudResourceListInput, CloudResourceScope,
+  CloudResourceStatus, CloudResourceSummary, CloudResourceUpdateInput, CloudResourceUploadUrlInput,
+  CloudResourceUploadUrlValue, CloudSendSmsInput, CloudSmsValue, CloudTalent, CloudTalentConfig, CloudTalents,
+  CloudTalentsQuery, CloudTokenEstimate, CloudTokenPrice, CloudUpdateTalentInput, CloudUsageItem, CloudUsagePage,
+  CloudUsageQuery, CloudUser,
 } from './types.ts'
 
 /** 云端错误体里的字段；未知形状按状态码兜底。 */
@@ -69,6 +71,8 @@ interface RequestOptions {
   readonly token?: string | undefined
   readonly timeoutMs?: number
   readonly idempotencyKey?: string
+  /** 额外请求头；`If-None-Match` 等缓存协商走这里。 */
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 /** 按状态码兜底的错误码；服务端给了 `error.code` 时以它为准。 */
@@ -345,6 +349,135 @@ function talentsOf(value: unknown): CloudTalents {
   return { items }
 }
 
+const RESOURCE_KINDS: ReadonlySet<string> = new Set<CloudResourceKind>([
+  'design-system', 'page-pattern', 'prototype-template', 'project-starter',
+])
+const RESOURCE_STATUSES: ReadonlySet<string> = new Set<CloudResourceStatus>([
+  'draft', 'published', 'archived',
+])
+const RESOURCE_PORTALS: ReadonlySet<string> = new Set(['dual', 'mobile', 'desktop'])
+
+/** 读一条资源列表项；字段不全或枚举未知时返回 undefined。 */
+function resourceSummaryOf(value: unknown): CloudResourceSummary | undefined {
+  if (!isRecord(value)) return undefined
+  const { id, slug, kind, status, name, category, summary, manifest, revision, updatedAt } = value
+  if (typeof id !== 'string' || typeof slug !== 'string'
+    || typeof kind !== 'string' || !RESOURCE_KINDS.has(kind)
+    || typeof status !== 'string' || !RESOURCE_STATUSES.has(status)
+    || typeof name !== 'string' || typeof category !== 'string' || typeof summary !== 'string'
+    || typeof revision !== 'number' || !Number.isFinite(revision)
+    || typeof updatedAt !== 'string') return undefined
+  const parsedManifest = jsonObjectOf(manifest)
+  if (parsedManifest === undefined) return undefined
+  const scope: CloudResourceScope = value.scope === 'user' ? 'user' : 'official'
+  const portal = typeof value.portal === 'string' && RESOURCE_PORTALS.has(value.portal)
+    ? value.portal as 'dual' | 'mobile' | 'desktop'
+    : undefined
+  const minClientVersion = textOf(value.minClientVersion)
+  return {
+    id,
+    slug,
+    kind: kind as CloudResourceKind,
+    scope,
+    status: status as CloudResourceStatus,
+    name,
+    category,
+    summary,
+    ...portal === undefined ? {} : { portal },
+    manifest: parsedManifest,
+    revision,
+    ...minClientVersion === undefined ? {} : { minClientVersion },
+    updatedAt,
+  }
+}
+
+/** 读一条资源详情；列表字段缺失或 payload 不是 JSON 对象时返回 undefined。 */
+function resourceDetailOf(value: unknown): CloudResourceDetail | undefined {
+  const summary = resourceSummaryOf(value)
+  if (summary === undefined || !isRecord(value)) return undefined
+  const payload = value.payload === undefined ? undefined : jsonObjectOf(value.payload)
+  if (value.payload !== undefined && payload === undefined) return undefined
+  const payloadUrl = textOf(value.payloadUrl)
+  const payloadSha256 = textOf(value.payloadSha256)
+  const payloadBytes = numberOf(value.payloadBytes)
+  return {
+    ...summary,
+    ...payload === undefined ? {} : { payload },
+    ...payloadUrl === undefined ? {} : { payloadUrl },
+    ...payloadSha256 === undefined ? {} : { payloadSha256 },
+    ...payloadBytes === undefined ? {} : { payloadBytes },
+  }
+}
+
+/** 资源列表响应；304 时不带 items。 */
+export interface CloudResourceListResponse {
+  readonly items: readonly CloudResourceSummary[]
+  readonly etag: string | null
+  readonly notModified: boolean
+}
+
+/**
+ * 校验并读取一条资源摘要；缓存文件与 HTTP 响应共用同一口径。
+ * @param value - 已解析的 JSON 值。
+ * @returns 资源摘要；字段不全时为 undefined。
+ */
+export function parseCloudResourceSummary(value: unknown): CloudResourceSummary | undefined {
+  return resourceSummaryOf(value)
+}
+
+/**
+ * 校验并读取一条资源详情；缓存文件与 HTTP 响应共用同一口径。
+ * @param value - 已解析的 JSON 值。
+ * @returns 资源详情；字段不全时为 undefined。
+ */
+export function parseCloudResourceDetail(value: unknown): CloudResourceDetail | undefined {
+  return resourceDetailOf(value)
+}
+
+/**
+ * 把创建/更新输入折成请求体；未给出的可选字段不覆盖。
+ * @param input - 创建或更新输入。
+ * @param update - true 时附带 expectedRevision，不附 slug/kind。
+ * @returns 可直接 JSON 序列化的请求体。
+ */
+function resourceBody(
+  input: CloudResourceCreateInput | CloudResourceUpdateInput,
+  update: boolean,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {}
+  if ('slug' in input) body.slug = input.slug
+  if ('kind' in input) body.kind = input.kind
+  if (update && 'expectedRevision' in input) body.expectedRevision = input.expectedRevision
+  if (input.status !== undefined) body.status = input.status
+  if (input.name !== undefined) body.name = input.name
+  if (input.category !== undefined) body.category = input.category
+  if (input.summary !== undefined) body.summary = input.summary
+  if (input.portal !== undefined) body.portal = input.portal
+  if (input.manifest !== undefined) body.manifest = input.manifest
+  if (input.payload !== undefined) body.payload = input.payload
+  if (input.payloadObjectKey !== undefined) body.payloadObjectKey = input.payloadObjectKey
+  if (input.payloadSha256 !== undefined) body.payloadSha256 = input.payloadSha256
+  if (input.payloadBytes !== undefined) body.payloadBytes = input.payloadBytes
+  return body
+}
+
+/** 官方资源目录的 HTTP 面。 */
+export interface CloudResourceApi {
+  listResources(
+    token: string | undefined,
+    query: CloudResourceListInput,
+    etag?: string,
+  ): Promise<CloudResourceListResponse>
+  getResource(token: string | undefined, resourceId: string): Promise<CloudResourceDetail>
+  createResource(token: string, input: CloudResourceCreateInput): Promise<CloudResourceDetail>
+  updateResource(token: string, input: CloudResourceUpdateInput): Promise<CloudResourceDetail>
+  requestResourceUploadUrl(
+    token: string,
+    input: CloudResourceUploadUrlInput,
+  ): Promise<CloudResourceUploadUrlValue>
+  deleteResource(token: string, resourceId: string): Promise<void>
+}
+
 /** 把一次失败响应折成 {@link CloudApiError}。 */
 function failureOf(response: Response, body: unknown): CloudApiError {
   const parsed = (typeof body === 'object' && body !== null ? body : {}) as ErrorBody
@@ -389,7 +522,7 @@ export interface CloudTalentApi {
 }
 
 /** 云端 HTTP 客户端。 */
-export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi {
+export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi, CloudResourceApi {
   private readonly baseUrl: string
   private readonly fetchImpl: typeof fetch
   private readonly defaultTimeoutMs: number
@@ -416,24 +549,23 @@ export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi {
   }
 
   /**
-   * 发一次请求并解析 JSON。
-   * @param path - `/v1` 之后的路径，例如 `/auth/sms/send`。
-   * @param options - 方法、体、令牌与超时。
-   * @returns 解析后的 JSON；204 返回 undefined。
-   * @throws {CloudApiError} 网络失败、超时或非 2xx。
+   * 发一次请求。
+   * @param path - `/v1` 之后的路径。
+   * @param options - 方法、体、令牌、超时与额外头。
+   * @returns 原始响应；状态码交给调用方决定。
+   * @throws {CloudApiError} 网络失败或超时。
    */
-  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  private async send(path: string, options: RequestOptions = {}): Promise<Response> {
     const controller = new AbortController()
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs
     const timer = setTimeout(() => { controller.abort() }, timeoutMs)
-    const headers: Record<string, string> = { accept: 'application/json' }
+    const headers: Record<string, string> = { accept: 'application/json', ...options.headers }
     if (options.body !== undefined) headers['content-type'] = 'application/json'
     if (options.token !== undefined) headers.authorization = `Bearer ${options.token}`
     if (this.clientVersion !== undefined) headers['x-lcoder-client-version'] = this.clientVersion
     if (options.idempotencyKey !== undefined) headers['idempotency-key'] = options.idempotencyKey
-    let response: Response
     try {
-      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      return await this.fetchImpl(`${this.baseUrl}${path}`, {
         method: options.method ?? 'GET',
         headers,
         signal: controller.signal,
@@ -448,7 +580,14 @@ export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi {
     } finally {
       clearTimeout(timer)
     }
+  }
 
+  /**
+   * 把响应正文解析成 JSON；非 2xx 折成 {@link CloudApiError}。
+   * @param response - fetch 响应。
+   * @returns 解析后的 JSON；204 返回 undefined。
+   */
+  private async decode<T>(response: Response): Promise<T> {
     const raw = await response.text()
     let body: unknown = undefined
     if (raw.length > 0) {
@@ -461,6 +600,17 @@ export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi {
     }
     if (!response.ok) throw failureOf(response, body)
     return body as T
+  }
+
+  /**
+   * 发一次请求并解析 JSON。
+   * @param path - `/v1` 之后的路径，例如 `/auth/sms/send`。
+   * @param options - 方法、体、令牌与超时。
+   * @returns 解析后的 JSON；204 返回 undefined。
+   * @throws {CloudApiError} 网络失败、超时或非 2xx。
+   */
+  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    return this.decode<T>(await this.send(path, options))
   }
 
   /**
@@ -559,7 +709,14 @@ export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi {
     if (response.user === undefined || response.quota === undefined) {
       throw new CloudApiError({ code: 'internal_error', message: '云端用户信息不完整。' })
     }
-    return { user: response.user, quota: response.quota, estimate: parseTokenEstimate(response.tokenEstimate) }
+    return {
+      user: {
+        ...response.user,
+        canManageOfficialResources: response.user.canManageOfficialResources === true,
+      },
+      quota: response.quota,
+      estimate: parseTokenEstimate(response.tokenEstimate),
+    }
   }
 
   /**
@@ -656,6 +813,131 @@ export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi {
    */
   async deleteTalent(accessToken: string, talentId: string): Promise<void> {
     await this.request<undefined>(`/talents/${encodeURIComponent(talentId)}`, {
+      method: 'DELETE',
+      token: accessToken,
+    })
+  }
+
+  /**
+   * 拉取官方资源目录；带 `If-None-Match`，304 时不返回 items。
+   * @param token - 用户或匿名令牌；匿名公开列表可缺省。
+   * @param query - kind 与 includeDrafts。
+   * @param etag - 本地缓存 ETag。
+   * @returns 列表、ETag 与 304 标记。
+   */
+  async listResources(
+    token: string | undefined,
+    query: CloudResourceListInput,
+    etag?: string,
+  ): Promise<CloudResourceListResponse> {
+    const params = new URLSearchParams()
+    if (query.kind !== undefined) params.set('kind', query.kind)
+    if (query.includeDrafts === true) params.set('includeDrafts', 'true')
+    const encoded = params.toString()
+    const response = await this.send(`/resources${encoded === '' ? '' : `?${encoded}`}`, {
+      ...token === undefined ? {} : { token },
+      ...etag === undefined ? {} : { headers: { 'if-none-match': etag } },
+    })
+    const responseEtag = textOf(response.headers.get('etag')) ?? etag ?? null
+    if (response.status === 304) return { items: [], etag: responseEtag, notModified: true }
+    const body = await this.decode<unknown>(response)
+    if (!isRecord(body) || !Array.isArray(body.items)) {
+      throw new CloudApiError({ code: 'internal_error', message: '云端资源列表不完整。' })
+    }
+    const items: CloudResourceSummary[] = []
+    for (const raw of body.items) {
+      const item = resourceSummaryOf(raw)
+      if (item === undefined) throw new CloudApiError({ code: 'internal_error', message: '云端资源条目不完整。' })
+      items.push(item)
+    }
+    return { items, etag: responseEtag, notModified: false }
+  }
+
+  /**
+   * 读单条资源详情。
+   * @param token - 用户或匿名令牌。
+   * @param resourceId - 资源 id。
+   * @returns 资源详情。
+   */
+  async getResource(token: string | undefined, resourceId: string): Promise<CloudResourceDetail> {
+    const body = await this.request<unknown>(`/resources/${encodeURIComponent(resourceId)}`, {
+      ...token === undefined ? {} : { token },
+    })
+    const detail = resourceDetailOf(body)
+    if (detail === undefined) throw new CloudApiError({ code: 'internal_error', message: '云端资源详情不完整。' })
+    return detail
+  }
+
+  /**
+   * 新建官方资源。
+   * @param accessToken - 管理员访问令牌。
+   * @param input - 资源字段。
+   * @returns 落库后的详情。
+   */
+  async createResource(accessToken: string, input: CloudResourceCreateInput): Promise<CloudResourceDetail> {
+    const body = await this.request<unknown>('/resources', {
+      method: 'POST',
+      token: accessToken,
+      body: resourceBody(input, false),
+    })
+    const detail = resourceDetailOf(body)
+    if (detail === undefined) throw new CloudApiError({ code: 'internal_error', message: '云端新建资源的结果不完整。' })
+    return detail
+  }
+
+  /**
+   * 更新官方资源；`expectedRevision` 不一致时云端返回 conflict。
+   * @param accessToken - 管理员访问令牌。
+   * @param input - 资源 id、期望版本与要改的字段。
+   * @returns 更新后的详情。
+   */
+  async updateResource(accessToken: string, input: CloudResourceUpdateInput): Promise<CloudResourceDetail> {
+    const body = await this.request<unknown>(`/resources/${encodeURIComponent(input.id)}`, {
+      method: 'PATCH',
+      token: accessToken,
+      body: resourceBody(input, true),
+    })
+    const detail = resourceDetailOf(body)
+    if (detail === undefined) throw new CloudApiError({ code: 'internal_error', message: '云端更新资源的结果不完整。' })
+    return detail
+  }
+
+  /**
+   * 申请大包直传地址。
+   * @param accessToken - 管理员访问令牌。
+   * @param input - 资源 id、类型、长度与摘要。
+   * @returns 预签名 PUT 地址与对象 Key。
+   */
+  async requestResourceUploadUrl(
+    accessToken: string,
+    input: CloudResourceUploadUrlInput,
+  ): Promise<CloudResourceUploadUrlValue> {
+    const body = await this.request<unknown>(`/resources/${encodeURIComponent(input.id)}/upload-url`, {
+      method: 'POST',
+      token: accessToken,
+      body: {
+        contentType: input.contentType,
+        contentLength: input.contentLength,
+        sha256: input.sha256,
+      },
+    })
+    if (!isRecord(body)) throw new CloudApiError({ code: 'internal_error', message: '云端上传地址不完整。' })
+    const uploadUrl = textOf(body.uploadUrl)
+    const objectKey = textOf(body.objectKey)
+    const expiresInSeconds = numberOf(body.expiresInSeconds)
+    if (uploadUrl === undefined || objectKey === undefined || expiresInSeconds === undefined) {
+      throw new CloudApiError({ code: 'internal_error', message: '云端上传地址不完整。' })
+    }
+    return { uploadUrl, objectKey, expiresInSeconds }
+  }
+
+  /**
+   * 删除草稿资源；已发布记录由服务端拒绝。
+   * @param accessToken - 管理员访问令牌。
+   * @param resourceId - 资源 id。
+   */
+  async deleteResource(accessToken: string, resourceId: string): Promise<void> {
+    await this.request<undefined>(`/resources/${encodeURIComponent(resourceId)}`, {
       method: 'DELETE',
       token: accessToken,
     })

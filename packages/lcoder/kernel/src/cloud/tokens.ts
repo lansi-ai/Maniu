@@ -354,7 +354,10 @@ export class CloudTokenManager {
       token: session.accessToken,
       expiresAt: jwtExpiresAt(session.accessToken) ?? this.now() + session.expiresIn * 1000,
     }
-    this.user = session.user
+    this.user = {
+      ...session.user,
+      canManageOfficialResources: session.user.canManageOfficialResources === true,
+    }
     this.quota = session.user.quota
     // 登录响应不带预估；下一次读状态时补 `/v1/me`，别让缓存把预估挡在 15 秒外。
     this.estimate = undefined
