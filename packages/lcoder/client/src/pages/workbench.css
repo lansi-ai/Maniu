@@ -174,7 +174,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 18px 24px;
+  padding: 12px 24px 18px;
 }
 
 .page-head {
@@ -189,6 +189,21 @@
 .page-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; color: var(--foreground); }
 .page-sub { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.page-head.page-toolbar {
+  align-items: center;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.page-head.page-toolbar .page-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.page-head.page-toolbar .page-sub {
+  margin: 0;
+}
 
 .search {
   border: 1px solid var(--border);
@@ -2600,6 +2615,12 @@
 .prototype-library-meta .detail-note { margin: 0; }
 
 .proto-lib-page { gap: 14px; }
+.proto-lib-head { flex-wrap: nowrap; }
+.proto-lib-head .proto-lib-section-switch { flex: 0 0 auto; }
+.proto-lib-head .page-actions { justify-content: flex-end; }
+@media (max-width: 900px) {
+  .proto-lib-head { flex-wrap: wrap; }
+}
 .proto-lib-file-input { display: none; }
 .proto-lib-notice {
   margin: 0;
@@ -4148,6 +4169,7 @@
 /* 总览：项目头部、唯一主行动、进度漏斗、活原型与近期动态。 */
 .dashboard-page { gap: 14px; }
 .dashboard-head { align-items: flex-start; }
+.dashboard-project-title { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--foreground); }
 .dashboard-head-main { min-width: 0; }
 .dashboard-head-main .page-sub { margin-top: 2px; }
 .dashboard-empty { display: flex; justify-content: center; padding: 40px 24px; }
@@ -5969,7 +5991,7 @@ button.task-assignee-pill:disabled {
   font-weight: 800;
 }
 .easy-hero-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.easy-hero h2 { margin: 0; font-size: 19px; }
+.easy-hero h3 { margin: 0; font-size: 19px; }
 .easy-hero p { margin: 3px 0 0; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
 .easy-hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .easy-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }

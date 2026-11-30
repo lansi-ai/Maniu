@@ -205,9 +205,24 @@ html body {
   align-items: center;
   gap: 10px;
   flex: 1;
+  min-width: 0;
   height: 100%;
-  padding-left: 16px;
+  padding-left: 0;
   -webkit-app-region: drag;
+}
+
+.titlebar-page-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: 16px;
+  overflow: hidden;
+  color: var(--text-primary, var(--foreground));
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: none;
 }
 
 .titlebar-brand-icon { width: 16px; height: 16px; color: var(--accent); flex: 0 0 auto; }
@@ -2860,6 +2875,7 @@ html body {
 }
 
 .th-header-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.th-header-top-actions { justify-content: flex-end; }
 .th-page-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: var(--foreground); }
 .th-header-actions { display: flex; align-items: center; gap: 8px; }
 

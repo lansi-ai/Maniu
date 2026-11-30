@@ -459,13 +459,12 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
 
   return (
     <section className="page" data-testid="page-talents">
-      <header className="page-head">
-        <div>
-          <h2>{t('talents.title')}</h2>
+      <header className="page-head page-toolbar">
+        <div className="page-actions">
+          <Button variant="secondary" data-testid="talent-reload" onPress={() => { talents.reload() }}>
+            {t('talents.reload')}
+          </Button>
         </div>
-        <Button variant="secondary" data-testid="talent-reload" onPress={() => { talents.reload() }}>
-          {t('talents.reload')}
-        </Button>
       </header>
 
       {talents.error === null ? null : (

@@ -637,10 +637,9 @@ export function OfficePage(props: OfficePageProps): JSX.Element {
 
   return (
     <section className="page office-page" data-testid="office-page">
-      <header className="page-head">
+      <header className="page-head page-toolbar office-head">
         <div>
-          <h2>{t('office.title')}</h2>
-          <p className="subtitle">{t('office.subtitle')}</p>
+          <p className="page-sub">{t('office.subtitle')}</p>
         </div>
         {project !== null && (
           <div className="office-head-actions">

@@ -2727,9 +2727,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
 
   return (
     <section className="page prototype-page" data-testid="page-prototype">
-      <header className="page-head prototype-page-head">
-        <h2>{t('prototypePage.title')}</h2>
-        {hasPrototype && (
+      {hasPrototype && (
+        <header className="page-head page-toolbar prototype-page-head">
           <div className="page-actions">
             <Button
               size="sm"
@@ -2742,8 +2741,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
               {t('protoTpl.saveAction')}
             </Button>
           </div>
-        )}
-      </header>
+        </header>
+      )}
 
       {savedTemplateNotice !== null && (
         <div className="prototype-generating-bar" role="status" data-testid="prototype-template-saved">

@@ -2066,10 +2066,7 @@ export function RequirementsPage(props: RequirementsPageProps): JSX.Element {
 
   return (
     <section className="page" data-testid="page-requirements">
-      <header className="page-head requirements-head">
-        <div>
-          <h2>需求</h2>
-        </div>
+      <header className="page-head page-toolbar requirements-head">
         <div className="page-actions requirements-toolbar">
           <SearchField
             className="req-search"

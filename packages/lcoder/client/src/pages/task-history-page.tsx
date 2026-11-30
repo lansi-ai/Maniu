@@ -717,8 +717,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   return (
     <section className="page task-history-page" data-testid="page-task-history">
       <header className="th-header-wrap">
-        <div className="th-header-top">
-          <h2 className="th-page-title">{t('taskHistory.title')}</h2>
+        <div className="th-header-top th-header-top-actions">
           <div className="th-header-actions">
             <button
               type="button"

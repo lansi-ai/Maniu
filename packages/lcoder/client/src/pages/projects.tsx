@@ -62,9 +62,8 @@ export function ProjectsPage(props: ProjectsPageProps): JSX.Element {
 
   return (
     <section className="page" data-testid="page-projects">
-      <header className="page-head">
+      <header className="page-head page-toolbar">
         <div>
-          <h2>{t('projects.title')}</h2>
           <p className="page-sub">
             {props.current === null
               ? t('projects.none')

@@ -56,12 +56,6 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
 
   return (
     <section className="page settings-page" data-testid="page-settings">
-      <header className="page-head">
-        <div>
-          <h2>{t('settings.title')}</h2>
-        </div>
-      </header>
-
       <div className="bento-grid">
         <ModelPanel t={t} />
 

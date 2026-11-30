@@ -44,8 +44,9 @@ describe('资源库页面', () => {
   it('三栏切换，素材卡只留名称、密度与色点，契约收进弹窗', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
 
-    expect(container.querySelector('[data-testid="page-prototype-library"] h2')?.textContent).toBe('资源库')
+    expect(container.querySelector('[data-testid="page-prototype-library"] h2')).toBeNull()
     expect(container.querySelector('.page-sub')).toBeNull()
+    expect(container.querySelector('.page-head .proto-lib-section-switch')).not.toBeNull()
     expect(container.querySelector('[data-testid="proto-lib-section-styles"]')?.getAttribute('aria-selected')).toBe('true')
     expect(container.querySelector('[data-testid="proto-lib-section-templates"]')?.getAttribute('aria-selected')).toBe('false')
     expect(container.querySelector('[data-testid="proto-lib-section-projects"]')?.getAttribute('aria-selected')).toBe('false')

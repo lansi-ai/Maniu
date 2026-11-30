@@ -127,9 +127,8 @@ export function TasksPage(props: TasksPageProps): JSX.Element {
 
   return (
     <section className="page" data-testid="page-tasks">
-      <header className="page-head">
+      <header className="page-head page-toolbar">
         <div>
-          <h2>任务</h2>
           <p className="page-sub">{rows.length} 条任务 · {BOARD_COLUMNS.length} 列看板</p>
         </div>
         <div className="page-actions task-toolbar">

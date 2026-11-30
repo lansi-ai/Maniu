@@ -165,7 +165,7 @@ export function EasyWorkbench(props: EasyWorkbenchProps): JSX.Element {
           <span className="easy-hero-icon" aria-hidden="true">LC</span>
           <div>
             <div className="easy-hero-title-row">
-              <h2>{props.project.title}</h2>
+              <h3>{props.project.title}</h3>
               <Chip size="sm" variant="soft" color="success">{t('easy.badgeReady')}</Chip>
             </div>
             <p>{props.project.path}</p>

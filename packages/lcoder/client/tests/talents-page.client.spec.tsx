@@ -216,10 +216,10 @@ describe('人才库页', () => {
     expect(container.textContent).not.toContain('开始会话')
   })
 
-  it('页头与分组不带说明小字，只留主标题与刷新', () => {
+  it('页头只留刷新操作，主标题交给 Titlebar', () => {
     render(handleOf({ builtins: [builtin('maniu-pm')], global: [talent('a')] }), PROJECT)
     const head = container.querySelector('[data-testid="page-talents"] .page-head')
-    expect(head?.querySelector('h2')?.textContent).toBe('人才库')
+    expect(head?.querySelector('h2')).toBeNull()
     expect(head?.querySelector('[data-testid="talent-reload"]')).not.toBeNull()
     expect(container.querySelector('.page-sub')).toBeNull()
     expect(container.textContent).not.toContain('共 1 个人才')

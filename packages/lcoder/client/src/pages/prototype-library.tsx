@@ -468,8 +468,34 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
 
   return (
     <section className="page proto-lib-page" data-testid="page-prototype-library">
-      <header className="page-head">
-        <h2>{t('protoLib.title')}</h2>
+      <header className="page-head page-toolbar proto-lib-head">
+        <Tabs
+          className="proto-lib-section-switch"
+          selectedKey={section}
+          onSelectionChange={(key) => {
+            if (key === 'styles' || key === 'templates' || key === 'projects') {
+              setSection(key)
+              setNotice(null)
+            }
+          }}
+          aria-label={t('protoLib.title')}
+        >
+          <Tabs.ListContainer>
+            <Tabs.List aria-label={t('protoLib.title')}>
+              {(['styles', 'templates', 'projects'] as const).map(key => (
+                <Tabs.Tab
+                  key={key}
+                  id={key}
+                  data-testid={`proto-lib-section-${key}`}
+                  className="relative z-10 whitespace-nowrap"
+                >
+                  <Tabs.Indicator />
+                  {t(key === 'styles' ? 'protoLib.tabStyles' : key === 'templates' ? 'protoLib.tabTemplates' : 'protoLib.tabProjects')}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs.ListContainer>
+        </Tabs>
         <div className="page-actions">
           {section === 'styles' && (
             <>
@@ -567,33 +593,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
         </p>
       )}
 
-      <Tabs
-        className="proto-lib-section-switch"
-        selectedKey={section}
-        onSelectionChange={(key) => {
-          if (key === 'styles' || key === 'templates' || key === 'projects') {
-            setSection(key)
-            setNotice(null)
-          }
-        }}
-        aria-label={t('protoLib.title')}
-      >
-        <Tabs.ListContainer>
-          <Tabs.List aria-label={t('protoLib.title')}>
-            {(['styles', 'templates', 'projects'] as const).map(key => (
-              <Tabs.Tab
-                key={key}
-                id={key}
-                data-testid={`proto-lib-section-${key}`}
-                className="relative z-10 whitespace-nowrap"
-              >
-                <Tabs.Indicator />
-                {t(key === 'styles' ? 'protoLib.tabStyles' : key === 'templates' ? 'protoLib.tabTemplates' : 'protoLib.tabProjects')}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs.ListContainer>
-      </Tabs>
 
       {section === 'templates' && (
         <PrototypeTemplatesPanel t={t} onUseTemplate={props.onUseTemplate} />

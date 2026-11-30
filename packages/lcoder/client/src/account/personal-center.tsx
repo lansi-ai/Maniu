@@ -78,9 +78,8 @@ export function PersonalCenter({ state, t, onBack }: PersonalCenterProps): JSX.E
 
   return (
     <section className="page" data-testid="page-account">
-      <header className="page-head">
+      <header className="page-head page-toolbar">
         <div>
-          <h2>{t('account.pageTitle')}</h2>
           <p className="page-sub">{user?.displayName ?? user?.phoneMasked ?? t('account.signedIn')}</p>
         </div>
         <div className="page-actions">

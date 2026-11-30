@@ -365,6 +365,18 @@ describe('左侧「原型」菜单', () => {
     expect(container.querySelector('[data-testid="page-prototype"]')).not.toBeNull()
   })
 
+  it('titlebar 同步当前页面名', async () => {
+    installMinimalWindowApi()
+    await act(async () => { root.render(<App />) })
+    await flush()
+
+    expect(container.querySelector('[data-testid="titlebar-page-title"]')?.textContent).toBe('总览')
+    await pressElement(container.querySelector('[data-testid="nav-requirements"]'))
+    expect(container.querySelector('[data-testid="titlebar-page-title"]')?.textContent).toBe('需求')
+    await pressElement(container.querySelector('[data-testid="nav-prototype-library"]'))
+    expect(container.querySelector('[data-testid="titlebar-page-title"]')?.textContent).toBe('资源库')
+  })
+
   it('素材库菜单显示新名称', async () => {
     installMinimalWindowApi()
     await act(async () => { root.render(<App />) })

@@ -261,7 +261,7 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
     <section className="page dashboard-page" data-testid="page-dashboard">
       <header className="page-head dashboard-head" data-testid="dashboard-head">
         <div className="dashboard-head-main">
-          <h2 data-testid="dashboard-project-title">{props.project.title}</h2>
+          <h3 className="dashboard-project-title" data-testid="dashboard-project-title">{props.project.title}</h3>
           <p className="page-sub mono" data-testid="dashboard-project-path">{props.project.path}</p>
           <p className="page-sub" data-testid="dashboard-project-facts">
             {t('dashboard.projectFacts', {

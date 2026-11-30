@@ -1455,6 +1455,13 @@ export function App(): JSX.Element {
     bottom: NAV_BOTTOM.map(item => ({ ...item, label: t(item.key) })),
   }), [t])
 
+  const pageTitle = useMemo(() => {
+    if (page === 'account') return t('account.pageTitle')
+    if (page === 'chat') return t('nav.chat')
+    const item = [...NAV_TOP, ...NAV_BOTTOM].find(entry => entry.id === page)
+    return t(item?.key ?? 'nav.dashboard')
+  }, [page, t])
+
   const navButton = (item: { readonly id: PageId; readonly label: string; readonly icon: LucideIcon }): JSX.Element => {
     const Icon = item.icon
     const selected = page === item.id
@@ -1571,6 +1578,7 @@ export function App(): JSX.Element {
               project={project}
               windowState={windowState}
               cloud={cloud.state}
+              pageTitle={pageTitle}
               leading={page === 'chat' && !chatSidebarOpen ? (
                 <Button
                   variant="ghost"
