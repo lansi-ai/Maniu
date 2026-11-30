@@ -93,7 +93,12 @@ describe('行业与我的模板面板', () => {
     await flush()
 
     expect(container.querySelectorAll('[data-testid="proto-tpl-card"]')).toHaveLength(6)
-    expect(container.querySelector('[data-testid="proto-tpl-rail-note"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-rail-note"]')).toBeNull()
+    const firstCard = container.querySelector('[data-testid="proto-tpl-card"][data-template-id="retail-dual"]')
+    expect(firstCard?.querySelectorAll('.proto-tpl-badge')).toHaveLength(2)
+    expect(firstCard?.querySelector('.proto-tpl-card-title')?.textContent).toContain('零售商城')
+    expect(firstCard?.querySelector('.proto-tpl-card-summary')?.textContent).not.toBe('')
+    expect(firstCard?.querySelector('.proto-tpl-card-meta')?.textContent).toContain('页')
 
     await press(container.querySelector('[data-testid="proto-tpl-cat-retail"]'))
     const retailCards = container.querySelectorAll('[data-testid="proto-tpl-card"]')

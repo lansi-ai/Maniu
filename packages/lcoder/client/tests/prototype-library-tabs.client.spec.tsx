@@ -40,42 +40,47 @@ async function press(node: Element | null): Promise<void> {
   })
 }
 
-describe('素材库页面', () => {
-  it('标题与默认分区保持组件预览，三段 Tab 都可切换', async () => {
+describe('资源库页面', () => {
+  it('三栏切换，素材卡只留名称、密度与色点，契约收进弹窗', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
 
-    expect(container.querySelector('[data-testid="page-prototype-library"] h2')?.textContent).toBe('素材库')
-    expect(container.querySelector('[data-testid="proto-lib-tabs"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-lib-tab-preview"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(container.querySelector('[data-testid="proto-lib-tab-contract"]')?.getAttribute('aria-selected')).toBe('false')
-    expect(container.querySelector('[data-testid="proto-lib-tab-tokens"]')?.getAttribute('aria-selected')).toBe('false')
+    expect(container.querySelector('[data-testid="page-prototype-library"] h2')?.textContent).toBe('资源库')
+    expect(container.querySelector('.page-sub')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-section-styles"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(container.querySelector('[data-testid="proto-lib-section-templates"]')?.getAttribute('aria-selected')).toBe('false')
+    expect(container.querySelector('[data-testid="proto-lib-section-projects"]')?.getAttribute('aria-selected')).toBe('false')
     expect(container.querySelectorAll('[data-testid="proto-lib-card"]')).toHaveLength(7)
+    // 风格卡不再渲染长句描述和三个小图标按钮。
+    expect(container.querySelector('.proto-lib-card-feature')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-set-default"]')).toBeNull()
+    expect(container.querySelector('.proto-lib-card-foot')).toBeNull()
 
-    await press(container.querySelector('[data-testid="proto-lib-tab-contract"]'))
-    expect(container.querySelector('[data-testid="proto-lib-tab-contract"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(container.querySelector('[data-testid="proto-lib-panel-contract"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-lib-panel-preview"]')).toBeNull()
+    await press(container.querySelector('[data-testid="proto-lib-section-templates"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-panel"]')).not.toBeNull()
+    await press(container.querySelector('[data-testid="proto-lib-section-projects"]'))
+    expect(container.querySelector('[data-testid="proto-lib-projects-refresh"]')).not.toBeNull()
+    await press(container.querySelector('[data-testid="proto-lib-section-styles"]'))
+    expect(container.querySelector('.proto-lib-workspace')).not.toBeNull()
 
-    await press(container.querySelector('[data-testid="proto-lib-tab-tokens"]'))
-    expect(container.querySelector('[data-testid="proto-lib-tab-tokens"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(container.querySelector('[data-testid="proto-lib-panel-tokens"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-lib-panel-contract"]')).toBeNull()
-
-    await press(container.querySelector('[data-testid="proto-lib-tab-preview"]'))
-    expect(container.querySelector('[data-testid="proto-lib-panel-preview"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-lib-panel-tokens"]')).toBeNull()
+    await press(container.querySelector('[data-testid="proto-lib-contract-open"]'))
+    expect(document.body.querySelector('[data-testid="proto-lib-contract-modal"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="proto-lib-tokens-css"]')?.textContent).toContain(':root')
+    expect(document.body.querySelector('[data-testid="proto-lib-base-css"]')?.textContent).toContain('.ui-btn')
+    expect(document.body.querySelector('[data-testid="proto-lib-copy-tokens"]')).not.toBeNull()
   })
 
   it('预览顶部二级胶囊切换基础组件与手机/桌面母版，并随亮暗与切库换肤', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
 
-    expect(container.querySelector('[data-testid="proto-lib-preview-mode-specimen"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-testid="proto-lib-preview-mode-specimen"]')?.getAttribute('aria-selected')).toBe('true')
     expect(container.querySelector('[data-testid="proto-lib-pattern-list"]')).toBeNull()
 
     await press(container.querySelector('[data-testid="proto-lib-preview-mode-mobile"]'))
     expect(container.querySelector('[data-testid="proto-lib-pattern-list"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-pattern-split"]')).not.toBeNull()
     expect(container.querySelectorAll('[data-testid^="proto-lib-pattern-mobile."]')).toHaveLength(6)
     expect(container.querySelector('.proto-lib-phone-frame')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-pattern-overlay"]')).not.toBeNull()
     const base = BUILTIN_PROTOTYPE_LIBRARIES[0]
     expect(base).toBeDefined()
     if (base === undefined) return
@@ -101,5 +106,6 @@ describe('素材库页面', () => {
     await press(container.querySelector('[data-testid="proto-lib-preview-mode-specimen"]'))
     expect(container.querySelector('[data-testid="proto-lib-preview-iframe"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="proto-lib-pattern-iframe"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-pattern-split"]')).toBeNull()
   })
 })

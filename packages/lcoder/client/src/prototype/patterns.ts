@@ -626,6 +626,11 @@ ${body}
     }
     if (target.closest('[data-open-modal]')) window.__lcoderOpenModal(demoOptions)
   })
+  window.addEventListener('message', function (event) {
+    var data = event && event.data
+    if (!data || typeof data !== 'object' || data.type !== 'lcoder-demo-overlay') return
+    window.__lcoderOpenSheet(demoOptions)
+  })
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape' && overlay !== null) closeOverlay()
   })

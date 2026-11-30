@@ -172,7 +172,7 @@ describe('PrototypeLibraryPage', () => {
     expect(cards[0]?.getAttribute('data-selected')).toBe('true')
     expect(cards[0]?.querySelector('[data-testid="proto-lib-edit"]')).toBeNull()
     expect(cards[0]?.querySelector('[data-testid="proto-lib-delete"]')).toBeNull()
-    expect(cards[0]?.querySelector('[data-testid="proto-lib-export"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-detail-export"]')).not.toBeNull()
 
     const iframe = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')
     expect(iframe).not.toBeNull()
@@ -191,32 +191,28 @@ describe('PrototypeLibraryPage', () => {
     expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc'))
       .toBe(buildSpecimenPreviewHtml(crisp, 'light'))
 
-    const setDefaultBtn = cards[2]?.querySelector('[data-testid="proto-lib-set-default"]') ?? null
-    await pressElement(setDefaultBtn)
+    await pressElement(cards[2]?.querySelector('[data-testid="proto-lib-card-select"]') ?? null)
+    await pressElement(container.querySelector('[data-testid="proto-lib-detail-set-default"]'))
     expect(cards[2]?.querySelector('[data-testid="proto-lib-default-badge"]')).not.toBeNull()
   })
 
-  it('三段 Tab 切换，亮暗预览即时换肤，样式令牌可复制', async () => {
+  it('契约与令牌收进弹窗，亮暗预览即时换肤', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage />) })
     await flush()
 
     const lightDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
     expect(lightDoc).toContain('data-theme="light"')
 
-    await pressElement(container.querySelector('[data-testid="proto-lib-tab-contract"]'))
-    expect(container.querySelector('[data-testid="proto-lib-panel-contract"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-lib-panel-preview"]')).toBeNull()
-    expect(container.querySelector('[data-testid="proto-lib-panel-contract"]')?.textContent).toContain('设计原则与定位')
-    expect(container.querySelector('[data-testid="proto-lib-preview-iframe"]')).toBeNull()
+    await pressElement(container.querySelector('[data-testid="proto-lib-contract-open"]'))
+    const modal = document.body.querySelector('[data-testid="proto-lib-contract-modal"]')
+    expect(modal).not.toBeNull()
+    expect(modal?.textContent).toContain('设计原则与定位')
+    expect(document.body.querySelector('[data-testid="proto-lib-tokens-css"]')?.textContent).toContain(':root')
+    expect(document.body.querySelector('[data-testid="proto-lib-tokens-css"]')?.textContent).toContain('[data-theme="dark"]')
+    expect(document.body.querySelector('[data-testid="proto-lib-base-css"]')?.textContent).toContain('.ui-btn')
+    expect(document.body.querySelector('[data-testid="proto-lib-copy-tokens"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="proto-lib-contract-close"]'))
 
-    await pressElement(container.querySelector('[data-testid="proto-lib-tab-tokens"]'))
-    expect(container.querySelector('[data-testid="proto-lib-panel-tokens"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-lib-tokens-css"]')?.textContent).toContain(':root')
-    expect(container.querySelector('[data-testid="proto-lib-tokens-css"]')?.textContent).toContain('[data-theme="dark"]')
-    expect(container.querySelector('[data-testid="proto-lib-base-css"]')?.textContent).toContain('.ui-btn')
-    expect(container.querySelector('[data-testid="proto-lib-copy-tokens"]')).not.toBeNull()
-
-    await pressElement(container.querySelector('[data-testid="proto-lib-tab-preview"]'))
     await pressElement(container.querySelector('[data-testid="proto-lib-theme-dark"]'))
     const darkDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
     expect(darkDoc).toContain('data-theme="dark"')
@@ -235,7 +231,8 @@ describe('PrototypeLibraryPage', () => {
     expect(crisp).toBeDefined()
     if (crisp === undefined) return
     const secondCard = container.querySelectorAll('[data-testid="proto-lib-card"]')[1] ?? null
-    await pressElement(secondCard?.querySelector('[data-testid="proto-lib-duplicate"]') ?? null)
+    await pressElement(secondCard?.querySelector('[data-testid="proto-lib-card-select"]') ?? null)
+    await pressElement(container.querySelector('[data-testid="proto-lib-detail-duplicate"]'))
 
     const nameInput = document.querySelector<HTMLInputElement>('[data-testid="proto-lib-form-name"]')
     expect(nameInput?.value).toContain(crisp.name)
@@ -270,7 +267,8 @@ describe('PrototypeLibraryPage', () => {
       .toBe(customCards[0]?.getAttribute('data-library-id'))
 
     // 编辑自定义库
-    await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-edit"]') ?? null)
+    await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-card-select"]') ?? null)
+    await pressElement(container.querySelector('[data-testid="proto-lib-detail-edit"]'))
     const editName = document.querySelector<HTMLInputElement>('[data-testid="proto-lib-form-name"]')
     await act(async () => {
       if (editName !== null) setInputValue(editName, '企业绿定制版 V2')
@@ -286,9 +284,10 @@ describe('PrototypeLibraryPage', () => {
     await pressElement(document.querySelector('[data-testid="proto-lib-form-cancel"]'))
 
     // 删除自定义库（需确认）
-    await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-delete"]') ?? null)
-    expect(customCards[0]?.querySelector('[data-testid="proto-lib-delete-confirm"]')).not.toBeNull()
-    await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-delete-confirm"]') ?? null)
+    await pressElement(customCards[0]?.querySelector('[data-testid="proto-lib-card-select"]') ?? null)
+    await pressElement(container.querySelector('[data-testid="proto-lib-detail-delete"]'))
+    expect(container.querySelector('[data-testid="proto-lib-delete-confirm"]')).not.toBeNull()
+    await pressElement(container.querySelector('[data-testid="proto-lib-delete-confirm"]'))
     customCards = [...container.querySelectorAll('[data-testid="proto-lib-card"][data-builtin="false"]')]
     expect(customCards).toHaveLength(0)
   })

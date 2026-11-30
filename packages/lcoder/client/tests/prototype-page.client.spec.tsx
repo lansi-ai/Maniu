@@ -370,7 +370,7 @@ describe('左侧「原型」菜单', () => {
     await act(async () => { root.render(<App />) })
     await flush()
 
-    expect(container.querySelector('[data-testid="nav-prototype-library"]')?.textContent).toBe('素材库')
+    expect(container.querySelector('[data-testid="nav-prototype-library"]')?.textContent).toBe('资源库')
   })
 })
 

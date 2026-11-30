@@ -5,10 +5,10 @@
  * 不编辑页面母版本身。预览用设计系统色点切换素材库，跨项目保存在本机。
  */
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Chip } from '@heroui/react'
-import { Download, Trash2, Upload } from 'lucide-react'
+import { Button } from '@heroui/react'
+import { Trash2 } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import {
@@ -19,14 +19,10 @@ import {
   type PrototypeLibrary,
 } from '../prototype/libraries.ts'
 import {
-  createUserTemplate,
   deleteUserTemplate,
-  parseTemplatePackJson,
-  serializeTemplatePack,
   templateCategoryLabelKey,
   templateDesignGuide,
   templateName,
-  templateOutline,
   templatePageName,
   templatePortalLabelKey,
   templateSummary,
@@ -135,8 +131,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [previewLibraryId, setPreviewLibraryId] = useState<string | null>(null)
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const [notice, setNotice] = useState<{ readonly kind: 'success' | 'error'; readonly text: string } | null>(null)
-  const importRef = useRef<HTMLInputElement>(null)
 
   const counts = (filter: CategoryFilter): number => {
     if (filter === 'all') return templateState.templates.length
@@ -164,55 +158,16 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     ? 'mobile'
     : selected.portal === 'desktop' ? 'desktop' : selected.portal === 'mobile' ? 'mobile' : previewPortal
 
-  const handleImportFile = async (file: File): Promise<void> => {
-    try {
-      const draft = parseTemplatePackJson(await file.text())
-      const { created } = createUserTemplate(draft)
-      setCategory('mine')
-      setSelectedId(created.id)
-      setPreviewPortal(created.portal === 'desktop' ? 'desktop' : 'mobile')
-      setPreviewLibraryId(null)
-      setNotice({ kind: 'success', text: t('protoTpl.importSuccess', { name: created.name }) })
-    } catch (error: unknown) {
-      setNotice({
-        kind: 'error',
-        text: t('protoTpl.importFailed', { detail: error instanceof Error ? error.message : String(error) }),
-      })
-    }
-  }
-
   const handleDelete = (id: string): void => {
     deleteUserTemplate(id)
     setConfirmDeleteId(null)
     if (selectedId === id) setSelectedId('')
-    setNotice(null)
-  }
-
-  const handleExport = (template: PrototypeTemplate): void => {
-    try {
-      const blob = new Blob([serializeTemplatePack(template, t)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `${template.id}.template.json`
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(url)
-      setNotice({ kind: 'success', text: t('protoTpl.exportSuccess') })
-    } catch (error: unknown) {
-      setNotice({
-        kind: 'error',
-        text: t('protoTpl.exportFailed', { detail: error instanceof Error ? error.message : String(error) }),
-      })
-    }
   }
 
   const renderCard = (template: PrototypeTemplate): JSX.Element => {
     const isSelected = selected?.id === template.id
     const isConfirming = confirmDeleteId === template.id
     const library = resolvePrototypeLibrary(template.libraryId, libraryState)
-    const miniPortal = template.portal === 'desktop' ? 'desktop' : 'mobile'
     return (
       <article
         key={template.id}
@@ -230,24 +185,20 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
         >
           <span className="proto-tpl-card-top">
             <span className={template.builtin ? 'proto-tpl-badge official' : 'proto-tpl-badge mine'}>
-              {template.builtin ? t('protoTpl.badgeOfficial') : t('protoTpl.badgeMine')}
+              {template.builtin ? categoryLabel(template.category, t) : t('protoTpl.badgeMine')}
             </span>
-            <span className="proto-tpl-badge">{categoryLabel(template.category, t)}</span>
-          </span>
-          <span className="proto-tpl-mini-wrap">
-            <TemplateMiniDevice portal={miniPortal} library={library} />
+            <span className="proto-tpl-badge">{portalLabel(template.portal, t)}</span>
           </span>
           <span className="proto-tpl-card-title">{templateName(template, t)}</span>
           <span className="proto-tpl-card-summary">{templateSummary(template, t)}</span>
+        </button>
+        <div className="proto-tpl-card-foot">
           <span className="proto-tpl-card-meta">
-            {t('protoTpl.meta', {
-              portal: portalLabel(template.portal, t),
+            {t('protoTpl.stylePages', {
               library: resolveLibraryCopy(library, t).name,
               count: template.pages.length,
             })}
           </span>
-        </button>
-        <div className="proto-tpl-card-foot">
           {isConfirming ? (
             <div className="proto-lib-delete-confirm-bar" data-testid={`proto-tpl-delete-confirm-bar-${template.id}`}>
               <span className="proto-lib-delete-hint">{t('protoTpl.deleteHint')}</span>
@@ -275,7 +226,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
               {!template.builtin && (
                 <Button
                   size="sm"
-                  variant="danger-soft"
+                  variant="ghost"
                   data-testid={`proto-tpl-delete-${template.id}`}
                   aria-label={t('protoTpl.delete')}
                   onPress={() => { setConfirmDeleteId(template.id) }}
@@ -335,10 +286,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
               </button>
             )
           })}
-          <div className="proto-tpl-rail-note" data-testid="proto-tpl-rail-note">
-            <strong>{t('protoTpl.railNoteTitle')}</strong>
-            <span>{t('protoTpl.railNoteBody')}</span>
-          </div>
         </aside>
 
         <div className="proto-tpl-main">
@@ -371,42 +318,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                 ))}
               </div>
             </div>
-            <div className="proto-tpl-toolbar-actions">
-              <input
-                ref={importRef}
-                type="file"
-                accept=".json,application/json"
-                className="proto-lib-file-input"
-                data-testid="proto-tpl-import-input"
-                aria-label={t('protoTpl.import')}
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  event.target.value = ''
-                  if (file !== undefined) void handleImportFile(file)
-                }}
-              />
-              <Button
-                size="sm"
-                variant="secondary"
-                data-testid="proto-tpl-import"
-                onPress={() => { importRef.current?.click() }}
-              >
-                <Upload size={13} aria-hidden="true" />
-                {t('protoTpl.import')}
-              </Button>
-            </div>
           </div>
-
-          {notice !== null && (
-            <p
-              className={notice.kind === 'error' ? 'problem proto-tpl-notice' : 'proto-tpl-notice'}
-              role="status"
-              data-testid="proto-tpl-notice"
-            >
-              {notice.text}
-            </p>
-          )}
-          <p className="proto-tpl-note">{t('protoTpl.note')}</p>
 
           <div className="proto-tpl-body">
             <div className="proto-tpl-grid-wrap">
@@ -422,19 +334,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                   <>
                     <div className="proto-tpl-inspector-body">
                       <header className="proto-tpl-inspector-head">
-                        <div className="proto-tpl-inspector-badges">
-                          <Chip size="sm" variant="soft" color={selected.builtin ? 'accent' : 'default'}>
-                            {selected.builtin ? t('protoTpl.badgeOfficial') : t('protoTpl.badgeMine')}
-                          </Chip>
-                          <Chip size="sm" variant="soft" color="default">
-                            {categoryLabel(selected.category, t)}
-                          </Chip>
-                          <Chip size="sm" variant="soft" color="default">
-                            {portalLabel(selected.portal, t)}
-                          </Chip>
-                        </div>
                         <h3 data-testid="proto-tpl-detail-name">{templateName(selected, t)}</h3>
-                        <p>{templateSummary(selected, t)}</p>
                       </header>
 
                       <section className="proto-tpl-preview-box">
@@ -509,29 +409,9 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                           ))}
                         </ul>
                       </section>
-
-                      {templateOutline(selected, t).length > 0 && (
-                        <section className="proto-tpl-section">
-                          <h4>{t('protoTpl.detailOutline')}</h4>
-                          <div className="proto-tpl-outline">
-                            {templateOutline(selected, t).map((item, index) => (
-                              <span key={`${item}-${String(index)}`} className="proto-tpl-outline-tag">{item}</span>
-                            ))}
-                          </div>
-                        </section>
-                      )}
                     </div>
 
                     <footer className="proto-tpl-inspector-foot">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="proto-tpl-export"
-                        onPress={() => { handleExport(selected) }}
-                      >
-                        <Download size={13} aria-hidden="true" />
-                        {t('protoTpl.exportJson')}
-                      </Button>
                       <Button
                         size="sm"
                         variant="primary"

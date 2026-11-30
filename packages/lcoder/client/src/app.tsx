@@ -1850,6 +1850,9 @@ export function App(): JSX.Element {
                 <PrototypeLibraryPage
                   t={t}
                   initialSection={librarySection}
+                  project={project === null ? null : { path: project.path, title: project.title }}
+                  onProjectCreated={openCreatedProject}
+                  onSaveCurrentProjectTemplate={() => { setSaveTemplateOpen(true) }}
                   onUseTemplate={(templateId) => {
                     setPrototypeContext(null)
                     setPendingTemplateId(templateId)
