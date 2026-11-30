@@ -425,6 +425,53 @@ function stepArtifactPath(step: RunStep): string | null {
   return null
 }
 
+const ARTIFACT_CLOCK_TOLERANCE_MS = 2_000
+
+/**
+ * 从宿主文件版本里读出修改时刻。
+ * `dsh-fs-local` 的版本标记形如 `dev:ino:size:mtimeNs:ctimeNs`；拿不到时刻的后端返回 undefined。
+ * @param version - `workspaceFiles.stat` 返回的不透明版本标记。
+ * @returns 修改时刻（毫秒）；无法解析时为 undefined。
+ */
+function modifiedAtOf(version: string): number | undefined {
+  const parts = version.split(':')
+  if (parts.length !== 5) return undefined
+  const nanoseconds = Number(parts[3])
+  return Number.isFinite(nanoseconds) ? nanoseconds / 1_000_000 : undefined
+}
+
+/**
+ * 判断磁盘产物是否属于本轮：文件存在，且修改时刻不早于本轮开始（含 2 秒时钟误差）。
+ * 上一轮遗留的同名外壳或分片时间更早，一律算本轮尚未产出，不能标绿跳过。
+ * @param call - 宿主一元调用。
+ * @param scopeSessionId - 提供 `.spec` 相对基准的工作区文件作用域会话。
+ * @param path - `.spec` 下的相对路径。
+ * @param startedAt - 本轮开始时刻（毫秒）。
+ * @returns 产物由本轮写出时为 true。
+ */
+export async function artifactSettledThisRun(
+  call: UnaryCall,
+  scopeSessionId: string,
+  path: string,
+  startedAt: number,
+): Promise<boolean> {
+  try {
+    const answer = await call('workspaceFiles', 'stat', { workspaceFileScopeId: scopeSessionId, path })
+    if (!answer.ok) return false
+    const value = answer.value
+    if (typeof value !== 'object' || value === null) return false
+    const version = (value as { readonly version?: unknown }).version
+    if (typeof version !== 'string') return false
+    const modifiedAt = modifiedAtOf(version)
+    // 后端给不出修改时刻时退回「存在即本轮」，避免把正常产生的产物判成缺失。
+    if (modifiedAt === undefined) return true
+    return modifiedAt + ARTIFACT_CLOCK_TOLERANCE_MS >= startedAt
+  } catch {
+    // 读元数据失败按「本轮尚未产出」处理：宁可重跑这一步，也不把旧文件记成本轮完成。
+    return false
+  }
+}
+
 /**
  * 定位计划里第一个磁盘产物缺失的步骤；蓝图没有独立产物，直接跳过。
  * @param steps - 本轮计划的步骤。
@@ -1322,9 +1369,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       return
     }
     setRunFailure(null)
+    const runStartedAt = (failure.runId === null
+      ? undefined
+      : listTaskRuns(runScope).find(item => item.runId === failure.runId)?.startedAt)
+      ?? planStartedAtRef.current
+      ?? Date.now()
     const firstMissing = await firstStepWithoutArtifact(
       plan.steps,
-      async path => (await readWorkspaceText(path, 1)) !== null,
+      async (path) => {
+        if (scopeSessionId === null) return false
+        return artifactSettledThisRun(invoke, scopeSessionId, path, runStartedAt)
+      },
     )
     if (firstMissing === null) {
       await reassembleNow(undefined, { plan, runId: failure.runId })
@@ -1342,7 +1397,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     if (failure.runId !== null) activeRunIdRef.current = failure.runId
     await startStep({ ...plan, index: firstMissing })
     if (failure.runId !== null) reconcileRunStatus(runScope, failure.runId)
-  }, [readWorkspaceText, reassembleNow, runScope, settleRunStep, startStep])
+  }, [invoke, reassembleNow, runScope, scopeSessionId, settleRunStep, startStep])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     if (finishingRef.current) return

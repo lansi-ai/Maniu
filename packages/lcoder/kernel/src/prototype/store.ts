@@ -356,6 +356,14 @@ export function clearPortalArtifacts(specRoot: string, portal: PrototypePortalSl
 }
 
 /**
+ * 清空两端的全部旧产物：外壳、分片与正式装配产物一起删掉；全量重做前调用。
+ * @param specRoot - 规格根。
+ */
+export function clearAllPortalArtifacts(specRoot: string): void {
+  for (const portal of ['user', 'admin'] as const) clearPortalArtifacts(specRoot, portal)
+}
+
+/**
  * 原子写一端的外壳 `portals/<portal>/shell.html`；不碰装配产物与分片。
  * @param specRoot - 规格根。
  * @param portal - 端；只接受 `user` 或 `admin`。

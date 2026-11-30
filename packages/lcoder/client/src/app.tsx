@@ -23,7 +23,7 @@ import { TasksPage } from './pages/tasks.tsx'
 import { OfficePage } from './pages/office.tsx'
 import { TalentsPage } from './pages/talents.tsx'
 import { PrototypeLibraryPage } from './pages/prototype-library.tsx'
-import { PrototypePage } from './pages/prototype-page.tsx'
+import { artifactSettledThisRun, PrototypePage } from './pages/prototype-page.tsx'
 import { RESUME_RUN_PROMPT, TaskHistoryPage } from './pages/task-history-page.tsx'
 import type { TaskStage } from './spec/board.ts'
 import { ChatView } from './shell/chat-view.tsx'
@@ -1267,21 +1267,16 @@ export function App(): JSX.Element {
     }
   }, [project, projection.reload, t])
 
-  /** 读一次工作区文件：能读到正文才算这一步真的落了盘。 */
-  const workspaceFileExists = useCallback(async (path: string): Promise<boolean> => {
+  /** 读一次工作区文件：文件存在且修改时刻不早于本轮开始时，才算本轮真的落了盘。 */
+  const artifactSettled = useCallback(async (path: string, startedAt: number): Promise<boolean> => {
     const scope = project?.scopeSessionId
     if (scope === undefined) return false
-    try {
-      const answer = await window.lcoder.call('workspaceFiles', 'read', {
-        workspaceFileScopeId: scope,
-        path,
-        range: { offset: 1, limit: 1 },
-      })
-      return answer.ok
-    } catch {
-      // 读盘失败按「没有产物」处理：续跑会重跑这一步，而不是把空文件记成完成。
-      return false
-    }
+    return artifactSettledThisRun(
+      (namespace, method, args) => window.lcoder.call(namespace, method, args),
+      scope,
+      path,
+      startedAt,
+    )
   }, [project?.scopeSessionId])
 
   /**
@@ -1299,7 +1294,7 @@ export function App(): JSX.Element {
     for (const step of run.steps) {
       if (step.status === 'done') continue
       const artifact = prototypeStepArtifactPath(step.stepId)
-      if (artifact !== null && await workspaceFileExists(artifact)) {
+      if (artifact !== null && await artifactSettled(artifact, run.startedAt)) {
         updateRunStep(path, run.runId, step.stepId, { status: 'done', errorSummary: null })
         continue
       }
@@ -1333,7 +1328,7 @@ export function App(): JSX.Element {
       return { ok: false, message: sent.message }
     }
     return { ok: true, message: t('taskHistory.action.continueSent') }
-  }, [continueSession, project, reassembleHistoryRun, t, workspaceFileExists])
+  }, [artifactSettled, continueSession, project, reassembleHistoryRun, t])
   const running = active !== null && sessions.find(item => item.sessionId === active)?.running === true
   // 回合在跑或正文还在流时冻结背景漂移；两者都不是时恢复。
   const busy = running || chat.attempt !== null

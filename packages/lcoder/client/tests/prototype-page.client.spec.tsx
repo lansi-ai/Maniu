@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { App } from '../src/app.tsx'
-import { PrototypePage, firstStepWithoutArtifact, type PrototypePageProps } from '../src/pages/prototype-page.tsx'
+import { PrototypePage, artifactSettledThisRun, firstStepWithoutArtifact, type PrototypePageProps } from '../src/pages/prototype-page.tsx'
 import { PrototypePanel, type PrototypePanelProps } from '../src/pages/prototype-panel.tsx'
 import type { UnaryCall } from '../src/prototype/remote.ts'
 import { withOfflineInteractiveCsp } from '../src/prototype/sandbox-html.ts'
@@ -1889,5 +1889,36 @@ describe('断点续跑产物探测', () => {
       portalTotal: 1,
     }
     expect(await firstStepWithoutArtifact([portal], async () => true)).toBe(0)
+  })
+})
+
+describe('断点续跑产物时间守卫', () => {
+  const STARTED_AT = 1_000_000
+
+  function statOf(version: string | null): UnaryCall {
+    return async () => (version === null
+      ? { ok: false, error: { code: 'workspace-file/not-found', message: '没有这个文件' } }
+      : { ok: true, value: { version } })
+  }
+
+  /** `dsh-fs-local` 的版本标记：dev:ino:size:mtimeNs:ctimeNs。 */
+  function versionAt(mtimeMs: number, bytes = 512): string {
+    return `1:2:${String(bytes)}:${String(Math.trunc(mtimeMs * 1_000_000))}:3`
+  }
+
+  it('上一轮遗留的旧分片修改时刻早于本轮开始，不算本轮产出', async () => {
+    const call = statOf(versionAt(STARTED_AT - 60_000))
+    expect(await artifactSettledThisRun(call, 'scope', 'path', STARTED_AT)).toBe(false)
+  })
+
+  it('本轮写入的产物算完成，并容忍 2 秒时钟误差', async () => {
+    expect(await artifactSettledThisRun(statOf(versionAt(STARTED_AT + 5_000)), 'scope', 'path', STARTED_AT))
+      .toBe(true)
+    expect(await artifactSettledThisRun(statOf(versionAt(STARTED_AT - 1_500)), 'scope', 'path', STARTED_AT))
+      .toBe(true)
+  })
+
+  it('文件不存在时不判完成', async () => {
+    expect(await artifactSettledThisRun(statOf(null), 'scope', 'path', STARTED_AT)).toBe(false)
   })
 })

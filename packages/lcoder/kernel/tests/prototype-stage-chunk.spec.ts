@@ -1,5 +1,5 @@
 /** 分片装配与分片工具：脚本内联顺序、运行时可执行、覆盖率点名、齐全后自动装配。 */
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -209,6 +209,38 @@ describe('prototype_blueprint', () => {
       uncoveredItems: [],
       coverageRate: 1,
     })
+  })
+
+  it('双端蓝图落盘时清空上一轮两端残留的外壳与分片', async () => {
+    const spec = makeSpec()
+    const portals = join(spec, 'prototypes', '__project__', 'portals')
+    mkdirSync(join(portals, 'user', 'chunks'), { recursive: true })
+    mkdirSync(join(portals, 'admin', 'chunks'), { recursive: true })
+    writeFileSync(join(portals, 'user', 'shell.html'), '<html>上一轮用户端</html>')
+    writeFileSync(join(portals, 'user', 'chunks', 'c1.js'), '上一轮用户分片')
+    writeFileSync(join(portals, 'admin', 'shell.html'), '<html>上一轮管理端</html>')
+    writeFileSync(join(portals, 'admin', 'chunks', 'c1.js'), '上一轮管理分片')
+    writeFileSync(join(portals, 'admin.html'), '<html>上一轮管理端产物</html>')
+
+    await call(spec, 'prototype_blueprint', { blueprint: BLUEPRINT })
+
+    expect(existsSync(join(portals, 'user'))).toBe(false)
+    expect(existsSync(join(portals, 'admin'))).toBe(false)
+    expect(existsSync(join(portals, 'admin.html'))).toBe(false)
+  })
+
+  it('显式 supplement_portal 只清待补端，保留另一端现行产物', async () => {
+    const spec = makeSpec()
+    const portals = join(spec, 'prototypes', '__project__', 'portals')
+    mkdirSync(join(portals, 'user', 'chunks'), { recursive: true })
+    mkdirSync(join(portals, 'admin', 'chunks'), { recursive: true })
+    writeFileSync(join(portals, 'user', 'shell.html'), '<html>已有用户端</html>')
+    writeFileSync(join(portals, 'admin', 'shell.html'), '<html>旧管理端</html>')
+
+    await call(spec, 'prototype_blueprint', { blueprint: BLUEPRINT, supplement_portal: 'admin' })
+
+    expect(existsSync(join(portals, 'user', 'shell.html'))).toBe(true)
+    expect(existsSync(join(portals, 'admin'))).toBe(false)
   })
 
   it('16 个功能给出 4 片每片 4 个；非法蓝图拒收且不落盘', async () => {

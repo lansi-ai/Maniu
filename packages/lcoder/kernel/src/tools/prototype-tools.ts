@@ -37,8 +37,9 @@ import {
   assembleDualPortalHtml, assemblePortalModules, injectPrototypeRuntimeShell,
 } from '../prototype/runtime-shell.js'
 import {
-  clearPortalArtifacts, clearPortalChunks, listPortalChunks, readPrototypeHtml, readPrototypePortalHtml, readPortalShell,
-  readStagedPrototype, writePortalChunk, writePortalShell, writePrototypePortalHtml, writeStagedPrototype,
+  clearAllPortalArtifacts, clearPortalArtifacts, clearPortalChunks, listPortalChunks, readPrototypeHtml,
+  readPrototypePortalHtml, readPortalShell, readStagedPrototype, writePortalChunk, writePortalShell,
+  writePrototypePortalHtml, writeStagedPrototype,
 } from '../prototype/store.js'
 import type { StagedPrototype } from '../prototype/types.js'
 import type { RequirementPrototype } from '../schema/spec.js'
@@ -935,6 +936,11 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         '把项目需求梳理成功能蓝图并落盘到 `.spec/prototypes/__project__/blueprint.json`，供后续按端分片生成界面。blueprint 必须含 version: 1、generatedAt 与 portals（键只能取 user、admin）；每个功能给 id、name、navGroup、mustHave 与 keyRules：id 在本端唯一（建议 user.login / admin.member 形态），name 与 navGroup 非空，mustHave 只能取 form、table、modal、filter、action，keyRules 是业务规则字符串数组。两端合计至少 1 个功能。落盘前会拿项目全部需求正文核对覆盖：PRD 的功能章节或功能清单行明显没被蓝图覆盖（覆盖率低于 0.75）时返回 BLUEPRINT_INCOMPLETE 与未覆盖项，不写任何文件。返回各端功能数、是否需要分片、建议分片清单（chunkId 与 featureIds）与本次 PRD 覆盖核对结果。这一步只整理功能清单，不写任何界面与 HTML。',
       parameters: {
         blueprint: { type: 'json', required: true, description: '功能蓝图对象：version、generatedAt、portals.user / portals.admin 的功能数组' },
+        supplement_portal: {
+          type: 'string',
+          enum: ['user', 'admin'],
+          description: '本轮只补充缺失的一端时传该端：宿主只清这一端的旧产物，保留另一端；不传表示按新蓝图重做它列出的全部端',
+        },
       },
       output: { schema: { type: 'json' }, render: renderJson },
       // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
@@ -957,10 +963,29 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
             note: '蓝图遗漏了 PRD 中的这些功能章节，请补全后重试',
           }
         }
+        const previous = readBlueprint(root)
         writeBlueprint(root, blueprint)
-        // 蓝图不再包含的一端是从双端切回单端：清掉该端历史端产物，避免残留把单端拼回双端。
-        for (const slot of ['user', 'admin'] as const) {
-          if (blueprintFeaturesOf(blueprint, slot).length === 0) clearPortalArtifacts(root, slot)
+        const supplement = args.supplement_portal === 'user' || args.supplement_portal === 'admin'
+          ? args.supplement_portal
+          : undefined
+        // 本轮真正重做的端：显式补充只重做待补端，否则蓝图列出的每一端都要重做。
+        const rebuilt = (['user', 'admin'] as const).filter(slot => supplement === undefined
+          ? blueprintFeaturesOf(blueprint, slot).length > 0
+          : supplement === slot)
+        if (supplement === undefined && rebuilt.length > 1) {
+          // 双端全量重做：上一轮两端的外壳与分片都可能混进本轮，直接清场。
+          clearAllPortalArtifacts(root)
+        } else {
+          for (const slot of rebuilt) clearPortalArtifacts(root, slot)
+          if (supplement === undefined && previous !== undefined) {
+            // 蓝图把某一端整体删掉（双端收缩到单端）：该端旧产物也要清，避免残留把单端拼回双端。
+            for (const slot of ['user', 'admin'] as const) {
+              if (blueprintFeaturesOf(previous, slot).length > 0
+                && blueprintFeaturesOf(blueprint, slot).length === 0) {
+                clearPortalArtifacts(root, slot)
+              }
+            }
+          }
         }
         const plan = (features: readonly BlueprintFeature[]): { chunkId: string; featureIds: string[] }[] =>
           features.length === 0
