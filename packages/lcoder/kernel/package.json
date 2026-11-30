@@ -35,6 +35,14 @@
       "types": "./lib/types/prototype/summary.d.ts",
       "default": "./lib/types/prototype/summary.js"
     },
+    "./project-templates": {
+      "types": "./lib/types/project-templates/plugin.d.ts",
+      "default": "./lib/project-templates.js"
+    },
+    "./project-templates/types": {
+      "types": "./lib/types/project-templates/types.d.ts",
+      "default": "./lib/types/project-templates/types.js"
+    },
     "./cloud/types": {
       "types": "./lib/types/cloud/types.d.ts",
       "default": "./lib/types/cloud/types.js"
@@ -58,6 +66,7 @@
     "lib/index.js",
     "lib/cloud.js",
     "lib/prototype.js",
+    "lib/project-templates.js",
     "lib/talents.js",
     "lib/talents-policy.js",
     "lib/types/**/*.js",
