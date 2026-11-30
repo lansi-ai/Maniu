@@ -228,6 +228,10 @@ export function App(): JSX.Element {
   const [returnPage, setReturnPage] = useState<PageId>('dashboard')
   /** 原型页从需求详情带来的上下文；进导航的「原型」时清空，回到项目级视图。 */
   const [prototypeContext, setPrototypeContext] = useState<string | null>(null)
+  /** 模板库点「使用此模板」后带给原型页的一次性模板选择。 */
+  const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null)
+  /** 进入素材库时的初始分区；从原型页保存模板后直达「行业与我的模板」。 */
+  const [librarySection, setLibrarySection] = useState<'styles' | 'templates' | undefined>(undefined)
   /** 需求页的状态筛选；总览漏斗设置，导航直达时清空。 */
   const [requirementStateFilter, setRequirementStateFilter] = useState<RequirementStateFilter>({ seq: 0, value: '' })
   /** 任务页的漏斗阶段筛选；总览漏斗设置，导航直达时清空。 */
@@ -1413,6 +1417,7 @@ export function App(): JSX.Element {
         aria-current={selected ? 'page' : undefined}
         onClick={() => {
           if (item.id === 'prototype') setPrototypeContext(null)
+          if (item.id === 'prototype-library') setLibrarySection(undefined)
           if (item.id === 'requirements') setRequirementStateFilter(current => ({ seq: current.seq + 1, value: '' }))
           if (item.id === 'tasks') {
             setTaskStageFilter(null)
@@ -1656,6 +1661,12 @@ export function App(): JSX.Element {
                   onOpenRequirements={() => { setPage('requirements') }}
                   onIntermediateSessionsChange={(ids) => { setQuietSessions(new Set(ids)) }}
                   onResumeHandle={registerPrototypeResume}
+                  pendingTemplateId={pendingTemplateId}
+                  onConsumePendingTemplate={() => { setPendingTemplateId(null) }}
+                  onOpenTemplateLibrary={() => {
+                    setLibrarySection('templates')
+                    setPage('prototype-library')
+                  }}
                 />
               </div>
 
@@ -1759,7 +1770,15 @@ export function App(): JSX.Element {
               )}
 
               {page === 'prototype-library' && (
-                <PrototypeLibraryPage t={t} />
+                <PrototypeLibraryPage
+                  t={t}
+                  initialSection={librarySection}
+                  onUseTemplate={(templateId) => {
+                    setPrototypeContext(null)
+                    setPendingTemplateId(templateId)
+                    setPage('prototype')
+                  }}
+                />
               )}
             </div>
 

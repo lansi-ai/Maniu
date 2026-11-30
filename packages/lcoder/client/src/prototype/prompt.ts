@@ -1,5 +1,6 @@
 /** 原型生成提示词：把需求正文、设计系统基础样式块与参考图拼成给原型设计师的指令。 */
 
+import { translate, type Translate } from '../locale.ts'
 import type { StudioAnchorDraft } from '../prototype-studio/anchor-composer.tsx'
 import { describeBlueprintFeature } from './blueprint.ts'
 import type { PrototypeBlueprintFeature } from './blueprint.ts'
@@ -7,6 +8,13 @@ import { DEFAULT_PROTOTYPE_LIBRARY, SHARED_SPECIMEN_BASE_CSS, type PrototypeLibr
 import type { PrototypeDevice } from './recommend.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
 import type { RuntimeAuditIssue } from './runtime-audit.ts'
+import {
+  templateDesignGuide,
+  templateName,
+  templateOutline,
+  templatePageName,
+  type PrototypeTemplate,
+} from './templates.ts'
 
 /** 一端原型生成配置：素材库、业务偏向、参考摘要、设备与主题。 */
 export interface PrototypePortalPromptConfig {
@@ -63,6 +71,45 @@ const PROTOTYPE_STANDARD_REF = '`.spec/standards/prototype-standard.md`'
  * 三段提示词（整端、外壳、分片）共用同一条，避免各写一份口径。
  */
 const MOBILE_LAYOUT_RULE = '手机端排版铁律（mobile 或视口 <520px 时按此渲染）：① 严禁用多列 `<table>` 展示商品、订单或流水——商品用移动端商品卡片或 2 列商品网格（封面/图标 + 右侧横排标题、价格、状态标签与独立操作按钮），订单与流水用卡片行或键值列表；严禁任何列被压成 1–2 字一行的竖排文字。② 导航分组去套娃：按 navGroup 渲染时，某分组下只有 1 个功能模块就直接渲染单行可点击菜单项，禁止「分组标题 + 缩进同名子项」两层结构。③ 禁止页面顶部堆大段规则说明：不得把 PRD 操作说明整段贴到首屏，规则放进表单占位提示、行内校验或确认弹窗，首屏直接呈现真实商品与核心操作。'
+
+/** 模型提示词统一用中文口径解析内置模板文案。 */
+const zhPromptTranslate: Translate = (key, params) => translate('zh', key, params)
+
+/**
+ * 把选中的行业/自建模板折成提示词里的结构参考与三条裁决。
+ * @param template - 选中的模板。
+ * @returns 提示词行；调用方按空行与现有段落拼接。
+ */
+function templateContextBlock(template: PrototypeTemplate): string[] {
+  const portalLabel = template.portal === 'dual' ? '双端' : template.portal === 'mobile' ? '纯手机' : '纯桌面'
+  const pageLines = template.pages.map((page) => {
+    const pagePortal = page.portal === 'user' ? '用户端' : page.portal === 'admin' ? '管理端' : '单端'
+    return `- ${pagePortal}：${templatePageName(page, template, zhPromptTranslate)} → ${page.pattern}`
+  })
+  const lines = [
+    '',
+    '【参考模板结构】',
+    `模板：${templateName(template, zhPromptTranslate)}（${portalLabel}）`,
+    '页面与母版映射：',
+    ...pageLines,
+  ]
+  const guide = templateDesignGuide(template, zhPromptTranslate)
+  if (guide !== '') {
+    lines.push('模板设计规范（仅作体验参考）：', guide)
+  }
+  const outline = templateOutline(template, zhPromptTranslate)
+  if (outline.length > 0) {
+    lines.push(`需求骨架参考：${outline.join('、')}`)
+  }
+  lines.push(
+    '',
+    '【模板裁决（三条）】',
+    '1. 需求正文优先：模板只提供布局结构与视觉参考，业务字段、流程与规则一律以需求正文为准。',
+    '2. 按需增删模块：需求未覆盖的模板页面一律裁掉；缺少的页面用 10 套母版或 custom 补齐，不为了凑模板硬造页面。',
+    '3. 禁止业务串味：标题、字段与示例数据 100% 按需求重写，禁止把模板里的示例文案或业务对象带进新页面。',
+  )
+  return lines
+}
 
 /** 手机端母版规范路径；提示词只引用，不内联全文。 */
 const UI_PATTERNS_MOBILE_REF = '`.spec/standards/ui-patterns-mobile.md`'
@@ -518,6 +565,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly targetPortal?: 'user' | 'admin' | undefined
     /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
     readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
+    /** 选中的行业或自建模板；缺省表示自由匹配。 */
+    readonly template?: PrototypeTemplate | undefined
   }
   | {
     readonly mode: 'single'
@@ -530,6 +579,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly targetPortal?: 'user' | 'admin' | undefined
     /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
     readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
+    /** 选中的行业或自建模板；缺省表示自由匹配。 */
+    readonly template?: PrototypeTemplate | undefined
   }
   | {
     readonly mode: 'incremental'
@@ -543,6 +594,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly targetPortal?: 'user' | 'admin' | undefined
     /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
     readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
+    /** 选中的行业或自建模板；缺省表示自由匹配。 */
+    readonly template?: PrototypeTemplate | undefined
   }
 
 function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string {
@@ -686,6 +739,7 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
     ...headerAndScope,
     ...extraBlock,
     ...supplementBlock,
+    ...(input.template === undefined ? [] : templateContextBlock(input.template)),
     '',
     '【生成范围】',
     scopeLine,
@@ -708,14 +762,19 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
  *
  * 分片生成的第一步用它；模型只调用 `prototype_blueprint`，5 到 10 秒内完成。
  * @param requirements - 全部有效需求。
+ * @param template - 选中的行业或自建模板；缺省表示自由匹配。
  * @returns 发给原型会话的蓝图提示词。
  */
-export function buildBlueprintPrompt(requirements: readonly ProjectPrototypeRequirementInput[]): string {
+export function buildBlueprintPrompt(
+  requirements: readonly ProjectPrototypeRequirementInput[],
+  template?: PrototypeTemplate,
+): string {
   return [
     '请把下面这些需求整理成一份功能清单（功能蓝图）。这一步只梳理功能，不画界面、不写 HTML，5 到 10 秒内完成。',
     '',
     '【有效需求列表】',
     requirements.map(formatRequirementBlock).join('\n\n'),
+    ...(template === undefined ? [] : templateContextBlock(template)),
     '',
     '【页型母版（按路径引用，需要时 file_read）】',
     `- 手机端：${UI_PATTERNS_MOBILE_REF}（mobile.home、mobile.card-grid、mobile.record-list、mobile.profile-grid、mobile.detail、mobile.form-step）`,
@@ -731,6 +790,9 @@ export function buildBlueprintPrompt(requirements: readonly ProjectPrototypeRequ
     '6. pattern 必须从该功能所属端的标准页型里挑一个最匹配的母版 id：手机端取 mobile.home / mobile.card-grid / mobile.record-list / mobile.profile-grid / mobile.detail / mobile.form-step，桌面端取 desktop.dashboard / desktop.crud-table / desktop.master-detail / desktop.settings；特殊形态填 custom，不要每个功能都用同一个母版。',
     '7. 每条有效需求至少落 1 个功能；只有需求包含后台管理、审核、配置或数据维护时才建管理端功能。',
     '8. 覆盖需求里的全部核心流程；登录、找回密码等认证子流程各自单独成一个功能。',
+    ...(template === undefined
+      ? []
+      : ['9. 选中参考模板时，pattern 尽量沿用模板映射；需求不覆盖的模板页面不要强行保留，缺少的页面按母版规范补齐。']),
     '',
     '【交付要求】',
     '1. 直接调用 prototype_blueprint：blueprint 填完整功能蓝图对象（version 填 1，generatedAt 填当前时间，portals.user 与 portals.admin 放功能数组，每个功能带 pattern）。',

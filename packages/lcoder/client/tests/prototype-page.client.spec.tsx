@@ -12,6 +12,7 @@ import { PrototypePage, artifactSettledThisRun, firstStepWithoutArtifact, type P
 import { PrototypePanel, type PrototypePanelProps } from '../src/pages/prototype-panel.tsx'
 import type { UnaryCall } from '../src/prototype/remote.ts'
 import { withOfflineInteractiveCsp } from '../src/prototype/sandbox-html.ts'
+import { loadPrototypeTemplates } from '../src/prototype/templates.ts'
 import type { RequirementDocRow } from '../src/spec/rows.ts'
 import { translate, type Translate } from '../src/locale.ts'
 import {
@@ -1997,5 +1998,111 @@ describe('断点续跑产物时间守卫', () => {
 
   it('文件不存在时不判完成', async () => {
     expect(await artifactSettledThisRun(statOf(null), 'scope', 'path', STARTED_AT)).toBe(false)
+  })
+})
+
+describe('存为模板', () => {
+  it('从当前原型保存到我的模板，保留设计规范并提示去模板库查看', async () => {
+    localStorage.clear()
+    const call = pageCall({ staged: null, committedHtml: HTML }, [])
+    const openLibrary = vi.fn()
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, {
+        requirements: [ROW],
+        onOpenTemplateLibrary: openLibrary,
+      })} />)
+    })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-save-template"]'))
+    expect(document.querySelector('[data-testid="prototype-save-template-modal"]')).not.toBeNull()
+    const name = document.querySelector<HTMLInputElement>('[data-testid="prototype-save-template-name"]')
+    expect(name?.value).toBe('登录改造')
+
+    const guide = document.querySelector<HTMLTextAreaElement>('[data-testid="prototype-save-template-guide"]')
+    expect(guide).not.toBeNull()
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 必须通过 call 绑定当前表单元素。
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(guide, '个人中心用四列图标宫格；下单走底部抽屉。')
+      guide?.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+
+    await pressElement(document.querySelector('[data-testid="prototype-save-template-submit"]'))
+    const stored = loadPrototypeTemplates().userTemplates
+    expect(stored).toHaveLength(1)
+    expect(stored[0]?.name).toBe('登录改造')
+    expect(stored[0]?.portal).toBe('dual')
+    expect(stored[0]?.designGuide).toContain('底部抽屉')
+    expect(stored[0]?.pages.length).toBeGreaterThanOrEqual(4)
+    expect(document.querySelector('[data-testid="prototype-save-template-modal"]')).toBeNull()
+    expect(container.querySelector('[data-testid="prototype-template-saved"]')?.textContent).toContain('登录改造')
+
+    await pressElement(container.querySelector('[data-testid="prototype-template-open-library"]'))
+    expect(openLibrary).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('生成弹窗套用模板', () => {
+  it('选择行业模板后带入端范围与设计系统，并把模板结构写进蓝图提示词', async () => {
+    localStorage.clear()
+    const call = pageCall({ staged: null, committedHtml: HTML })
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-tpl' }))
+    await act(async () => {
+      root.render(<PrototypePage {...pageProps(call, {
+        requirements: [ROW],
+        onStartSession,
+      })} />)
+    })
+    await flush()
+
+    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-layout-template"]'))
+    expect(document.body.querySelector('[data-testid="prototype-regen-template-picker"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-template-retail-dual"]'))
+
+    expect(document.body.querySelector('[data-testid="prototype-regen-template-selected"]')?.textContent)
+      .toContain('零售商城双端')
+    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
+      .toContain('柔和卡片')
+    expect(document.body.querySelector('[data-testid="prototype-regen-template-note"]')).not.toBeNull()
+
+    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    const prompt = onStartSession.mock.calls[0]?.[0] ?? ''
+    expect(prompt).toContain('【参考模板结构】')
+    expect(prompt).toContain('零售商城双端')
+    expect(prompt).toContain('用户端：商城首页 → mobile.home')
+    expect(prompt).toContain('禁止业务串味')
+  })
+})
+
+describe('模板库带入生成弹窗', () => {
+  it('pendingTemplateId 打开生成弹窗、带入设计风格并只消费一次', async () => {
+    localStorage.clear()
+    const call = pageCall({ staged: null, committedHtml: HTML })
+    const onConsume = vi.fn()
+    const props = pageProps(call, {
+      requirements: [ROW],
+      pendingTemplateId: 'retail-dual',
+      onConsumePendingTemplate: onConsume,
+    })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-layout-template"]')?.getAttribute('data-selected')).toBe('true')
+    expect(document.body.querySelector('[data-testid="prototype-regen-template-retail-dual"]')?.getAttribute('data-selected')).toBe('true')
+    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent).toContain('柔和卡片')
+    expect(onConsume).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      root.render(<PrototypePage {...props} pendingTemplateId={null} />)
+    })
+    await flush()
+    expect(onConsume).toHaveBeenCalledTimes(1)
   })
 })

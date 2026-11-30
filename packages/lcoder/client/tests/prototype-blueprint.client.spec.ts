@@ -12,6 +12,7 @@ import {
 } from '../src/prototype/blueprint.ts'
 import type { PrototypeBlueprintFeature } from '../src/prototype/blueprint.ts'
 import { DEFAULT_PROTOTYPE_LIBRARY as DEFAULT_LIBRARY } from '../src/prototype/libraries.ts'
+import { BUILTIN_PROTOTYPE_TEMPLATES } from '../src/prototype/templates.ts'
 import {
   buildBlueprintPrompt,
   buildPortalChunkPrompt,
@@ -202,6 +203,38 @@ describe('蓝图 / 外壳 / 分片提示词', () => {
     })
     expect(chunk).toContain('.spec/standards/ui-patterns-mobile.md')
     expect(chunk).toContain('window.__lcoderOpenSheet')
+  })
+
+  it('选中模板时注入页面映射、设计规范与三条裁决，自由匹配不注入', () => {
+    const retail = BUILTIN_PROTOTYPE_TEMPLATES.find(template => template.id === 'retail-dual')
+    expect(retail).toBeDefined()
+    if (retail === undefined) return
+
+    const blueprint = buildBlueprintPrompt(requirements, retail)
+    expect(blueprint).toContain('【参考模板结构】')
+    expect(blueprint).toContain('零售商城双端')
+    expect(blueprint).toContain('用户端：商城首页 → mobile.home')
+    expect(blueprint).toContain('管理端：商品订单表 → desktop.crud-table')
+    expect(blueprint).toContain('模板设计规范（仅作体验参考）')
+    expect(blueprint).toContain('四列图标宫格')
+    expect(blueprint).toContain('【模板裁决（三条）】')
+    expect(blueprint).toContain('需求正文优先')
+    expect(blueprint).toContain('按需增删模块')
+    expect(blueprint).toContain('禁止业务串味')
+    expect(blueprint).toContain('尽量沿用模板映射')
+
+    const regenerate = buildProjectPrototypeRegeneratePrompt({
+      mode: 'all',
+      requirements,
+      template: retail,
+    })
+    expect(regenerate).toContain('【参考模板结构】')
+    expect(regenerate).toContain('零售商城双端')
+    expect(regenerate).toContain('模板设计规范（仅作体验参考）')
+    expect(regenerate).toContain('禁止业务串味')
+
+    expect(buildBlueprintPrompt(requirements)).not.toContain('【参考模板结构】')
+    expect(buildProjectPrototypeRegeneratePrompt({ mode: 'all', requirements })).not.toContain('【参考模板结构】')
   })
 
   it('整端生成可以附带功能清单与模块标识硬约束', () => {

@@ -13,7 +13,7 @@ import type { JSX } from 'react'
 import {
   Button, Dropdown, Input, ListBox, Modal, Select, TextArea, useOverlayState,
 } from '@heroui/react'
-import { ChevronDown, Loader2, Monitor, Moon, RotateCcw, Smartphone, Sun, Tablet } from 'lucide-react'
+import { Bookmark, ChevronDown, Loader2, Monitor, Moon, RotateCcw, Smartphone, Sun, Tablet } from 'lucide-react'
 
 import type { SessionSummary } from '../store.ts'
 import { browserStorage } from '../prefs.ts'
@@ -69,6 +69,7 @@ import { WORKSPACE_READ_LINES } from '../spec/files.ts'
 import {
   buildDesignSystemFiles,
   buildMiniSpecimenPreviewHtml,
+  DEFAULT_PROTOTYPE_LIBRARY_ID,
   librarySwatches,
   resolveLibraryCopy,
   resolvePrototypeLibrary,
@@ -88,6 +89,21 @@ import {
   type PrototypePortalScope,
 } from '../prototype/recommend.ts'
 import { detectHtmlPortals } from '../prototype/portals.ts'
+import {
+  buildDefaultTemplatePages,
+  createUserTemplate,
+  extractTemplatePagesFromBlueprint,
+  filterTemplatePagesForPortal,
+  TEMPLATE_INDUSTRY_CATEGORIES,
+  templateName,
+  templatePortalLabelKey,
+  templateSummary,
+  usePrototypeTemplateState,
+  type PrototypeTemplate,
+  type TemplateIndustryCategory,
+  type TemplatePageMapping,
+  type TemplatePortalKind,
+} from '../prototype/templates.ts'
 import {
   CUSTOM_SIZE_ID,
   CUSTOM_SIZE_MAX,
@@ -147,6 +163,12 @@ export interface PrototypePageProps {
   readonly onResumeHandle?: ((
     handler: ((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | null,
   ) => void) | undefined
+  /** 模板库点「使用此模板」带来的一次性模板 id。 */
+  readonly pendingTemplateId?: string | null | undefined
+  /** 消费一次性模板 id 后清空，避免切页回来重复套用。 */
+  readonly onConsumePendingTemplate?: (() => void) | undefined
+  /** 保存模板成功后的「去模板库查看」入口。 */
+  readonly onOpenTemplateLibrary?: (() => void) | undefined
 }
 
 type RegenMode = 'all' | 'single' | 'incremental'
@@ -245,6 +267,81 @@ interface CustomSizeDraft {
 const DEFAULT_CUSTOM_DRAFTS: Readonly<Record<SizedPreviewDevice, CustomSizeDraft>> = {
   mobile: { width: '390', height: '844' },
   tablet: { width: '820', height: '1180' },
+}
+
+/** 「存为模板」表单草稿。 */
+interface SaveTemplateForm {
+  readonly name: string
+  readonly category: TemplateIndustryCategory
+  readonly customCategoryLabel: string
+  readonly summary: string
+  readonly designGuide: string
+  readonly bindLibrary: boolean
+  readonly includeRequirements: boolean
+}
+
+/** 新建「存为模板」表单的默认值。 */
+const EMPTY_SAVE_TEMPLATE_FORM: SaveTemplateForm = {
+  name: '',
+  category: 'productivity',
+  customCategoryLabel: '',
+  summary: '',
+  designGuide: '',
+  bindLibrary: true,
+  includeRequirements: true,
+}
+
+/**
+ * 按当前原型与生成范围判断模板端形态。
+ * @param html - 当前展示的原型 HTML；没有时传 null。
+ * @param portalScope - 生成弹窗的端范围。
+ * @param userDevice - 用户端设备形态。
+ * @returns 模板端形态。
+ */
+function templatePortalKindOf(
+  html: string | null,
+  portalScope: PrototypePortalScope,
+  userDevice: PrototypeDevice,
+): TemplatePortalKind {
+  if (html !== null) {
+    const presence = detectHtmlPortals(html)
+    if (presence.user && presence.admin) return 'dual'
+    if (presence.admin) return 'desktop'
+    if (presence.user) return userDevice === 'desktop' ? 'desktop' : 'mobile'
+  }
+  if (portalScope === 'both') return 'dual'
+  if (portalScope === 'admin') return 'desktop'
+  return userDevice === 'desktop' ? 'desktop' : 'mobile'
+}
+
+/**
+ * 按当前业务偏向给出模板行业分类初值。
+ * @param biasId - 业务偏向标识。
+ * @returns 模板行业分类。
+ */
+function templateCategoryOfBias(biasId: PrototypeBiasId): TemplateIndustryCategory {
+  if (biasId === 'mall') return 'retail'
+  if (biasId === 'community') return 'community'
+  if (biasId === 'admin') return 'crm'
+  return 'productivity'
+}
+
+/**
+ * 取「存为模板」的默认名称：主需求标题，其次项目目录名。
+ * @param requirements - 当前未关闭需求。
+ * @param projectPath - 项目根目录。
+ * @param t - 取词函数。
+ * @returns 预填的模板名称。
+ */
+function defaultTemplateName(
+  requirements: readonly RequirementDocRow[],
+  projectPath: string | undefined,
+  t: Translate,
+): string {
+  const title = requirements.map(row => row.title?.trim() ?? '').find(item => item !== '')
+  if (title !== undefined) return title
+  const base = projectPath?.replaceAll('\\', '/').split('/').filter(Boolean).at(-1)
+  return base === undefined || base === '' ? t('protoTpl.defaultName') : base
 }
 
 function firstUrl(text: string): string | undefined {
@@ -371,6 +468,8 @@ interface PendingRun {
   readonly references: Partial<Record<PrototypePortal, string>>
   readonly extraInstruction: string
   readonly dualProduct: boolean
+  /** 选中的行业或自建模板；缺省表示自由匹配。 */
+  readonly template: PrototypeTemplate | undefined
 }
 
 /** 手工装配时显式指定的轮次与计划：失败条与历史页进入时不再依赖活动会话。 */
@@ -814,6 +913,21 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const liveFeeds = useOpLiveFeeds(liveSessionIds)
   const activeFeed = generatingSessionId === null ? undefined : liveFeeds[generatingSessionId]
   const libraryState = usePrototypeLibraryState()
+  const templateState = usePrototypeTemplateState()
+  const [layoutSource, setLayoutSource] = useState<'auto' | 'template'>('auto')
+  const [selectedTemplateId, setSelectedTemplateId] = useState('')
+  const selectedTemplate = layoutSource === 'template'
+    ? templateState.templates.find(template => template.id === selectedTemplateId)
+    : undefined
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false)
+  const [saveTemplateBusy, setSaveTemplateBusy] = useState(false)
+  const [saveTemplateError, setSaveTemplateError] = useState<string | null>(null)
+  const [saveTemplatePortal, setSaveTemplatePortal] = useState<TemplatePortalKind>('dual')
+  const [saveTemplatePages, setSaveTemplatePages] = useState<readonly TemplatePageMapping[]>([])
+  const [saveTemplateFallback, setSaveTemplateFallback] = useState(false)
+  const [saveTemplateForm, setSaveTemplateForm] = useState<SaveTemplateForm>(EMPTY_SAVE_TEMPLATE_FORM)
+  const [savedTemplateNotice, setSavedTemplateNotice] = useState<PrototypeTemplate | null>(null)
+  const consumedTemplateRef = useRef<string | null>(null)
   const libraryName = useCallback((libraryId: string): string => {
     const library = resolvePrototypeLibrary(libraryId, libraryState)
     return resolveLibraryCopy(library, t).name
@@ -825,6 +939,48 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       setRegenOpen(open)
     },
   })
+  const saveTemplateOverlay = useOverlayState({
+    isOpen: saveTemplateOpen,
+    onOpenChange: (open) => {
+      if (saveTemplateBusy) return
+      setSaveTemplateOpen(open)
+      if (!open) setSaveTemplateError(null)
+    },
+  })
+
+  /** 把模板的端范围与设计系统带入生成弹窗；用户随后仍可手动调整。 */
+  const applyTemplateLayout = useCallback((template: PrototypeTemplate): void => {
+    setLayoutSource('template')
+    setSelectedTemplateId(template.id)
+    const scope: PrototypePortalScope = template.portal === 'dual'
+      ? 'both'
+      : template.portal === 'mobile' ? 'user' : 'admin'
+    setPortalScope(scope)
+    if (template.portal !== 'desktop') {
+      setUserLibraryId(template.libraryId)
+      if (template.portal === 'mobile') setUserDevice('mobile')
+    }
+    if (template.portal !== 'mobile') {
+      setAdminLibraryId(template.libraryId)
+      setAdminDevice('desktop')
+    }
+    setModalPortal(template.portal === 'desktop' ? 'admin' : 'user')
+  }, [])
+
+  // 模板库「使用此模板」：消费一次性 id，带入端范围与设计系统并打开生成弹窗。
+  useEffect(() => {
+    const id = props.pendingTemplateId
+    if (id === null || id === undefined || consumedTemplateRef.current === id) return
+    const template = templateState.templates.find(item => item.id === id)
+    if (template === undefined) {
+      props.onConsumePendingTemplate?.()
+      return
+    }
+    consumedTemplateRef.current = id
+    applyTemplateLayout(template)
+    setRegenOpen(true)
+    props.onConsumePendingTemplate?.()
+  }, [applyTemplateLayout, props.onConsumePendingTemplate, props.pendingTemplateId, templateState.templates])
 
   /**
    * 读项目级暂存视图与历史快照；快照读取失败不挡预览。
@@ -1492,7 +1648,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       const build = buildRunPlanRef.current
       if (build === null) return { ok: false, message: t('prototypePage.resumeBlueprintMissing') }
       const portals = ledgerPortalsOf(run, blueprint)
-      plan = build({ portals, references: {}, extraInstruction: '', dualProduct: portals.length > 1 }, blueprint)
+      plan = build({ portals, references: {}, extraInstruction: '', dualProduct: portals.length > 1, template: undefined }, blueprint)
       if (plan.steps.length === 0) return { ok: false, message: t('prototypePage.resumePlanEmpty') }
       // 台账缺少重建出来的步骤时补登记：后续收口要能按同一步骤 id 写回。
       const known = new Set(run.steps.map(step => step.stepId))
@@ -1864,6 +2020,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       ? studioRequirementId
       : activeRequirements[0]?.id ?? ''
     setRegenMode(supplement === undefined ? 'all' : 'incremental')
+    // 每次手动打开生成弹窗都回到「自由匹配」；模板库带入的模板由 effect 单独设置。
+    setLayoutSource('auto')
+    setSelectedTemplateId('')
     setTargetRequirementId(defaultTarget)
     setMergedNote('')
     setWarningNotice(undefined)
@@ -1918,6 +2077,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const regenPrompt = (
     references: Partial<Record<PrototypePortal, string>>,
     extraInstruction: string,
+    template: PrototypeTemplate | undefined,
     targetPortal?: PrototypePortal,
     featureChecklist?: readonly PrototypeBlueprintFeature[],
   ): string | null => {
@@ -1929,6 +2089,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     const features = featureChecklist === undefined || featureChecklist.length === 0
       ? {}
       : { featureChecklist }
+    const templateInput = template === undefined ? {} : { template }
     if (regenMode === 'all') {
       if (activeRequirements.length === 0) return null
       return buildProjectPrototypeRegeneratePrompt({
@@ -1944,6 +2105,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         ...supplement,
         ...target,
         ...features,
+        ...templateInput,
       })
     }
     if (selectedTargetRequirement === undefined) return null
@@ -1962,6 +2124,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         ...supplement,
         ...target,
         ...features,
+        ...templateInput,
       })
     }
     const baseline = activeHtml ?? committedHtml
@@ -1975,6 +2138,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       ...supplement,
       ...target,
       ...features,
+      ...templateInput,
     })
   }
 
@@ -2024,6 +2188,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         const prompt = regenPrompt(
           pending.references,
           pending.extraInstruction,
+          pending.template,
           pending.dualProduct ? portal : undefined,
           features,
         )
@@ -2118,7 +2283,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         setWarningNotice(t('prototypePage.regenSyncFailed', { detail: causeText(cause) }))
         return
       }
-      pendingRunRef.current = { portals, references, extraInstruction, dualProduct }
+      pendingRunRef.current = { portals, references, extraInstruction, dualProduct, template: selectedTemplate }
       baselineStagedAtRef.current = staged?.createdAt ?? null
       // 新的一轮重新计时，并清空上一轮遗留的静默会话。
       planStartedAtRef.current = Date.now()
@@ -2129,7 +2294,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         title: row.title ?? row.id,
         state: requirementStateLabel(row.state, t),
         text: row.text,
-      })))
+      })), selectedTemplate)
       const runRequirement = regenMode === 'all' ? activeRequirements[0] : selectedTargetRequirement
       const run = createTaskRun({
         projectPath: runScope,
@@ -2185,6 +2350,70 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       : activeSelection?.kind === 'snapshot'
         ? snapshotCache[activeSelection.snapshotId] ?? null
         : null
+
+  /** 打开「存为模板」：读蓝图抽取页型，读不到时按当前端形态生成默认摘要。 */
+  const openSaveTemplate = async (): Promise<void> => {
+    if (!hasPrototype) return
+    const portal = templatePortalKindOf(activeHtml, portalScope, userDevice)
+    const blueprint = await readBlueprintText()
+    const extracted = extractTemplatePagesFromBlueprint(blueprint)
+    const filtered = filterTemplatePagesForPortal(extracted, portal)
+    const pages = filtered.length > 0 ? filtered : buildDefaultTemplatePages(portal, t)
+    setSaveTemplatePortal(portal)
+    setSaveTemplatePages(pages)
+    setSaveTemplateFallback(blueprint === null || filtered.length === 0)
+    const biasId = portal === 'desktop' ? adminBias.biasId : userBias.biasId
+    setSaveTemplateForm({
+      ...EMPTY_SAVE_TEMPLATE_FORM,
+      name: defaultTemplateName(activeRequirements, props.projectPath, t),
+      category: templateCategoryOfBias(biasId),
+    })
+    setSaveTemplateError(null)
+    setSaveTemplateOpen(true)
+  }
+
+  /** 保存当前原型为自建模板。 */
+  const saveCurrentPrototype = (): void => {
+    const name = saveTemplateForm.name.trim()
+    if (name === '') {
+      setSaveTemplateError(t('protoTpl.saveNameRequired'))
+      return
+    }
+    const customLabel = saveTemplateForm.customCategoryLabel.trim()
+    if (saveTemplateForm.category === 'custom' && customLabel === '') {
+      setSaveTemplateError(t('protoTpl.saveCustomCategoryRequired'))
+      return
+    }
+    setSaveTemplateBusy(true)
+    setSaveTemplateError(null)
+    try {
+      const libraryId = saveTemplateForm.bindLibrary
+        ? (saveTemplatePortal === 'desktop' ? adminLibraryId : userLibraryId)
+        : DEFAULT_PROTOTYPE_LIBRARY_ID
+      const outline = saveTemplateForm.includeRequirements
+        ? activeRequirements.map(row => row.title?.trim() || row.id)
+        : []
+      const { created } = createUserTemplate({
+        name,
+        category: saveTemplateForm.category,
+        ...(saveTemplateForm.category === 'custom' ? { customCategoryLabel: customLabel } : {}),
+        portal: saveTemplatePortal,
+        libraryId,
+        summary: saveTemplateForm.summary,
+        pages: saveTemplatePages,
+        ...(outline.length === 0 ? {} : { requirementOutline: outline }),
+        designGuide: saveTemplateForm.designGuide,
+      })
+      setSaveTemplateOpen(false)
+      setSavedTemplateNotice(created)
+    } catch (error: unknown) {
+      setSaveTemplateError(t('protoTpl.saveFailed', {
+        detail: error instanceof Error ? error.message : String(error),
+      }))
+    } finally {
+      setSaveTemplateBusy(false)
+    }
+  }
   const interactiveHtml = useMemo(
     () => (activeHtml === null ? null : withOfflineInteractiveCsp(activeHtml)),
     [activeHtml],
@@ -2435,7 +2664,52 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     <section className="page prototype-page" data-testid="page-prototype">
       <header className="page-head prototype-page-head">
         <h2>{t('prototypePage.title')}</h2>
+        {hasPrototype && (
+          <div className="page-actions">
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="prototype-save-template"
+              isDisabled={busy || isGenerating || scopeSessionId === null}
+              onPress={() => { void openSaveTemplate() }}
+            >
+              <Bookmark size={14} aria-hidden="true" />
+              {t('protoTpl.saveAction')}
+            </Button>
+          </div>
+        )}
       </header>
+
+      {savedTemplateNotice !== null && (
+        <div className="prototype-generating-bar" role="status" data-testid="prototype-template-saved">
+          <p className="detail-note">
+            {t('protoTpl.saved', { name: savedTemplateNotice.name })}
+          </p>
+          <div className="prototype-failure-actions">
+            {props.onOpenTemplateLibrary !== undefined && (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="prototype-template-open-library"
+                onPress={() => {
+                  setSavedTemplateNotice(null)
+                  props.onOpenTemplateLibrary?.()
+                }}
+              >
+                {t('protoTpl.goLibrary')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="prototype-template-dismiss"
+              onPress={() => { setSavedTemplateNotice(null) }}
+            >
+              {t('prototypePage.regenWarningDismiss')}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {error !== null && (
         <p className="problem" data-testid="prototype-page-error">{t('prototypePage.error', { detail: error })}</p>
@@ -3146,6 +3420,108 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                 </div>
               </Modal.Header>
               <Modal.Body className="prototype-regen-body">
+                <section className="prototype-regen-layout" data-testid="prototype-regen-layout">
+                  <span className="prototype-regen-section-title">{t('protoTpl.layoutTitle')}</span>
+                  <div className="prototype-regen-layout-cards">
+                    <button
+                      type="button"
+                      className="prototype-regen-layout-card"
+                      data-selected={layoutSource === 'auto' ? 'true' : 'false'}
+                      data-testid="prototype-regen-layout-auto"
+                      aria-pressed={layoutSource === 'auto'}
+                      onClick={() => { setLayoutSource('auto') }}
+                    >
+                      <strong>{t('protoTpl.layoutAuto')}</strong>
+                      <span>{t('protoTpl.layoutAutoDesc')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="prototype-regen-layout-card"
+                      data-selected={layoutSource === 'template' ? 'true' : 'false'}
+                      data-testid="prototype-regen-layout-template"
+                      aria-pressed={layoutSource === 'template'}
+                      onClick={() => { setLayoutSource('template') }}
+                    >
+                      <strong>{t('protoTpl.layoutTemplate')}</strong>
+                      <span>{t('protoTpl.layoutTemplateDesc')}</span>
+                    </button>
+                  </div>
+
+                  {layoutSource === 'template' && (
+                    <div className="prototype-regen-template-picker" data-testid="prototype-regen-template-picker">
+                      {templateState.userTemplates.length > 0 && (
+                        <>
+                          <span className="prototype-regen-template-group">{t('protoTpl.pickerMine')}</span>
+                          <div className="prototype-regen-template-grid">
+                            {templateState.userTemplates.map(template => (
+                              <button
+                                key={template.id}
+                                type="button"
+                                className="prototype-regen-template-card"
+                                data-selected={template.id === selectedTemplateId ? 'true' : 'false'}
+                                data-testid={`prototype-regen-template-${template.id}`}
+                                aria-pressed={template.id === selectedTemplateId}
+                                onClick={() => { applyTemplateLayout(template) }}
+                              >
+                                <strong>{templateName(template, t)}</strong>
+                                <span>{templateSummary(template, t)}</span>
+                                <span className="prototype-regen-template-meta">
+                                  {t('protoTpl.meta', {
+                                    portal: t(templatePortalLabelKey(template.portal)),
+                                    library: libraryName(template.libraryId),
+                                    count: template.pages.length,
+                                  })}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                      <span className="prototype-regen-template-group">{t('protoTpl.pickerOfficial')}</span>
+                      <div className="prototype-regen-template-grid">
+                        {templateState.templates.filter(template => template.builtin).map(template => (
+                          <button
+                            key={template.id}
+                            type="button"
+                            className="prototype-regen-template-card"
+                            data-selected={template.id === selectedTemplateId ? 'true' : 'false'}
+                            data-testid={`prototype-regen-template-${template.id}`}
+                            aria-pressed={template.id === selectedTemplateId}
+                            onClick={() => { applyTemplateLayout(template) }}
+                          >
+                            <strong>{templateName(template, t)}</strong>
+                            <span>{templateSummary(template, t)}</span>
+                            <span className="prototype-regen-template-meta">
+                              {t('protoTpl.meta', {
+                                portal: t(templatePortalLabelKey(template.portal)),
+                                library: libraryName(template.libraryId),
+                                count: template.pages.length,
+                              })}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      {props.onOpenTemplateLibrary !== undefined && (
+                        <button
+                          type="button"
+                          className="prototype-regen-template-all"
+                          data-testid="prototype-regen-template-all"
+                          onClick={() => {
+                            setRegenOpen(false)
+                            props.onOpenTemplateLibrary?.()
+                          }}
+                        >
+                          {t('protoTpl.pickerAll')}
+                        </button>
+                      )}
+                      {selectedTemplate !== undefined && (
+                        <p className="prototype-regen-template-selected" data-testid="prototype-regen-template-selected">
+                          {t('protoTpl.summary', { name: templateName(selectedTemplate, t) })}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </section>
                 <div className="prototype-regen-columns">
                   <div className="prototype-regen-left">
                     <div className="prototype-regen-portal-bar">
@@ -3363,9 +3739,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                 </div>
               </Modal.Body>
               <Modal.Footer className="prototype-regen-foot">
-                <p className="prototype-regen-summary" data-testid="prototype-regen-summary">
-                  {t('prototypePage.regenSummaryPrefix')}{summaryParts.join(' + ')}
-                </p>
+                <div className="prototype-regen-foot-notes">
+                  <p className="prototype-regen-summary" data-testid="prototype-regen-summary">
+                    {t('prototypePage.regenSummaryPrefix')}{summaryParts.join(' + ')}
+                  </p>
+                  {selectedTemplate !== undefined && (
+                    <p className="prototype-regen-template-footnote" data-testid="prototype-regen-template-note">
+                      {t('protoTpl.footerNote')}
+                    </p>
+                  )}
+                </div>
                 <div className="prototype-regen-actions">
                   <Button
                     size="sm"
@@ -3391,6 +3774,172 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                   </Button>
                 </div>
               </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
+      </Modal.Root>
+
+      <Modal.Root state={saveTemplateOverlay}>
+        <Modal.Backdrop isDismissable={!saveTemplateBusy} variant="transparent" className="glass-modal-backdrop">
+          <Modal.Container placement="center" size="lg" className="glass-modal">
+            <Modal.Dialog className="glass-modal-panel proto-lib-modal-panel" data-testid="prototype-save-template-modal">
+              <Modal.Header>
+                <Modal.Heading>{t('protoTpl.saveTitle')}</Modal.Heading>
+                <Modal.CloseTrigger data-testid="prototype-save-template-close" aria-label={t('protoTpl.saveClose')} />
+              </Modal.Header>
+              <Modal.Body>
+                <div className="proto-lib-form">
+                  <label className="proto-lib-field">
+                    <span>{t('protoTpl.saveName')}</span>
+                    <input
+                      className="proto-lib-input"
+                      data-testid="prototype-save-template-name"
+                      value={saveTemplateForm.name}
+                      placeholder={t('protoTpl.saveNamePlaceholder')}
+                      onChange={(event) => {
+                        setSaveTemplateForm(current => ({ ...current, name: event.target.value }))
+                      }}
+                    />
+                  </label>
+
+                  <div className="proto-lib-form-grid">
+                    <label className="proto-lib-field">
+                      <span>{t('protoTpl.saveCategory')}</span>
+                      <select
+                        className="proto-lib-input"
+                        data-testid="prototype-save-template-category"
+                        value={saveTemplateForm.category}
+                        onChange={(event) => {
+                          const value = event.target.value
+                          const category = TEMPLATE_INDUSTRY_CATEGORIES
+                            .find(item => item.id === value)?.id ?? 'productivity'
+                          setSaveTemplateForm(current => ({ ...current, category }))
+                        }}
+                      >
+                        {TEMPLATE_INDUSTRY_CATEGORIES.map(item => (
+                          <option key={item.id} value={item.id}>{t(item.labelKey)}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="proto-lib-field">
+                      <span>{t('protoTpl.savePortal')}</span>
+                      <span className="prototype-save-template-portal" data-testid="prototype-save-template-portal">
+                        {t('protoTpl.savePortalAuto', { portal: t(templatePortalLabelKey(saveTemplatePortal)) })}
+                      </span>
+                    </div>
+                  </div>
+
+                  {saveTemplateForm.category === 'custom' && (
+                    <label className="proto-lib-field">
+                      <span>{t('protoTpl.saveCustomCategory')}</span>
+                      <input
+                        className="proto-lib-input"
+                        data-testid="prototype-save-template-custom-category"
+                        value={saveTemplateForm.customCategoryLabel}
+                        placeholder={t('protoTpl.saveCustomCategoryPlaceholder')}
+                        onChange={(event) => {
+                          setSaveTemplateForm(current => ({ ...current, customCategoryLabel: event.target.value }))
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  <label className="proto-lib-field">
+                    <span>{t('protoTpl.saveSummary')}</span>
+                    <textarea
+                      className="proto-lib-textarea"
+                      rows={2}
+                      data-testid="prototype-save-template-summary"
+                      value={saveTemplateForm.summary}
+                      placeholder={t('protoTpl.saveSummaryPlaceholder')}
+                      onChange={(event) => {
+                        setSaveTemplateForm(current => ({ ...current, summary: event.target.value }))
+                      }}
+                    />
+                  </label>
+
+                  <label className="proto-lib-field">
+                    <span>{t('protoTpl.saveGuide')}</span>
+                    <textarea
+                      className="proto-lib-textarea"
+                      rows={3}
+                      data-testid="prototype-save-template-guide"
+                      value={saveTemplateForm.designGuide}
+                      placeholder={t('protoTpl.saveGuidePlaceholder')}
+                      onChange={(event) => {
+                        setSaveTemplateForm(current => ({ ...current, designGuide: event.target.value }))
+                      }}
+                    />
+                  </label>
+
+                  <div className="prototype-save-template-pack" data-testid="prototype-save-template-pack">
+                    <span className="proto-tpl-pack-title">{t('protoTpl.savePackTitle')}</span>
+                    <label className="proto-tpl-pack-row">
+                      <span>{t('protoTpl.savePackPages')}</span>
+                      <input type="checkbox" checked disabled readOnly />
+                    </label>
+                    <label className="proto-tpl-pack-row">
+                      <span>
+                        {t('protoTpl.savePackLibrary', {
+                          library: libraryName(saveTemplatePortal === 'desktop' ? adminLibraryId : userLibraryId),
+                        })}
+                      </span>
+                      <input
+                        type="checkbox"
+                        data-testid="prototype-save-template-bind-library"
+                        checked={saveTemplateForm.bindLibrary}
+                        onChange={(event) => {
+                          const bindLibrary = event.target.checked
+                          setSaveTemplateForm(current => ({ ...current, bindLibrary }))
+                        }}
+                      />
+                    </label>
+                    <label className="proto-tpl-pack-row">
+                      <span>
+                        {t('protoTpl.savePackRequirements')}
+                        <em>{t('protoTpl.savePackRequirementsHint')}</em>
+                      </span>
+                      <input
+                        type="checkbox"
+                        data-testid="prototype-save-template-requirements"
+                        checked={saveTemplateForm.includeRequirements}
+                        onChange={(event) => {
+                          const includeRequirements = event.target.checked
+                          setSaveTemplateForm(current => ({ ...current, includeRequirements }))
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {saveTemplateFallback && (
+                    <p className="detail-note" data-testid="prototype-save-template-fallback">
+                      {t('protoTpl.saveFallbackPages')}
+                    </p>
+                  )}
+                  {saveTemplateError !== null && (
+                    <p className="problem" data-testid="prototype-save-template-error">{saveTemplateError}</p>
+                  )}
+                  <div className="proto-lib-modal-actions">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="prototype-save-template-cancel"
+                      onPress={() => { setSaveTemplateOpen(false) }}
+                    >
+                      {t('protoTpl.cancel')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      data-testid="prototype-save-template-submit"
+                      isDisabled={saveTemplateBusy}
+                      onPress={saveCurrentPrototype}
+                    >
+                      {t('protoTpl.saveSubmit')}
+                    </Button>
+                  </div>
+                </div>
+              </Modal.Body>
             </Modal.Dialog>
           </Modal.Container>
         </Modal.Backdrop>

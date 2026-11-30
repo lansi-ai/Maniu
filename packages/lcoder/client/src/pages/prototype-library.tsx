@@ -33,6 +33,7 @@ import {
   DESKTOP_PAGE_PATTERNS,
   MOBILE_PAGE_PATTERNS,
 } from '../prototype/patterns.ts'
+import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
 
@@ -93,9 +94,16 @@ const DENSITY_CHOICES: readonly DensityChoice[] = [
   { value: '42px', key: 'protoLib.densityRoomy', density: 'library.density.roomy' },
 ]
 
+/** 素材库页一级分区。 */
+type LibrarySection = 'styles' | 'templates'
+
 /** 素材库页属性。 */
 export interface PrototypeLibraryPageProps {
   readonly t?: Translate | undefined
+  /** 初次进入时展示的分区；缺省打开「设计风格与单页母版」。 */
+  readonly initialSection?: LibrarySection | undefined
+  /** 模板库点「使用此模板生成原型」时交给原型页。 */
+  readonly onUseTemplate?: ((templateId: string) => void) | undefined
 }
 
 /**
@@ -141,6 +149,7 @@ function designSpecSections(spec: string): readonly { readonly title: string; re
 export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Element {
   const t = props.t ?? zhText
   const state = usePrototypeLibraryState()
+  const [section, setSection] = useState<LibrarySection>(props.initialSection ?? 'styles')
   const [selectedId, setSelectedId] = useState<string>(state.defaultLibraryId)
   const [tab, setTab] = useState<DetailTab>('preview')
   const [previewMode, setPreviewMode] = useState<PreviewMode>('specimen')
@@ -507,501 +516,532 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           <h2>{t('protoLib.title')}</h2>
           <p className="page-sub">{t('protoLib.subtitle')}</p>
         </div>
-        <div className="page-actions">
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="proto-lib-import"
-            onPress={() => { importInputRef.current?.click() }}
-          >
-            <Upload size={14} aria-hidden="true" />
-            {t('protoLib.import')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            data-testid="proto-lib-create"
-            onPress={openCreate}
-          >
-            <Plus size={14} aria-hidden="true" />
-            {t('protoLib.create')}
-          </Button>
-        </div>
+        {section === 'styles' && (
+          <div className="page-actions">
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="proto-lib-import"
+              onPress={() => { importInputRef.current?.click() }}
+            >
+              <Upload size={14} aria-hidden="true" />
+              {t('protoLib.import')}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="proto-lib-create"
+              onPress={openCreate}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {t('protoLib.create')}
+            </Button>
+          </div>
+        )}
       </header>
 
-      <input
-        ref={importInputRef}
-        type="file"
-        accept=".json,application/json"
-        className="proto-lib-file-input"
-        data-testid="proto-lib-import-input"
-        aria-label={t('protoLib.import')}
-        onChange={(event) => {
-          const file = event.target.files?.[0]
-          event.target.value = ''
-          if (file !== undefined) void handleImportFile(file)
-        }}
-      />
+      <div className="proto-lib-section-switch">
+        <div className="proto-lib-seg" role="tablist" aria-label={t('protoLib.title')}>
+          {(['styles', 'templates'] as const).map((key) => {
+            const labelKey: MessageKey = key === 'styles' ? 'protoTpl.sectionStyles' : 'protoTpl.sectionTemplates'
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                className={section === key ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                aria-selected={section === key}
+                data-testid={`proto-lib-section-${key}`}
+                onClick={() => { setSection(key) }}
+              >
+                {t(labelKey)}
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
-      {notice !== null && (
-        <p
-          className={notice.kind === 'error' ? 'problem proto-lib-notice' : 'proto-lib-notice'}
-          role="status"
-          data-testid="proto-lib-notice"
-        >
-          {notice.text}
-        </p>
+      {section === 'templates' && (
+        <PrototypeTemplatesPanel t={t} onUseTemplate={props.onUseTemplate} />
       )}
 
-      <div className="proto-lib-workspace">
-        <aside className="proto-lib-rail" aria-label={t('protoLib.listHeading', { count: state.libraries.length })}>
-          <div className="proto-lib-rail-title">{t('protoLib.listHeading', { count: state.libraries.length })}</div>
-          <div className="proto-lib-rail-list" data-testid="proto-lib-list">
-            {state.libraries.map(library => renderCard(library))}
-          </div>
-        </aside>
+      {section === 'styles' && (
+        <>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="proto-lib-file-input"
+            data-testid="proto-lib-import-input"
+            aria-label={t('protoLib.import')}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file !== undefined) void handleImportFile(file)
+            }}
+          />
 
-        <section className="proto-lib-detail info-card" data-testid="proto-lib-detail" data-library-id={selected.id}>
-          <header className="proto-lib-detail-head">
-            <div className="proto-lib-detail-title-wrap">
-              <div className="proto-lib-detail-title-row">
-                <h3 data-testid="proto-lib-detail-name">
-                  {selectedCopy.name}
-                  {selectedCopy.nameEn === undefined || selectedCopy.nameEn === selectedCopy.name
-                    ? ''
-                    : ` · ${selectedCopy.nameEn}`}
-                </h3>
-                {state.defaultLibraryId === selected.id && (
-                  <Chip size="sm" variant="soft" color="success">
-                    {t('protoLib.badgeDefault')}
-                  </Chip>
-                )}
-                <Chip size="sm" variant="soft" color="default" data-testid="proto-lib-detail-density">
-                  {t(selected.densityLabel)}
-                </Chip>
-                {!selected.builtin && (
-                  <Chip size="sm" variant="soft" color="default">
-                    {t('protoLib.badgeCustom')}
-                  </Chip>
-                )}
+          {notice !== null && (
+            <p
+              className={notice.kind === 'error' ? 'problem proto-lib-notice' : 'proto-lib-notice'}
+              role="status"
+              data-testid="proto-lib-notice"
+            >
+              {notice.text}
+            </p>
+          )}
+
+          <div className="proto-lib-workspace">
+            <aside className="proto-lib-rail" aria-label={t('protoLib.listHeading', { count: state.libraries.length })}>
+              <div className="proto-lib-rail-title">{t('protoLib.listHeading', { count: state.libraries.length })}</div>
+              <div className="proto-lib-rail-list" data-testid="proto-lib-list">
+                {state.libraries.map(library => renderCard(library))}
               </div>
-              <div className="proto-lib-suitability" data-testid="proto-lib-suitability">
-                {selected.suitability.bestFor.length > 0 && (
-                  <>
-                    <span className="proto-lib-suitability-label">{t('protoLib.bestForLabel')}</span>
-                    {selected.suitability.bestFor.map(key => (
-                      <Chip key={key} size="sm" variant="soft" color="success">
-                        {t(key)}
+            </aside>
+
+            <section className="proto-lib-detail info-card" data-testid="proto-lib-detail" data-library-id={selected.id}>
+              <header className="proto-lib-detail-head">
+                <div className="proto-lib-detail-title-wrap">
+                  <div className="proto-lib-detail-title-row">
+                    <h3 data-testid="proto-lib-detail-name">
+                      {selectedCopy.name}
+                      {selectedCopy.nameEn === undefined || selectedCopy.nameEn === selectedCopy.name
+                        ? ''
+                        : ` · ${selectedCopy.nameEn}`}
+                    </h3>
+                    {state.defaultLibraryId === selected.id && (
+                      <Chip size="sm" variant="soft" color="success">
+                        {t('protoLib.badgeDefault')}
                       </Chip>
-                    ))}
-                  </>
-                )}
-                {selected.suitability.avoidFor.length > 0 && (
-                  <>
-                    <span className="proto-lib-suitability-label">{t('protoLib.avoidForLabel')}</span>
-                    {selected.suitability.avoidFor.map(key => (
-                      <Chip key={key} size="sm" variant="soft" color="warning">
-                        {t(key)}
+                    )}
+                    <Chip size="sm" variant="soft" color="default" data-testid="proto-lib-detail-density">
+                      {t(selected.densityLabel)}
+                    </Chip>
+                    {!selected.builtin && (
+                      <Chip size="sm" variant="soft" color="default">
+                        {t('protoLib.badgeCustom')}
                       </Chip>
-                    ))}
-                  </>
-                )}
-              </div>
-            </div>
-            <div className="proto-lib-detail-actions">
-              {state.defaultLibraryId !== selected.id && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid="proto-lib-detail-set-default"
-                  onPress={() => { handleSetDefault(selected.id) }}
-                >
-                  <Star size={13} aria-hidden="true" />
-                  {t('protoLib.setDefault')}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="secondary"
-                data-testid="proto-lib-detail-duplicate"
-                onPress={() => { openDuplicate(selected) }}
-              >
-                <Copy size={13} aria-hidden="true" />
-                {t('protoLib.duplicate')}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                data-testid="proto-lib-detail-export"
-                onPress={() => { handleExport(selected) }}
-              >
-                <Download size={13} aria-hidden="true" />
-                {t('protoLib.export')}
-              </Button>
-              {!selected.builtin && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid="proto-lib-detail-edit"
-                  onPress={() => { openEdit(selected) }}
-                >
-                  <Pencil size={13} aria-hidden="true" />
-                  {t('protoLib.edit')}
-                </Button>
-              )}
-            </div>
-          </header>
-
-          <div className="proto-lib-subbar">
-            <div className="proto-lib-seg" role="tablist" aria-label={t('protoLib.tabsLabel')} data-testid="proto-lib-tabs">
-              {(['preview', 'contract', 'tokens'] as const).map((key) => {
-                const labelKey: MessageKey = key === 'preview'
-                  ? 'protoLib.tabPreview'
-                  : key === 'contract'
-                    ? 'protoLib.tabContract'
-                    : 'protoLib.tabTokens'
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    className={tab === key ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                    aria-selected={tab === key}
-                    data-testid={`proto-lib-tab-${key}`}
-                    onClick={() => { setTab(key) }}
+                    )}
+                  </div>
+                  <div className="proto-lib-suitability" data-testid="proto-lib-suitability">
+                    {selected.suitability.bestFor.length > 0 && (
+                      <>
+                        <span className="proto-lib-suitability-label">{t('protoLib.bestForLabel')}</span>
+                        {selected.suitability.bestFor.map(key => (
+                          <Chip key={key} size="sm" variant="soft" color="success">
+                            {t(key)}
+                          </Chip>
+                        ))}
+                      </>
+                    )}
+                    {selected.suitability.avoidFor.length > 0 && (
+                      <>
+                        <span className="proto-lib-suitability-label">{t('protoLib.avoidForLabel')}</span>
+                        {selected.suitability.avoidFor.map(key => (
+                          <Chip key={key} size="sm" variant="soft" color="warning">
+                            {t(key)}
+                          </Chip>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="proto-lib-detail-actions">
+                  {state.defaultLibraryId !== selected.id && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="proto-lib-detail-set-default"
+                      onPress={() => { handleSetDefault(selected.id) }}
+                    >
+                      <Star size={13} aria-hidden="true" />
+                      {t('protoLib.setDefault')}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid="proto-lib-detail-duplicate"
+                    onPress={() => { openDuplicate(selected) }}
                   >
-                    {t(labelKey)}
-                  </button>
-                )
-              })}
-            </div>
-
-            {tab === 'preview' && (
-              <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
-                {(['light', 'dark'] as const).map(theme => (
-                  <button
-                    key={theme}
-                    type="button"
-                    className={previewTheme === theme ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                    aria-pressed={previewTheme === theme}
-                    data-testid={`proto-lib-theme-${theme}`}
-                    onClick={() => { setPreviewTheme(theme) }}
+                    <Copy size={13} aria-hidden="true" />
+                    {t('protoLib.duplicate')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid="proto-lib-detail-export"
+                    onPress={() => { handleExport(selected) }}
                   >
-                    {theme === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                    <Download size={13} aria-hidden="true" />
+                    {t('protoLib.export')}
+                  </Button>
+                  {!selected.builtin && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="proto-lib-detail-edit"
+                      onPress={() => { openEdit(selected) }}
+                    >
+                      <Pencil size={13} aria-hidden="true" />
+                      {t('protoLib.edit')}
+                    </Button>
+                  )}
+                </div>
+              </header>
 
-          <div className="proto-lib-detail-body">
-            {tab === 'preview' && (
-              <div className="proto-lib-preview-pane" data-testid="proto-lib-panel-preview">
-                <div className="proto-lib-seg proto-lib-preview-modes" role="group" aria-label={t('protoPattern.stageLabel')}>
-                  {(['specimen', 'mobile', 'desktop'] as const).map((mode) => {
-                    const label = mode === 'specimen'
-                      ? t('protoPattern.previewModeSpecimen')
-                      : mode === 'mobile'
-                        ? t('protoPattern.previewModeMobile', { count: MOBILE_PAGE_PATTERNS.length })
-                        : t('protoPattern.previewModeDesktop', { count: DESKTOP_PAGE_PATTERNS.length })
+              <div className="proto-lib-subbar">
+                <div className="proto-lib-seg" role="tablist" aria-label={t('protoLib.tabsLabel')} data-testid="proto-lib-tabs">
+                  {(['preview', 'contract', 'tokens'] as const).map((key) => {
+                    const labelKey: MessageKey = key === 'preview'
+                      ? 'protoLib.tabPreview'
+                      : key === 'contract'
+                        ? 'protoLib.tabContract'
+                        : 'protoLib.tabTokens'
                     return (
                       <button
-                        key={mode}
+                        key={key}
                         type="button"
-                        className={previewMode === mode ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                        aria-pressed={previewMode === mode}
-                        data-testid={`proto-lib-preview-mode-${mode}`}
-                        onClick={() => { switchPreviewMode(mode) }}
+                        role="tab"
+                        className={tab === key ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                        aria-selected={tab === key}
+                        data-testid={`proto-lib-tab-${key}`}
+                        onClick={() => { setTab(key) }}
                       >
-                        {label}
+                        {t(labelKey)}
                       </button>
                     )
                   })}
                 </div>
 
-                {previewMode !== 'specimen' && (
-                  <div
-                    className="proto-lib-seg proto-lib-pattern-list"
-                    role="group"
-                    aria-label={t('protoPattern.stageLabel')}
-                    data-testid="proto-lib-pattern-list"
-                  >
-                    {patternList.map(pattern => (
+                {tab === 'preview' && (
+                  <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
+                    {(['light', 'dark'] as const).map(theme => (
                       <button
-                        key={pattern.id}
+                        key={theme}
                         type="button"
-                        className={pattern.id === activePattern?.id
-                          ? 'proto-lib-seg-item proto-lib-seg-on'
-                          : 'proto-lib-seg-item'}
-                        aria-pressed={pattern.id === activePattern?.id}
-                        title={t(pattern.descriptionKey)}
-                        data-testid={`proto-lib-pattern-${pattern.id}`}
-                        onClick={() => { setPatternId(pattern.id) }}
+                        className={previewTheme === theme ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                        aria-pressed={previewTheme === theme}
+                        data-testid={`proto-lib-theme-${theme}`}
+                        onClick={() => { setPreviewTheme(theme) }}
                       >
-                        {t(pattern.nameKey)}
+                        {theme === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
                       </button>
                     ))}
                   </div>
                 )}
-
-                {previewMode === 'specimen'
-                  ? (
-                    <>
-                      <iframe
-                        title={t('protoLib.specimenLabel')}
-                        className="proto-lib-iframe"
-                        data-testid="proto-lib-preview-iframe"
-                        data-theme={previewTheme}
-                        sandbox=""
-                        srcDoc={specimenHtml}
-                      />
-                      <p className="proto-lib-preview-note">{t('protoLib.previewNote')}</p>
-                    </>
-                  )
-                  : (
-                    <div
-                      className={previewMode === 'mobile'
-                        ? 'proto-lib-pattern-stage'
-                        : 'proto-lib-pattern-stage proto-lib-pattern-stage-desktop'}
-                      data-testid="proto-lib-pattern-stage"
-                      data-pattern-id={activePattern?.id ?? ''}
-                    >
-                      <div className={previewMode === 'mobile' ? 'proto-lib-phone-frame' : 'proto-lib-desktop-frame'}>
-                        <iframe
-                          title={`${t('protoPattern.stageLabel')} · ${patternName}`}
-                          className={previewMode === 'mobile' ? 'proto-lib-phone-iframe' : 'proto-lib-desktop-iframe'}
-                          data-testid="proto-lib-pattern-iframe"
-                          data-theme={previewTheme}
-                          sandbox="allow-scripts"
-                          srcDoc={patternHtml}
-                        />
-                      </div>
-                      <p className="proto-lib-pattern-note">{t('protoPattern.note')}</p>
-                    </div>
-                  )}
               </div>
-            )}
 
-            {tab === 'contract' && (
-              <div className="proto-lib-doc-pane" data-testid="proto-lib-panel-contract">
-                {sections.length === 0 && (
-                  <p className="empty" data-testid="proto-lib-contract-empty">{t('protoLib.contractEmpty')}</p>
+              <div className="proto-lib-detail-body">
+                {tab === 'preview' && (
+                  <div className="proto-lib-preview-pane" data-testid="proto-lib-panel-preview">
+                    <div className="proto-lib-seg proto-lib-preview-modes" role="group" aria-label={t('protoPattern.stageLabel')}>
+                      {(['specimen', 'mobile', 'desktop'] as const).map((mode) => {
+                        const label = mode === 'specimen'
+                          ? t('protoPattern.previewModeSpecimen')
+                          : mode === 'mobile'
+                            ? t('protoPattern.previewModeMobile', { count: MOBILE_PAGE_PATTERNS.length })
+                            : t('protoPattern.previewModeDesktop', { count: DESKTOP_PAGE_PATTERNS.length })
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            className={previewMode === mode ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                            aria-pressed={previewMode === mode}
+                            data-testid={`proto-lib-preview-mode-${mode}`}
+                            onClick={() => { switchPreviewMode(mode) }}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    {previewMode !== 'specimen' && (
+                      <div
+                        className="proto-lib-seg proto-lib-pattern-list"
+                        role="group"
+                        aria-label={t('protoPattern.stageLabel')}
+                        data-testid="proto-lib-pattern-list"
+                      >
+                        {patternList.map(pattern => (
+                          <button
+                            key={pattern.id}
+                            type="button"
+                            className={pattern.id === activePattern?.id
+                              ? 'proto-lib-seg-item proto-lib-seg-on'
+                              : 'proto-lib-seg-item'}
+                            aria-pressed={pattern.id === activePattern?.id}
+                            title={t(pattern.descriptionKey)}
+                            data-testid={`proto-lib-pattern-${pattern.id}`}
+                            onClick={() => { setPatternId(pattern.id) }}
+                          >
+                            {t(pattern.nameKey)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {previewMode === 'specimen'
+                      ? (
+                        <>
+                          <iframe
+                            title={t('protoLib.specimenLabel')}
+                            className="proto-lib-iframe"
+                            data-testid="proto-lib-preview-iframe"
+                            data-theme={previewTheme}
+                            sandbox=""
+                            srcDoc={specimenHtml}
+                          />
+                          <p className="proto-lib-preview-note">{t('protoLib.previewNote')}</p>
+                        </>
+                      )
+                      : (
+                        <div
+                          className={previewMode === 'mobile'
+                            ? 'proto-lib-pattern-stage'
+                            : 'proto-lib-pattern-stage proto-lib-pattern-stage-desktop'}
+                          data-testid="proto-lib-pattern-stage"
+                          data-pattern-id={activePattern?.id ?? ''}
+                        >
+                          <div className={previewMode === 'mobile' ? 'proto-lib-phone-frame' : 'proto-lib-desktop-frame'}>
+                            <iframe
+                              title={`${t('protoPattern.stageLabel')} · ${patternName}`}
+                              className={previewMode === 'mobile' ? 'proto-lib-phone-iframe' : 'proto-lib-desktop-iframe'}
+                              data-testid="proto-lib-pattern-iframe"
+                              data-theme={previewTheme}
+                              sandbox="allow-scripts"
+                              srcDoc={patternHtml}
+                            />
+                          </div>
+                          <p className="proto-lib-pattern-note">{t('protoPattern.note')}</p>
+                        </div>
+                      )}
+                  </div>
                 )}
-                {sections.map(section => (
-                  <section key={section.title} className="proto-lib-doc-card">
-                    {section.title !== '' && <h4>{section.title}</h4>}
-                    <pre className="proto-lib-doc-text">{section.body}</pre>
-                  </section>
-                ))}
-              </div>
-            )}
 
-            {tab === 'tokens' && (
-              <div className="proto-lib-doc-pane" data-testid="proto-lib-panel-tokens">
-                <section className="proto-lib-code-block">
-                  <div className="proto-lib-code-head">
-                    <h4>{t('protoLib.tokensCssTitle')}</h4>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      data-testid="proto-lib-copy-tokens"
-                      onPress={() => { void handleCopy(designFiles['tokens.css']) }}
-                    >
-                      <Copy size={12} aria-hidden="true" />
-                      {t('protoLib.copy')}
-                    </Button>
+                {tab === 'contract' && (
+                  <div className="proto-lib-doc-pane" data-testid="proto-lib-panel-contract">
+                    {sections.length === 0 && (
+                      <p className="empty" data-testid="proto-lib-contract-empty">{t('protoLib.contractEmpty')}</p>
+                    )}
+                    {sections.map(section => (
+                      <section key={section.title} className="proto-lib-doc-card">
+                        {section.title !== '' && <h4>{section.title}</h4>}
+                        <pre className="proto-lib-doc-text">{section.body}</pre>
+                      </section>
+                    ))}
                   </div>
-                  <pre className="proto-lib-code" data-testid="proto-lib-tokens-css">{designFiles['tokens.css']}</pre>
-                </section>
-                <section className="proto-lib-code-block">
-                  <div className="proto-lib-code-head">
-                    <h4>{t('protoLib.baseCssTitle')}</h4>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      data-testid="proto-lib-copy-base"
-                      onPress={() => { void handleCopy(designFiles['base.css']) }}
-                    >
-                      <Copy size={12} aria-hidden="true" />
-                      {t('protoLib.copy')}
-                    </Button>
+                )}
+
+                {tab === 'tokens' && (
+                  <div className="proto-lib-doc-pane" data-testid="proto-lib-panel-tokens">
+                    <section className="proto-lib-code-block">
+                      <div className="proto-lib-code-head">
+                        <h4>{t('protoLib.tokensCssTitle')}</h4>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-testid="proto-lib-copy-tokens"
+                          onPress={() => { void handleCopy(designFiles['tokens.css']) }}
+                        >
+                          <Copy size={12} aria-hidden="true" />
+                          {t('protoLib.copy')}
+                        </Button>
+                      </div>
+                      <pre className="proto-lib-code" data-testid="proto-lib-tokens-css">{designFiles['tokens.css']}</pre>
+                    </section>
+                    <section className="proto-lib-code-block">
+                      <div className="proto-lib-code-head">
+                        <h4>{t('protoLib.baseCssTitle')}</h4>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-testid="proto-lib-copy-base"
+                          onPress={() => { void handleCopy(designFiles['base.css']) }}
+                        >
+                          <Copy size={12} aria-hidden="true" />
+                          {t('protoLib.copy')}
+                        </Button>
+                      </div>
+                      <pre className="proto-lib-code" data-testid="proto-lib-base-css">{designFiles['base.css']}</pre>
+                    </section>
                   </div>
-                  <pre className="proto-lib-code" data-testid="proto-lib-base-css">{designFiles['base.css']}</pre>
-                </section>
+                )}
               </div>
-            )}
+            </section>
           </div>
-        </section>
-      </div>
 
-      <Modal.Root state={overlayState}>
-        <Modal.Backdrop isDismissable variant="transparent" className="glass-modal-backdrop">
-          <Modal.Container placement="center" size="lg" className="glass-modal">
-            <Modal.Dialog className="glass-modal-panel proto-lib-modal-panel" data-testid="proto-lib-modal">
-              <Modal.Header>
-                <Modal.Heading>{modalHeading}</Modal.Heading>
-                <Modal.CloseTrigger data-testid="proto-lib-modal-close" aria-label={t('protoLib.modalClose')} />
-              </Modal.Header>
-              <Modal.Body>
-                <div className="proto-lib-form">
-                  <label className="proto-lib-field">
-                    <span>{t('protoLib.fieldName')}</span>
-                    <input
-                      className="proto-lib-input"
-                      data-testid="proto-lib-form-name"
-                      value={form.name}
-                      placeholder={t('protoLib.fieldNamePlaceholder')}
-                      onChange={(event) => { setForm(current => ({ ...current, name: event.target.value })) }}
-                    />
-                  </label>
-
-                  <div className="proto-lib-field">
-                    <span>{t('protoLib.fieldAccent')}</span>
-                    <div className="proto-lib-color-row" data-testid="proto-lib-form-colors">
-                      {ACCENT_CHOICES.map(color => (
-                        <button
-                          key={color}
-                          type="button"
-                          className={form.accent === color ? 'proto-lib-color-dot proto-lib-color-dot-on' : 'proto-lib-color-dot'}
-                          style={{ backgroundColor: color }}
-                          aria-label={t('protoLib.accentOption', { color })}
-                          aria-pressed={form.accent === color}
-                          title={color}
-                          data-testid={`proto-lib-form-color-${color.replace('#', '')}`}
-                          onClick={() => { applyQuick({ accent: color }) }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="proto-lib-form-grid">
-                    <div className="proto-lib-field">
-                      <span>{t('protoLib.fieldRadius')}</span>
-                      <div className="proto-lib-seg proto-lib-seg-wide" role="group" aria-label={t('protoLib.fieldRadius')}>
-                        {RADIUS_CHOICES.map(choice => (
-                          <button
-                            key={choice.value}
-                            type="button"
-                            className={form.radius === choice.value ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                            aria-pressed={form.radius === choice.value}
-                            data-testid={`proto-lib-form-radius-${choice.value}`}
-                            onClick={() => { applyQuick({ radius: choice.value }) }}
-                          >
-                            {t(choice.key)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="proto-lib-field">
-                      <span>{t('protoLib.fieldDensity')}</span>
-                      <div className="proto-lib-seg proto-lib-seg-wide" role="group" aria-label={t('protoLib.fieldDensity')}>
-                        {DENSITY_CHOICES.map(choice => (
-                          <button
-                            key={choice.value}
-                            type="button"
-                            className={form.controlHeight === choice.value ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                            aria-pressed={form.controlHeight === choice.value}
-                            data-testid={`proto-lib-form-density-${choice.value}`}
-                            onClick={() => { applyQuick({ controlHeight: choice.value }) }}
-                          >
-                            {t(choice.key)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="proto-lib-live" data-testid="proto-lib-form-live">
-                    <span className="proto-lib-live-label">{t('protoLib.livePreview')}</span>
-                    <div className="proto-lib-live-items">
-                      <span
-                        className="proto-lib-live-chip"
-                        style={{
-                          background: `${form.accent}22`,
-                          color: form.accent,
-                          borderRadius: form.radius === '0px' ? '0px' : '999px',
-                        }}
-                      >
-                        {t('protoLib.liveChip')}
-                      </span>
-                      <span
-                        className="proto-lib-live-button"
-                        style={{
-                          background: form.accent,
-                          borderRadius: form.radius,
-                          height: form.controlHeight,
-                        }}
-                      >
-                        {t('protoLib.liveButton')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="proto-lib-advanced-toggle"
-                    aria-expanded={advanced}
-                    data-testid="proto-lib-form-advanced"
-                    onClick={() => { setAdvanced(current => !current) }}
-                  >
-                    <span>{t('protoLib.advancedToggle')}</span>
-                    <span>{advanced ? t('protoLib.advancedCollapse') : t('protoLib.advancedExpand')}</span>
-                  </button>
-
-                  {advanced && (
-                    <div className="proto-lib-advanced-area" data-testid="proto-lib-form-advanced-area">
+          <Modal.Root state={overlayState}>
+            <Modal.Backdrop isDismissable variant="transparent" className="glass-modal-backdrop">
+              <Modal.Container placement="center" size="lg" className="glass-modal">
+                <Modal.Dialog className="glass-modal-panel proto-lib-modal-panel" data-testid="proto-lib-modal">
+                  <Modal.Header>
+                    <Modal.Heading>{modalHeading}</Modal.Heading>
+                    <Modal.CloseTrigger data-testid="proto-lib-modal-close" aria-label={t('protoLib.modalClose')} />
+                  </Modal.Header>
+                  <Modal.Body>
+                    <div className="proto-lib-form">
                       <label className="proto-lib-field">
-                        <span>{t('protoLib.fieldTokensCss')}</span>
-                        <textarea
-                          className="proto-lib-textarea mono"
-                          data-testid="proto-lib-form-tokens"
-                          rows={8}
-                          value={form.tokensCss}
-                          onChange={(event) => { setForm(current => ({ ...current, tokensCss: event.target.value })) }}
+                        <span>{t('protoLib.fieldName')}</span>
+                        <input
+                          className="proto-lib-input"
+                          data-testid="proto-lib-form-name"
+                          value={form.name}
+                          placeholder={t('protoLib.fieldNamePlaceholder')}
+                          onChange={(event) => { setForm(current => ({ ...current, name: event.target.value })) }}
                         />
                       </label>
-                      <label className="proto-lib-field">
-                        <span>{t('protoLib.fieldDesignSpec')}</span>
-                        <textarea
-                          className="proto-lib-textarea mono"
-                          data-testid="proto-lib-form-design"
-                          rows={6}
-                          value={form.designSpec}
-                          onChange={(event) => { setForm(current => ({ ...current, designSpec: event.target.value })) }}
-                        />
-                      </label>
+
+                      <div className="proto-lib-field">
+                        <span>{t('protoLib.fieldAccent')}</span>
+                        <div className="proto-lib-color-row" data-testid="proto-lib-form-colors">
+                          {ACCENT_CHOICES.map(color => (
+                            <button
+                              key={color}
+                              type="button"
+                              className={form.accent === color ? 'proto-lib-color-dot proto-lib-color-dot-on' : 'proto-lib-color-dot'}
+                              style={{ backgroundColor: color }}
+                              aria-label={t('protoLib.accentOption', { color })}
+                              aria-pressed={form.accent === color}
+                              title={color}
+                              data-testid={`proto-lib-form-color-${color.replace('#', '')}`}
+                              onClick={() => { applyQuick({ accent: color }) }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="proto-lib-form-grid">
+                        <div className="proto-lib-field">
+                          <span>{t('protoLib.fieldRadius')}</span>
+                          <div className="proto-lib-seg proto-lib-seg-wide" role="group" aria-label={t('protoLib.fieldRadius')}>
+                            {RADIUS_CHOICES.map(choice => (
+                              <button
+                                key={choice.value}
+                                type="button"
+                                className={form.radius === choice.value ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                                aria-pressed={form.radius === choice.value}
+                                data-testid={`proto-lib-form-radius-${choice.value}`}
+                                onClick={() => { applyQuick({ radius: choice.value }) }}
+                              >
+                                {t(choice.key)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="proto-lib-field">
+                          <span>{t('protoLib.fieldDensity')}</span>
+                          <div className="proto-lib-seg proto-lib-seg-wide" role="group" aria-label={t('protoLib.fieldDensity')}>
+                            {DENSITY_CHOICES.map(choice => (
+                              <button
+                                key={choice.value}
+                                type="button"
+                                className={form.controlHeight === choice.value ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                                aria-pressed={form.controlHeight === choice.value}
+                                data-testid={`proto-lib-form-density-${choice.value}`}
+                                onClick={() => { applyQuick({ controlHeight: choice.value }) }}
+                              >
+                                {t(choice.key)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="proto-lib-live" data-testid="proto-lib-form-live">
+                        <span className="proto-lib-live-label">{t('protoLib.livePreview')}</span>
+                        <div className="proto-lib-live-items">
+                          <span
+                            className="proto-lib-live-chip"
+                            style={{
+                              background: `${form.accent}22`,
+                              color: form.accent,
+                              borderRadius: form.radius === '0px' ? '0px' : '999px',
+                            }}
+                          >
+                            {t('protoLib.liveChip')}
+                          </span>
+                          <span
+                            className="proto-lib-live-button"
+                            style={{
+                              background: form.accent,
+                              borderRadius: form.radius,
+                              height: form.controlHeight,
+                            }}
+                          >
+                            {t('protoLib.liveButton')}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="proto-lib-advanced-toggle"
+                        aria-expanded={advanced}
+                        data-testid="proto-lib-form-advanced"
+                        onClick={() => { setAdvanced(current => !current) }}
+                      >
+                        <span>{t('protoLib.advancedToggle')}</span>
+                        <span>{advanced ? t('protoLib.advancedCollapse') : t('protoLib.advancedExpand')}</span>
+                      </button>
+
+                      {advanced && (
+                        <div className="proto-lib-advanced-area" data-testid="proto-lib-form-advanced-area">
+                          <label className="proto-lib-field">
+                            <span>{t('protoLib.fieldTokensCss')}</span>
+                            <textarea
+                              className="proto-lib-textarea mono"
+                              data-testid="proto-lib-form-tokens"
+                              rows={8}
+                              value={form.tokensCss}
+                              onChange={(event) => { setForm(current => ({ ...current, tokensCss: event.target.value })) }}
+                            />
+                          </label>
+                          <label className="proto-lib-field">
+                            <span>{t('protoLib.fieldDesignSpec')}</span>
+                            <textarea
+                              className="proto-lib-textarea mono"
+                              data-testid="proto-lib-form-design"
+                              rows={6}
+                              value={form.designSpec}
+                              onChange={(event) => { setForm(current => ({ ...current, designSpec: event.target.value })) }}
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {formError !== null && (
+                        <p className="problem" data-testid="proto-lib-form-error">{formError}</p>
+                      )}
+
+                      <div className="proto-lib-modal-actions">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-testid="proto-lib-form-cancel"
+                          onPress={() => { setModal({ kind: 'closed' }); setFormError(null) }}
+                        >
+                          {t('protoLib.cancel')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          data-testid="proto-lib-form-submit"
+                          onPress={handleSave}
+                        >
+                          <Sparkles size={13} aria-hidden="true" />
+                          {t('protoLib.save')}
+                        </Button>
+                      </div>
                     </div>
-                  )}
-
-                  {formError !== null && (
-                    <p className="problem" data-testid="proto-lib-form-error">{formError}</p>
-                  )}
-
-                  <div className="proto-lib-modal-actions">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      data-testid="proto-lib-form-cancel"
-                      onPress={() => { setModal({ kind: 'closed' }); setFormError(null) }}
-                    >
-                      {t('protoLib.cancel')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      data-testid="proto-lib-form-submit"
-                      onPress={handleSave}
-                    >
-                      <Sparkles size={13} aria-hidden="true" />
-                      {t('protoLib.save')}
-                    </Button>
-                  </div>
-                </div>
-              </Modal.Body>
-            </Modal.Dialog>
-          </Modal.Container>
-        </Modal.Backdrop>
-      </Modal.Root>
+                  </Modal.Body>
+                </Modal.Dialog>
+              </Modal.Container>
+            </Modal.Backdrop>
+          </Modal.Root>
+        </>
+      )}
     </section>
   )
 }
