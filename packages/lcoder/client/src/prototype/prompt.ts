@@ -4,6 +4,7 @@ import { translate, type Translate } from '../locale.ts'
 import type { StudioAnchorDraft } from '../prototype-studio/anchor-composer.tsx'
 import { describeBlueprintFeature } from './blueprint.ts'
 import type { PrototypeBlueprintFeature } from './blueprint.ts'
+import type { PlannedPage } from './planner.ts'
 import { DEFAULT_PROTOTYPE_LIBRARY, SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
 import type { PrototypeDevice } from './recommend.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
@@ -565,6 +566,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly targetPortal?: 'user' | 'admin' | undefined
     /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
     readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
+    /** 用户在规划工作台确认的页面清单；锁定页名与母版，并附全文防漏补齐要求。 */
+    readonly plannedPages?: readonly PlannedPage[] | undefined
     /** 选中的行业或自建模板；缺省表示自由匹配。 */
     readonly template?: PrototypeTemplate | undefined
   }
@@ -579,6 +582,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly targetPortal?: 'user' | 'admin' | undefined
     /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
     readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
+    /** 用户在规划工作台确认的页面清单；锁定页名与母版，并附全文防漏补齐要求。 */
+    readonly plannedPages?: readonly PlannedPage[] | undefined
     /** 选中的行业或自建模板；缺省表示自由匹配。 */
     readonly template?: PrototypeTemplate | undefined
   }
@@ -594,6 +599,8 @@ export type ProjectPrototypeRegenerateInput =
     readonly targetPortal?: 'user' | 'admin' | undefined
     /** 本次必须逐项实现的功能清单；缺省时不追加模块覆盖要求。 */
     readonly featureChecklist?: readonly PrototypeBlueprintFeature[] | undefined
+    /** 用户在规划工作台确认的页面清单；锁定页名与母版，并附全文防漏补齐要求。 */
+    readonly plannedPages?: readonly PlannedPage[] | undefined
     /** 选中的行业或自建模板；缺省表示自由匹配。 */
     readonly template?: PrototypeTemplate | undefined
   }
@@ -601,6 +608,24 @@ export type ProjectPrototypeRegenerateInput =
 function formatRequirementBlock(item: ProjectPrototypeRequirementInput): string {
   const title = item.title.trim() === '' ? item.id : `${item.id}「${item.title.trim()}」`
   return `- ${title}（状态：${item.state}）路径：\`.spec/requirements/${item.id}.md\`${largeDocHint(item.text)}`
+}
+
+/**
+ * 用户确认过的页面清单与防漏页铁律。
+ * @param pages - 规划工作台产出的页面。
+ * @returns 提示词行；没有页面时为空数组。
+ */
+function plannedPagesBlock(pages: readonly PlannedPage[] | undefined): readonly string[] {
+  if (pages === undefined || pages.length === 0) return []
+  return [
+    '',
+    '【用户确认的页面清单（锁定）】',
+    ...pages.map(page => `- ${page.portal === 'admin' ? '管理端' : '用户端'} ${page.name}：pattern=${page.pattern}`),
+    '',
+    '【防漏页铁律】',
+    '1. 清单内页面 100% 保留：不得改名、合并、删除或替换母版，pattern 必须严格使用清单里的值。',
+    '2. 全文防漏补齐：精读 `.spec/requirements/` 下全部需求正文；清单之外的真实业务页面必须补进 blueprint.json，并按 `ui-patterns-*` 或 `custom` 匹配母版，禁止以快速算页为由遗漏。',
+  ]
 }
 
 /**
@@ -748,6 +773,7 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
     ...designSystemRules(resolved),
     ...focusedRules(resolved),
     ...featureBlock,
+    ...plannedPagesBlock(input.plannedPages),
     '',
     '【交付要求】',
     ...rules.map((line, index) => `${String(index + 1)}. ${line}`),
@@ -763,11 +789,13 @@ export function buildProjectPrototypeRegeneratePrompt(input: ProjectPrototypeReg
  * 分片生成的第一步用它；模型只调用 `prototype_blueprint`，5 到 10 秒内完成。
  * @param requirements - 全部有效需求。
  * @param template - 选中的行业或自建模板；缺省表示自由匹配。
+ * @param plannedPages - 用户在规划工作台确认的页面；缺省表示完全由模型梳理。
  * @returns 发给原型会话的蓝图提示词。
  */
 export function buildBlueprintPrompt(
   requirements: readonly ProjectPrototypeRequirementInput[],
   template?: PrototypeTemplate,
+  plannedPages?: readonly PlannedPage[],
 ): string {
   return [
     '请把下面这些需求整理成一份功能清单（功能蓝图）。这一步只梳理功能，不画界面、不写 HTML，5 到 10 秒内完成。',
@@ -775,6 +803,7 @@ export function buildBlueprintPrompt(
     '【有效需求列表】',
     requirements.map(formatRequirementBlock).join('\n\n'),
     ...(template === undefined ? [] : templateContextBlock(template)),
+    ...plannedPagesBlock(plannedPages),
     '',
     '【页型母版（按路径引用，需要时 file_read）】',
     `- 手机端：${UI_PATTERNS_MOBILE_REF}（mobile.home、mobile.card-grid、mobile.record-list、mobile.profile-grid、mobile.detail、mobile.form-step）`,

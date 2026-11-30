@@ -558,32 +558,11 @@ describe('原型页重新生成与增量补充', () => {
       text: '# 自营商城\n\n商品列表、购物车、下单、支付、优惠券与促销活动。',
       state: 'confirmed',
     },
-    { ...ROW, id: 'REQ-02', title: '报销审批', text: '# 报销审批\n\n支持差旅报销提交与审批。', state: 'draft' },
+    { ...ROW, id: 'REQ-02', title: '报销审批', text: '# 报销审批\n\n## 订单审核\n\n支持差旅报销提交与审批。', state: 'draft' },
     { ...ROW, id: 'REQ-03', title: '已作废模块', text: '# 作废\n\n不再使用。', state: 'closed' },
   ]
 
-  function menuTrigger(testId: string): Element | null {
-    return document.body.querySelector(`[data-testid="${testId}-trigger"]`)
-  }
-
-  function menuLabel(testId: string): string {
-    return document.body.querySelector(`[data-testid="${testId}-label"]`)?.textContent ?? ''
-  }
-
-  /** 浮层菜单项走真实的指针序列；仅派发 click 时 react-aria 的 press 不会命中。 */
-  async function chooseMenu(testId: string, value: string): Promise<void> {
-    await pressElement(menuTrigger(testId))
-    const item = document.body.querySelector(`[data-testid="${testId}-item-${value}"]`)
-    expect(item).not.toBeNull()
-    await act(async () => {
-      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
-        item?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
-      }
-      ;(item as HTMLElement).click()
-      await new Promise(resolve => setTimeout(resolve, 0))
-    })
-    await flush()
-  }
+  const USER_REQUIREMENTS = [REQUIREMENTS[0]!]
 
   async function setTextAreaValue(testId: string, value: string): Promise<void> {
     const textarea = document.body.querySelector(`[data-testid="${testId}"]`) as HTMLTextAreaElement | null
@@ -598,30 +577,12 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
   }
 
-  async function setInputValue(testId: string, value: string): Promise<void> {
-    const input = document.body.querySelector(`[data-testid="${testId}"]`) as HTMLInputElement | null
-    expect(input).not.toBeNull()
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要绑定到该控件。
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, value)
-      input?.dispatchEvent(new Event('input', { bubbles: true }))
-      await new Promise(resolve => setTimeout(resolve, 0))
-    })
-    await flush()
-  }
-
-  function libraryOrder(): string[] {
-    return [...document.body.querySelectorAll('[data-testid^="prototype-regen-library-card-"]')]
-      .map(node => node.getAttribute('data-testid')?.replace('prototype-regen-library-card-', '') ?? '')
-  }
-
   async function openRegen(): Promise<void> {
     await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')).not.toBeNull()
   }
 
-  it('默认宽版全展开：业务偏向驱动推荐、4 张稳定排序卡与双端摘要，提交先梳理功能清单再落盘双端设计系统', async () => {
+  it('打开规划工作台：页面卡与皮肤入口齐全，提交先梳理功能清单再落盘双端设计系统', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onOpenSession = vi.fn()
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-1' }))
@@ -636,23 +597,15 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    // 顶栏：范围与生成方式都是轻量浮层下拉，默认双端全量重做。
-    expect(menuLabel('prototype-regen-scope')).toBe('双端')
-    expect(menuLabel('prototype-regen-mode')).toBe('全量重做')
-    expect(document.body.querySelector('[data-testid="prototype-regen-expand"]')).toBeNull()
-    expect(document.body.querySelector('[data-testid="prototype-regen-dark-theme"]')).toBeNull()
+    // 工作台接管生成前配置：页面卡、模板入口与皮肤入口都在，不再有旧弹窗的下拉。
+    expect(document.body.querySelector('[data-testid="planner-page-count"]')?.textContent).toContain('2 页')
+    expect(document.body.querySelector('[data-testid="planner-template-trigger"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="planner-layout-auto"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="planner-skin-trigger"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="prototype-regen-scope"]')).toBeNull()
+    expect(document.body.querySelectorAll('[data-testid^="planner-page-card-"]')).toHaveLength(2)
 
-    // 需求正文推断出商城偏向，默认推荐柔和卡片与手机端；管理端默认经典规整 + 桌面端。
-    expect(document.body.querySelector('[data-testid="prototype-regen-bias-mall"]')?.getAttribute('data-selected')).toBe('true')
-    expect(document.body.querySelector('[data-testid="prototype-regen-bias-custom"]')).not.toBeNull()
-    expect(libraryOrder()).toEqual(['soft-card', 'modern-glass', 'minimal-linear', 'pixel-8bit'])
-    expect(document.body.querySelector('[data-testid="prototype-regen-library-card-soft-card"]')?.textContent).toContain('推荐')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-expand"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-library-card-crisp-compact"]')?.textContent).toContain('不推荐')
-    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toBe('将生成：用户端（柔和卡片 · 手机端） + 管理端（经典规整 · 桌面端）')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     const blueprintPrompt = onStartSession.mock.calls[0]?.[0] ?? ''
     expect(blueprintPrompt).toContain('功能清单')
@@ -660,6 +613,8 @@ describe('原型页重新生成与增量补充', () => {
     expect(blueprintPrompt).toContain('REQ-01')
     expect(blueprintPrompt).toContain('REQ-02')
     expect(blueprintPrompt).not.toContain('REQ-03')
+    expect(blueprintPrompt).toContain('用户确认的页面清单')
+    expect(blueprintPrompt).toContain('全文防漏补齐')
 
     const blueprintCard = document.body.querySelector('[data-testid="operation-cards"]')
     expect(popoverSteps(blueprintCard)).toEqual([
@@ -690,7 +645,7 @@ describe('原型页重新生成与增量补充', () => {
     const syncs = callsOf(call, 'syncDesignSystem')
     expect(syncs.map(entry => (entry.input as { readonly portal: string }).portal)).toEqual(['user', 'admin'])
     expect((syncs[0]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #e1251b')
-    expect((syncs[1]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #1d4ed8')
+    expect((syncs[1]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #e1251b')
 
     const card = document.body.querySelector('[data-testid="operation-cards"]')
     expect(card).not.toBeNull()
@@ -726,7 +681,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     expect(onStartSession.mock.calls[0]?.[0] ?? '').toContain('prototype_blueprint')
     const blueprintCard = document.body.querySelector('[data-testid="operation-cards"]')
@@ -784,7 +739,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     // 蓝图只是中间步骤：它的子会话登记为静默，结束时不触发全局完成提示。
     expect(onIntermediateSessionsChange).toHaveBeenLastCalledWith(['gen-blueprint'])
@@ -863,7 +818,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     await finishSession(props, 'gen-blueprint')
     expect(onStartSession).toHaveBeenCalledTimes(2)
 
@@ -883,7 +838,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     await finishSession(props, 'gen-fallback')
     expect(onStartSession).toHaveBeenCalledTimes(2)
     expect(onStartSession.mock.calls[1]?.[0] ?? '').toContain("portal 填 'user'")
@@ -900,11 +855,10 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await pressElement(container.querySelector('[data-testid="prototype-page-empty-generate"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
-    expect(menuTrigger('prototype-regen-mode')).toBeNull()
-    expect(menuLabel('prototype-regen-scope')).toBe('双端')
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="planner-page-count"]')?.textContent).toContain('2 页')
 
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     const [prompt] = onStartSession.mock.calls[0] ?? []
     expect(prompt).toContain('REQ-01')
@@ -927,7 +881,7 @@ describe('原型页重新生成与增量补充', () => {
     expect(empty?.textContent).not.toContain('原型工作室')
 
     await pressElement(container.querySelector('[data-testid="prototype-page-empty-generate"]'))
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     await flush()
 
     expect(container.querySelector('[data-testid="prototype-generating-bar"]')).toBeNull()
@@ -938,156 +892,6 @@ describe('原型页重新生成与增量补充', () => {
     expect(placeholder?.textContent).toContain('正在生成原型，请稍候')
   })
 
-  it('范围切到仅用户端后隐藏端 Tab，提交只落盘一份 default 设计系统', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-user' }))
-    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
-    await act(async () => { root.render(<PrototypePage {...props} />) })
-    await flush()
-
-    await openRegen()
-    await chooseMenu('prototype-regen-scope', 'user')
-    expect(menuLabel('prototype-regen-scope')).toBe('仅用户端')
-    expect(document.body.querySelector('[data-testid="prototype-regen-portal-user"]')).toBeNull()
-    expect(document.body.querySelector('[data-testid="prototype-regen-portal-admin"]')).toBeNull()
-    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toBe('将生成：用户端（柔和卡片 · 手机端）')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    const syncs = callsOf(call, 'syncDesignSystem')
-    expect(syncs.map(entry => (entry.input as { readonly portal: string }).portal)).toEqual(['default'])
-    expect((syncs[0]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #e1251b')
-    await finishSession(props, 'gen-user')
-    const [prompt] = onStartSession.mock.calls[1] ?? []
-    expect(prompt).toContain('柔和卡片')
-    expect(prompt).not.toContain('经典规整')
-  })
-
-  it('「仅改当前端」锁定管理端，只生成管理端并同步双端设计系统', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-admin' }))
-    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
-    await act(async () => { root.render(<PrototypePage {...props} />) })
-    await flush()
-
-    await pressElement(container.querySelector('[data-testid="prototype-portal-admin"]'))
-    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate-current"]'))
-    expect(menuLabel('prototype-regen-scope')).toBe('仅管理端')
-    expect(document.body.querySelector('[data-testid="prototype-regen-portal-user"]')).toBeNull()
-    expect(document.body.querySelector('[data-testid="prototype-regen-portal-admin"]')).toBeNull()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-
-    const syncs = callsOf(call, 'syncDesignSystem')
-    expect(syncs.map(entry => (entry.input as { readonly portal: string }).portal)).toEqual(['user', 'admin'])
-    expect((syncs[0]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #e1251b')
-    expect((syncs[1]?.input as { readonly tokensCss: string }).tokensCss).toContain('--accent: #1d4ed8')
-    expect(onStartSession).toHaveBeenCalledTimes(1)
-    await finishSession(props, 'gen-admin')
-    expect(onStartSession).toHaveBeenCalledTimes(2)
-    const [prompt] = onStartSession.mock.calls[1] ?? []
-    expect(prompt).toContain('经典规整')
-    expect(prompt).not.toContain('柔和卡片')
-    expect(prompt).toContain("portal 填 'admin'")
-  })
-
-  it('两端设备各自保存：用户端手机端、管理端桌面端分别注入提示词', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-device' }))
-    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
-    await act(async () => { root.render(<PrototypePage {...props} />) })
-    await flush()
-
-    await openRegen()
-    expect(menuLabel('prototype-regen-device')).toBe('手机端')
-    await chooseMenu('prototype-regen-device', 'mobile')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-portal-admin"]'))
-    expect(menuLabel('prototype-regen-device')).toBe('桌面端')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-portal-user"]'))
-    expect(menuLabel('prototype-regen-device')).toBe('手机端')
-    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toBe('将生成：用户端（柔和卡片 · 手机端） + 管理端（经典规整 · 桌面端）')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    await finishSession(props, 'gen-device')
-    const [prompt] = onStartSession.mock.calls[1] ?? []
-    expect(prompt).toContain('设备形态：手机端')
-    expect(prompt).not.toContain('设备形态：桌面端')
-  })
-
-  it('切换预设业务偏向即时刷新推荐、排序与错配提示', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-bias' }))
-    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
-    await act(async () => { root.render(<PrototypePage {...props} />) })
-    await flush()
-
-    await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-bias-dashboard"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-bias-dashboard"]')?.getAttribute('data-selected')).toBe('true')
-    // 选中的柔和卡片落到不推荐档，自动保持展开以便对照。
-    expect(libraryOrder()).toEqual([
-      'modern-glass', 'crisp-compact', 'minimal-linear', 'pixel-8bit',
-      'soft-card', 'retro-winform', 'rpg-fantasy',
-    ])
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-card-soft-card"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-mismatch"]')?.textContent)
-      .toContain('「数据看板」不推荐搭配「柔和卡片」，建议改用「现代微光」。')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    await finishSession(props, 'gen-bias')
-    const [prompt] = onStartSession.mock.calls[1] ?? []
-    expect(prompt).toContain('业务偏向：数据看板')
-    expect(prompt).not.toContain('业务偏向：商城零售')
-  })
-
-  it('自定义业务偏向即时改写推荐与排序，并把原文注入提示词', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-custom' }))
-    const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
-    await act(async () => { root.render(<PrototypePage {...props} />) })
-    await flush()
-
-    await openRegen()
-    await setInputValue('prototype-regen-bias-custom', '高端酒旅营销页')
-    expect(document.body.querySelector('[data-testid="prototype-regen-bias-mall"]')?.getAttribute('data-selected')).toBe('false')
-    expect(libraryOrder()).toEqual(['modern-glass', 'crisp-compact', 'minimal-linear', 'soft-card'])
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    await finishSession(props, 'gen-custom')
-    const [prompt] = onStartSession.mock.calls[1] ?? []
-    expect(prompt).toContain('业务偏向：高端酒旅营销页')
-    expect(prompt).not.toContain('业务偏向：商城零售')
-  })
-
-  it('点选素材库不会改变稳定排序；不推荐搭配显示温和提示并可改用推荐', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-order' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
-    await flush()
-
-    await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-expand"]'))
-    const before = libraryOrder()
-    expect(before).toEqual([
-      'soft-card', 'modern-glass', 'minimal-linear', 'pixel-8bit',
-      'crisp-compact', 'retro-winform', 'rpg-fantasy',
-    ])
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-card-crisp-compact"]'))
-    expect(libraryOrder()).toEqual(before)
-    expect(document.body.querySelector('[data-testid="prototype-regen-library-card-crisp-compact"]')?.getAttribute('data-selected')).toBe('true')
-
-    const mismatch = document.body.querySelector('[data-testid="prototype-regen-mismatch"]')
-    expect(mismatch?.textContent).toContain('「商城零售」不推荐搭配「经典规整」，建议改用「柔和卡片」。')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-mismatch-fix"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-mismatch"]')).toBeNull()
-    expect(document.body.querySelector('[data-testid="prototype-regen-library-card-soft-card"]')?.getAttribute('data-selected')).toBe('true')
-    expect(libraryOrder()).toEqual(before)
-  })
-
   it('合并输入框提取首个网址抓样式，其余文本作为补充说明', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-url' }))
@@ -1096,8 +900,8 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await setTextAreaValue('prototype-regen-extra', 'https://example.com 保留顶部导航，增加筛选栏')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await setTextAreaValue('planner-note', 'https://example.com 保留顶部导航，增加筛选栏')
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     expect(call).toHaveBeenCalledWith('prototype', 'prefetch', { input: { url: 'https://example.com' } })
     await finishSession(props, 'gen-url')
@@ -1115,126 +919,14 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await setTextAreaValue('prototype-regen-extra', '增加筛选栏并保留顶部导航')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await setTextAreaValue('planner-note', '增加筛选栏并保留顶部导航')
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     expect(callsOf(call, 'prefetch')).toHaveLength(0)
     await finishSession(props, 'gen-note')
     const [prompt] = onStartSession.mock.calls[1] ?? []
     expect(prompt).toContain('增加筛选栏并保留顶部导航')
     expect(prompt).not.toContain('参考网页：')
-  })
-
-  it('右侧预览随素材库与亮暗切换更新，且不含任何外部资源', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-preview' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
-    })
-    await flush()
-
-    await openRegen()
-    const preview = document.body.querySelector('iframe[data-testid="prototype-regen-preview"]')
-    expect(preview?.getAttribute('data-library')).toBe('soft-card')
-    const light = preview?.getAttribute('srcdoc') ?? ''
-    expect(light).toContain('--accent: #e1251b')
-    expect(light).toContain('data-theme="light"')
-    expect(light).toContain('overflow: hidden')
-    expect(light).not.toContain('http://')
-    expect(light).not.toContain('https://')
-    expect(light).not.toContain('<script')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-preview-theme"]'))
-    const dark = document.body.querySelector('iframe[data-testid="prototype-regen-preview"]')
-    expect(dark?.getAttribute('data-preview-theme')).toBe('dark')
-    expect(dark?.getAttribute('srcdoc')).toContain('data-theme="dark"')
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-card-modern-glass"]'))
-    const switched = document.body.querySelector('iframe[data-testid="prototype-regen-preview"]')
-    expect(switched?.getAttribute('data-library')).toBe('modern-glass')
-    expect(switched?.getAttribute('srcdoc')).toContain('--accent: #006fee')
-  })
-
-  it('增量补充指定需求：把当前正式版 HTML 与目标需求正文一起发给后台，并在结束后自动切到待确认修改', async () => {
-    const view: { staged: typeof STAGED | null; committedHtml: string | null } = { staged: null, committedHtml: HTML }
-    const call = pageCall(view)
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-2' }))
-    const onOpenSession = vi.fn()
-    const baseProps = pageProps(call, {
-      requirements: REQUIREMENTS,
-      sessions: [],
-      onStartSession,
-      onOpenSession,
-    })
-    await act(async () => { root.render(<PrototypePage {...baseProps} />) })
-    await flush()
-
-    await openRegen()
-    // 单端增量只跑目标端，不触发双端串联，便于断言结束后自动切到待确认修改。
-    await chooseMenu('prototype-regen-scope', 'user')
-    await chooseMenu('prototype-regen-mode', 'incremental')
-    expect(menuLabel('prototype-regen-mode')).toBe('增量补充')
-
-    const select = document.body.querySelector('[data-testid="prototype-regen-target-select"] select') as HTMLSelectElement
-    await act(async () => {
-      select.value = 'REQ-02'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-      await new Promise(resolve => setTimeout(resolve, 0))
-    })
-    await flush()
-
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
-    expect(onStartSession).toHaveBeenCalledTimes(1)
-    await finishSession(baseProps, 'gen-2')
-    expect(onStartSession).toHaveBeenCalledTimes(2)
-    const [prompt] = onStartSession.mock.calls[1] ?? []
-    expect(prompt).toContain('增量补充')
-    expect(prompt).toContain('REQ-02')
-    expect(prompt).toContain('报销审批')
-    expect(prompt).toContain('.spec/requirements/REQ-02.md')
-    expect(prompt).not.toContain('支持差旅报销提交与审批')
-    expect(prompt).toContain('.spec/prototypes/__project__/index.html')
-    expect(prompt).not.toContain(HTML)
-
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{
-            sessionId: 'gen-2',
-            title: '原型生成',
-            running: true,
-            updatedAt: '2026-11-24T00:00:00.000Z',
-          }]}
-        />,
-      )
-    })
-    await flush()
-    expect(container.querySelector('[data-testid="prototype-action-regenerate"] .prototype-spin')).not.toBeNull()
-    // 顶部不再画生成横幅；已有正式版时画布保持可见，进度只在悬浮卡里。
-    expect(container.querySelector('[data-testid="prototype-generating-bar"]')).toBeNull()
-    expect(container.querySelector('[data-testid="prototype-page-iframe"]')).not.toBeNull()
-
-    // 模拟后台产出暂存原型，会话结束时应自动从「当前正式版」切换到「待确认修改」。
-    view.staged = STAGED
-    await act(async () => {
-      root.render(
-        <PrototypePage
-          {...baseProps}
-          sessions={[{
-            sessionId: 'gen-2',
-            title: '原型生成',
-            running: false,
-            updatedAt: '2026-11-24T00:00:01.000Z',
-          }]}
-        />,
-      )
-    })
-    await flush()
-    expect(container.querySelector('[data-testid="prototype-version-staged"]')?.getAttribute('aria-current')).toBe('true')
-    expect(container.querySelector('iframe[data-testid="prototype-page-iframe"]')?.getAttribute('srcdoc')).toContain('暂存页脚')
-    expect(container.querySelector('[data-testid="prototype-page-notice-row"]')).toBeNull()
-    expect(document.body.querySelector('[data-testid="requirement-op-success"]')).not.toBeNull()
   })
 
   it('生成会话结束但未产出暂存原型时，提示并可点击查看生成过程', async () => {
@@ -1251,7 +943,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
 
     // 蓝图结束（读不到 → 降级整端），整端会话结束仍没有暂存产出。
     await finishSession(baseProps, 'gen-empty')
@@ -1279,8 +971,8 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await setTextAreaValue('prototype-regen-extra', 'https://unreachable.example')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await setTextAreaValue('planner-note', 'https://unreachable.example')
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
 
     expect(onStartSession).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent)
@@ -1302,7 +994,7 @@ describe('原型页重新生成与增量补充', () => {
     await flush()
 
     await openRegen()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
 
     expect(onStartSession).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="prototype-page-warning"]')?.textContent)
@@ -1322,14 +1014,13 @@ describe('原型页重新生成与增量补充', () => {
       started += 1
       return { ok: true, message: 'started', sessionId }
     })
-    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession })
+    const props = pageProps(call, { requirements: USER_REQUIREMENTS, sessions: [], onStartSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await pressElement(container.querySelector('[data-testid="prototype-page-empty-generate"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
-    await chooseMenu('prototype-regen-scope', 'user')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     await finishSession(props, 'gen-blueprint')
     await finishSession(props, 'gen-shell')
     await finishSession(props, 'gen-c1')
@@ -1359,14 +1050,13 @@ describe('原型页重新生成与增量补充', () => {
       return { ok: true, message: 'started', sessionId }
     })
     const onOpenSession = vi.fn()
-    const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession, onOpenSession })
+    const props = pageProps(call, { requirements: USER_REQUIREMENTS, sessions: [], onStartSession, onOpenSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
     await pressElement(container.querySelector('[data-testid="prototype-page-empty-generate"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
-    await chooseMenu('prototype-regen-scope', 'user')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     await finishSession(props, 'gen-blueprint')
     await finishSession(props, 'gen-shell')
     await finishSession(props, 'gen-c1')
@@ -1475,6 +1165,49 @@ describe('原型页重新生成与增量补充', () => {
     expect(container.querySelector('[data-testid="prototype-version-staged"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="prototype-page-iframe"]')).not.toBeNull()
   })
+
+  it('AI 深度算页后跳过蓝图梳理，直接按合并后的蓝图绘制', async () => {
+    const view: ViewState = { staged: null, committedHtml: HTML }
+    const call = pageCall(view, [], { blueprint: blueprintJson(2, 1) })
+    let started = 0
+    const onStartSession = vi.fn(async () => {
+      started += 1
+      return { ok: true, message: 'started', sessionId: started === 1 ? 'deep-1' : 'gen-portal' }
+    })
+    const props = pageProps(call, { requirements: [REQUIREMENTS[0]!], sessions: [], onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    await openRegen()
+    await pressElement(document.body.querySelector('[data-testid="planner-deep-plan"]'))
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    expect(onStartSession.mock.calls[0]?.[0] ?? '').toContain('prototype_blueprint')
+    await finishSession(props, 'deep-1')
+
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')?.getAttribute('data-blueprint-backed')).toBe('true')
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
+    expect(onStartSession).toHaveBeenCalledTimes(2)
+    const prompt = onStartSession.mock.calls[1]?.[0] ?? ''
+    expect(prompt).not.toContain('prototype_blueprint')
+    expect(prompt).toContain('prototype_stage')
+  })
+
+  it('蓝图按需求正文补齐页面后，在原型页给出温和提示', async () => {
+    const view: ViewState = { staged: null, committedHtml: HTML }
+    const files = { blueprint: null as string | null }
+    const call = pageCall(view, [], files)
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-fill' }))
+    const props = pageProps(call, { requirements: [REQUIREMENTS[0]!], sessions: [], onStartSession })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    await openRegen()
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
+    files.blueprint = blueprintJson(2, 1)
+    await finishSession(props, 'gen-fill')
+    const warning = container.querySelector('[data-testid="prototype-page-warning"]')
+    expect(warning?.textContent).toContain('已按需求正文自动补齐 3 个页面')
+  })
 })
 
 describe('单端 / 双端对称闭环', () => {
@@ -1483,6 +1216,12 @@ describe('单端 / 双端对称闭环', () => {
     id: 'REQ-01',
     title: '自营商城',
     text: '# 自营商城\n\n商品列表、购物车、下单、支付与促销活动。',
+    state: 'confirmed',
+  }, {
+    ...ROW,
+    id: 'REQ-02',
+    title: '管理端订单审核',
+    text: '# 管理端\n\n## 订单审核\n\n批量通过。',
     state: 'confirmed',
   }]
 
@@ -1513,15 +1252,11 @@ describe('单端 / 双端对称闭环', () => {
     expect(addAdmin?.textContent).toBe('+ 补充管理端')
 
     await pressElement(addAdmin)
-    const modal = document.body.querySelector('[data-testid="prototype-regen-modal"]')
+    const modal = document.body.querySelector('[data-testid="prototype-planner"]')
     expect(modal?.getAttribute('data-supplement-portal')).toBe('admin')
-    expect(document.body.querySelector('[data-testid="prototype-regen-scope-label"]')?.textContent).toBe('双端')
-    expect(document.body.querySelector('[data-testid="prototype-regen-mode-label"]')?.textContent).toBe('增量补充')
-    expect(document.body.querySelector('[data-testid="prototype-regen-portal-admin"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toBe('将生成：用户端（柔和卡片 · 手机端） + 管理端（经典规整 · 桌面端）')
+    expect(document.body.querySelectorAll('[data-testid^="planner-page-card-"]')).toHaveLength(2)
 
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     await finishSession(props, 'gen-supp-admin')
     const [prompt] = onStartSession.mock.calls[1] ?? []
@@ -1548,10 +1283,9 @@ describe('单端 / 双端对称闭环', () => {
     expect(addUser?.textContent).toBe('+ 补充用户端')
 
     await pressElement(addUser)
-    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')?.getAttribute('data-supplement-portal')).toBe('user')
-    expect(document.body.querySelector('[data-testid="prototype-regen-portal-user"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')?.getAttribute('data-supplement-portal')).toBe('user')
 
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     await finishSession(props, 'gen-supp-user')
     const [prompt] = onStartSession.mock.calls[1] ?? []
@@ -1577,14 +1311,6 @@ describe('单端 / 双端对称闭环', () => {
 })
 
 describe('画布双端、设备与管理端消息同步', () => {
-  const REQUIREMENTS_FOR_MISMATCH: readonly RequirementDocRow[] = [{
-    ...ROW,
-    id: 'REQ-01',
-    title: '自营商城',
-    text: '# 自营商城\n\n商品列表、购物车、下单、支付与促销活动。',
-    state: 'confirmed',
-  }]
-
   it('业务端切换与主题变化都通过 postMessage 推给原型 iframe，加载完成后也补发一次', async () => {
     document.documentElement.classList.remove('dark')
     const call = pageCall({ staged: null, committedHtml: HTML }, [])
@@ -1750,26 +1476,6 @@ describe('画布双端、设备与管理端消息同步', () => {
     expect(frameStyle).toContain('scale(0.6388')
     const scaleStyle = container.querySelector('.prototype-device-scale')?.getAttribute('style') ?? ''
     expect(scaleStyle).toContain('261.')
-  })
-
-  it('推荐错配时给出温和提示并可一键采用推荐', async () => {
-    const call = pageCall({ staged: null, committedHtml: HTML }, [])
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-mismatch' }))
-    await act(async () => {
-      root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS_FOR_MISMATCH, onStartSession })} />)
-    })
-    await flush()
-
-    await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-expand"]'))
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-library-card-crisp-compact"]'))
-
-    const tip = document.body.querySelector('[data-testid="prototype-regen-mismatch"]')
-    expect(tip?.textContent).toContain('不推荐搭配')
-    expect(tip?.textContent).toContain('柔和卡片')
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-mismatch-fix"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-library-card-soft-card"]')?.getAttribute('data-selected')).toBe('true')
-    expect(document.body.querySelector('[data-testid="prototype-regen-mismatch"]')).toBeNull()
   })
 })
 
@@ -2045,7 +1751,7 @@ describe('存为模板', () => {
   })
 })
 
-describe('生成弹窗套用模板', () => {
+describe('规划工作台套用模板', () => {
   it('选择行业模板后带入端范围与设计系统，并把模板结构写进蓝图提示词', async () => {
     localStorage.clear()
     const call = pageCall({ staged: null, committedHtml: HTML })
@@ -2059,18 +1765,17 @@ describe('生成弹窗套用模板', () => {
     await flush()
 
     await pressElement(container.querySelector('[data-testid="prototype-action-regenerate"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-layout-template"]'))
-    expect(document.body.querySelector('[data-testid="prototype-regen-template-picker"]')).not.toBeNull()
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-template-retail-dual"]'))
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="planner-layout-template"]'))
+    expect(document.body.querySelector('[data-testid="planner-template-modal"]')).not.toBeNull()
+    await pressElement(document.body.querySelector('[data-testid="planner-template-card-retail-dual"]'))
 
-    expect(document.body.querySelector('[data-testid="prototype-regen-template-selected"]')?.textContent)
+    expect(document.body.querySelector('[data-testid="planner-template-trigger"]')?.textContent)
       .toContain('零售商城双端')
-    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent)
-      .toContain('柔和卡片')
-    expect(document.body.querySelector('[data-testid="prototype-regen-template-note"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="planner-template-trigger"]')?.textContent)
+      .toContain('匹配')
 
-    await pressElement(document.body.querySelector('[data-testid="prototype-regen-submit"]'))
+    await pressElement(document.body.querySelector('[data-testid="planner-start"]'))
     expect(onStartSession).toHaveBeenCalledTimes(1)
     const prompt = onStartSession.mock.calls[0]?.[0] ?? ''
     expect(prompt).toContain('【参考模板结构】')
@@ -2080,7 +1785,7 @@ describe('生成弹窗套用模板', () => {
   })
 })
 
-describe('模板库带入生成弹窗', () => {
+describe('模板库带入规划工作台', () => {
   it('pendingTemplateId 打开生成弹窗、带入设计风格并只消费一次', async () => {
     localStorage.clear()
     const call = pageCall({ staged: null, committedHtml: HTML })
@@ -2093,10 +1798,9 @@ describe('模板库带入生成弹窗', () => {
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
 
-    expect(document.body.querySelector('[data-testid="prototype-regen-modal"]')).not.toBeNull()
-    expect(document.body.querySelector('[data-testid="prototype-regen-layout-template"]')?.getAttribute('data-selected')).toBe('true')
-    expect(document.body.querySelector('[data-testid="prototype-regen-template-retail-dual"]')?.getAttribute('data-selected')).toBe('true')
-    expect(document.body.querySelector('[data-testid="prototype-regen-summary"]')?.textContent).toContain('柔和卡片')
+    expect(document.body.querySelector('[data-testid="prototype-planner"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="planner-layout-template"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.body.querySelector('[data-testid="planner-template-trigger"]')?.textContent).toContain('零售商城双端')
     expect(onConsume).toHaveBeenCalledTimes(1)
 
     await act(async () => {

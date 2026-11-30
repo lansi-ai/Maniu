@@ -12,6 +12,12 @@ import { SHARED_SPECIMEN_BASE_CSS, type DesignSystemThemeSource } from './librar
 /** 母版所属端。 */
 export type PatternDevice = 'mobile' | 'desktop'
 
+/** 母版在规划工作台里的功能分组。 */
+export type PatternGroupId = 'home' | 'browse' | 'detail' | 'account' | 'free'
+
+/** 规划工作台的分组顺序；`free` 只有自由排版一项。 */
+export const PATTERN_GROUP_IDS: readonly PatternGroupId[] = ['home', 'browse', 'detail', 'account', 'free']
+
 /** 一套页面母版的元数据。 */
 export interface PrototypePagePattern {
   /** 蓝图 `pattern` 使用的稳定标识。 */
@@ -21,24 +27,98 @@ export interface PrototypePagePattern {
   readonly nameKey: MessageKey
   /** 说明词典键。 */
   readonly descriptionKey: MessageKey
+  /** 规划工作台的筛选分组。 */
+  readonly group: PatternGroupId
+  /** 语义关键词；用于算页与搜索，中英文都收。 */
+  readonly keywords: readonly string[]
 }
 
 /** 手机端 6 套母版。 */
 export const MOBILE_PAGE_PATTERNS: readonly PrototypePagePattern[] = [
-  { id: 'mobile.home', device: 'mobile', nameKey: 'protoPattern.mobile.home.name', descriptionKey: 'protoPattern.mobile.home.desc' },
-  { id: 'mobile.card-grid', device: 'mobile', nameKey: 'protoPattern.mobile.cardGrid.name', descriptionKey: 'protoPattern.mobile.cardGrid.desc' },
-  { id: 'mobile.record-list', device: 'mobile', nameKey: 'protoPattern.mobile.recordList.name', descriptionKey: 'protoPattern.mobile.recordList.desc' },
-  { id: 'mobile.profile-grid', device: 'mobile', nameKey: 'protoPattern.mobile.profileGrid.name', descriptionKey: 'protoPattern.mobile.profileGrid.desc' },
-  { id: 'mobile.detail', device: 'mobile', nameKey: 'protoPattern.mobile.detail.name', descriptionKey: 'protoPattern.mobile.detail.desc' },
-  { id: 'mobile.form-step', device: 'mobile', nameKey: 'protoPattern.mobile.formStep.name', descriptionKey: 'protoPattern.mobile.formStep.desc' },
+  {
+    id: 'mobile.home',
+    device: 'mobile',
+    nameKey: 'protoPattern.mobile.home.name',
+    descriptionKey: 'protoPattern.mobile.home.desc',
+    group: 'home',
+    keywords: ['首页', '主页', '概览', '欢迎', '工作台', '仪表盘', 'home', 'dashboard', 'overview', 'portal'],
+  },
+  {
+    id: 'mobile.card-grid',
+    device: 'mobile',
+    nameKey: 'protoPattern.mobile.cardGrid.name',
+    descriptionKey: 'protoPattern.mobile.cardGrid.desc',
+    group: 'browse',
+    keywords: ['分类', '列表', '商品', '课程', '文章', '内容', '社区', '卡片', '浏览', '推荐', 'catalog', 'browse', 'grid', 'feed'],
+  },
+  {
+    id: 'mobile.record-list',
+    device: 'mobile',
+    nameKey: 'protoPattern.mobile.recordList.name',
+    descriptionKey: 'protoPattern.mobile.recordList.desc',
+    group: 'browse',
+    keywords: ['订单', '记录', '历史', '任务', '消息', '账单', '预约', '记录列表', 'record', 'list', 'orders', 'history', 'tasks'],
+  },
+  {
+    id: 'mobile.profile-grid',
+    device: 'mobile',
+    nameKey: 'protoPattern.mobile.profileGrid.name',
+    descriptionKey: 'protoPattern.mobile.profileGrid.desc',
+    group: 'account',
+    keywords: ['我的', '个人', '账户', '设置', '会员', '资料', 'profile', 'account', 'settings', 'me'],
+  },
+  {
+    id: 'mobile.detail',
+    device: 'mobile',
+    nameKey: 'protoPattern.mobile.detail.name',
+    descriptionKey: 'protoPattern.mobile.detail.desc',
+    group: 'detail',
+    keywords: ['详情', '详情页', '内容详情', '商品详情', 'detail', 'view', 'information'],
+  },
+  {
+    id: 'mobile.form-step',
+    device: 'mobile',
+    nameKey: 'protoPattern.mobile.formStep.name',
+    descriptionKey: 'protoPattern.mobile.formStep.desc',
+    group: 'detail',
+    keywords: ['表单', '填写', '预约', '注册', '发布', '新增', '编辑', '提交', 'form', 'step', 'create', 'edit', 'booking'],
+  },
 ]
 
 /** 桌面端 4 套母版。 */
 export const DESKTOP_PAGE_PATTERNS: readonly PrototypePagePattern[] = [
-  { id: 'desktop.dashboard', device: 'desktop', nameKey: 'protoPattern.desktop.dashboard.name', descriptionKey: 'protoPattern.desktop.dashboard.desc' },
-  { id: 'desktop.crud-table', device: 'desktop', nameKey: 'protoPattern.desktop.crudTable.name', descriptionKey: 'protoPattern.desktop.crudTable.desc' },
-  { id: 'desktop.master-detail', device: 'desktop', nameKey: 'protoPattern.desktop.masterDetail.name', descriptionKey: 'protoPattern.desktop.masterDetail.desc' },
-  { id: 'desktop.settings', device: 'desktop', nameKey: 'protoPattern.desktop.settings.name', descriptionKey: 'protoPattern.desktop.settings.desc' },
+  {
+    id: 'desktop.dashboard',
+    device: 'desktop',
+    nameKey: 'protoPattern.desktop.dashboard.name',
+    descriptionKey: 'protoPattern.desktop.dashboard.desc',
+    group: 'home',
+    keywords: ['看板', '仪表盘', '概览', '统计', '数据', '分析', '报表', 'dashboard', 'analytics', 'overview', 'metrics'],
+  },
+  {
+    id: 'desktop.crud-table',
+    device: 'desktop',
+    nameKey: 'protoPattern.desktop.crudTable.name',
+    descriptionKey: 'protoPattern.desktop.crudTable.desc',
+    group: 'browse',
+    keywords: ['管理', '列表', '审核', '订单', '用户', '商品', '表格', 'crud', 'table', 'admin', 'manage', 'records'],
+  },
+  {
+    id: 'desktop.master-detail',
+    device: 'desktop',
+    nameKey: 'protoPattern.desktop.masterDetail.name',
+    descriptionKey: 'protoPattern.desktop.masterDetail.desc',
+    group: 'detail',
+    keywords: ['详情', '审核', '工单', '审批', '处理', '主从', 'detail', 'review', 'approval', 'ticket'],
+  },
+  {
+    id: 'desktop.settings',
+    device: 'desktop',
+    nameKey: 'protoPattern.desktop.settings.name',
+    descriptionKey: 'protoPattern.desktop.settings.desc',
+    group: 'account',
+    keywords: ['设置', '配置', '参数', '权限', '系统', 'setting', 'config', 'preferences', 'permission'],
+  },
 ]
 
 /** 全部母版；顺序即预览列表顺序。 */
@@ -65,6 +145,25 @@ export function pagePatternsOf(device: string): readonly PrototypePagePattern[] 
  */
 export function isPagePatternId(id: string): boolean {
   return PROTOTYPE_PAGE_PATTERNS.some(pattern => pattern.id === id)
+}
+
+/**
+ * 判断母版是否命中搜索词；名称、说明、标识与语义关键词都参与匹配。
+ * @param pattern - 母版元数据。
+ * @param t - 取词函数，用于把名称与说明展开成可搜索文本。
+ * @param query - 搜索词；空串表示全部命中。
+ * @returns 命中时为 true。
+ */
+export function patternMatchesQuery(pattern: PrototypePagePattern, t: Translate, query: string): boolean {
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return true
+  const haystack = [
+    pattern.id,
+    t(pattern.nameKey),
+    t(pattern.descriptionKey),
+    ...pattern.keywords,
+  ].join(' ').toLowerCase()
+  return haystack.includes(needle)
 }
 
 /** 母版预览的演示文案；只用于预览画布，不写进生产页面。 */
