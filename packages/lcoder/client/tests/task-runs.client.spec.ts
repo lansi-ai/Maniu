@@ -401,8 +401,12 @@ describe('reconcileRunStatus', () => {
     })
     finishTaskRun(PROJECT, run.runId, { endedAt: 3_000, diagnostic: '网络中断', summary: '生成失败' })
 
-    // 人工续跑：失败步骤切回运行中并清掉自身错误。
-    updateRunStep(PROJECT, run.runId, 'chunk-user-1', { status: 'running', errorSummary: null })
+    // 人工续跑：失败步骤切回运行中并清掉自身错误；显式给起点让耗时断言可复现。
+    updateRunStep(PROJECT, run.runId, 'chunk-user-1', {
+      status: 'running',
+      startedAt: 2_000,
+      errorSummary: null,
+    })
     const resumed = listTaskRuns(PROJECT)[0] as TaskRunRecord
     expect(resumed.steps[1]?.errorSummary).toBeUndefined()
 
@@ -467,6 +471,48 @@ describe('reconcileRunStatus', () => {
 
   it('轮次不存在时返回 null', () => {
     expect(reconcileRunStatus(PROJECT, 'run-missing')).toBeNull()
+  })
+})
+
+describe('续跑耗时', () => {
+  it('切回运行中清掉旧的结束时刻，耗时只累计活跃步骤', () => {
+    const run = newRun()
+    updateRunStep(PROJECT, run.runId, 'blueprint', { status: 'failed', startedAt: 100, durationMs: 1_500 })
+    finishTaskRun(PROJECT, run.runId, { endedAt: 5_000 })
+    const settled = listTaskRuns(PROJECT)[0] as TaskRunRecord
+    expect(settled.endedAt).toBe(5_000)
+    expect(settled.durationMs).toBe(4_900)
+
+    const resumed = updateRunStep(PROJECT, run.runId, 'blueprint', { status: 'running', startedAt: 10_000 })
+    expect(resumed?.endedAt).toBeUndefined()
+    expect(resumed?.durationMs).toBeUndefined()
+    expect(resumed?.steps[0]?.durationMs).toBe(1_500)
+    // 已结束步骤 1500 + 本段已跑 5000；中间 5000–10000 的暂停空档不算。
+    expect(runDuration(resumed as TaskRunRecord, 15_000)).toBe(6_500)
+  })
+
+  it('续跑再次结束把本段耗时累加回去，不丢失前序耗时', () => {
+    const run = newRun()
+    updateRunStep(PROJECT, run.runId, 'blueprint', { status: 'failed', startedAt: 100, durationMs: 1_500 })
+    updateRunStep(PROJECT, run.runId, 'blueprint', { status: 'running', startedAt: 10_000 })
+
+    vi.useFakeTimers()
+    vi.setSystemTime(20_000)
+    const done = updateRunStep(PROJECT, run.runId, 'blueprint', { status: 'done' })
+    vi.useRealTimers()
+
+    expect(done?.steps[0]?.durationMs).toBe(11_500)
+    expect(runDuration(done as TaskRunRecord)).toBe(11_500)
+  })
+
+  it('续跑同时清掉忽略标记，重新进入需处理视野', () => {
+    const run = newRun()
+    updateRunStep(PROJECT, run.runId, 'blueprint', { status: 'failed', startedAt: 100, durationMs: 1_000 })
+    dismissTaskRun(PROJECT, run.runId)
+    expect(listTaskRuns(PROJECT)[0]?.dismissed).toBe(true)
+
+    updateRunStep(PROJECT, run.runId, 'blueprint', { status: 'running', startedAt: 10_000 })
+    expect(listTaskRuns(PROJECT)[0]?.dismissed).toBeUndefined()
   })
 })
 

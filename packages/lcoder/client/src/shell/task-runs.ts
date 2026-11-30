@@ -599,11 +599,13 @@ export function appendRunSteps(
   return next
 }
 
-function applyPatch(step: TaskRunStep, patch: TaskRunStepPatch, endedAt: number): TaskRunStep {
+function applyPatch(step: TaskRunStep, patch: TaskRunStepPatch, now: number): TaskRunStep {
   const status = patch.status ?? step.status
-  const startedAt = patch.startedAt ?? step.startedAt
-  const autoStop = (patch.status === 'done' || patch.status === 'failed')
-    && step.durationMs === undefined
+  const restarted = patch.status === 'running'
+  // 切回运行中就开始新的一段计时；之前累计的耗时留在 durationMs 里，结束时再相加。
+  const startedAt = patch.startedAt ?? (restarted ? now : step.startedAt)
+  const ending = (status === 'done' || status === 'failed')
+    && patch.status !== undefined
     && patch.durationMs === undefined
   return {
     stepId: step.stepId,
@@ -615,7 +617,9 @@ function applyPatch(step: TaskRunStep, patch: TaskRunStepPatch, endedAt: number)
     status,
     startedAt,
     durationMs: patch.durationMs
-      ?? (autoStop && startedAt !== undefined ? Math.max(0, endedAt - startedAt) : step.durationMs),
+      ?? (ending && startedAt !== undefined
+        ? (step.durationMs ?? 0) + Math.max(0, now - startedAt)
+        : step.durationMs),
     usage: patch.usage ?? step.usage,
     errorSummary: patch.errorSummary === null ? undefined : (patch.errorSummary ?? step.errorSummary),
   }
@@ -644,7 +648,13 @@ export function updateRunStep(
   if (step === undefined) return null
   const nextSteps = [...run.steps]
   nextSteps[stepIndex] = applyPatch(step, patch, Date.now())
-  const next: TaskRunRecord = { ...run, steps: nextSteps }
+  // 切回运行中就是新的一段执行：清掉上一次收口留下的结束时刻与总耗时，耗时才重新走起来。
+  const restart = patch.status === 'running'
+  const next: TaskRunRecord = {
+    ...run,
+    steps: nextSteps,
+    ...(restart ? { endedAt: undefined, durationMs: undefined, dismissed: undefined } : {}),
+  }
   writeLedger(projectPath, [...ledger.runs.slice(0, index), next, ...ledger.runs.slice(index + 1)], ledger.nextSeq)
   return next
 }
@@ -970,6 +980,15 @@ export function filterTaskRuns(
  * @returns 展示用毫秒数。
  */
 export function runDuration(run: TaskRunRecord, now: number = Date.now()): number {
+  if (run.steps.some(step => step.status === 'running')) {
+    // 本轮还在跑：按各步累计耗时求和，运行中的那一步实时叠加本段时长；
+    // 中间暂停等待人工操作的闲置时间不计入，续跑后耗时也不会被旧的 durationMs 冻住。
+    return run.steps.reduce((total, step) => {
+      const settled = step.durationMs ?? 0
+      if (step.status !== 'running' || step.startedAt === undefined) return total + settled
+      return total + settled + Math.max(0, now - step.startedAt)
+    }, 0)
+  }
   if (run.durationMs !== undefined) return run.durationMs
   if (run.endedAt !== undefined) return Math.max(0, run.endedAt - run.startedAt)
   if (stepsTerminal(run.steps)) return run.steps.reduce((total, step) => total + (step.durationMs ?? 0), 0)
