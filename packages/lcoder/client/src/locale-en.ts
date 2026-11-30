@@ -1880,6 +1880,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'taskHistory.meta.cost': 'Estimated cost ({model})',
   'taskHistory.meta.tokens': 'Token details',
   'taskHistory.meta.tokenDetail': 'Input {input} (cache {cached}) · output {output}',
+  'taskHistory.meta.tokenTotal': 'Total {total}',
   'taskHistory.section.params': 'Run parameters',
   'taskHistory.param.scope': 'Generation scope',
   'taskHistory.param.mode': 'Generation mode',

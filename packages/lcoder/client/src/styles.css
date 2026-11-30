@@ -2863,7 +2863,7 @@ html body {
 .th-page-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: var(--foreground); }
 .th-header-actions { display: flex; align-items: center; gap: 8px; }
 
-.th-btn-ghost {
+#root button.th-btn-ghost {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2877,8 +2877,8 @@ html body {
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
-.th-btn-ghost:hover:not(:disabled) { background: var(--glass-nav-hover); color: var(--foreground); }
-.th-btn-ghost:disabled { opacity: 0.45; cursor: default; }
+#root button.th-btn-ghost:hover:not(:disabled) { background: var(--glass-nav-hover); color: var(--foreground); }
+#root button.th-btn-ghost:disabled { opacity: 0.45; cursor: default; }
 
 .th-kpi-row { display: flex; align-items: center; gap: 36px; flex-wrap: wrap; }
 .th-kpi { position: relative; display: flex; flex-direction: column; gap: 2px; }
@@ -3185,7 +3185,7 @@ html body {
   padding-bottom: 20px;
   border-bottom: 1px solid var(--glass-divider);
 }
-.th-btn-primary {
+#root button.th-btn-primary {
   height: 31px;
   padding: 0 14px;
   border: 0;
@@ -3196,8 +3196,8 @@ html body {
   font-weight: 500;
   cursor: pointer;
 }
-.th-btn-primary:hover { opacity: 0.9; }
-.th-btn-secondary {
+#root button.th-btn-primary:hover { opacity: 0.9; }
+#root button.th-btn-secondary {
   height: 31px;
   padding: 0 12px;
   border: 1px solid var(--glass-outline);
@@ -3207,7 +3207,7 @@ html body {
   font-size: 12.5px;
   cursor: pointer;
 }
-.th-btn-secondary:hover { background: var(--glass-nav-hover); color: var(--foreground); }
+#root button.th-btn-secondary:hover { background: var(--glass-nav-hover); color: var(--foreground); }
 
 .th-meta-list {
   display: grid;

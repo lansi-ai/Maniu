@@ -145,6 +145,19 @@ function costText(cost: number | undefined): string {
   return cost === undefined ? '—' : `¥${cost.toFixed(2)}`
 }
 
+/** 汇总一组记录里已知的成本；全部未知才返回 undefined，避免一条旧记录把汇总拖成 —。 */
+function sumKnownCost(runs: readonly TaskRunRecord[]): number | undefined {
+  let total = 0
+  let known = false
+  for (const run of runs) {
+    const cost = aggregateRunUsage(run).costCny
+    if (cost === undefined) continue
+    total += cost
+    known = true
+  }
+  return known ? Math.round(total * 100) / 100 : undefined
+}
+
 function workerLabel(run: TaskRunRecord, talentNames: Readonly<Record<string, string>>): string {
   if (run.worker !== undefined && run.worker !== '') return run.worker
   const info = presetWorkerInfo(run.agentPreset, talentNames)
@@ -227,15 +240,18 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
     let inputTokens = 0
     let cacheReadTokens = 0
     let outputTokens = 0
-    let cost: number | undefined = 0
+    let cost = 0
+    let hasCost = false
     for (const run of runs) {
       durationMs += runDuration(run, now)
       const usage = aggregateRunUsage(run)
       inputTokens += usage.inputTokens
       cacheReadTokens += usage.cacheReadTokens
       outputTokens += usage.outputTokens
-      if (usage.costCny === undefined) cost = undefined
-      else if (cost !== undefined) cost += usage.costCny
+      if (usage.costCny !== undefined) {
+        cost += usage.costCny
+        hasCost = true
+      }
     }
     return {
       total: runs.length,
@@ -243,7 +259,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
       failed: statuses.filter(status => status === 'failed').length,
       durationMs,
       tokens: inputTokens + cacheReadTokens + outputTokens,
-      cost: cost === undefined ? undefined : Math.round(cost * 100) / 100,
+      cost: hasCost ? Math.round(cost * 100) / 100 : undefined,
     }
   }, [runs, now])
 
@@ -433,7 +449,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
                 <span className="th-group-right">
                   <span>{t('taskHistory.groupCount', { count: group.runs.length })}</span>
                   <span>{formatRunDuration(group.runs.reduce((total, run) => total + runDuration(run, now), 0))}</span>
-                  <span>{costText(group.costCny)}</span>
+                  <span>{costText(sumKnownCost(group.runs))}</span>
                 </span>
               </button>
               {closed ? null : group.runs.map(renderRow)}
@@ -516,11 +532,13 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
           <div className="th-meta-wide">
             <span className="th-meta-k">{t('taskHistory.meta.tokens')}</span>
             <span className="th-meta-v">
-              {t('taskHistory.meta.tokenDetail', {
-                input: formatRunTokens(usage.inputTokens),
-                cached: formatRunTokens(usage.cacheReadTokens),
-                output: formatRunTokens(usage.outputTokens),
-              })}
+              {usage.outputTokens === 0 && usage.cacheReadTokens === 0 && usage.inputTokens > 0
+                ? t('taskHistory.meta.tokenTotal', { total: formatRunTokens(usage.inputTokens) })
+                : t('taskHistory.meta.tokenDetail', {
+                  input: formatRunTokens(usage.inputTokens),
+                  cached: formatRunTokens(usage.cacheReadTokens),
+                  output: formatRunTokens(usage.outputTokens),
+                })}
             </span>
           </div>
         </div>

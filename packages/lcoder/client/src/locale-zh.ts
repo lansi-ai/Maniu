@@ -1878,6 +1878,7 @@ export const ZH = {
   'taskHistory.meta.cost': '估算成本（{model}）',
   'taskHistory.meta.tokens': 'Token 明细',
   'taskHistory.meta.tokenDetail': '输入 {input}（缓存命中 {cached}） · 输出 {output}',
+  'taskHistory.meta.tokenTotal': '总计 {total}',
   'taskHistory.section.params': '执行参数',
   'taskHistory.param.scope': '生成范围',
   'taskHistory.param.mode': '生成模式',
