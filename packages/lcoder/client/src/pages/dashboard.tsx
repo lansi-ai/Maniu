@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Card, Chip, Modal, Separator, useOverlayState } from '@heroui/react'
+import { Button, Card, Chip, Modal, Separator, Switch, useOverlayState } from '@heroui/react'
 import { ArrowRight, ExternalLink, Frame, LayoutDashboard, MessageSquare, Play, Sparkles, Square } from 'lucide-react'
 
 import { ProjectRunnerPanel, findLaunchCommand, useProjectRunner } from '../components/project-runner.tsx'
@@ -85,6 +85,8 @@ export interface DashboardPageProps {
   readonly onStartIntake: () => void
   /** 打开某条需求的详情，用于处置未决评审。 */
   readonly onOpenRequirement: (requirementId: string) => void
+  /** 回到省心模式；缺省时不显示模式开关。 */
+  readonly onExperienceModeChange?: ((mode: 'easy' | 'pro') => void) | undefined
   /** preset 名册显示名；项目详情里的流程配置优先取它。 */
   readonly presetNames?: Readonly<Record<string, string>>
   /** 活跃与历史会话；用于锁定「让 AI 配置启动」按钮并自动刷新。 */
@@ -314,6 +316,16 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
                 <span>{t('dashboard.runProject')}</span>
               </Button>
             )}
+          {props.onExperienceModeChange !== undefined && (
+            <Switch
+              isSelected={false}
+              data-testid="dashboard-experience-switch"
+              onChange={() => { props.onExperienceModeChange?.('easy') }}
+            >
+              <Switch.Control><Switch.Thumb /></Switch.Control>
+              <Switch.Content>{t('easy.modePro')}</Switch.Content>
+            </Switch>
+          )}
           <Button variant="secondary" data-testid="dashboard-refresh" isDisabled={props.loading} onPress={reload}>
             {props.loading ? t('dashboard.refreshing') : t('dashboard.refresh')}
           </Button>

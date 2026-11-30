@@ -213,6 +213,31 @@ describe('自建项目模板', () => {
     expect(() => deleteUserProjectTemplate('../escape', userDir)).toThrow(/id 不合法/)
   })
 
+  it('取消勾选时只保留骨架源码，不打包需求、设计系统与种子', () => {
+    const userDir = tempDir('lcoder-user-templates-')
+    const workspace = tempDir('lcoder-workspace-')
+    write(workspace, 'server.mjs', "console.log('ok')\n")
+    write(workspace, 'public/index.html', '<!doctype html><title>demo</title>\n')
+    write(workspace, 'data/seed.mjs', "console.log('seed')\n")
+    write(workspace, '.spec/requirements/REQ-01.md', '# 需求\n')
+    write(workspace, '.spec/design-system/tokens.css', ':root{--accent:#000}\n')
+    write(workspace, '.spec/prototypes/__project__/index.html', '<!doctype html>\n')
+
+    const saved = saveProjectTemplateFromWorkspace({
+      workspacePath: workspace,
+      name: '仅骨架模板',
+      category: 'custom',
+      includeRequirements: false,
+      includeDesignSystem: false,
+      includeSeedData: false,
+    }, userDir)
+    const relative = listRelative(join(userDir, saved.template.id))
+    expect(relative).toContain('files/server.mjs')
+    expect(relative).toContain('files/public/index.html')
+    expect(relative.some(path => path.includes('.spec/'))).toBe(false)
+    expect(relative.some(path => path.endsWith('seed.mjs'))).toBe(false)
+  })
+
   it('超过 200 个文件时截断并提示', () => {
     const userDir = tempDir('lcoder-user-templates-')
     const workspace = tempDir('lcoder-workspace-')

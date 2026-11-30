@@ -72,6 +72,12 @@ export interface SaveProjectTemplateInput {
   readonly portal?: ProjectTemplatePortal
   /** 自建模板目录标识；缺省从名称生成稳定 slug。 */
   readonly id?: string
+  /** 是否打包 MVP 需求框架（`.spec/requirements/`）；缺省打包。 */
+  readonly includeRequirements?: boolean
+  /** 是否打包原型与设计系统（`.spec/design-system/`、`.spec/prototypes/`）；缺省打包。 */
+  readonly includeDesignSystem?: boolean
+  /** 是否打包示例种子脚本（`data/seed.mjs`）；缺省打包。 */
+  readonly includeSeedData?: boolean
 }
 
 /** 删除自建模板的输入。 */

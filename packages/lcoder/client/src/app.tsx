@@ -24,6 +24,9 @@ import { OfficePage } from './pages/office.tsx'
 import { TalentsPage } from './pages/talents.tsx'
 import { PrototypeLibraryPage } from './pages/prototype-library.tsx'
 import { artifactSettledThisRun, PrototypePage } from './pages/prototype-page.tsx'
+import { EasyWorkbench, useExperienceMode } from './pages/easy-workbench.tsx'
+import { SaveProjectTemplateModal } from './pages/save-project-template-modal.tsx'
+import type { StarterCreatedProject, StarterCreatedResult } from './pages/project-starter-modal.tsx'
 import { RESUME_RUN_PROMPT, TaskHistoryPage } from './pages/task-history-page.tsx'
 import type { TaskStage } from './spec/board.ts'
 import { ChatView } from './shell/chat-view.tsx'
@@ -41,8 +44,10 @@ import { QuitConfirm } from './shell/quit-confirm.tsx'
 import { Titlebar } from './shell/titlebar.tsx'
 import { WindowGutter } from './shell/window-gutter.tsx'
 import { useWindowState } from './shell/use-window-state.ts'
-import { ensureScopeSession, useWorkspaceList, type ProjectScope, type WorkspaceRow } from './workspace/use-workspaces.ts'
+import { ensureScopeSession, openWorkspace, useWorkspaceList, type ProjectScope, type WorkspaceRow } from './workspace/use-workspaces.ts'
 import { useProjection } from './workspace/use-projection.ts'
+import { buildDesignSystemFiles, resolvePrototypeLibrary } from './prototype/libraries.ts'
+import { syncDesignSystem } from './prototype/remote.ts'
 import {
   buildPromptContent, cloudModelOptions, contextUsageOf, currentChatModel, imageLimitsOf, modelAvailabilityOf,
   modelCatalogOf, reconcileChatModel, recordedModelOf, type ChatModelAvailability, type ChatModelCatalog,
@@ -232,6 +237,10 @@ export function App(): JSX.Element {
   const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null)
   /** 进入素材库时的初始分区；从原型页保存模板后直达「行业与我的模板」。 */
   const [librarySection, setLibrarySection] = useState<'styles' | 'templates' | undefined>(undefined)
+  /** 省心/专业体验模式；由工作台切换并持久化。 */
+  const experience = useExperienceMode()
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false)
+  const [templateToast, setTemplateToast] = useState<string | null>(null)
   /** 需求页的状态筛选；总览漏斗设置，导航直达时清空。 */
   const [requirementStateFilter, setRequirementStateFilter] = useState<RequirementStateFilter>({ seq: 0, value: '' })
   /** 任务页的漏斗阶段筛选；总览漏斗设置，导航直达时清空。 */
@@ -790,13 +799,19 @@ export function App(): JSX.Element {
     return true
   }, [createAndSelect])
 
-  const chooseWorkspace = useCallback(async (workspace: WorkspaceRow) => {
+  useEffect(() => {
+    if (templateToast === null) return
+    const timer = window.setTimeout(() => { setTemplateToast(null) }, 2600)
+    return () => { window.clearTimeout(timer) }
+  }, [templateToast])
+
+  const chooseWorkspace = useCallback(async (workspace: WorkspaceRow): Promise<ProjectScope | null> => {
     setProjectNotice(null)
     let scope = await ensureScopeSession(workspace, sessions, WORKBENCH_PRESET)
     if (!scope.ok) scope = await ensureScopeSession(workspace, sessions)
     if (!scope.ok) {
       setProjectNotice(scope.message)
-      return
+      return null
     }
     const next: ProjectScope = {
       workspaceId: workspace.workspaceId,
@@ -811,7 +826,42 @@ export function App(): JSX.Element {
     setTaskRequirement(null)
     setPage('dashboard')
     await loadSessions()
+    return next
   }, [loadSessions, sessions])
+
+  /**
+   * 模板释放成功后打开新工作区，并把用户在向导里选的皮肤写入设计系统。
+   * @param created - 创建的目录、模板与皮肤。
+   * @returns 打开结果；失败原因交回向导展示。
+   */
+  const openCreatedProject = useCallback(async (created: StarterCreatedProject): Promise<StarterCreatedResult> => {
+    try {
+      const answer = await openWorkspace(created.targetDir)
+      if (!answer.ok) return { ok: false, message: t('projects.openFailed', { detail: answer.message }) }
+      const scope = await chooseWorkspace(answer.workspace)
+      if (scope === null) return { ok: false, message: t('projects.openFailed', { detail: answer.workspace.path }) }
+      try {
+        const files = buildDesignSystemFiles(resolvePrototypeLibrary(created.libraryId))
+        await syncDesignSystem({
+          sessionId: scope.scopeSessionId,
+          portal: 'default',
+          tokensCss: files['tokens.css'],
+          baseCss: files['base.css'],
+          designSpec: files['DESIGN.md'],
+          manifestJson: files['manifest.json'],
+        })
+      } catch (cause: unknown) {
+        setTemplateToast(t('easy.skinFailed', { detail: cause instanceof Error ? cause.message : String(cause) }))
+      }
+      experience.setMode('easy')
+      return { ok: true }
+    } catch (cause: unknown) {
+      return {
+        ok: false,
+        message: t('projects.openFailed', { detail: cause instanceof Error ? cause.message : String(cause) }),
+      }
+    }
+  }, [chooseWorkspace, experience, t])
 
   /** 后台发起成功后把会话从空白壳改成运行中：否则对话页会把空白会话当作未使用而隐藏。 */
   const markSessionRunning = useCallback((sessionId: string, agentPreset: string, cwd: string): void => {
@@ -1538,7 +1588,32 @@ export function App(): JSX.Element {
             />
 
             <div className="shell-body">
-              {page === 'dashboard' && (
+              {page === 'dashboard' && project !== null && experience.mode === 'easy' && (
+                <EasyWorkbench
+                  t={t}
+                  project={project}
+                  requirements={projection.projection.requirements}
+                  mode={experience.mode}
+                  onModeChange={experience.setMode}
+                  onOpenChat={(guide) => {
+                    setPage('chat')
+                    window.setTimeout(() => {
+                      const node = composerRef.current
+                      if (node !== null) {
+                        node.value = guide
+                        node.focus()
+                      }
+                    }, 50)
+                  }}
+                  onOpenPrototype={() => {
+                    setPrototypeContext(null)
+                    setPage('prototype')
+                  }}
+                  onSaveTemplate={() => { setSaveTemplateOpen(true) }}
+                />
+              )}
+
+              {page === 'dashboard' && (project === null || experience.mode !== 'easy') && (
                 <DashboardPage
                   t={t}
                   project={project}
@@ -1550,6 +1625,7 @@ export function App(): JSX.Element {
                   presetNames={flowRoleNames}
                   sessions={sessions}
                   onSwitchProject={() => { setPage('projects') }}
+                  onExperienceModeChange={experience.setMode}
                   onOpenRequirements={(state) => {
                     if (state === undefined) openRequirements()
                     else openRequirementsFiltered(state)
@@ -1726,6 +1802,7 @@ export function App(): JSX.Element {
                   t={t}
                   onSelect={(workspace) => { void chooseWorkspace(workspace) }}
                   onOpened={(workspace) => { void chooseWorkspace(workspace) }}
+                  onProjectCreated={openCreatedProject}
                 />
               )}
 
@@ -1781,6 +1858,20 @@ export function App(): JSX.Element {
                 />
               )}
             </div>
+
+            {project !== null && (
+              <SaveProjectTemplateModal
+                t={t}
+                isOpen={saveTemplateOpen}
+                onOpenChange={setSaveTemplateOpen}
+                workspacePath={project.path}
+                defaultName={project.title}
+                onSaved={(name) => { setTemplateToast(t('saveTemplate.saved', { name })) }}
+              />
+            )}
+            {templateToast !== null && (
+              <div className="easy-toast" role="status" data-testid="app-toast">{templateToast}</div>
+            )}
 
             <PendingLayer
               visible={page !== 'chat'}

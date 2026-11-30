@@ -97,8 +97,9 @@ describe('项目页新建项目入口', () => {
   it('唯一主按钮带 project-open 标识并使用词典文案', () => {
     renderPage()
     const button = element('project-open')
-    expect(button.textContent).toContain(t('projects.new'))
+    expect(button.textContent).toContain(t('projects.openExisting'))
     expect(container.querySelectorAll('[data-testid="project-open"]')).toHaveLength(1)
+    expect(container.querySelector('[data-testid="project-template-new"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="project-path"]')).toBeNull()
     expect(container.querySelector('[data-testid="project-browse"]')).toBeNull()
   })
@@ -127,7 +128,7 @@ describe('项目页新建项目入口', () => {
     await clickOpen()
     expect(call).toHaveBeenCalledWith('workspace', 'create', { request: { path: 'E:/repo' } })
     expect(onOpened).toHaveBeenCalledTimes(1)
-    expect(onOpened.mock.calls[0]![0]!.workspaceId).toBe('w-new')
+    expect(onOpened.mock.calls[0]?.[0]?.workspaceId).toBe('w-new')
     expect(container.querySelector('[data-testid="project-error"]')).toBeNull()
   })
 
@@ -194,7 +195,7 @@ describe('项目页列表', () => {
     renderPage({ items: [row('w1', 'One', 'E:/one')], onSelect })
     act(() => { element('project-item').click() })
     expect(onSelect).toHaveBeenCalledTimes(1)
-    expect(onSelect.mock.calls[0]![0]!.workspaceId).toBe('w1')
+    expect(onSelect.mock.calls[0]?.[0]?.workspaceId).toBe('w1')
   })
 
   it('空列表显示走词典的空态', () => {
@@ -210,6 +211,8 @@ describe('项目页双语词典', () => {
       'projects.current',
       'projects.none',
       'projects.new',
+      'projects.openExisting',
+      'projects.fromTemplate',
       'projects.newBusy',
       'projects.currentBadge',
       'projects.empty',
@@ -224,6 +227,6 @@ describe('项目页双语词典', () => {
     }
     expect(EN['projects.title']).toBe('Projects')
     expect(EN['projects.currentBadge']).toBe('Current')
-    expect(EN['projects.empty']).toContain('New project')
+    expect(EN['projects.empty']).toContain('New from template')
   })
 })

@@ -445,9 +445,17 @@ export function saveProjectTemplateFromWorkspace(
   const id = uniqueTemplateId(slugOf(input.id ?? name), root)
   const skipped: string[] = []
   const selected: ProjectTemplateFile[] = []
+  // 勾选项只影响打包范围；源码骨架始终打进去，模板才是可直接运行的项目。
+  const includeRequirements = input.includeRequirements !== false
+  const includeDesignSystem = input.includeDesignSystem !== false
+  const includeSeedData = input.includeSeedData !== false
 
   const candidates = walkFiles(workspacePath)
   for (const entry of candidates) {
+    if (!includeRequirements && entry.relativePath.startsWith('.spec/requirements/')) continue
+    if (!includeDesignSystem && (entry.relativePath.startsWith('.spec/design-system/')
+      || entry.relativePath.startsWith('.spec/prototypes/'))) continue
+    if (!includeSeedData && entry.relativePath === 'data/seed.mjs') continue
     if (selected.length >= MAX_FILES) {
       skipped.push(`文件总数超过 ${String(MAX_FILES)} 个，后续文件未打包`)
       break
