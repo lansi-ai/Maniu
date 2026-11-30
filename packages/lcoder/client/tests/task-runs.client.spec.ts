@@ -12,6 +12,7 @@ import {
   findRunBySessionId,
   finishTaskRun,
   groupTaskRuns,
+  isPausedTaskRun,
   listTaskRuns,
   reconcileRunStatus,
   sortTaskRuns,
@@ -489,6 +490,32 @@ describe('筛选、分组与排序', () => {
     expect(filterTaskRuns(listTaskRuns(PROJECT), '评审', 'all').map(run => run.runId))
       .toEqual([costRun.runId])
     expect(filterTaskRuns(listTaskRuns(PROJECT), '', 'running')).toEqual([])
+  })
+
+  it('需处理筛选同时收半路暂停的轮次', () => {
+    const paused = createTaskRun({
+      projectPath: PROJECT,
+      kind: 'prototype',
+      title: '半路暂停的原型',
+      agentPreset: 'maniu-prototype',
+      createdAt: 500,
+      steps: [
+        { stepId: 'blueprint', role: 'orchestrator', stageLabel: '编排', label: '蓝图', status: 'done', startedAt: 500, durationMs: 1_000 },
+        { stepId: 'shell-user', role: 'subtask', stageLabel: '用户端', label: '外壳', status: 'done', startedAt: 1_500, durationMs: 1_000 },
+        { stepId: 'chunk-user-c1', role: 'subtask', stageLabel: '用户端', label: '分片 1', status: 'done', startedAt: 2_500, durationMs: 1_000 },
+        { stepId: 'chunk-user-c2', role: 'subtask', stageLabel: '用户端', label: '分片 2', status: 'pending' },
+        { stepId: 'chunk-user-c3', role: 'subtask', stageLabel: '用户端', label: '分片 3', status: 'pending' },
+        { stepId: 'chunk-user-c4', role: 'subtask', stageLabel: '用户端', label: '分片 4', status: 'pending' },
+        { stepId: 'chunk-user-c5', role: 'subtask', stageLabel: '用户端', label: '分片 5', status: 'pending' },
+        { stepId: 'chunk-user-c6', role: 'subtask', stageLabel: '用户端', label: '分片 6', status: 'pending' },
+      ],
+    })
+    const queued = newRun({ title: '刚排队', createdAt: 600 })
+    const runs = listTaskRuns(PROJECT)
+    expect(summarizeTaskRun(paused)).toMatchObject({ status: 'pending', done: 3, pending: 5 })
+    expect(isPausedTaskRun(paused)).toBe(true)
+    expect(isPausedTaskRun(queued)).toBe(false)
+    expect(filterTaskRuns(runs, '', 'failed').map(run => run.runId)).toEqual([paused.runId])
   })
 
   it('按任务与类型聚合，组内汇总耗时及成本', () => {

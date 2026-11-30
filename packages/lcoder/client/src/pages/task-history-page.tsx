@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import {
-  ArrowDown, ArrowUp, ChevronRight, Copy, Download, History, Search, TriangleAlert,
+  ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Download, History, Search, TriangleAlert,
 } from 'lucide-react'
 import type { Translate, MessageKey } from '../locale.ts'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
@@ -17,6 +17,7 @@ import {
   aggregateRunUsage,
   filterTaskRuns,
   groupTaskRuns,
+  isPausedTaskRun,
   primarySessionOf,
   runDuration,
   sortTaskRuns,
@@ -85,6 +86,8 @@ export interface TaskHistoryPageProps {
   readonly onReassemble?: ((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | undefined
   /** 续跑入口；给了就走宿主统一入口，缺省时本页直接发提示词。 */
   readonly onContinue?: ((sessionId: string, prompt: string) => Promise<{ readonly ok: boolean; readonly message: string }>) | undefined
+  /** 半路暂停的轮次续跑：宿主先核对磁盘产物，再从第一个缺失步继续；缺省时退回本页续跑。 */
+  readonly onResume?: ((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | undefined
 }
 
 function pad(value: number, size = 2): string {
@@ -180,6 +183,10 @@ function afterSort(key: TaskRunSortKey, current: TaskRunSortKey, direction: Task
  */
 export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   const { t, runs, talentNames } = props
+  /** 状态文案：半路停住的轮次显示「已暂停」，只有一步未跑时才叫「等待中」。 */
+  const statusLabelOf = (run: TaskRunRecord): string => (
+    isPausedTaskRun(run) ? t('taskHistory.status.paused') : t(STATUS_KEYS[taskRunStatus(run)])
+  )
   const [query, setQuery] = useState('')
   const [groupMode, setGroupMode] = useState<TaskRunGroupMode>('task')
   const [statusFilter, setStatusFilter] = useState<TaskRunStatusFilter>('all')
@@ -188,6 +195,8 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [selectedId, setSelectedId] = useState<string | null>(props.selectedRunId ?? null)
   const [previewPath, setPreviewPath] = useState<string | null>(null)
+  /** 哪一条执行记录的产出文件处于展开态；换选另一条记录时收起。 */
+  const [artifactsOpenId, setArtifactsOpenId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 运行中的记录与步骤按秒刷新，KPI、行内耗时与详情总耗时同步跳动；没有运行任务时不挂定时器。
@@ -220,6 +229,8 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   useEffect(() => {
     if (props.selectedRunId !== undefined && props.selectedRunId !== null) {
       setSelectedId(props.selectedRunId)
+      // 外部带入另一条记录时同样收起产出文件，展开状态不跨记录继承。
+      setArtifactsOpenId(null)
     }
   }, [props.selectedRunId])
 
@@ -268,6 +279,8 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
 
   const select = (runId: string): void => {
     setSelectedId(runId)
+    // 换记录时收起上一条的产出文件，展开状态不跨记录继承。
+    setArtifactsOpenId(null)
     props.onSelectRun?.(runId)
   }
 
@@ -297,7 +310,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
       { header: t('taskHistory.csv.duration'), value: run => formatRunDuration(runDuration(run)) },
       { header: t('taskHistory.csv.tokens'), value: run => totalTokens(aggregateRunUsage(run)) },
       { header: t('taskHistory.csv.cost'), value: run => costText(aggregateRunUsage(run).costCny) },
-      { header: t('taskHistory.csv.status'), value: run => t(STATUS_KEYS[taskRunStatus(run)]) },
+      { header: t('taskHistory.csv.status'), value: run => statusLabelOf(run) },
       { header: t('taskHistory.csv.diagnostic'), value: run => run.diagnostic ?? '' },
     ]
     const csv = taskRunCsvRows(sorted, columns)
@@ -340,6 +353,16 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
     } catch (cause: unknown) {
       notify(cause instanceof Error ? cause.message : String(cause))
     }
+  }
+
+  /** 半路暂停的续跑：宿主给了统一入口就先核对磁盘产物，缺省时退回本页的原会话续跑。 */
+  const resumeRemaining = async (run: TaskRunRecord): Promise<void> => {
+    if (props.onResume === undefined) {
+      await resumeRun(run)
+      return
+    }
+    const result = await props.onResume(run)
+    notify(result.ok ? t('taskHistory.action.continueSent') : result.message)
   }
 
   const reassemble = async (run: TaskRunRecord): Promise<void> => {
@@ -417,7 +440,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
         </span>
         <span className={`th-status-text th-status-${value}`}>
           {statusIconOf(value)}
-          {t(STATUS_KEYS[value])}
+          {statusLabelOf(run)}
         </span>
       </button>
     )
@@ -471,9 +494,26 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   const renderDetail = (run: TaskRunRecord): JSX.Element => {
     const value = taskRunStatus(run)
     const summary = summarizeTaskRun(run)
+    const paused = isPausedTaskRun(run)
+    const artifactsOpen = artifactsOpenId === run.runId
     const usage = aggregateRunUsage(run)
     const step = primarySessionOf(run)
     const failures: JSX.Element[] = []
+    if (paused) {
+      // 半路停住：一键续跑先核对磁盘产物，已落盘的步骤直接收口，只从第一个缺失步继续。
+      failures.push(
+        <button key="resume-remaining" type="button" className="th-btn-primary" onClick={() => { void resumeRemaining(run) }}>
+          {t('taskHistory.action.resumeRemaining')}
+        </button>,
+      )
+      if (run.kind === 'prototype') {
+        failures.push(
+          <button key="assemble-first" type="button" className="th-btn-secondary" onClick={() => { void reassemble(run) }}>
+            {t('taskHistory.action.assembleFirst')}
+          </button>,
+        )
+      }
+    }
     if (value === 'failed') {
       if (run.kind === 'prototype') {
         failures.push(
@@ -523,7 +563,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
           </button>
           <span className={`th-status-text th-status-${value}`}>
             {statusIconOf(value)}
-            {t(STATUS_KEYS[value])}
+            {statusLabelOf(run)}
           </span>
         </div>
         <h2 className="th-d-title">{run.title}</h2>
@@ -533,9 +573,9 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
 
         {failures.length > 0 && <div className="th-d-actions">{failures}</div>}
 
-        {value === 'pending' && summary.done > 0 && (
+        {paused && (
           <p className="th-summary-empty" data-testid="task-history-resume-hint">
-            {t('taskHistory.hint.resumeRemaining', { done: summary.done, total: summary.total })}
+            {t('taskHistory.hint.paused', { done: summary.done, total: summary.total })}
           </p>
         )}
 
@@ -593,26 +633,42 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
         {run.artifacts !== undefined && run.artifacts.length > 0 && (
           <>
             <div className="th-sec-head">
-              <span>{t('taskHistory.section.artifacts')}</span>
-              <span className="th-sec-hint">{t('taskHistory.artifactsHint')}</span>
+              <span>{t('taskHistory.section.artifacts', { count: run.artifacts.length })}</span>
+              <button
+                type="button"
+                className="th-sec-toggle"
+                data-testid="task-history-artifacts-toggle"
+                aria-expanded={artifactsOpen}
+                aria-label={artifactsOpen ? t('taskHistory.artifacts.collapse') : t('taskHistory.artifacts.expand')}
+                title={artifactsOpen ? t('taskHistory.artifacts.collapse') : t('taskHistory.artifacts.expand')}
+                onClick={() => { setArtifactsOpenId(artifactsOpen ? null : run.runId) }}
+              >
+                <ChevronDown
+                  size={14}
+                  className={artifactsOpen ? 'th-sec-toggle-icon open' : 'th-sec-toggle-icon'}
+                  aria-hidden="true"
+                />
+              </button>
             </div>
-            <div className="th-file-list">
-              {run.artifacts.map(artifact => (
-                <button
-                  key={artifact.path}
-                  type="button"
-                  className="th-file-row"
-                  data-testid="task-history-artifact"
-                  title={artifact.path}
-                  onClick={() => { setPreviewPath(artifact.path) }}
-                >
-                  <span className="th-file-path">{artifact.path}</span>
-                  <span className="th-file-size">
-                    {artifact.sizeBytes === undefined ? '' : formatBytes(artifact.sizeBytes)}
-                  </span>
-                </button>
-              ))}
-            </div>
+            {artifactsOpen && (
+              <div className="th-file-list" data-testid="task-history-artifacts">
+                {run.artifacts.map(artifact => (
+                  <button
+                    key={artifact.path}
+                    type="button"
+                    className="th-file-row"
+                    data-testid="task-history-artifact"
+                    title={artifact.path}
+                    onClick={() => { setPreviewPath(artifact.path) }}
+                  >
+                    <span className="th-file-path">{artifact.path}</span>
+                    <span className="th-file-size">
+                      {artifact.sizeBytes === undefined ? '' : formatBytes(artifact.sizeBytes)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
 

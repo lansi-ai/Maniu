@@ -24,14 +24,15 @@ import { OfficePage } from './pages/office.tsx'
 import { TalentsPage } from './pages/talents.tsx'
 import { PrototypeLibraryPage } from './pages/prototype-library.tsx'
 import { PrototypePage } from './pages/prototype-page.tsx'
-import { TaskHistoryPage } from './pages/task-history-page.tsx'
+import { RESUME_RUN_PROMPT, TaskHistoryPage } from './pages/task-history-page.tsx'
 import type { TaskStage } from './spec/board.ts'
 import { ChatView } from './shell/chat-view.tsx'
 import { ChatSidebar } from './shell/chat-sidebar.tsx'
 import { visibleSessionsOf } from './shell/session-groups.ts'
 import {
-  estimateRunCostCny, findRunBySessionId, reconcileRunStatus, summarizeTaskRun, updateRunStep, useTaskRuns,
-  type TaskRunRecord, type TaskRunSessionSignal, type TaskRunUsage,
+  estimateRunCostCny, findRunBySessionId, prototypeStepArtifactPath, reconcileRunStatus, summarizeTaskRun,
+  updateRunStep, useTaskRuns,
+  type TaskRunRecord, type TaskRunSessionSignal, type TaskRunStep, type TaskRunUsage,
 } from './shell/task-runs.ts'
 import { PendingLayer, type AnswerResult } from './shell/pending-notification.tsx'
 import { GateChrome } from './shell/gate-chrome.tsx'
@@ -1265,6 +1266,74 @@ export function App(): JSX.Element {
       }
     }
   }, [project, projection.reload, t])
+
+  /** 读一次工作区文件：能读到正文才算这一步真的落了盘。 */
+  const workspaceFileExists = useCallback(async (path: string): Promise<boolean> => {
+    const scope = project?.scopeSessionId
+    if (scope === undefined) return false
+    try {
+      const answer = await window.lcoder.call('workspaceFiles', 'read', {
+        workspaceFileScopeId: scope,
+        path,
+        range: { offset: 1, limit: 1 },
+      })
+      return answer.ok
+    } catch {
+      // 读盘失败按「没有产物」处理：续跑会重跑这一步，而不是把空文件记成完成。
+      return false
+    }
+  }, [project?.scopeSessionId])
+
+  /**
+   * 历史页「继续执行剩余步骤」：先核对磁盘产物，已落盘的步骤直接收口；
+   * 全部落盘就本地装配收尾，否则从第一个缺失步的会话续跑。
+   * @param run - 历史页选中的一轮执行。
+   * @returns 续跑或装配的回执文案。
+   */
+  const resumeHistoryRun = useCallback(async (
+    run: TaskRunRecord,
+  ): Promise<{ readonly ok: boolean; readonly message: string }> => {
+    if (project === null) return { ok: false, message: t('flow.projectMissing') }
+    const path = project.path
+    let target: TaskRunStep | undefined
+    for (const step of run.steps) {
+      if (step.status === 'done') continue
+      const artifact = prototypeStepArtifactPath(step.stepId)
+      if (artifact !== null && await workspaceFileExists(artifact)) {
+        updateRunStep(path, run.runId, step.stepId, { status: 'done', errorSummary: null })
+        continue
+      }
+      target ??= step
+    }
+    reconcileRunStatus(path, run.runId)
+    if (target === undefined) return reassembleHistoryRun(run)
+    const sessionId = target.sessionId
+      ?? run.steps.find(step => step.sessionId !== undefined)?.sessionId
+    if (sessionId === undefined) {
+      return { ok: false, message: t('taskHistory.action.sessionUnavailable') }
+    }
+    const reported = ledgerFeedsRef.current[sessionId]?.usage
+    updateRunStep(path, run.runId, target.stepId, { status: 'running', errorSummary: null })
+    ledgerTurnsRef.current.set(sessionId, {
+      projectPath: path,
+      runId: run.runId,
+      stepId: target.stepId,
+      usage: {
+        inputTokens: reported?.inputTokens ?? 0,
+        cacheReadTokens: reported?.cacheReadTokens ?? 0,
+        outputTokens: reported?.outputTokens ?? 0,
+      },
+      resumedAt: Date.now(),
+    })
+    const sent = await continueSession(sessionId, RESUME_RUN_PROMPT, false)
+    if (!sent.ok) {
+      ledgerTurnsRef.current.delete(sessionId)
+      updateRunStep(path, run.runId, target.stepId, { status: 'failed', errorSummary: sent.message })
+      reconcileRunStatus(path, run.runId)
+      return { ok: false, message: sent.message }
+    }
+    return { ok: true, message: t('taskHistory.action.continueSent') }
+  }, [continueSession, project, reassembleHistoryRun, t, workspaceFileExists])
   const running = active !== null && sessions.find(item => item.sessionId === active)?.running === true
   // 回合在跑或正文还在流时冻结背景漂移；两者都不是时恢复。
   const busy = running || chat.attempt !== null
@@ -1622,6 +1691,7 @@ export function App(): JSX.Element {
                     setPage('prototype')
                   }}
                   onReassemble={reassembleHistoryRun}
+                  onResume={resumeHistoryRun}
                   onContinue={(sessionId, prompt) => continueSession(sessionId, prompt, false)}
                 />
               )}

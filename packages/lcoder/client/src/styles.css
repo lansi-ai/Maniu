@@ -3243,7 +3243,23 @@ html body {
   font-weight: 600;
   color: var(--muted);
 }
-.th-sec-hint { font-weight: 400; }
+.th-sec-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-right: -5px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.th-sec-toggle:hover { color: var(--foreground); background: var(--glass-nav-hover); }
+.th-sec-toggle-icon { flex: 0 0 auto; transition: transform 140ms ease; }
+.th-sec-toggle-icon.open { transform: rotate(180deg); }
 
 .th-diag-note {
   padding: 10px 14px;

@@ -199,6 +199,9 @@ export interface TaskRunCsvColumn {
 /** 每个项目保留的最近轮数。 */
 export const MAX_TASK_RUNS = 200
 
+/** 原型产物在 `.spec` 下的根目录；外壳与分片都落在这里。 */
+const PROTOTYPE_PORTAL_ROOT = '.spec/prototypes/__project__/portals'
+
 /** 编号前缀与最小位宽；超过三位自然加长。 */
 export const TASK_RUN_ID_PREFIX = 'RUN-'
 const ID_PAD = 3
@@ -861,6 +864,35 @@ export function summarizeTaskRun(run: TaskRunRecord): TaskRunSummary {
 }
 
 /**
+ * 半路停住的轮次：前面已有完成步骤，后面还排着没启动的步骤。
+ * 与刚排队、一步都没跑的「等待中」区分开，界面据此显示「已暂停」并给出续跑入口。
+ * @param run - 一轮编排。
+ * @returns 需要用户点击续跑时为 true。
+ */
+export function isPausedTaskRun(run: TaskRunRecord): boolean {
+  const summary = summarizeTaskRun(run)
+  return summary.status === 'pending' && summary.done > 0
+}
+
+/**
+ * 台账步骤对应的原型产物路径；外壳与分片各落一个文件，其余步骤没有可探测产物。
+ * @param stepId - 台账步骤标识，例如 `shell-user`、`chunk-admin-c2`。
+ * @returns `.spec` 下的相对路径；不可探测时为 null。
+ */
+export function prototypeStepArtifactPath(stepId: string): string | null {
+  if (stepId.startsWith('shell-')) {
+    return `${PROTOTYPE_PORTAL_ROOT}/${stepId.slice('shell-'.length)}/shell.html`
+  }
+  if (!stepId.startsWith('chunk-')) return null
+  const rest = stepId.slice('chunk-'.length)
+  const separator = rest.indexOf('-')
+  if (separator <= 0) return null
+  const chunkId = rest.slice(separator + 1)
+  if (chunkId === '') return null
+  return `${PROTOTYPE_PORTAL_ROOT}/${rest.slice(0, separator)}/chunks/${chunkId}.js`
+}
+
+/**
  * 按搜索词与状态筛选执行记录。
  * @param runs - 当前项目的全部执行记录。
  * @param query - 搜索 RUN 编号、标题、任务、需求、执行人、模型或步骤名。
@@ -874,7 +906,14 @@ export function filterTaskRuns(
 ): TaskRunRecord[] {
   const q = query.trim().toLowerCase()
   return runs.filter((run) => {
-    if (status !== 'all' && taskRunStatus(run) !== status) return false
+    if (status !== 'all') {
+      const summary = summarizeTaskRun(run)
+      // 「需处理」同时收半路暂停的轮次：它们同样在等用户点续跑，不能漏看。
+      const matches = status === 'failed'
+        ? summary.status === 'failed' || (summary.status === 'pending' && summary.done > 0)
+        : summary.status === status
+      if (!matches) return false
+    }
     if (q === '') return true
     const hay = [
       run.displayId,

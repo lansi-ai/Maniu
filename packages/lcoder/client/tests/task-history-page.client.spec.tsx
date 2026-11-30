@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-/** 任务执行历史：默认按任务聚合、搜索 RUN 编号、切分组维度、点行切详情与点产出文件预览。 */
+/** 任务执行历史：默认按任务聚合、搜索 RUN 编号、切分组维度、点行切详情与点产出文件预览；产出文件默认折叠。 */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { translate, type Translate } from '../src/locale.ts'
-import { TaskHistoryPage } from '../src/pages/task-history-page.tsx'
+import { TaskHistoryPage, type TaskHistoryPageProps } from '../src/pages/task-history-page.tsx'
 import type { TaskRunRecord } from '../src/shell/task-runs.ts'
 import type { ProjectScope } from '../src/workspace/use-workspaces.ts'
 
@@ -95,7 +95,10 @@ let container: HTMLDivElement
 let root: Root
 let call: ReturnType<typeof vi.fn>
 
-function renderPage(runs: readonly TaskRunRecord[] = RECORDS): void {
+function renderPage(
+  runs: readonly TaskRunRecord[] = RECORDS,
+  extra: Partial<TaskHistoryPageProps> = {},
+): void {
   act(() => {
     root.render(
       <TaskHistoryPage
@@ -104,6 +107,7 @@ function renderPage(runs: readonly TaskRunRecord[] = RECORDS): void {
         runs={runs}
         talentNames={{}}
         onOpenSession={() => {}}
+        {...extra}
       />,
     )
   })
@@ -111,6 +115,10 @@ function renderPage(runs: readonly TaskRunRecord[] = RECORDS): void {
 
 async function flush(): Promise<void> {
   await act(async () => { await Promise.resolve() })
+}
+
+function artifactsToggle(): HTMLButtonElement | null {
+  return container.querySelector<HTMLButtonElement>('[data-testid="task-history-artifacts-toggle"]')
 }
 
 beforeEach(() => {
@@ -193,11 +201,13 @@ describe('任务执行历史', () => {
     expect(items).toHaveLength(4)
   })
 
-  it('点产出文件经只读文件通道打开预览', async () => {
+  it('点产出文件经只读文件通道打开预览（默认折叠，先展开）', async () => {
     renderPage()
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
     })
+    expect(container.querySelector('[data-testid="task-history-artifacts"]')).toBeNull()
+    await act(async () => { artifactsToggle()?.click() })
     const artifact = container.querySelector<HTMLButtonElement>('[data-testid="task-history-artifact"]')
     expect(artifact).not.toBeNull()
     await act(async () => { artifact?.click() })
@@ -206,6 +216,75 @@ describe('任务执行历史', () => {
       path: '.spec/prototypes/__project__/blueprint.json',
     }))
     expect(document.querySelector('[data-testid="chat-file-viewer"]')).not.toBeNull()
+  })
+
+  it('产出文件默认收起，标题行只有一个箭头按钮控制展开', async () => {
+    renderPage()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    expect(container.querySelector('[data-testid="task-history-artifacts"]')).toBeNull()
+    expect(artifactsToggle()?.getAttribute('aria-expanded')).toBe('false')
+    expect(artifactsToggle()?.getAttribute('aria-label')).toBe('展开产出文件')
+    expect(container.textContent).toContain('产出文件（1）')
+    expect(container.textContent).not.toContain('点击预览')
+
+    await act(async () => { artifactsToggle()?.click() })
+    const list = container.querySelector('[data-testid="task-history-artifacts"]')
+    expect(list?.querySelectorAll('[data-testid="task-history-artifact"]')).toHaveLength(1)
+    expect(artifactsToggle()?.getAttribute('aria-expanded')).toBe('true')
+    expect(artifactsToggle()?.getAttribute('aria-label')).toBe('收起产出文件')
+
+    await act(async () => { artifactsToggle()?.click() })
+    expect(container.querySelector('[data-testid="task-history-artifacts"]')).toBeNull()
+    expect(artifactsToggle()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('换选另一条记录不继承上一条的展开状态', async () => {
+    renderPage()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    await act(async () => { artifactsToggle()?.click() })
+    expect(container.querySelector('[data-testid="task-history-artifacts"]')).not.toBeNull()
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-1"]')?.click()
+    })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    expect(container.querySelector('[data-testid="task-history-artifacts"]')).toBeNull()
+    expect(artifactsToggle()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('折叠再展开后文件行仍可打开预览', async () => {
+    renderPage()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    await act(async () => { artifactsToggle()?.click() })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="task-history-artifact"]')?.click()
+    })
+    await flush()
+    expect(document.querySelector('[data-testid="chat-file-viewer"]')).not.toBeNull()
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="chat-file-viewer-close"]')?.click()
+    })
+    expect(document.querySelector('[data-testid="chat-file-viewer"]')).toBeNull()
+
+    await act(async () => { artifactsToggle()?.click() })
+    await act(async () => { artifactsToggle()?.click() })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="task-history-artifact"]')?.click()
+    })
+    await flush()
+    expect(document.querySelector('[data-testid="chat-file-viewer"]')).not.toBeNull()
+    const reads = call.mock.calls.filter(([namespace, method, args]) => namespace === 'workspaceFiles'
+      && method === 'read'
+      && (args as { readonly path?: string }).path === '.spec/prototypes/__project__/blueprint.json')
+    expect(reads).toHaveLength(2)
   })
 
   it('步骤行在没有单步成本时省略成本列，且不再提供直达对话入口', () => {
@@ -245,7 +324,7 @@ describe('任务执行历史', () => {
     vi.useRealTimers()
   })
 
-  it('等待中的记录已有完成步骤时提示可继续剩余步骤', async () => {
+  it('半路暂停的记录显示已暂停并可一键继续剩余步骤', async () => {
     const base = RECORDS[0]
     const doneStep = base.steps[0]
     if (doneStep === undefined) throw new Error('缺少步骤样本')
@@ -264,11 +343,18 @@ describe('任务执行历史', () => {
         },
       ],
     }
-    renderPage([pending])
+    const onResume = vi.fn(async () => ({ ok: true, message: '已继续执行。' }))
+    renderPage([pending], { onResume })
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-run-id="run-1"]')?.click()
     })
+    expect(container.querySelector('[data-run-id="run-1"]')?.textContent).toContain('已暂停')
     const hint = container.querySelector('[data-testid="task-history-resume-hint"]')
-    expect(hint?.textContent).toContain('当前已完成 1/2 步')
+    expect(hint?.textContent).toContain('已完成 1/2 步，剩余步骤尚未启动')
+    const resume = [...container.querySelectorAll<HTMLButtonElement>('.th-d-actions button')]
+      .find(button => button.textContent?.includes('继续执行剩余步骤'))
+    expect(resume).toBeDefined()
+    await act(async () => { resume?.click() })
+    expect(onResume).toHaveBeenCalledTimes(1)
   })
 })
