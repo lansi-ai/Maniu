@@ -382,7 +382,8 @@ describe('任务执行历史', () => {
     })
     expect(container.querySelector('[data-run-id="run-1"]')?.textContent).toContain('已暂停')
     const hint = container.querySelector('[data-testid="task-history-resume-hint"]')
-    expect(hint?.textContent).toContain('已完成 1/2 步，剩余步骤尚未启动')
+    expect(hint?.textContent).toContain('已完成 1/2 步，剩余 1 步尚未启动')
+    expect(hint?.textContent).toContain('点击「继续执行剩余步骤」将自动接续跑完全程')
     const resume = [...container.querySelectorAll<HTMLButtonElement>('.th-d-actions button')]
       .find(button => button.textContent?.includes('继续执行剩余步骤'))
     expect(resume).toBeDefined()

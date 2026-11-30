@@ -284,6 +284,8 @@ export function App(): JSX.Element {
   const runningSessionsRef = useRef<ReadonlySet<string> | null>(null)
   /** 人工续跑中的台账会话；回合结束按这里的目标步骤与用量基线回写。 */
   const ledgerTurnsRef = useRef<Map<string, LedgerResumeTurn>>(new Map())
+  /** 原型页注册的「按台账重建剩余计划」入口；历史页续跑原型轮次时优先用它。 */
+  const prototypeResumeRef = useRef<((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | null>(null)
   const sessionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 云端模型的可选集合与当前选择；发给新会话前按它对齐，避免首条消息落到本地默认模型。 */
   const launchCloudRef = useRef<LaunchCloudModels>({ kind: 'unknown', options: [], selection: undefined })
@@ -300,6 +302,13 @@ export function App(): JSX.Element {
 
   const applyHost = useCallback((next: HostState) => {
     setHost(current => HOST_RANK[next.kind] >= HOST_RANK[current.kind] ? next : current)
+  }, [])
+
+  /** 原型页挂载时注册续跑入口，卸载时注销；引用稳定，避免页面每次渲染都重新注册。 */
+  const registerPrototypeResume = useCallback((
+    handler: ((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | null,
+  ): void => {
+    prototypeResumeRef.current = handler
   }, [])
 
   const closeStream = useCallback(() => {
@@ -1280,14 +1289,21 @@ export function App(): JSX.Element {
   }, [project?.scopeSessionId])
 
   /**
-   * 历史页「继续执行剩余步骤」：先核对磁盘产物，已落盘的步骤直接收口；
-   * 全部落盘就本地装配收尾，否则从第一个缺失步的会话续跑。
+   * 历史页「继续执行剩余步骤」：原型轮次交给原型页按台账重建计划并自动串行续跑；
+   * 其余任务先核对磁盘产物，已落盘的步骤直接收口，再从第一个缺失步的会话续跑。
    * @param run - 历史页选中的一轮执行。
    * @returns 续跑或装配的回执文案。
    */
   const resumeHistoryRun = useCallback(async (
     run: TaskRunRecord,
   ): Promise<{ readonly ok: boolean; readonly message: string }> => {
+    if (run.kind === 'prototype') {
+      // 原型轮次没有可复用的单步会话：交给原型页重建剩余计划，避免把续跑发回蓝图会话。
+      const handler = prototypeResumeRef.current
+      return handler === null
+        ? { ok: false, message: t('taskHistory.action.resumeUnavailable') }
+        : handler(run)
+    }
     if (project === null) return { ok: false, message: t('flow.projectMissing') }
     const path = project.path
     let target: TaskRunStep | undefined
@@ -1303,7 +1319,6 @@ export function App(): JSX.Element {
     reconcileRunStatus(path, run.runId)
     if (target === undefined) return reassembleHistoryRun(run)
     const sessionId = target.sessionId
-      ?? run.steps.find(step => step.sessionId !== undefined)?.sessionId
     if (sessionId === undefined) {
       return { ok: false, message: t('taskHistory.action.sessionUnavailable') }
     }
@@ -1640,6 +1655,7 @@ export function App(): JSX.Element {
                   visible={page === 'prototype'}
                   onOpenRequirements={() => { setPage('requirements') }}
                   onIntermediateSessionsChange={(ids) => { setQuietSessions(new Set(ids)) }}
+                  onResumeHandle={registerPrototypeResume}
                 />
               </div>
 

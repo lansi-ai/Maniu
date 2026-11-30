@@ -370,7 +370,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
       return
     }
     const result = await props.onResume(run)
-    notify(result.ok ? t('taskHistory.action.continueSent') : result.message)
+    notify(result.message)
   }
 
   /** 忽略一条不再需要处理的异常：写回账本后由订阅触发重渲染，红灯随之消失。 */
@@ -597,9 +597,13 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
 
         {failures.length > 0 && <div className="th-d-actions">{failures}</div>}
 
-        {paused && !dismissed && (
+        {paused && !dismissed && run.diagnostic === undefined && (
           <p className="th-summary-empty" data-testid="task-history-resume-hint">
-            {t('taskHistory.hint.paused', { done: summary.done, total: summary.total })}
+            {t('taskHistory.hint.paused', {
+              done: summary.done,
+              total: summary.total,
+              remaining: summary.total - summary.done,
+            })}
           </p>
         )}
 

@@ -22,7 +22,7 @@ import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import type { OperationCardView } from '../shell/operation-cards.tsx'
 import {
   appendRunSteps, createTaskRun, finishTaskRun, listTaskRuns, reconcileRunStatus, setTaskRunModel, updateRunStep,
-  type TaskRunArtifact, type TaskRunParam, type TaskRunSessionSignal, type TaskRunStepInput,
+  type TaskRunArtifact, type TaskRunParam, type TaskRunRecord, type TaskRunSessionSignal, type TaskRunStepInput,
 } from '../shell/task-runs.ts'
 import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase, type PrototypeRegenPlanProgress } from '../prototype/regen-card.ts'
 import type { Translate } from '../locale.ts'
@@ -143,6 +143,10 @@ export interface PrototypePageProps {
   readonly runSignals?: ((sessionId: string) => TaskRunSessionSignal) | undefined
   /** 浮卡「全部历史」：打开执行台账并选中本轮记录。 */
   readonly onOpenHistory?: ((runId: string | null) => void) | undefined
+  /** 把「按台账重建剩余计划并自动续跑」的处理函数交给 App；传 null 表示注销。 */
+  readonly onResumeHandle?: ((
+    handler: ((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | null,
+  ) => void) | undefined
 }
 
 type RegenMode = 'all' | 'single' | 'incremental'
@@ -375,6 +379,16 @@ interface ReassembleTarget {
   readonly runId: string | null
 }
 
+/** 续跑核对结果：从哪一步继续，或产物齐全时是否装配成功。 */
+interface ResumePlanOutcome {
+  /** 第一个未落盘步骤的下标；全部落盘时为 null。 */
+  readonly firstMissing: number | null
+  /** 有未落盘步骤时，续跑会话是否成功发起。 */
+  readonly started: boolean
+  /** 全部落盘时，本地装配是否拿到可预览的暂存。 */
+  readonly assembled: boolean
+}
+
 /** 一次生成失败后的诊断：卡点、原因、进度、缺失项与还能走的恢复动作。 */
 interface PrototypeRunFailure {
   /** 卡在哪一步；没有步骤计划时为页面标题。 */
@@ -533,6 +547,43 @@ function runStepId(step: RunStep): string {
   if (step.kind === 'shell') return `shell-${step.portal}`
   if (step.kind === 'chunk') return `chunk-${step.portal}-${step.chunkId ?? String(step.index)}`
   return `portal-${step.portal}`
+}
+
+/**
+ * 台账步骤 id 里携带的端键。
+ * @param stepId - 台账步骤标识，例如 `shell-user`、`chunk-admin-c2`、`portal-user`。
+ * @returns 端键；蓝图步骤或无法识别的 id 返回 null。
+ */
+function portalOfRunStepId(stepId: string): PrototypePortal | null {
+  if (stepId.startsWith('shell-') || stepId.startsWith('portal-')) {
+    const value = stepId.slice(stepId.indexOf('-') + 1)
+    return value === 'user' || value === 'admin' ? value : null
+  }
+  if (!stepId.startsWith('chunk-')) return null
+  const rest = stepId.slice('chunk-'.length)
+  const separator = rest.indexOf('-')
+  const value = separator <= 0 ? rest : rest.slice(0, separator)
+  return value === 'user' || value === 'admin' ? value : null
+}
+
+/**
+ * 从台账步骤推断这一轮要生成哪些端；台账只有蓝图步骤时退回蓝图里有功能的端。
+ * @param run - 台账里的一轮执行。
+ * @param blueprint - 本轮读回的功能蓝图；不可用时为 null。
+ * @returns 至少一个端的列表，按用户端、管理端排序。
+ */
+function ledgerPortalsOf(run: TaskRunRecord, blueprint: PrototypeBlueprint | null): readonly PrototypePortal[] {
+  const seen = new Set<PrototypePortal>()
+  for (const step of run.steps) {
+    const portal = portalOfRunStepId(step.stepId)
+    if (portal !== null) seen.add(portal)
+  }
+  if (seen.size === 0 && blueprint !== null) {
+    if (blueprint.user.length > 0) seen.add('user')
+    if (blueprint.admin.length > 0) seen.add('admin')
+  }
+  if (seen.size === 0) seen.add('user')
+  return (['user', 'admin'] as const).filter(portal => seen.has(portal))
 }
 
 /**
@@ -1359,6 +1410,46 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   ])
 
   /**
+   * 核对计划里每一步的磁盘产物：已落盘的步骤标完成，从第一个缺失步续跑；
+   * 全部落盘时改为本地装配收口。
+   * @param plan - 要核对并继续执行的计划。
+   * @param runId - 台账轮次；null 时只走页面内续跑。
+   * @param startedAt - 本轮开始时刻，早于它落盘的同名产物不算本轮产出。
+   * @returns 续跑起点与发起/装配结果。
+   */
+  const resumePlanFromDisk = useCallback(async (
+    plan: RunPlan,
+    runId: string | null,
+    startedAt: number,
+  ): Promise<ResumePlanOutcome> => {
+    const firstMissing = await firstStepWithoutArtifact(
+      plan.steps,
+      async (path) => {
+        if (scopeSessionId === null) return false
+        return artifactSettledThisRun(invoke, scopeSessionId, path, startedAt)
+      },
+    )
+    if (firstMissing === null) {
+      const assembled = await reassembleNow(undefined, { plan, runId })
+      return { firstMissing, started: false, assembled }
+    }
+    for (let index = 0; index < firstMissing; index += 1) {
+      const settled = plan.steps[index]
+      if (settled !== undefined) settleRunStep(runStepId(settled), 'done', undefined, runId)
+    }
+    const next = plan.steps[firstMissing]
+    if (next !== undefined && runId !== null) {
+      updateRunStep(runScope, runId, runStepId(next), { errorSummary: null })
+    }
+    // 失败收口会清空活动轮次；续跑要把轮次接回来，后续步骤与收尾才写得回台账。
+    if (runId !== null) activeRunIdRef.current = runId
+    runPlanRef.current = { ...plan, index: firstMissing }
+    const started = await startStep({ ...plan, index: firstMissing })
+    if (runId !== null) reconcileRunStatus(runScope, runId)
+    return { firstMissing, started, assembled: false }
+  }, [invoke, reassembleNow, runScope, scopeSessionId, settleRunStep, startStep])
+
+  /**
    * 从失败步恢复本轮：先核对磁盘产物，已落盘的步骤直接收口，从第一个缺失步继续；
    * 全部产物齐全时只做本地装配，不再调用模型。
    * @param failure - 失败条记录的计划、轮次与恢复入口。
@@ -1375,30 +1466,79 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       : listTaskRuns(runScope).find(item => item.runId === failure.runId)?.startedAt)
       ?? planStartedAtRef.current
       ?? Date.now()
-    const firstMissing = await firstStepWithoutArtifact(
-      plan.steps,
-      async (path) => {
-        if (scopeSessionId === null) return false
-        return artifactSettledThisRun(invoke, scopeSessionId, path, runStartedAt)
-      },
-    )
-    if (firstMissing === null) {
-      await reassembleNow(undefined, { plan, runId: failure.runId })
-      return
+    await resumePlanFromDisk(plan, failure.runId, runStartedAt)
+  }, [reassembleNow, resumePlanFromDisk, runScope])
+
+  /**
+   * 按台账记录重建剩余计划并自动串行续跑。
+   *
+   * 内存里还留着同一条轮次的失败计划时直接复用；丢失时读蓝图重建完整步骤，
+   * 已落盘的步骤标绿，从第一个缺失步继续，后续由生成本身的推进逻辑跑完。
+   * @param run - 历史页选中的一轮执行。
+   * @returns 续跑或装配的回执；无法续跑时带可展示原因。
+   */
+  const resumeRunFromLedger = useCallback(async (
+    run: TaskRunRecord,
+  ): Promise<{ readonly ok: boolean; readonly message: string }> => {
+    if (scopeSessionId === null) return { ok: false, message: t('taskHistory.action.sessionUnavailable') }
+    if (props.onStartSession === undefined) return { ok: false, message: t('prototypePage.resumeUnavailable') }
+    if (isGenerating) return { ok: false, message: t('prototypePage.resumeBusy') }
+    let plan: RunPlan
+    if (runFailure !== null && runFailure.runId === run.runId && runFailure.resumablePlan !== null) {
+      plan = runFailure.resumablePlan
+    } else {
+      const blueprint = await readBlueprintText()
+      if (blueprint === null) return { ok: false, message: t('prototypePage.resumeBlueprintMissing') }
+      const build = buildRunPlanRef.current
+      if (build === null) return { ok: false, message: t('prototypePage.resumeBlueprintMissing') }
+      const portals = ledgerPortalsOf(run, blueprint)
+      plan = build({ portals, references: {}, extraInstruction: '', dualProduct: portals.length > 1 }, blueprint)
+      if (plan.steps.length === 0) return { ok: false, message: t('prototypePage.resumePlanEmpty') }
+      // 台账缺少重建出来的步骤时补登记：后续收口要能按同一步骤 id 写回。
+      const known = new Set(run.steps.map(step => step.stepId))
+      const missing = plan.steps.flatMap((step): TaskRunStepInput[] => (
+        step.kind === 'blueprint' || known.has(runStepId(step)) ? [] : [portalRunStepInput(step, t)]
+      ))
+      if (missing.length > 0) appendRunSteps(runScope, run.runId, missing)
     }
-    for (let index = 0; index < firstMissing; index += 1) {
-      const settled = plan.steps[index]
-      if (settled !== undefined) settleRunStep(runStepId(settled), 'done', undefined, failure.runId)
+    setRunFailure(null)
+    setAssemblyWarnings([])
+    livePreviewShownRef.current = false
+    setPendingLiveView(null)
+    baselineStagedAtRef.current = staged?.createdAt ?? null
+    planStartedAtRef.current = run.startedAt
+    cardRunIdRef.current = run.runId
+    activeRunSessionRef.current = null
+    quietSessionsRef.current = []
+    props.onIntermediateSessionsChange?.([])
+    activeRunIdRef.current = run.runId
+    runPlanRef.current = plan
+    const outcome = await resumePlanFromDisk(plan, run.runId, run.startedAt)
+    if (outcome.firstMissing === null) {
+      return outcome.assembled
+        ? { ok: true, message: t('prototypePage.resumeAssembled') }
+        : { ok: false, message: t('prototypePage.resumeAssembleFailed') }
     }
-    const next = plan.steps[firstMissing]
-    if (next !== undefined && failure.runId !== null) {
-      updateRunStep(runScope, failure.runId, runStepId(next), { errorSummary: null })
+    if (!outcome.started) return { ok: false, message: t('prototypePage.resumeStartFailed') }
+    return {
+      ok: true,
+      message: t('prototypePage.resumeQueued', {
+        index: outcome.firstMissing + 1,
+        total: plan.steps.length,
+      }),
     }
-    // 失败收口会清空活动轮次；续跑要把轮次接回来，后续步骤与收尾才写得回台账。
-    if (failure.runId !== null) activeRunIdRef.current = failure.runId
-    await startStep({ ...plan, index: firstMissing })
-    if (failure.runId !== null) reconcileRunStatus(runScope, failure.runId)
-  }, [invoke, reassembleNow, runScope, scopeSessionId, settleRunStep, startStep])
+  }, [
+    isGenerating, props.onIntermediateSessionsChange, props.onStartSession, readBlueprintText,
+    resumePlanFromDisk, runFailure, runScope, scopeSessionId, staged?.createdAt, t,
+  ])
+
+  // 注册给 App：历史页续跑原型轮次时调用这条入口；调用方保持稳定，避免每次渲染抖动。
+  const onResumeHandle = props.onResumeHandle
+  useEffect(() => {
+    if (onResumeHandle === undefined) return
+    onResumeHandle(resumeRunFromLedger)
+    return () => { onResumeHandle(null) }
+  }, [onResumeHandle, resumeRunFromLedger])
 
   /** 失败浮卡挂一键恢复：写清具体诊断，并给出「从失败步继续 / 先预览已生成」。 */
   const withFailureActions = useCallback((view: OperationCardView): OperationCardView => {

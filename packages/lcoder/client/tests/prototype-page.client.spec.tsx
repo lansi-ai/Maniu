@@ -14,6 +14,9 @@ import type { UnaryCall } from '../src/prototype/remote.ts'
 import { withOfflineInteractiveCsp } from '../src/prototype/sandbox-html.ts'
 import type { RequirementDocRow } from '../src/spec/rows.ts'
 import { translate, type Translate } from '../src/locale.ts'
+import {
+  appendRunSteps, createTaskRun, listTaskRuns, type TaskRunRecord,
+} from '../src/shell/task-runs.ts'
 
 const HTML = '<!doctype html><html><head><title>项目原型</title></head><body><nav>导航</nav><div id="portal-user" class="portal-user"><h1>项目原型</h1><section><ul><li>内容</li></ul></section><footer>页脚</footer></div><div id="portal-admin" class="portal-admin" hidden><h1>管理端</h1></div></body></html>'
 const STAGED_HTML = HTML.replace('页脚', '暂存页脚')
@@ -1380,6 +1383,80 @@ describe('原型页重新生成与增量补充', () => {
 
     await pressElement(container.querySelector('[data-testid="prototype-failure-session"]'))
     expect(onOpenSession).toHaveBeenCalledWith('gen-c2')
+  })
+
+  it('从历史页续跑时按台账重建剩余计划：已落盘步骤标绿并从第一个缺失分片继续', async () => {
+    const projectPath = 'E:/Projects/LCoder/lcoder/seed-sandbox/resume-ledger'
+    const startedAt = Date.now() - 60_000
+    const baseCall = pageCall({ staged: null, committedHtml: null }, [], { blueprint: blueprintJson(9, 0) })
+    const settled = new Set([
+      '.spec/prototypes/__project__/portals/user/shell.html',
+      '.spec/prototypes/__project__/portals/user/chunks/c1.js',
+      '.spec/prototypes/__project__/portals/user/chunks/c2.js',
+    ])
+    const call = vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
+      if (namespace === 'workspaceFiles' && method === 'stat') {
+        const path = typeof args.path === 'string' ? args.path : ''
+        if (!settled.has(path)) {
+          return { ok: false as const, error: { code: 'workspace-file/not-found', message: '缺少产物' } }
+        }
+        // `dsh-fs-local` 的版本标记：dev:ino:size:mtimeNs:ctimeNs。
+        const mtimeNs = Math.trunc((startedAt + 5_000) * 1_000_000)
+        return { ok: true as const, value: { version: `1:2:512:${String(mtimeNs)}:3` } }
+      }
+      return baseCall(namespace, method, args)
+    })
+    const run = createTaskRun({
+      projectPath,
+      kind: 'prototype',
+      title: '生成项目原型（用户端）',
+      agentPreset: 'maniu-prototype',
+      startedAt,
+      steps: [{
+        stepId: 'blueprint',
+        role: 'orchestrator',
+        stageLabel: '梳理功能清单',
+        label: '梳理功能清单',
+        sessionId: 'gen-blueprint',
+        status: 'done',
+      }],
+    })
+    appendRunSteps(projectPath, run.runId, [
+      { stepId: 'shell-user', role: 'subtask', stageLabel: '用户端', label: '绘制用户端外壳', sessionId: 'gen-shell', status: 'done' },
+      { stepId: 'chunk-user-c1', role: 'subtask', stageLabel: '用户端', label: '绘制用户端第 1 片', sessionId: 'gen-c1', status: 'done' },
+      { stepId: 'chunk-user-c2', role: 'subtask', stageLabel: '用户端', label: '绘制用户端第 2 片', sessionId: 'gen-c2', status: 'done' },
+      { stepId: 'chunk-user-c3', role: 'subtask', stageLabel: '用户端', label: '绘制用户端第 3 片', sessionId: 'gen-c3', status: 'running' },
+    ])
+    const ledger = listTaskRuns(projectPath)[0]
+    if (ledger === undefined) throw new Error('缺少台账样本')
+    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-resume' }))
+    type ResumeHandler = (target: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>
+    const registered: { current: ResumeHandler | null } = { current: null }
+    const onResumeHandle = vi.fn((handler: ResumeHandler | null) => { registered.current = handler })
+    const props = pageProps(call, { projectPath, requirements: REQUIREMENTS, onStartSession, onResumeHandle })
+    await act(async () => { root.render(<PrototypePage {...props} />) })
+    await flush()
+
+    const handler = registered.current
+    if (handler === null) throw new Error('原型页没有注册续跑入口')
+    let result: { readonly ok: boolean; readonly message: string } | undefined
+    await act(async () => { result = await handler(ledger) })
+    await flush()
+
+    expect(result?.ok).toBe(true)
+    expect(onStartSession).toHaveBeenCalledTimes(1)
+    const [prompt] = onStartSession.mock.calls[0] ?? []
+    expect(prompt).toContain('分片 c3')
+    // 续跑只发新一步的生成会话，不向蓝图或前几步的旧会话补发继续指令。
+    expect(call.mock.calls.some(([namespace, method]) => namespace === 'session' && method === 'prompt')).toBe(false)
+
+    const after = listTaskRuns(projectPath).find(item => item.runId === ledger.runId)
+    expect(after?.steps.find(step => step.stepId === 'shell-user')?.status).toBe('done')
+    expect(after?.steps.find(step => step.stepId === 'chunk-user-c1')?.status).toBe('done')
+    expect(after?.steps.find(step => step.stepId === 'chunk-user-c2')?.status).toBe('done')
+    const resumed = after?.steps.find(step => step.stepId === 'chunk-user-c3')
+    expect(resumed?.status).toBe('running')
+    expect(resumed?.sessionId).toBe('gen-resume')
   })
 
   it('空态探测到本地未收尾分片时提供一键装配预览', async () => {
