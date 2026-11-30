@@ -29,6 +29,7 @@ const UNARY_ALLOWED = new Set([
   'lcoderCloud/createResource',
   'lcoderCloud/updateResource',
   'lcoderCloud/publishProjectStarter',
+  'lcoderCloud/releaseProjectStarter',
   'lcoderCloud/deleteResource',
   'session/list',
   'session/create',

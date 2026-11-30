@@ -1751,6 +1751,7 @@ export function App(): JSX.Element {
                     setLibrarySection('templates')
                     setPage('prototype-library')
                   }}
+                  canManageOfficialResources={cloud.state?.user?.canManageOfficialResources === true}
                 />
               </div>
 
@@ -1877,7 +1878,9 @@ export function App(): JSX.Element {
                 onOpenChange={setSaveTemplateOpen}
                 workspacePath={project.path}
                 defaultName={project.title}
+                maintenance={cloud.state?.user?.canManageOfficialResources === true}
                 onSaved={(name) => { setTemplateToast(t('saveTemplate.saved', { name })) }}
+                onCloudPublished={(name) => { setTemplateToast(t('cloudResources.published', { name })) }}
               />
             )}
             {templateToast !== null && (

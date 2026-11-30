@@ -64,6 +64,10 @@ export interface PrototypeTemplate {
   readonly updatedAt?: string
   /** 供 AI 参考的设计规范；内置模板存多行词典键。 */
   readonly designGuide: string
+  /** 来自云端时保留维护字段；本机模板为 undefined。 */
+  readonly cloudId?: string
+  readonly cloudStatus?: 'draft' | 'published' | 'archived'
+  readonly cloudRevision?: number
 }
 
 /** 新建或导入模板时的输入载荷。 */

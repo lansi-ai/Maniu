@@ -22,6 +22,8 @@ export interface CloudUser {
   readonly displayName: string | null
   readonly phoneMasked: string | null
   readonly status: string
+  /** 仅作界面显隐提示；写接口仍由服务端独立鉴权。 */
+  readonly canManageOfficialResources?: boolean
   readonly createdAt?: string
   readonly lastLoginAt?: string | null
 }
@@ -175,6 +177,7 @@ function userOf(value: unknown): CloudUser | null {
     displayName: typeof value.displayName === 'string' ? value.displayName : null,
     phoneMasked: typeof value.phoneMasked === 'string' ? value.phoneMasked : null,
     status: typeof value.status === 'string' ? value.status : 'unknown',
+    canManageOfficialResources: value.canManageOfficialResources === true,
     ...text(value.createdAt) === undefined ? {} : { createdAt: value.createdAt as string },
     ...value.lastLoginAt === null || typeof value.lastLoginAt === 'string'
       ? { lastLoginAt: value.lastLoginAt }

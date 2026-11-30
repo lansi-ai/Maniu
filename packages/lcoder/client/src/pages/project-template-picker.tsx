@@ -5,7 +5,7 @@
  * 皮肤选择由调用方在项目创建后落盘设计系统；删除只对自建模板开放，并就地二次确认。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip } from '@heroui/react'
 import {
@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 
 import type { Translate } from '../locale.ts'
+import { CloudResourceActions } from '../cloud/resource-actions.tsx'
+import { releaseCloudProjectStarter, type CloudResourceStatus } from '../cloud/resources.ts'
 import {
   createProjectFromTemplate,
   deleteUserProjectTemplate,
@@ -54,6 +56,11 @@ export interface ProjectTemplatePickerProps {
   /** 测试标识前缀；默认 `starter`，资源库使用 `resource-project`。 */
   readonly testIdPrefix?: string
   readonly className?: string
+  /** 云端全栈项目；同 id 覆盖本地同名卡片。 */
+  readonly cloudProjects?: readonly ProjectTemplateMeta[] | undefined
+  readonly maintenance?: boolean | undefined
+  readonly onCloudStatus?: ((template: ProjectTemplateMeta, status: CloudResourceStatus) => void) | undefined
+  readonly onCloudDelete?: ((template: ProjectTemplateMeta) => void) | undefined
 }
 
 type CategoryFilter = 'all' | 'mine' | ProjectTemplateCategory
@@ -142,11 +149,16 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
     return () => { active = false }
   }, [props.call, props.refreshKey, t])
 
-  const visible = templates.filter((template) => {
-    if (category === 'mine') return !template.builtin
+  const allTemplates = useMemo(() => {
+    const merged = new Map(templates.map(template => [template.id, template] as const))
+    for (const template of props.cloudProjects ?? []) merged.set(template.id, template)
+    return [...merged.values()]
+  }, [props.cloudProjects, templates])
+  const visible = useMemo(() => allTemplates.filter((template) => {
+    if (category === 'mine') return !template.builtin && template.cloudId === undefined
     if (category !== 'all' && template.category !== category) return false
     return true
-  })
+  }), [allTemplates, category])
   const selected = visible.find(template => template.id === selectedId) ?? visible[0]
   const activeSkinId = skinId ?? selected?.libraryId ?? 'soft-card'
 
@@ -185,7 +197,15 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
     setBusy(true)
     setError(null)
     try {
-      const result = await createProjectFromTemplate({
+      const released = selected.cloudId === undefined
+        ? null
+        : await releaseCloudProjectStarter({
+          id: selected.cloudId,
+          projectName: name,
+          targetDir: targetDir.trim(),
+          ...(customNote.trim() === '' ? {} : { customNote: customNote.trim() }),
+        })
+      const result = released ?? await createProjectFromTemplate({
         templateId: selected.id,
         projectName: name,
         targetDir: targetDir.trim(),
@@ -244,6 +264,11 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
             <span className="starter-card-icon" aria-hidden="true"><Icon size={21} /></span>
             <span className="starter-card-badges">
               <Chip size="sm" variant="soft" color="default">{t(categoryKey(template.category))}</Chip>
+              {template.cloudStatus === 'draft' && (
+                <Chip size="sm" variant="soft" color="warning" data-testid={`${prefix}-draft-${template.id}`}>
+                  {t('cloudResources.statusDraft')}
+                </Chip>
+              )}
             </span>
           </span>
           <span className="starter-card-title">{template.name}</span>
@@ -253,6 +278,14 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
             <Chip size="sm" variant="soft" color="success">{t('easy.badgeReady')}</Chip>
           </span>
         </button>
+        {template.cloudId !== undefined && props.maintenance === true && (
+          <CloudResourceActions
+            t={t}
+            resource={{ id: template.cloudId, status: template.cloudStatus ?? 'published' }}
+            onStatus={(status) => { props.onCloudStatus?.(template, status) }}
+            onDelete={() => { props.onCloudDelete?.(template) }}
+          />
+        )}
         {!template.builtin && (
           <div className="starter-card-foot" onClick={(event) => { event.stopPropagation() }}>
             {confirming ? (
@@ -296,7 +329,7 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
         <div className="starter-cat-row" role="group" aria-label={t('starter.catAll')}>
           {CATEGORY_FILTERS.map((item) => {
             const label = item.id === 'mine'
-              ? t('starter.catMine', { count: countOf(templates, 'mine') })
+              ? t('starter.catMine', { count: countOf(allTemplates, 'mine') })
               : t(item.labelKey)
             return (
               <button

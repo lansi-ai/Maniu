@@ -5,11 +5,11 @@
  * 模板与项目复用各自的共享面板，三栏共用同一套皮肤与顶部操作。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Modal, Tabs, useOverlayState } from '@heroui/react'
 import {
-  Copy, Download, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, Upload,
+  CloudUpload, Copy, Download, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, Upload,
 } from 'lucide-react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
 import {
@@ -38,8 +38,18 @@ import {
   createUserTemplate, parseTemplatePackJson,
 } from '../prototype/templates.ts'
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
-import { ProjectTemplatePicker } from './project-template-picker.tsx'
+import { ResourceProjectsPanel } from './resource-projects-panel.tsx'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
+import { CloudMaintenanceBar, CloudResourceActions } from '../cloud/resource-actions.tsx'
+import {
+  createCloudResource,
+  deleteCloudResource,
+  setCloudResourceStatus,
+  updateCloudResource,
+  useCloudResources,
+  validateDesignLibraryForCloud,
+  type CloudResourceSummary,
+} from '../cloud/resources.ts'
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
 
@@ -164,6 +174,19 @@ function designSpecSections(spec: string): readonly { readonly title: string; re
 export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Element {
   const t = props.t ?? zhText
   const state = usePrototypeLibraryState()
+  const cloud = useCloudResources({ t })
+  const libraries = useMemo(() => {
+    const merged = new Map(cloud.builtin.map(library => [library.id, library] as const))
+    for (const library of state.libraries) {
+      if (!library.builtin && !merged.has(library.id)) merged.set(library.id, library)
+    }
+    return [...merged.values()]
+  }, [cloud.builtin, state.libraries])
+  const libraryStateView = useMemo(() => ({ ...state, libraries }), [libraries, state])
+  const cloudById = useMemo(
+    () => new Map(cloud.resources.map(resource => [resource.id, resource] as const)),
+    [cloud.resources],
+  )
   const [section, setSection] = useState<LibrarySection>(props.initialSection ?? 'styles')
   const [selectedId, setSelectedId] = useState<string>(state.defaultLibraryId)
   const [previewMode, setPreviewMode] = useState<PreviewMode>('specimen')
@@ -183,12 +206,13 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   })
   const [advanced, setAdvanced] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [cloudPublishing, setCloudPublishing] = useState(false)
   const [notice, setNotice] = useState<PageNotice | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
   const templateImportInputRef = useRef<HTMLInputElement>(null)
   const patternFrameRef = useRef<HTMLIFrameElement>(null)
 
-  const selected = resolvePrototypeLibrary(selectedId, state)
+  const selected = resolvePrototypeLibrary(selectedId, libraryStateView)
   const selectedCopy = resolveLibraryCopy(selected, t)
   const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme)
   const sections = designSpecSections(selected.designSpec)
@@ -200,10 +224,10 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     : buildPatternPreviewHtml(selected, activePattern.id, previewTheme, t)
 
   useEffect(() => {
-    if (!state.libraries.some(lib => lib.id === selectedId)) {
+    if (!libraries.some(lib => lib.id === selectedId)) {
       setSelectedId(state.defaultLibraryId || DEFAULT_PROTOTYPE_LIBRARY_ID)
     }
-  }, [selectedId, state.defaultLibraryId, state.libraries])
+  }, [libraries, selectedId, state.defaultLibraryId])
 
   const overlayState = useOverlayState({
     isOpen: modal.kind !== 'closed',
@@ -328,6 +352,78 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     setModal({ kind: 'closed' })
   }
 
+  const publishDesignLibrary = async (): Promise<void> => {
+    if (cloudPublishing) return
+    const name = form.name.trim()
+    if (name === '') {
+      setFormError(t('protoLib.errorNameRequired'))
+      return
+    }
+    const density = DENSITY_CHOICES.find(choice => choice.value === form.controlHeight)
+    const palette = [form.accent, ...modalBase.palette.slice(1)].filter(
+      (color, index, all) => all.indexOf(color) === index,
+    )
+    const candidate: PrototypeLibrary = {
+      ...modalBase,
+      id: modalBase.id,
+      name,
+      summary: modalBase.summary,
+      palette,
+      tokensCss: form.tokensCss,
+      designSpec: form.designSpec,
+      designTokens: form.tokensCss,
+      componentGuidelines: form.designSpec,
+      densityLabel: density?.density ?? modalBase.densityLabel,
+    }
+    const invalid = validateDesignLibraryForCloud(candidate)
+    if (invalid !== undefined) {
+      setFormError(t(invalid.key, invalid.params))
+      return
+    }
+    setCloudPublishing(true)
+    setFormError(null)
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
+      || `official-${Date.now().toString(36)}`
+    const manifest = {
+      palette: [...palette],
+      densityLabel: candidate.densityLabel,
+      tags: [...candidate.tags],
+    }
+    const payload = {
+      tokensCss: form.tokensCss,
+      baseCss: modalBase.baseCss,
+      designSpec: form.designSpec,
+    }
+    const result = modal.kind === 'edit' && modalBase.cloudId !== undefined
+      ? await updateCloudResource({
+        id: modalBase.cloudId,
+        expectedRevision: modalBase.cloudRevision ?? 1,
+        name,
+        summary: modalBase.summary,
+        manifest,
+        payload,
+        status: 'published',
+      })
+      : await createCloudResource({
+        slug,
+        kind: 'design-system',
+        status: 'published',
+        name,
+        category: 'modern',
+        summary: modalBase.summary,
+        manifest,
+        payload,
+      })
+    setCloudPublishing(false)
+    if (!result.ok) {
+      setFormError(t('cloudResources.publishFailed', { detail: result.error.message }))
+      return
+    }
+    setModal({ kind: 'closed' })
+    setNotice({ kind: 'success', text: t('cloudResources.publishDone', { name }) })
+    await cloud.refresh(false)
+  }
+
   const switchPreviewMode = (mode: PreviewMode): void => {
     setPreviewMode(mode)
     const list = mode === 'desktop' ? DESKTOP_PAGE_PATTERNS : MOBILE_PAGE_PATTERNS
@@ -418,10 +514,32 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
 
   const designFiles = buildDesignSystemFiles(selected)
 
+  const changeCloudStatus = async (
+    resource: CloudResourceSummary,
+    status: 'published' | 'archived',
+  ): Promise<void> => {
+    const result = await setCloudResourceStatus(resource, status)
+    if (!result.ok) {
+      setNotice({ kind: 'error', text: t('cloudResources.actionFailed', { detail: result.error.message }) })
+      return
+    }
+    await cloud.refresh(false)
+  }
+
+  const removeCloudDraft = async (resource: CloudResourceSummary): Promise<void> => {
+    const result = await deleteCloudResource(resource.id)
+    if (!result.ok) {
+      setNotice({ kind: 'error', text: t('cloudResources.actionFailed', { detail: result.error.message }) })
+      return
+    }
+    await cloud.refresh(false)
+  }
+
   const renderCard = (library: PrototypeLibrary): JSX.Element => {
     const copy = resolveLibraryCopy(library, t)
     const isSelected = selected.id === library.id
     const isDefault = state.defaultLibraryId === library.id
+    const cloudResource = library.cloudId === undefined ? undefined : cloudById.get(library.cloudId)
     return (
       <article
         key={library.id}
@@ -462,9 +580,20 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
             ))}
           </span>
         </button>
+        {cloud.maintenance && cloudResource !== undefined && (
+          <CloudResourceActions
+            t={t}
+            resource={cloudResource}
+            onStatus={(status) => {
+              if (status === 'published' || status === 'archived') void changeCloudStatus(cloudResource, status)
+            }}
+            onDelete={() => { void removeCloudDraft(cloudResource) }}
+          />
+        )}
       </article>
     )
   }
+
 
   return (
     <section className="page proto-lib-page" data-testid="page-prototype-library">
@@ -497,6 +626,16 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           </Tabs.ListContainer>
         </Tabs>
         <div className="page-actions">
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="proto-lib-cloud-refresh"
+            isDisabled={cloud.loading}
+            onPress={() => { void cloud.refresh(true) }}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            {cloud.loading ? t('cloudResources.refreshing') : t('cloudResources.refresh')}
+          </Button>
           {section === 'styles' && (
             <>
               <Button
@@ -556,6 +695,17 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
         </div>
       </header>
 
+      <CloudMaintenanceBar
+        t={t}
+        maintenance={cloud.maintenance}
+        draftsVisible={cloud.draftsVisible}
+        onDraftsChange={cloud.setDraftsVisible}
+        error={cloud.error}
+      />
+      {!cloud.maintenance && cloud.error !== null && (
+        <p className="proto-lib-notice" role="status" data-testid="cloud-refresh-error">{cloud.error}</p>
+      )}
+
       <input
         ref={importInputRef}
         type="file"
@@ -595,19 +745,44 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
 
 
       {section === 'templates' && (
-        <PrototypeTemplatesPanel t={t} onUseTemplate={props.onUseTemplate} />
+        <PrototypeTemplatesPanel
+          t={t}
+          onUseTemplate={props.onUseTemplate}
+          cloudTemplates={cloud.templates.filter(template => template.cloudId !== undefined)}
+          maintenance={cloud.maintenance}
+          onCloudStatus={(template, status) => {
+            const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
+            if (resource !== undefined && (status === 'published' || status === 'archived')) {
+              void changeCloudStatus(resource, status)
+            }
+          }}
+          onCloudDelete={(template) => {
+            const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
+            if (resource !== undefined) void removeCloudDraft(resource)
+          }}
+        />
       )}
 
       {section === 'projects' && (
         props.onProjectCreated === undefined
           ? <p className="empty">{t('protoLib.projectsUnavailable')}</p>
           : (
-            <ProjectTemplatePicker
+            <ResourceProjectsPanel
               t={t}
               refreshKey={projectRefresh}
-              testIdPrefix="resource-project"
+              cloudProjects={cloud.projects}
+              maintenance={cloud.maintenance}
+              onCloudStatus={(template, status) => {
+                const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
+                if (resource !== undefined && (status === 'published' || status === 'archived')) {
+                  void changeCloudStatus(resource, status)
+                }
+              }}
+              onCloudDelete={(template) => {
+                const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
+                if (resource !== undefined) void removeCloudDraft(resource)
+              }}
               onCreated={props.onProjectCreated}
-              className="resource-project-picker"
             />
           )
       )}
@@ -615,10 +790,10 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
       {section === 'styles' && (
         <>
           <div className="proto-lib-workspace">
-            <aside className="proto-lib-rail" aria-label={t('protoLib.listHeading', { count: state.libraries.length })}>
-              <div className="proto-lib-rail-title">{t('protoLib.listHeading', { count: state.libraries.length })}</div>
+            <aside className="proto-lib-rail" aria-label={t('protoLib.listHeading', { count: libraries.length })}>
+              <div className="proto-lib-rail-title">{t('protoLib.listHeading', { count: libraries.length })}</div>
               <div className="proto-lib-rail-list" data-testid="proto-lib-list">
-                {state.libraries.map(library => renderCard(library))}
+                {libraries.map(library => renderCard(library))}
               </div>
             </aside>
 
@@ -1033,6 +1208,20 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                       )}
 
                       <div className="proto-lib-modal-actions">
+                        {cloud.maintenance && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            data-testid="proto-lib-cloud-publish"
+                            isDisabled={cloudPublishing}
+                            onPress={() => { void publishDesignLibrary() }}
+                          >
+                            <CloudUpload size={13} aria-hidden="true" />
+                            {modal.kind === 'edit' && modalBase.cloudId !== undefined
+                              ? t('cloudResources.updateCloud')
+                              : t('cloudResources.publishAsOfficial')}
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="secondary"

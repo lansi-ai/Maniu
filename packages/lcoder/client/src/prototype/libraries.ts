@@ -43,6 +43,10 @@ export interface PrototypeLibrary {
   /** 派生字段：统一组件展板的亮色 HTML。 */
   readonly previewHtml: string
   readonly updatedAt?: string | undefined
+  /** 来自云端时保留维护字段；本机资源为 undefined。 */
+  readonly cloudId?: string | undefined
+  readonly cloudStatus?: 'draft' | 'published' | 'archived' | undefined
+  readonly cloudRevision?: number | undefined
 }
 
 /** 新建或编辑自定义素材库时的输入载荷。 */
@@ -1723,7 +1727,7 @@ export function resolveLibraryCopy(
   readonly summary: string
   readonly tags: readonly string[]
 } {
-  const keys = library.builtin ? BUILTIN_COPY_KEYS[library.id] : undefined
+  const keys = library.builtin && library.cloudId === undefined ? BUILTIN_COPY_KEYS[library.id] : undefined
   if (keys === undefined) {
     return {
       name: library.name,

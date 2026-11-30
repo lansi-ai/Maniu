@@ -12,14 +12,17 @@ import type { CloudGuestManager } from './guest.ts'
 import { cloudErrorInfo, type CloudTokenManager } from './tokens.ts'
 import { packWorkspaceForCloudStarter } from './resources-cache.ts'
 import type { CloudResourceCache } from './resources-cache.ts'
+import { releaseCloudProjectStarter } from '../project-templates/store.ts'
+import type { CreateProjectFromTemplateValue } from '../project-templates/types.ts'
 import type {
   CloudAuthValue, CloudCreateTalentInput, CloudDeleteTalentInput, CloudErrorInfo, CloudGuestClaimInput,
   CloudGuestView, CloudLoginPasswordInput, CloudLoginSmsInput, CloudModels, CloudOkValue,
   CloudPublishProjectStarterInput, CloudPublishProjectStarterValue, CloudQuota, CloudRegisterInput,
   CloudResourceCreateInput, CloudResourceDeleteInput, CloudResourceDeleteValue, CloudResourceDetail,
   CloudResourceDetailInput, CloudResourceDetailValue, CloudResourceListInput, CloudResourceListValue,
-  CloudResourceSummary, CloudResourceUpdateInput, CloudResult, CloudSendSmsInput, CloudSmsValue, CloudState,
-  CloudTalent, CloudTalents, CloudTalentsQuery, CloudUpdateTalentInput, CloudUsagePage, CloudUsageQuery, CloudUser,
+  CloudReleaseProjectStarterInput, CloudResourceSummary, CloudResourceUpdateInput, CloudResult,
+  CloudSendSmsInput, CloudSmsValue, CloudState, CloudTalent, CloudTalents, CloudTalentsQuery,
+  CloudUpdateTalentInput, CloudUsagePage, CloudUsageQuery, CloudUser,
 } from './types.ts'
 
 /** 把归档字节 PUT 到预签名地址。 */
@@ -409,6 +412,50 @@ export class CloudController extends TypertRemoteService {
       return { ok: true, value: { id: input.id, deleted: true } }
     } catch (error: unknown) {
       return failureOf(error)
+    }
+  }
+
+  /**
+   * 从本地缓存释放云端全栈项目模板到空目标目录。
+   *
+   * 只接受已下载并通过 SHA-256 校验的归档；缓存缺失时提示先刷新云端资源。
+   * @param input - 资源 id、项目名与目标目录。
+   * @returns 已写入文件与关键路径。
+   */
+  @Remote
+  async releaseProjectStarter(input: CloudReleaseProjectStarterInput): Promise<CloudResult<CreateProjectFromTemplateValue>> {
+    try {
+      const detail = this.deps.cache.readDetail(input.id)
+      if (detail === null || detail.kind !== 'project-starter') {
+        throw new CloudApiError({ code: 'not_cached', message: '云端项目模板还没有下载到本机，请先刷新云端资源。' })
+      }
+      const starter = this.deps.cache.readPackage(input.id)
+        ?? (detail.payloadUrl === undefined
+          ? null
+          : await this.deps.cache.downloadPackage(detail))
+      if (starter === null) {
+        throw new CloudApiError({ code: 'not_cached', message: '云端项目模板安装包缺失或不完整，请重新下载。' })
+      }
+      const libraryId = detail.manifest['libraryId']
+      return {
+        ok: true,
+        value: await releaseCloudProjectStarter({
+          archivePath: starter.path,
+          archiveSha256: starter.sha256,
+          starterId: detail.slug,
+          starterName: detail.name,
+          projectName: input.projectName,
+          targetDir: input.targetDir,
+          ...(typeof libraryId === 'string' ? { libraryId } : {}),
+          ...(input.customNote === undefined ? {} : { customNote: input.customNote }),
+        }),
+      }
+    } catch (error: unknown) {
+      if (error instanceof CloudApiError) return failureOf(error)
+      return failureOf(new CloudApiError({
+        code: 'release_failed',
+        message: error instanceof Error ? error.message : String(error),
+      }))
     }
   }
 

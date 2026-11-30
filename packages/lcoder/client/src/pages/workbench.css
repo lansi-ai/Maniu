@@ -6594,3 +6594,38 @@ button.task-assignee-pill:disabled {
   #root .planner-config { flex-wrap: wrap; }
   #root .planner-config-side.is-end { margin-left: 0; }
 }
+/* ── 慢牛云官方资源维护 ───────────────────────────────────────── */
+.cloud-maintenance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+}
+.cloud-maintenance-switch { display: inline-flex; align-items: center; gap: 6px; }
+.cloud-maintenance-note { color: var(--warning); font-size: 12px; }
+.cloud-resource-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 2px;
+}
+.cloud-target-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.cloud-target-option {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--field-background);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+.cloud-target-option[data-selected='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}

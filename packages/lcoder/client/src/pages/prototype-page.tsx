@@ -73,6 +73,7 @@ import {
   type PrototypePlannerResult,
 } from '../prototype/planner.ts'
 import { PrototypePlannerView, type PlannerStartOptions } from './prototype-planner-view.tsx'
+import { createCloudResource, CLOUD_RESOURCES_CHANGED_EVENT, validatePrototypeTemplateForCloud, type CloudResourceStatus } from '../cloud/resources.ts'
 import { WORKSPACE_READ_LINES } from '../spec/files.ts'
 import {
   buildDesignSystemFiles,
@@ -170,6 +171,8 @@ export interface PrototypePageProps {
   readonly onConsumePendingTemplate?: (() => void) | undefined
   /** 保存模板成功后的「去模板库查看」入口。 */
   readonly onOpenTemplateLibrary?: (() => void) | undefined
+  /** 当前账号能否发布官方资源；仅用于显隐，服务端仍独立鉴权。 */
+  readonly canManageOfficialResources?: boolean | undefined
 }
 
 type RegenMode = 'all' | 'single' | 'incremental'
@@ -879,6 +882,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [saveTemplatePages, setSaveTemplatePages] = useState<readonly TemplatePageMapping[]>([])
   const [saveTemplateFallback, setSaveTemplateFallback] = useState(false)
   const [saveTemplateForm, setSaveTemplateForm] = useState<SaveTemplateForm>(EMPTY_SAVE_TEMPLATE_FORM)
+  const [saveTarget, setSaveTarget] = useState<'local' | 'draft' | 'published'>('local')
   const [savedTemplateNotice, setSavedTemplateNotice] = useState<PrototypeTemplate | null>(null)
   const consumedTemplateRef = useRef<string | null>(null)
   const libraryName = useCallback((libraryId: string): string => {
@@ -2451,11 +2455,12 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       category: templateCategoryOfBias(biasId),
     })
     setSaveTemplateError(null)
+    setSaveTarget('local')
     setSaveTemplateOpen(true)
   }
 
   /** 保存当前原型为自建模板。 */
-  const saveCurrentPrototype = (): void => {
+  const saveCurrentPrototype = async (): Promise<void> => {
     const name = saveTemplateForm.name.trim()
     if (name === '') {
       setSaveTemplateError(t('protoTpl.saveNameRequired'))
@@ -2475,6 +2480,57 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       const outline = saveTemplateForm.includeRequirements
         ? activeRequirements.map(row => row.title?.trim() || row.id)
         : []
+      if (saveTarget !== 'local') {
+        const candidate: PrototypeTemplate = {
+          id: 'cloud-candidate',
+          name,
+          category: saveTemplateForm.category,
+          builtin: false,
+          portal: saveTemplatePortal,
+          libraryId,
+          summary: saveTemplateForm.summary,
+          pages: saveTemplatePages,
+          ...(outline.length === 0 ? {} : { requirementOutline: outline }),
+          designGuide: saveTemplateForm.designGuide,
+        }
+        const invalid = validatePrototypeTemplateForCloud(candidate)
+        if (invalid !== undefined) {
+          const portal = saveTemplatePortal === 'desktop' ? t('protoTpl.portal.desktop') : t('protoTpl.portal.mobile')
+          setSaveTemplateError(t(invalid.key, { ...invalid.params, portal }))
+          return
+        }
+        const status: CloudResourceStatus = saveTarget === 'published' ? 'published' : 'draft'
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
+          || `template-${Date.now().toString(36)}`
+        const result = await createCloudResource({
+          slug,
+          kind: 'prototype-template',
+          status,
+          name,
+          category: saveTemplateForm.category,
+          summary: saveTemplateForm.summary,
+          portal: saveTemplatePortal,
+          manifest: {
+            libraryId,
+            pages: saveTemplatePages.map(page => ({
+              name: page.name,
+              pattern: page.pattern,
+              portal: page.portal,
+            })),
+            designGuide: saveTemplateForm.designGuide,
+            requirementOutline: outline,
+          },
+          payload: {},
+        })
+        if (!result.ok) {
+          setSaveTemplateError(t('cloudResources.publishFailed', { detail: result.error.message }))
+          return
+        }
+        setSaveTemplateOpen(false)
+        setWarningNotice(t('cloudResources.publishDone', { name }))
+        window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
+        return
+      }
       const { created } = createUserTemplate({
         name,
         category: saveTemplateForm.category,
@@ -3506,6 +3562,30 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                     />
                   </label>
 
+                  {props.canManageOfficialResources === true && (
+                    <div className="proto-lib-field" data-testid="prototype-save-template-target">
+                      <span>{t('cloudResources.saveTarget')}</span>
+                      <div className="cloud-target-options">
+                        {(['local', 'draft', 'published'] as const).map(target => (
+                          <button
+                            key={target}
+                            type="button"
+                            className="cloud-target-option"
+                            data-selected={saveTarget === target ? 'true' : 'false'}
+                            data-testid={`prototype-save-target-${target}`}
+                            onClick={() => { setSaveTarget(target) }}
+                          >
+                            {t(target === 'local'
+                              ? 'cloudResources.saveTargetLocal'
+                              : target === 'draft'
+                                ? 'cloudResources.saveTargetDraft'
+                                : 'cloudResources.saveTargetPublished')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="prototype-save-template-pack" data-testid="prototype-save-template-pack">
                     <span className="proto-tpl-pack-title">{t('protoTpl.savePackTitle')}</span>
                     <label className="proto-tpl-pack-row">
@@ -3567,7 +3647,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                       variant="primary"
                       data-testid="prototype-save-template-submit"
                       isDisabled={saveTemplateBusy}
-                      onPress={saveCurrentPrototype}
+                      onPress={() => { void saveCurrentPrototype() }}
                     >
                       {t('protoTpl.saveSubmit')}
                     </Button>

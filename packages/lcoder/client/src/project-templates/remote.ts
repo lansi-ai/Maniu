@@ -39,6 +39,10 @@ export interface ProjectTemplateMeta {
   readonly modules: readonly string[]
   readonly builtin: boolean
   readonly updatedAt?: string
+  /** 来自云端时保留维护字段；本机项目模板为 undefined。 */
+  readonly cloudId?: string
+  readonly cloudStatus?: 'draft' | 'published' | 'archived'
+  readonly cloudRevision?: number
 }
 
 /** 列表结果：按来源拆成内置与自建。 */

@@ -15,6 +15,8 @@ import {
   type ProjectTemplateCategory,
   type ProjectTemplatesCall,
 } from '../project-templates/remote.ts'
+import { CLOUD_RESOURCES_CHANGED_EVENT, publishCloudProjectStarter } from '../cloud/resources.ts'
+import { usePrototypeLibraryState } from '../prototype/libraries.ts'
 
 /** 可保存的行业分类。 */
 const CATEGORY_KEYS: readonly {
@@ -38,6 +40,10 @@ export interface SaveProjectTemplateModalProps {
   readonly defaultName: string
   /** 保存成功后通知 App 弹 toast。 */
   readonly onSaved: (name: string) => void
+  /** 发布到慢牛云成功后的通知。 */
+  readonly onCloudPublished?: ((name: string) => void) | undefined
+  /** 管理员才显示云端发布目标。 */
+  readonly maintenance?: boolean | undefined
   /** 可选一元调用；测试注入假传输。 */
   readonly call?: ProjectTemplatesCall | undefined
 }
@@ -50,9 +56,12 @@ export interface SaveProjectTemplateModalProps {
 export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): JSX.Element {
   const t = props.t
   const overlay = useOverlayState({ isOpen: props.isOpen, onOpenChange: props.onOpenChange })
+  const libraryState = usePrototypeLibraryState()
   const [name, setName] = useState(props.defaultName)
   const [category, setCategory] = useState<ProjectTemplateCategory>('custom')
+  const [target, setTarget] = useState<'local' | 'draft' | 'published'>('local')
   const [busy, setBusy] = useState(false)
+  const [phase, setPhase] = useState<'idle' | 'packing'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [includeRequirements, setIncludeRequirements] = useState(true)
   const [includeDesignSystem, setIncludeDesignSystem] = useState(true)
@@ -62,6 +71,8 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
     if (!props.isOpen) return
     setName(props.defaultName)
     setCategory('custom')
+    setTarget('local')
+    setPhase('idle')
     setIncludeRequirements(true)
     setIncludeDesignSystem(true)
     setIncludeSeedData(true)
@@ -76,6 +87,29 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
     }
     setBusy(true)
     setError(null)
+    if (target !== 'local') {
+      setPhase('packing')
+      const published = await publishCloudProjectStarter({
+        workspacePath: props.workspacePath,
+        name: trimmed,
+        category,
+        summary: trimmed,
+        portal: 'dual',
+        libraryId: libraryState.defaultLibraryId,
+        modules: [],
+        status: target === 'published' ? 'published' : 'draft',
+      })
+      setBusy(false)
+      setPhase('idle')
+      if (!published.ok) {
+        setError(t('cloudResources.publishFailed', { detail: published.error.message }))
+        return
+      }
+      props.onOpenChange(false)
+      props.onCloudPublished?.(trimmed)
+      window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
+      return
+    }
     const result = await saveProjectTemplateFromWorkspace({
       workspacePath: props.workspacePath,
       name: trimmed,
@@ -85,6 +119,7 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
       includeSeedData,
     }, props.call)
     setBusy(false)
+    setPhase('idle')
     if (!result.ok) {
       setError(t('saveTemplate.failed', { detail: `${result.error.code}: ${result.error.message}` }))
       return
@@ -131,6 +166,30 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
                   </select>
                 </label>
 
+                {props.maintenance === true && (
+                  <div className="proto-lib-field" data-testid="save-template-target">
+                    <span>{t('cloudResources.saveTarget')}</span>
+                    <div className="cloud-target-options">
+                      {(['local', 'draft', 'published'] as const).map(option => (
+                        <button
+                          key={option}
+                          type="button"
+                          className="cloud-target-option"
+                          data-selected={target === option ? 'true' : 'false'}
+                          data-testid={`save-template-target-${option}`}
+                          onClick={() => { setTarget(option) }}
+                        >
+                          {t(option === 'local'
+                            ? 'cloudResources.saveTargetLocal'
+                            : option === 'draft'
+                              ? 'cloudResources.saveTargetDraft'
+                              : 'cloudResources.saveTargetPublished')}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="save-template-pack" data-testid="save-template-pack">
                   <span className="proto-tpl-pack-title">{t('saveTemplate.includeTitle')}</span>
                   <label className="proto-tpl-pack-row">
@@ -168,6 +227,11 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
 
                 {error !== null && (
                   <p className="problem" data-testid="save-template-error">{error}</p>
+                )}
+                {phase === 'packing' && (
+                  <p className="detail-note" role="status" data-testid="save-template-cloud-progress">
+                    {t('cloudResources.packing')}
+                  </p>
                 )}
                 <div className="proto-lib-modal-actions">
                   <Button

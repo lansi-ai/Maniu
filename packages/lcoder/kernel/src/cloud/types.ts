@@ -210,6 +210,14 @@ export interface CloudResourceDeleteInput {
   readonly id: string
 }
 
+/** 从已缓存云端项目模板释放项目。 */
+export interface CloudReleaseProjectStarterInput {
+  readonly id: string
+  readonly projectName: string
+  readonly targetDir: string
+  readonly customNote?: string
+}
+
 /** 把本机全栈项目发布为官方 starter 的输入。 */
 export interface CloudPublishProjectStarterInput {
   readonly workspacePath: string

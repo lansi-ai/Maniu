@@ -5,12 +5,14 @@
  * 不编辑页面母版本身。预览用设计系统色点切换素材库，跨项目保存在本机。
  */
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import type { JSX } from 'react'
 import { Button } from '@heroui/react'
 import { Trash2 } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
+import { CloudResourceActions } from '../cloud/resource-actions.tsx'
+import type { CloudResourceStatus } from '../cloud/resources.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -43,6 +45,11 @@ export interface PrototypeTemplatesPanelProps {
   readonly t: Translate
   /** 点「使用此模板生成原型」时交给原型页。 */
   readonly onUseTemplate?: ((templateId: string) => void) | undefined
+  /** 云端官方模板；同 id 覆盖内置模板。 */
+  readonly cloudTemplates?: readonly PrototypeTemplate[] | undefined
+  readonly maintenance?: boolean | undefined
+  readonly onCloudStatus?: ((template: PrototypeTemplate, status: CloudResourceStatus) => void) | undefined
+  readonly onCloudDelete?: ((template: PrototypeTemplate) => void) | undefined
 }
 
 function categoryLabel(category: TemplateIndustryCategory, t: Translate): string {
@@ -132,14 +139,20 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
+  const allTemplates = useMemo(() => {
+    const merged = new Map(templateState.templates.map(template => [template.id, template] as const))
+    for (const template of props.cloudTemplates ?? []) merged.set(template.id, template)
+    return [...merged.values()]
+  }, [props.cloudTemplates, templateState.templates])
+
   const counts = (filter: CategoryFilter): number => {
-    if (filter === 'all') return templateState.templates.length
-    if (filter === 'mine') return templateState.userTemplates.length
-    return templateState.templates.filter(template => template.category === filter).length
+    if (filter === 'all') return allTemplates.length
+    if (filter === 'mine') return allTemplates.filter(template => !template.builtin && template.cloudId === undefined).length
+    return allTemplates.filter(template => template.category === filter).length
   }
 
-  const visible = templateState.templates.filter((template) => {
-    if (category === 'mine' && template.builtin) return false
+  const visible = allTemplates.filter((template) => {
+    if (category === 'mine' && (template.builtin || template.cloudId !== undefined)) return false
     if (category !== 'all' && category !== 'mine' && template.category !== category) return false
     if (portalFilter !== 'all' && template.portal !== portalFilter) return false
     return matchesQuery(template, query, t)
@@ -187,6 +200,11 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
             <span className={template.builtin ? 'proto-tpl-badge official' : 'proto-tpl-badge mine'}>
               {template.builtin ? categoryLabel(template.category, t) : t('protoTpl.badgeMine')}
             </span>
+            {template.cloudStatus === 'draft' && (
+              <span className="proto-tpl-badge" data-testid={`proto-tpl-draft-${template.id}`}>
+                {t('cloudResources.statusDraft')}
+              </span>
+            )}
             <span className="proto-tpl-badge">{portalLabel(template.portal, t)}</span>
           </span>
           <span className="proto-tpl-card-title">{templateName(template, t)}</span>
@@ -243,6 +261,14 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                 {t('protoTpl.use')}
               </Button>
             </>
+          )}
+          {template.cloudId !== undefined && props.maintenance === true && (
+            <CloudResourceActions
+              t={t}
+              resource={{ id: template.cloudId, status: template.cloudStatus ?? 'published' }}
+              onStatus={(status) => { props.onCloudStatus?.(template, status) }}
+              onDelete={() => { props.onCloudDelete?.(template) }}
+            />
           )}
         </div>
       </article>

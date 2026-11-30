@@ -204,6 +204,48 @@ describe('工作区脱敏打包', () => {
 })
 
 describe('归档包安全释放', () => {
+  it('Remote 从缓存释放并拒绝 SHA 不匹配的归档', async () => {
+    const workspace = join(root, 'remote-pack')
+    const target = join(root, 'remote-target')
+    mkdirSync(workspace, { recursive: true })
+    mkdirSync(target, { recursive: true })
+    writeFileSync(join(workspace, 'package.json'), '{"name":"remote"}\n')
+    const packageValue = await packWorkspaceForCloudStarter(workspace)
+    const cache = new CloudResourceCache({ root: cacheRoot })
+    const detail: CloudResourceDetail = {
+      ...SUMMARY,
+      id: 'res_starter',
+      slug: 'official-starter',
+      kind: 'project-starter',
+      name: '官方起步',
+      payloadSha256: packageValue.sha256,
+      payloadBytes: packageValue.byteLength,
+    }
+    cache.writeDetail(detail)
+    mkdirSync(join(cacheRoot, 'packages'), { recursive: true })
+    const packagePath = join(cacheRoot, 'packages', 'res_starter-r3.tar.gz')
+    writeFileSync(packagePath, packageValue.bytes)
+    const api = apiWith(vi.fn<typeof fetch>(async () => new Response('{}')))
+    const released = await controller(api, cache).releaseProjectStarter({
+      id: 'res_starter',
+      projectName: '云端项目',
+      targetDir: target,
+    })
+    expect(released).toMatchObject({ ok: true, value: { templateId: 'official-starter', targetDir: target } })
+    expect(existsSync(join(target, 'package.json'))).toBe(true)
+
+    writeFileSync(packagePath, Buffer.from('tampered'))
+    const target2 = join(root, 'remote-target-2')
+    mkdirSync(target2, { recursive: true })
+    const rejected = await controller(api, cache).releaseProjectStarter({
+      id: 'res_starter',
+      projectName: '云端项目',
+      targetDir: target2,
+    })
+    expect(rejected).toMatchObject({ ok: false, error: { code: 'not_cached' } })
+    expect(readdirSync(target2)).toEqual([])
+  })
+
   it('校验后释放归档并补齐 .spec 初始化', async () => {
     const workspace = join(root, 'valid-pack')
     const target = join(root, 'valid-target')
