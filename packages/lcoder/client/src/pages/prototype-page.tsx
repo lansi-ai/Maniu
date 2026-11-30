@@ -19,6 +19,7 @@ import type { SessionSummary } from '../store.ts'
 import { browserStorage } from '../prefs.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
+import type { OperationCardView } from '../shell/operation-cards.tsx'
 import {
   appendRunSteps, createTaskRun, finishTaskRun, listTaskRuns, reconcileRunStatus, setTaskRunModel, updateRunStep,
   type TaskRunArtifact, type TaskRunParam, type TaskRunSessionSignal, type TaskRunStepInput,
@@ -1398,6 +1399,29 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     await startStep({ ...plan, index: firstMissing })
     if (failure.runId !== null) reconcileRunStatus(runScope, failure.runId)
   }, [invoke, reassembleNow, runScope, scopeSessionId, settleRunStep, startStep])
+
+  /** 失败浮卡挂一键恢复：写清具体诊断，并给出「从失败步继续 / 先预览已生成」。 */
+  const withFailureActions = useCallback((view: OperationCardView): OperationCardView => {
+    if (view.status !== 'failed' || runFailure === null) return view
+    return {
+      ...view,
+      failureDetail: runFailure.reason,
+      failureActions: [
+        {
+          id: 'resume-failed-step',
+          label: t('taskHistory.action.resumeFailedStep'),
+          tone: 'primary',
+          onPress: () => { void resumeRunFromDisk(runFailure) },
+        },
+        {
+          id: 'assemble-first',
+          label: t('taskHistory.action.assembleFirst'),
+          tone: 'secondary',
+          onPress: () => { void reassembleNow() },
+        },
+      ],
+    }
+  }, [reassembleNow, resumeRunFromDisk, runFailure, t])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     if (finishingRef.current) return
@@ -3235,7 +3259,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       <OperationCardsPortal
         cards={opCard === null
           ? []
-          : [prototypeRegenCardView({
+          : [withFailureActions(prototypeRegenCardView({
             sessionId: opCard.sessionId,
             status: opCard.status,
             minimized: opCard.minimized,
@@ -3247,7 +3271,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             ...(planStartedAtRef.current === null ? {} : { planStartedAt: planStartedAtRef.current }),
             ...(cardRunIdRef.current === null ? {} : { runId: cardRunIdRef.current }),
             ...(liveFeeds[opCard.sessionId] === undefined ? {} : { liveFeed: liveFeeds[opCard.sessionId] }),
-          })]}
+          }))]}
         {...(props.onOpenHistory === undefined ? {} : { onOpenHistory: props.onOpenHistory })}
         onToggleMinimize={(key) => {
           setOpCard(current => current !== null && prototypeRegenCardKey(current.sessionId) === key

@@ -324,6 +324,38 @@ describe('任务执行历史', () => {
     vi.useRealTimers()
   })
 
+  it('失败的原型记录给出从失败步继续、先预览已生成与忽略', async () => {
+    const failed = RECORDS[1]
+    const onResume = vi.fn(async () => ({ ok: true, message: '已继续执行。' }))
+    const onReassemble = vi.fn(async () => ({ ok: true, message: '已装配。' }))
+    renderPage([failed], { onResume, onReassemble })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    const labels = [...container.querySelectorAll<HTMLButtonElement>('.th-d-actions button')]
+      .map(button => button.textContent ?? '')
+    expect(labels.some(label => label.includes('从失败步继续'))).toBe(true)
+    expect(labels.some(label => label.includes('先预览已生成'))).toBe(true)
+    expect(labels.some(label => label.includes('忽略'))).toBe(true)
+    const resume = [...container.querySelectorAll<HTMLButtonElement>('.th-d-actions button')]
+      .find(button => button.textContent?.includes('从失败步继续'))
+    await act(async () => { resume?.click() })
+    expect(onResume).toHaveBeenCalledTimes(1)
+  })
+
+  it('已忽略的记录显示已忽略，且不计入需处理计数', async () => {
+    const dismissed = { ...RECORDS[1], dismissed: true }
+    renderPage([dismissed])
+    expect(container.querySelector('[data-testid="task-history-kpi"]')?.textContent).toContain('0 需处理')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-2"]')?.click()
+    })
+    expect(container.querySelector('[data-run-id="run-2"]')?.textContent).toContain('已忽略')
+    const labels = [...container.querySelectorAll<HTMLButtonElement>('.th-d-actions button')]
+      .map(button => button.textContent ?? '')
+    expect(labels.some(label => label.includes('忽略'))).toBe(false)
+  })
+
   it('半路暂停的记录显示已暂停并可一键继续剩余步骤', async () => {
     const base = RECORDS[0]
     const doneStep = base.steps[0]

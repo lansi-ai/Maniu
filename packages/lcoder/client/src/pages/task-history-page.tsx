@@ -15,6 +15,7 @@ import { presetWorkerInfo } from '../shell/session-groups.ts'
 import { FilePreviewDialog } from '../markdown/file-preview-dialog.tsx'
 import {
   aggregateRunUsage,
+  dismissTaskRun,
   filterTaskRuns,
   groupTaskRuns,
   isPausedTaskRun,
@@ -183,9 +184,14 @@ function afterSort(key: TaskRunSortKey, current: TaskRunSortKey, direction: Task
  */
 export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   const { t, runs, talentNames } = props
-  /** 状态文案：半路停住的轮次显示「已暂停」，只有一步未跑时才叫「等待中」。 */
-  const statusLabelOf = (run: TaskRunRecord): string => (
-    isPausedTaskRun(run) ? t('taskHistory.status.paused') : t(STATUS_KEYS[taskRunStatus(run)])
+  /** 状态文案：已忽略的异常、半路停住的轮次各有明确说法，只有一步未跑时才叫「等待中」。 */
+  const statusLabelOf = (run: TaskRunRecord): string => {
+    if (run.dismissed === true) return t('taskHistory.status.dismissed')
+    return isPausedTaskRun(run) ? t('taskHistory.status.paused') : t(STATUS_KEYS[taskRunStatus(run)])
+  }
+  /** 状态配色：已忽略的异常按中性灰展示，不再用红色的「需处理」口吻。 */
+  const statusToneOf = (run: TaskRunRecord): TaskRunStatus => (
+    run.dismissed === true ? 'pending' : taskRunStatus(run)
   )
   const [query, setQuery] = useState('')
   const [groupMode, setGroupMode] = useState<TaskRunGroupMode>('task')
@@ -250,6 +256,8 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
 
   const kpis = useMemo(() => {
     const statuses = runs.map(run => taskRunStatus(run))
+    // 已忽略的异常不再计入「需处理」红灯；执行记录与 Token/耗时照常统计。
+    const openFailures = runs.filter((run, index) => statuses[index] === 'failed' && run.dismissed !== true).length
     let durationMs = 0
     let inputTokens = 0
     let cacheReadTokens = 0
@@ -270,7 +278,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
     return {
       total: runs.length,
       done: statuses.filter(status => status === 'done').length,
-      failed: statuses.filter(status => status === 'failed').length,
+      failed: openFailures,
       durationMs,
       tokens: inputTokens + cacheReadTokens + outputTokens,
       cost: hasCost ? Math.round(cost * 100) / 100 : undefined,
@@ -365,6 +373,21 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
     notify(result.ok ? t('taskHistory.action.continueSent') : result.message)
   }
 
+  /** 忽略一条不再需要处理的异常：写回账本后由订阅触发重渲染，红灯随之消失。 */
+  const dismiss = (run: TaskRunRecord): void => {
+    const path = props.project?.path ?? null
+    if (path === null) {
+      notify(t('taskHistory.action.sessionUnavailable'))
+      return
+    }
+    const next = dismissTaskRun(path, run.runId)
+    if (next === null) {
+      notify(t('taskHistory.action.sessionUnavailable'))
+      return
+    }
+    notify(t('taskHistory.dismissDone', { id: run.displayId }))
+  }
+
   const reassemble = async (run: TaskRunRecord): Promise<void> => {
     if (props.onReassemble === undefined) {
       await resumeRun(run)
@@ -438,8 +461,8 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
           <span className="th-cost-cny">{costText(usage.costCny)}</span>
           <span className="th-cost-tok">{formatRunTokens(totalTokens(usage))}</span>
         </span>
-        <span className={`th-status-text th-status-${value}`}>
-          {statusIconOf(value)}
+        <span className={`th-status-text th-status-${statusToneOf(run)}`}>
+          {statusIconOf(statusToneOf(run))}
           {statusLabelOf(run)}
         </span>
       </button>
@@ -495,30 +518,19 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
     const value = taskRunStatus(run)
     const summary = summarizeTaskRun(run)
     const paused = isPausedTaskRun(run)
+    const dismissed = run.dismissed === true
+    // 需处理 = 失败或半路暂停，且用户还没忽略它；统一给三件傻瓜式动作。
+    const attention = !dismissed && (value === 'failed' || paused)
     const artifactsOpen = artifactsOpenId === run.runId
     const usage = aggregateRunUsage(run)
     const step = primarySessionOf(run)
     const failures: JSX.Element[] = []
-    if (paused) {
-      // 半路停住：一键续跑先核对磁盘产物，已落盘的步骤直接收口，只从第一个缺失步继续。
-      failures.push(
-        <button key="resume-remaining" type="button" className="th-btn-primary" onClick={() => { void resumeRemaining(run) }}>
-          {t('taskHistory.action.resumeRemaining')}
-        </button>,
-      )
-      if (run.kind === 'prototype') {
+    if (attention) {
+      if (paused || run.kind === 'prototype') {
+        // 原型与半路暂停都走断点续跑：先核对磁盘产物，再从失败或缺失的那一步继续。
         failures.push(
-          <button key="assemble-first" type="button" className="th-btn-secondary" onClick={() => { void reassemble(run) }}>
-            {t('taskHistory.action.assembleFirst')}
-          </button>,
-        )
-      }
-    }
-    if (value === 'failed') {
-      if (run.kind === 'prototype') {
-        failures.push(
-          <button key="reassemble" type="button" className="th-btn-primary" onClick={() => { void reassemble(run) }}>
-            {t('taskHistory.action.reassemble')}
+          <button key="resume" type="button" className="th-btn-primary" onClick={() => { void resumeRemaining(run) }}>
+            {t(paused ? 'taskHistory.action.resumeRemaining' : 'taskHistory.action.resumeFailedStep')}
           </button>,
         )
       } else if (step?.sessionId !== undefined) {
@@ -534,6 +546,18 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
           </button>,
         )
       }
+      if (run.kind === 'prototype') {
+        failures.push(
+          <button key="assemble-first" type="button" className="th-btn-secondary" onClick={() => { void reassemble(run) }}>
+            {t('taskHistory.action.assembleFirst')}
+          </button>,
+        )
+      }
+      failures.push(
+        <button key="dismiss" type="button" className="th-btn-secondary" onClick={() => { dismiss(run) }}>
+          {t('taskHistory.action.dismiss')}
+        </button>,
+      )
     }
     if (step?.sessionId !== undefined) {
       failures.push(
@@ -541,7 +565,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
           {t('taskHistory.action.openSession')}
         </button>,
       )
-    } else if (value === 'failed') {
+    } else if (attention && value === 'failed') {
       failures.push(
         <button key="retry-2" type="button" className="th-btn-secondary" onClick={() => { retryRun(run) }}>
           {t('taskHistory.action.retry')}
@@ -561,8 +585,8 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
             {run.displayId}
             <Copy size={12} aria-hidden="true" />
           </button>
-          <span className={`th-status-text th-status-${value}`}>
-            {statusIconOf(value)}
+          <span className={`th-status-text th-status-${statusToneOf(run)}`}>
+            {statusIconOf(statusToneOf(run))}
             {statusLabelOf(run)}
           </span>
         </div>
@@ -573,7 +597,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
 
         {failures.length > 0 && <div className="th-d-actions">{failures}</div>}
 
-        {paused && (
+        {paused && !dismissed && (
           <p className="th-summary-empty" data-testid="task-history-resume-hint">
             {t('taskHistory.hint.paused', { done: summary.done, total: summary.total })}
           </p>

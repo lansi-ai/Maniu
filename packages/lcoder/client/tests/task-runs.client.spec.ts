@@ -7,6 +7,7 @@ import {
   appendRunSteps,
   createTaskRun,
   csvLine,
+  dismissTaskRun,
   estimateRunCostCny,
   filterTaskRuns,
   findRunBySessionId,
@@ -466,6 +467,36 @@ describe('reconcileRunStatus', () => {
 
   it('轮次不存在时返回 null', () => {
     expect(reconcileRunStatus(PROJECT, 'run-missing')).toBeNull()
+  })
+})
+
+describe('dismissTaskRun', () => {
+  it('忽略后不再进需处理筛选与红灯，历史与用量统计照常保留', () => {
+    const run = newRun()
+    updateRunStep(PROJECT, run.runId, 'blueprint', {
+      status: 'failed',
+      errorSummary: '网络中断',
+      usage: { inputTokens: 120, cacheReadTokens: 30, outputTokens: 40 },
+    })
+    expect(filterTaskRuns(listTaskRuns(PROJECT), '', 'failed').map(item => item.runId)).toEqual([run.runId])
+
+    const dismissed = dismissTaskRun(PROJECT, run.runId)
+    expect(dismissed?.dismissed).toBe(true)
+    expect(summarizeTaskRun(dismissed as TaskRunRecord)).toMatchObject({ status: 'failed', dismissed: true })
+    expect(filterTaskRuns(listTaskRuns(PROJECT), '', 'failed')).toEqual([])
+    expect(filterTaskRuns(listTaskRuns(PROJECT), '', 'all').map(item => item.runId)).toEqual([run.runId])
+    expect(aggregateRunUsage(dismissed as TaskRunRecord)).toMatchObject({
+      inputTokens: 120,
+      cacheReadTokens: 30,
+      outputTokens: 40,
+    })
+  })
+
+  it('轮次不存在时返回 null，可恢复回未忽略', () => {
+    const run = newRun()
+    expect(dismissTaskRun(PROJECT, 'run-missing')).toBeNull()
+    dismissTaskRun(PROJECT, run.runId)
+    expect(dismissTaskRun(PROJECT, run.runId, false)?.dismissed).toBe(false)
   })
 })
 

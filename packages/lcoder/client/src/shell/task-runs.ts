@@ -87,6 +87,8 @@ export interface TaskRunRecord {
   readonly artifacts?: readonly TaskRunArtifact[] | undefined
   /** 本轮的执行参数：生成范围、操作类型、需求编号等；界面按两列键值展示。 */
   readonly params?: readonly TaskRunParam[] | undefined
+  /** 用户已忽略这条异常：不进「需处理」计数与筛选，历史与统计照常保留。 */
+  readonly dismissed?: boolean | undefined
   readonly steps: readonly TaskRunStep[]
 }
 
@@ -159,8 +161,10 @@ export interface TaskRunSummary {
   readonly pending: number
   /** 已完成步数占比，取整到 0–100。 */
   readonly percent: number
-  /** 整轮状态：运行优先，其次有失败，全完成才算完成。 */
+  /** 整轮状态：运行优先，其次有失败，全完成才算完成；已忽略的轮次仍保留真实状态，靠 {@link dismissed} 区分。 */
   readonly status: TaskRunStatus
+  /** 用户是否已忽略这条异常。 */
+  readonly dismissed: boolean
 }
 
 /** 会话归属查询结果：命中的一轮、所在步骤与步骤序号。 */
@@ -386,6 +390,7 @@ function runOf(value: unknown): Omit<TaskRunRecord, 'runSeq' | 'displayId'> & {
     diagnostic: typeof value.diagnostic === 'string' && value.diagnostic !== '' ? value.diagnostic : undefined,
     artifacts: artifactsOf(value.artifacts),
     params: paramsOf(value.params),
+    ...(value.dismissed === true ? { dismissed: true } : {}),
     steps,
   }
 }
@@ -734,6 +739,27 @@ export function reconcileRunStatus(projectPath: string | null, runId: string): T
   return next
 }
 
+/**
+ * 忽略或恢复一条执行的异常提示：忽略后不再进「需处理」计数与筛选，历史与统计照常保留。
+ * @param projectPath - 项目根目录；null 时写内存账本。
+ * @param runId - 目标轮次。
+ * @param dismissed - true 标记忽略；false 恢复提醒。
+ * @returns 更新后的轮次；轮次不存在时为 null。
+ */
+export function dismissTaskRun(
+  projectPath: string | null,
+  runId: string,
+  dismissed = true,
+): TaskRunRecord | null {
+  const ledger = readLedger(projectPath)
+  const index = ledger.runs.findIndex(run => run.runId === runId)
+  const run = ledger.runs[index]
+  if (run === undefined) return null
+  const next: TaskRunRecord = { ...run, dismissed }
+  writeLedger(projectPath, [...ledger.runs.slice(0, index), next, ...ledger.runs.slice(index + 1)], ledger.nextSeq)
+  return next
+}
+
 function usageHasTokens(usage: TaskRunUsage | undefined): usage is TaskRunUsage {
   return usage !== undefined && (usage.inputTokens > 0 || usage.cacheReadTokens > 0 || usage.outputTokens > 0)
 }
@@ -847,6 +873,7 @@ export function summarizeTaskRun(run: TaskRunRecord): TaskRunSummary {
   const failed = run.steps.filter(step => step.status === 'failed').length
   const running = run.steps.filter(step => step.status === 'running').length
   const pending = total - done - failed - running
+  const dismissed = run.dismissed === true
   const status: TaskRunStatus = running > 0
     ? 'running'
     : failed > 0
@@ -860,6 +887,7 @@ export function summarizeTaskRun(run: TaskRunRecord): TaskRunSummary {
     pending,
     percent: total === 0 ? 0 : Math.round((done / total) * 100),
     status,
+    dismissed,
   }
 }
 
@@ -910,7 +938,7 @@ export function filterTaskRuns(
       const summary = summarizeTaskRun(run)
       // 「需处理」同时收半路暂停的轮次：它们同样在等用户点续跑，不能漏看。
       const matches = status === 'failed'
-        ? summary.status === 'failed' || (summary.status === 'pending' && summary.done > 0)
+        ? !summary.dismissed && (summary.status === 'failed' || (summary.status === 'pending' && summary.done > 0))
         : summary.status === status
       if (!matches) return false
     }
