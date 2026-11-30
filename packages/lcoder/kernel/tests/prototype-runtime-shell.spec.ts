@@ -17,6 +17,8 @@ interface FakeStyle {
   removeProperty(name: string): void
 }
 
+type FakeListener = (event?: unknown) => void
+
 interface FakeElement {
   readonly classList: FakeClassList
   readonly style: FakeStyle
@@ -31,7 +33,17 @@ interface FakeElement {
   /** `getBoundingClientRect` 的返回值；窄列表格用例按它给单元格布局尺寸。 */
   rect: { readonly left: number; readonly right: number; readonly width: number; readonly height: number }
   readonly children: FakeElement[]
+  readonly attributes: Map<string, string>
+  readonly listeners: Map<string, readonly FakeListener[]>
+  parentNode: FakeElement | null
+  innerHTML: string
   appendChild(child: FakeElement): void
+  insertBefore(child: FakeElement, reference: FakeElement | null): void
+  removeChild(child: FakeElement): void
+  setAttribute(name: string, value: string): void
+  getAttribute(name: string): string | null
+  removeAttribute(name: string): void
+  addEventListener(type: string, listener: FakeListener): void
   getClientRects(): { readonly length: number }
   getBoundingClientRect(): { readonly left: number; readonly right: number; readonly width: number; readonly height: number }
 }
@@ -50,6 +62,8 @@ function fakeElement(): FakeElement {
       if (name === 'display') style.display = ''
     },
   }
+  const attributes = new Map<string, string>()
+  const listeners = new Map<string, FakeListener[]>()
   const element: FakeElement = {
     classList,
     style,
@@ -62,11 +76,63 @@ function fakeElement(): FakeElement {
     rects: 1,
     rect: { left: 0, right: 0, width: 0, height: 0 },
     children: [],
-    appendChild: (child) => { element.children.push(child) },
+    attributes,
+    listeners,
+    parentNode: null,
+    innerHTML: '',
+    appendChild: (child) => {
+      child.parentNode = element
+      element.children.push(child)
+    },
+    insertBefore: (child, reference) => {
+      child.parentNode = element
+      const at = reference === null ? -1 : element.children.indexOf(reference)
+      if (at < 0) element.children.push(child)
+      else element.children.splice(at, 0, child)
+    },
+    removeChild: (child) => {
+      const at = element.children.indexOf(child)
+      if (at >= 0) element.children.splice(at, 1)
+      child.parentNode = null
+    },
+    setAttribute: (name, value) => { attributes.set(name, value) },
+    getAttribute: name => attributes.get(name) ?? null,
+    removeAttribute: (name) => { attributes.delete(name) },
+    addEventListener: (type, listener) => {
+      const list = listeners.get(type)
+      if (list === undefined) listeners.set(type, [listener])
+      else list.push(listener)
+    },
     getClientRects: () => ({ length: element.rects }),
     getBoundingClientRect: () => element.rect,
   }
   return element
+}
+
+/**
+ * 在元素树里按完整类名查找节点。
+ * @param node - 根节点。
+ * @param className - 单个类名。
+ * @returns 命中的第一个节点。
+ */
+function findByClass(node: FakeElement, className: string): FakeElement | undefined {
+  if (node.className.split(/\s+/).includes(className)) return node
+  for (const child of node.children) {
+    const found = findByClass(child, className)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+/** 弹窗 API 的入参，供测试直接调用全局函数。 */
+interface ShellOverlayOptions {
+  readonly title?: string
+  readonly subtitle?: string
+  readonly bodyHtml?: string
+  readonly primaryLabel?: string
+  readonly secondaryLabel?: string
+  readonly onPrimary?: () => boolean | undefined
+  readonly onSecondary?: () => boolean | undefined
 }
 
 interface FakeDocumentElement {
@@ -100,6 +166,10 @@ interface ShellHarness {
   readonly posted: unknown[]
   readonly timers: Map<number, { readonly run: () => void; readonly delay: number }>
   toast(text: string): void
+  openSheet(options: ShellOverlayOptions): void
+  openModal(options: ShellOverlayOptions): void
+  closeOverlay(): void
+  escape(): void
   fireError(message: string): void
   fireRejection(reason: { readonly message: string; readonly stack?: string }): void
   flushTimers(): void
@@ -134,6 +204,7 @@ function runShell(html: string, embedded: boolean): ShellHarness {
   const messages: ShellListener[] = []
   const errorListeners: ShellListener[] = []
   const rejectionListeners: ShellListener[] = []
+  const keyListeners: ShellListener[] = []
   const posted: unknown[] = []
   const cells: FakeElement[] = []
   const timers = new Map<number, { readonly run: () => void; readonly delay: number }>()
@@ -143,6 +214,9 @@ function runShell(html: string, embedded: boolean): ShellHarness {
     top: {},
     parent: { postMessage: (message: unknown): void => { posted.push(message) } },
     __lcoderToast: undefined as ((text: string) => void) | undefined,
+    __lcoderOpenSheet: undefined as ((options: ShellOverlayOptions) => void) | undefined,
+    __lcoderOpenModal: undefined as ((options: ShellOverlayOptions) => void) | undefined,
+    __lcoderCloseOverlay: undefined as (() => void) | undefined,
     addEventListener: (type: string, listener: ShellListener): void => {
       if (type === 'message') messages.push(listener)
       if (type === 'error') errorListeners.push(listener)
@@ -165,6 +239,9 @@ function runShell(html: string, embedded: boolean): ShellHarness {
       getElementById: (id: string): FakeElement | null => nodes[id] ?? null,
       createElement: (): FakeElement => fakeElement(),
       querySelectorAll: (selector: string): FakeElement[] => (selector === 'td, th' ? cells : []),
+      addEventListener: (type: string, listener: ShellListener): void => {
+        if (type === 'keydown') keyListeners.push(listener)
+      },
     },
   }
   const script = /<script data-lcoder-runtime-shell="true">([\s\S]*?)<\/script>/.exec(html)?.[1]
@@ -183,6 +260,24 @@ function runShell(html: string, embedded: boolean): ShellHarness {
       const fn = windowObject.__lcoderToast
       if (fn === undefined) throw new Error('外壳没有提供 __lcoderToast')
       fn(text)
+    },
+    openSheet: (options) => {
+      const fn = windowObject.__lcoderOpenSheet
+      if (fn === undefined) throw new Error('外壳没有提供 __lcoderOpenSheet')
+      fn(options)
+    },
+    openModal: (options) => {
+      const fn = windowObject.__lcoderOpenModal
+      if (fn === undefined) throw new Error('外壳没有提供 __lcoderOpenModal')
+      fn(options)
+    },
+    closeOverlay: () => {
+      const fn = windowObject.__lcoderCloseOverlay
+      if (fn === undefined) throw new Error('外壳没有提供 __lcoderCloseOverlay')
+      fn()
+    },
+    escape: () => {
+      for (const listener of keyListeners) listener({ key: 'Escape' } as ShellEvent & { readonly key: string })
     },
     fireError: (message) => {
       for (const listener of errorListeners) listener({ message, error: { stack: `Error: ${message}` } })
@@ -280,6 +375,68 @@ describe('injectPrototypeRuntimeShell', () => {
     expect(delays).toContain(2400)
     harness.flushTimers()
     expect(toast?.classList.contains('lcoder-toast-visible')).toBe(false)
+  })
+})
+
+describe('宿主弹窗 API', () => {
+  it('外壳暴露关闭、底部弹窗与居中弹窗三个全局函数，并带不透明面板样式', () => {
+    const html = injectPrototypeRuntimeShell(PAGE)
+    expect(html).toContain('window.__lcoderCloseOverlay = function')
+    expect(html).toContain('window.__lcoderOpenSheet = function')
+    expect(html).toContain('window.__lcoderOpenModal = function')
+    expect(html).toContain('.lcoder-overlay-panel {')
+    expect(html).toContain('.lcoder-overlay-panel[data-kind="sheet"]')
+    expect(html).toContain('.lcoder-overlay-panel[data-kind="modal"]')
+    expect(html).toContain('background: var(--bg-surface, #ffffff);')
+    expect(html).toContain('[data-theme="dark"] .lcoder-overlay-panel')
+    expect(html).toContain('html, body { margin: 0; padding: 0; overflow-x: hidden; }')
+  })
+
+  it('弹窗挂进当前可见的端容器，主按钮返回 false 时保持打开，次按钮与 ESC 关闭', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.admin.hidden = true
+    harness.openSheet({
+      title: '编辑资料',
+      subtitle: '仅修改当前记录',
+      bodyHtml: '<input value="示例">',
+      primaryLabel: '保存',
+      secondaryLabel: '取消',
+      onPrimary: () => false,
+    })
+    expect(harness.user.children).toHaveLength(1)
+    const backdrop = harness.user.children[0]
+    expect(backdrop?.className).toBe('lcoder-overlay-backdrop')
+    expect(backdrop?.getAttribute('data-kind')).toBe('sheet')
+    const panel = backdrop?.children[0]
+    expect(panel?.className).toBe('lcoder-overlay-panel')
+    expect(findByClass(panel ?? harness.user, 'lcoder-overlay-title')?.textContent).toBe('编辑资料')
+    expect(findByClass(panel ?? harness.user, 'lcoder-overlay-subtitle')?.textContent).toBe('仅修改当前记录')
+    expect(findByClass(panel ?? harness.user, 'lcoder-overlay-body')?.innerHTML).toBe('<input value="示例">')
+
+    const primary = findByClass(panel ?? harness.user, 'lcoder-overlay-btn-primary')
+    primary?.listeners.get('click')?.[0]?.()
+    // 回调返回 false：校验未通过，弹窗保持打开。
+    expect(harness.user.children).toHaveLength(1)
+
+    const secondary = findByClass(panel ?? harness.user, 'lcoder-overlay-btn-secondary')
+    secondary?.listeners.get('click')?.[0]?.()
+    expect(harness.user.children).toHaveLength(0)
+
+    harness.openModal({ title: '确认', primaryLabel: '确定' })
+    const modal = harness.user.children[0]
+    expect(modal?.getAttribute('data-kind')).toBe('modal')
+    harness.escape()
+    expect(harness.user.children).toHaveLength(0)
+  })
+
+  it('打开新弹窗前清理旧弹窗，关闭函数本身可重复调用', () => {
+    const harness = runShell(injectPrototypeRuntimeShell(PAGE), true)
+    harness.openSheet({ title: '第一层' })
+    harness.openSheet({ title: '第二层' })
+    expect(harness.user.children).toHaveLength(1)
+    harness.closeOverlay()
+    harness.closeOverlay()
+    expect(harness.user.children).toHaveLength(0)
   })
 })
 
@@ -508,6 +665,30 @@ window.__lcoderModules['${label}.home'] = window.__lcoderRoute
     expect(dual).not.toContain("getElementById('app-view')")
     expect(dual).toContain("onclick=\"__lcoderRouteUser('home')\"")
     expect(dual).toContain("onclick=\"__lcoderRouteAdmin('home')\"")
+  })
+
+  it('双端脚本里挂到 document.body 的节点被重定向到各自端容器', () => {
+    const page = (label: string): string => `<!doctype html><html><head><title>${label}</title></head><body>
+<script>
+function mount(node) {
+  document.body.appendChild(node)
+  document.body.insertBefore(node, null)
+  document.body.append(node)
+}
+</script>
+</body></html>`
+    const dual = assembleDualPortalHtml(page('用户端'), page('管理端'))
+    const scripts = [...dual.matchAll(/<script(?![^>]*data-lcoder-runtime-shell)[^>]*>([\s\S]*?)<\/script>/gi)]
+      .map(match => match[1] ?? '')
+      .filter(body => body.trim() !== '')
+    expect(scripts).toHaveLength(2)
+    expect(scripts[0]).toContain("(document.getElementById('portal-user') || document.body).appendChild(")
+    expect(scripts[0]).toContain("(document.getElementById('portal-user') || document.body).insertBefore(")
+    expect(scripts[0]).toContain("(document.getElementById('portal-user') || document.body).append(")
+    expect(scripts[1]).toContain("(document.getElementById('portal-admin') || document.body).appendChild(")
+    // 已改写的表达式不再命中，重复装配不会叠成两层重定向。
+    for (const script of scripts) expect(script).not.toMatch(/document\.body\.(appendChild|append|insertBefore)\(/u)
+    expect(dual).not.toContain("((document.getElementById('portal-user') || document.body)")
   })
 
   it('装配结果通过双端校验，且没有 iframe 与外链', () => {

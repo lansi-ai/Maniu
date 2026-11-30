@@ -4,6 +4,8 @@
  * 外壳是宿主统一注入的一段样式与一段脚本：`[hidden]` 强制隐藏、横向不溢出、
  * 4px 细滚动条、嵌入态隐藏 `data-lcoder-standalone-only` 元素，并处理
  * `set-theme`、`switch-portal` 两条固定消息与 `window.__lcoderToast` 提示。
+ * 脚本还提供宿主级弹窗：`window.__lcoderOpenSheet`、`window.__lcoderOpenModal` 与
+ * `window.__lcoderCloseOverlay`，弹窗挂在当前可见的端容器内并按设计令牌换肤。
  * 生成单端或双端原型时都由这里注入，界面不再依赖模型手写消息监听与悬浮切换条。
  *
  * 脚本还带运行期自检探针：首屏记下脚本错误，收到 `lcoder-run-audit` 时检查
@@ -34,7 +36,7 @@ interface PortalParts {
 
 const RUNTIME_SHELL_STYLE = `<style ${SHELL_MARKER}="true">
 [hidden] { display: none !important; }
-html, body { overflow-x: hidden; }
+html, body { margin: 0; padding: 0; overflow-x: hidden; }
 html { scrollbar-width: thin; scrollbar-color: transparent transparent; }
 ::-webkit-scrollbar { width: 4px; height: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -52,6 +54,74 @@ body.lcoder-embedded [data-lcoder-standalone-only] { display: none !important; }
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 .lcoder-toast.lcoder-toast-visible { opacity: 1; transform: translate(-50%, 0); }
+.lcoder-overlay-backdrop {
+  position: fixed; inset: 0; z-index: 2147482000; background: rgba(15, 23, 42, 0.52);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.lcoder-overlay-backdrop[data-kind="modal"] { align-items: center; padding: 20px; }
+.lcoder-overlay-panel {
+  background: var(--bg-surface, #ffffff); color: var(--text-primary, var(--fg, #0f172a));
+  border: 1px solid var(--border-color, rgba(15, 23, 42, 0.1));
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  display: flex; flex-direction: column; overflow: hidden;
+  font: 400 13.5px/1.6 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+[data-theme="dark"] .lcoder-overlay-panel {
+  background: var(--bg-surface, #18181b); color: var(--text-primary, var(--fg, #f4f4f5));
+  border-color: var(--border-color, rgba(255, 255, 255, 0.12));
+}
+.lcoder-overlay-panel[data-kind="sheet"] {
+  width: 100%; max-width: 520px; max-height: 85vh;
+  border-radius: var(--radius-card, 18px) var(--radius-card, 18px) 0 0;
+}
+.lcoder-overlay-panel[data-kind="modal"] {
+  width: min(520px, 100%); max-height: 85vh;
+  border-radius: var(--radius-card, 14px);
+}
+.lcoder-overlay-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 16px 18px 10px;
+}
+.lcoder-overlay-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lcoder-overlay-title {
+  font-family: var(--font-display, var(--font-ui, inherit));
+  font-size: 15.5px; font-weight: 700; line-height: 1.4;
+}
+.lcoder-overlay-subtitle { color: var(--fg-muted, #64748b); font-size: 12px; }
+.lcoder-overlay-close {
+  flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px;
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.06)); color: inherit;
+  font-size: 17px; line-height: 1; cursor: pointer;
+}
+.lcoder-overlay-body { overflow-y: auto; padding: 16px 18px; }
+.lcoder-overlay-body > :first-child { margin-top: 0; }
+.lcoder-overlay-body > :last-child { margin-bottom: 0; }
+.lcoder-overlay-body input, .lcoder-overlay-body select, .lcoder-overlay-body textarea {
+  width: 100%; min-height: 38px; padding: 8px 12px; box-sizing: border-box;
+  border-radius: var(--radius-control, 10px);
+  border: 1px solid var(--border-color, var(--border, rgba(15, 23, 42, 0.14)));
+  background: var(--bg-input, var(--bg-subtle, #f8fafc)); color: inherit;
+  font: inherit; outline: none;
+}
+.lcoder-overlay-body textarea { resize: vertical; }
+.lcoder-overlay-body input:focus, .lcoder-overlay-body select:focus, .lcoder-overlay-body textarea:focus {
+  border-color: var(--accent, #2563eb);
+  box-shadow: 0 0 0 2px var(--accent-soft, rgba(37, 99, 235, 0.16));
+}
+.lcoder-overlay-foot { display: flex; gap: 10px; padding: 12px 18px 18px; }
+.lcoder-overlay-btn {
+  flex: 1 1 0; height: var(--control-h, 42px); padding: 0 16px;
+  border-radius: var(--radius-control, 12px); border: 1px solid transparent;
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.lcoder-overlay-btn-primary { background: var(--accent, #2563eb); color: var(--accent-fg, #ffffff); }
+.lcoder-overlay-btn-secondary {
+  background: var(--bg-muted, var(--bg-subtle, #f1f5f9)); color: var(--text-primary, var(--fg, #0f172a));
+  border-color: var(--border-color, var(--border, rgba(15, 23, 42, 0.12)));
+}
+[data-theme="dark"] .lcoder-overlay-btn-secondary {
+  background: var(--bg-muted, var(--bg-subtle, #27272a)); color: var(--text-primary, var(--fg, #f4f4f5));
+}
 </style>`
 
 const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
@@ -288,6 +358,113 @@ const RUNTIME_SHELL_SCRIPT = `<script ${SHELL_MARKER}="true">
     toastTimer = window.setTimeout(function () {
       toastNode.classList.remove('lcoder-toast-visible')
     }, 2400)
+  }
+  var overlayNode = null
+  function resolveOverlayHost() {
+    // 双端装配后 body 里并排两个端容器：弹窗挂进当前可见的一端，避免另一端的端内样式参与层叠。
+    var user = portalNode('user')
+    if (user !== null && user.hidden !== true) return user
+    var admin = portalNode('admin')
+    if (admin !== null && admin.hidden !== true) return admin
+    return document.body
+  }
+  function overlayLabel(value) {
+    return typeof value === 'string' ? value.trim() : ''
+  }
+  function closeOverlay() {
+    if (overlayNode !== null) {
+      var parent = overlayNode.parentNode
+      if (parent !== null && parent !== undefined && typeof parent.removeChild === 'function') {
+        parent.removeChild(overlayNode)
+      }
+    }
+    overlayNode = null
+  }
+  function overlayButton(label, variant, onClick) {
+    var button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'lcoder-overlay-btn lcoder-overlay-btn-' + variant
+    button.textContent = label
+    button.addEventListener('click', onClick)
+    return button
+  }
+  function openOverlay(kind, options) {
+    closeOverlay()
+    if (document.body === null || document.body === undefined) return
+    var settings = options !== null && typeof options === 'object' ? options : {}
+    var backdrop = document.createElement('div')
+    backdrop.className = 'lcoder-overlay-backdrop'
+    backdrop.setAttribute('data-kind', kind)
+    backdrop.addEventListener('click', function (event) {
+      if (event !== null && event !== undefined && event.target === backdrop) closeOverlay()
+    })
+    var panel = document.createElement('div')
+    panel.className = 'lcoder-overlay-panel'
+    panel.setAttribute('data-kind', kind)
+    panel.setAttribute('role', 'dialog')
+    panel.setAttribute('aria-modal', 'true')
+
+    var head = document.createElement('div')
+    head.className = 'lcoder-overlay-head'
+    var titles = document.createElement('div')
+    titles.className = 'lcoder-overlay-titles'
+    var title = document.createElement('div')
+    title.className = 'lcoder-overlay-title'
+    title.textContent = overlayLabel(settings.title) === '' ? '详情' : overlayLabel(settings.title)
+    titles.appendChild(title)
+    var subtitle = overlayLabel(settings.subtitle)
+    if (subtitle !== '') {
+      var subtitleNode = document.createElement('div')
+      subtitleNode.className = 'lcoder-overlay-subtitle'
+      subtitleNode.textContent = subtitle
+      titles.appendChild(subtitleNode)
+    }
+    var close = document.createElement('button')
+    close.type = 'button'
+    close.className = 'lcoder-overlay-close'
+    close.setAttribute('aria-label', '关闭')
+    close.textContent = '×'
+    close.addEventListener('click', function () { closeOverlay() })
+    head.appendChild(titles)
+    head.appendChild(close)
+
+    var body = document.createElement('div')
+    body.className = 'lcoder-overlay-body'
+    if (typeof settings.bodyHtml === 'string') body.innerHTML = settings.bodyHtml
+
+    var foot = document.createElement('div')
+    foot.className = 'lcoder-overlay-foot'
+    var secondaryLabel = overlayLabel(settings.secondaryLabel)
+    if (secondaryLabel !== '') {
+      foot.appendChild(overlayButton(secondaryLabel, 'secondary', function () {
+        // 次按钮是取消语义：先通知调用方，再无条件关闭。
+        if (typeof settings.onSecondary === 'function') settings.onSecondary()
+        closeOverlay()
+      }))
+    }
+    var primaryLabel = overlayLabel(settings.primaryLabel)
+    if (primaryLabel !== '') {
+      foot.appendChild(overlayButton(primaryLabel, 'primary', function () {
+        // 主按钮回调返回 false 表示校验未通过或仍在提交，弹窗保持打开。
+        var keepOpen = typeof settings.onPrimary === 'function' ? settings.onPrimary() : undefined
+        if (keepOpen !== false) closeOverlay()
+      }))
+    }
+
+    panel.appendChild(head)
+    panel.appendChild(body)
+    if (foot.children.length > 0) panel.appendChild(foot)
+    backdrop.appendChild(panel)
+    resolveOverlayHost().appendChild(backdrop)
+    overlayNode = backdrop
+  }
+  window.__lcoderCloseOverlay = function () { closeOverlay() }
+  window.__lcoderOpenSheet = function (options) { openOverlay('sheet', options) }
+  window.__lcoderOpenModal = function (options) { openOverlay('modal', options) }
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', function (event) {
+      if (event !== null && event !== undefined && event.key === 'Escape' && overlayNode !== null) closeOverlay()
+    })
   }
   var scrollTimer = 0
   window.addEventListener('scroll', function () {
@@ -610,7 +787,26 @@ function isolatePortalBody(body: string, portal: 'user' | 'admin'): string {
 }
 
 /**
- * 端内脚本的隔离规则：视图查询按端改 ID、模块表只补空、路由按端改名。
+ * 把直接挂到 `document.body` 的节点改挂到本端容器。
+ *
+ * 双端装配后 body 里同时存在两个端容器；模型脚本常见的
+ * `document.body.appendChild(...)` 会把弹窗、Toast 或浮动层挂到另一端可见区域，
+ * 因此统一重定向到 `#portal-<portal>`（缺失时仍回退 body）。
+ * 改写只匹配「属性调用 + 左括号」，已改写过的表达式不含 `document.body.` 前缀，重复调用保持幂等。
+ * @param script - 该端脚本正文。
+ * @param portal - 端名。
+ * @returns 挂载点已重定向的脚本正文。
+ */
+function redirectBodyMounts(script: string, portal: 'user' | 'admin'): string {
+  return script.replace(
+    /document\.body\.(appendChild|append|insertBefore)\(/gu,
+    `(document.getElementById('portal-${portal}') || document.body).$1(`,
+  )
+}
+
+/**
+ * 端内脚本的隔离规则：视图查询按端改 ID、模块表只补空、路由按端改名、
+ * body 挂载重定向到本端容器。
  * @param scripts - 该端全部脚本正文。
  * @param portal - 端名。
  * @returns 已隔离的脚本正文。
@@ -618,12 +814,12 @@ function isolatePortalBody(body: string, portal: 'user' | 'admin'): string {
 function isolatePortalScripts(scripts: readonly string[], portal: 'user' | 'admin'): readonly string[] {
   const viewId = `app-view-${portal}`
   const route = portal === 'user' ? '__lcoderRouteUser' : '__lcoderRouteAdmin'
-  return scripts.map(script => script
+  return scripts.map(script => redirectBodyMounts(script
     .replace(/getElementById\(\s*(['"])app-view\1\s*\)/gu, `getElementById('${viewId}')`)
     .replace(/querySelector\(\s*(['"])#app-view\1\s*\)/gu, `querySelector('#${viewId}')`)
     .replace(/window\.__lcoderModules\s*=\s*\{\s*\}/gu, 'window.__lcoderModules = window.__lcoderModules || {}')
     .replace(/window\.__lcoderStore\s*=\s*\{/gu, 'window.__lcoderStore = window.__lcoderStore || {')
-    .replace(/\b__lcoderRoute\b/gu, route))
+    .replace(/\b__lcoderRoute\b/gu, route), portal))
 }
 
 /**

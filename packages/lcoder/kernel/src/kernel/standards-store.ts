@@ -1,5 +1,6 @@
 /**
- * 规范文档库：`.spec/standards/` 下五份只写一次的团队规则。
+ * 规范文档库：`.spec/standards/` 下七份只写一次的团队规则，
+ * 其中两份是手机端与桌面端页面母版，供蓝图与提示词按路径引用。
  *
  * 提示词不再内联整段规范，只留一行路径；规范正文由这里在规格库第一次出现时补齐。
  * 已经存在的文件一律跳过：人改过的口径比默认版重要，模型任务不该把它冲回去。
@@ -202,8 +203,358 @@ const VISUAL_SYNC_STANDARD = `# 视觉同步标准
 缺少任一项核对就不能给出通过结论。
 `
 
+const UI_PATTERNS_MOBILE = `# 手机端页面母版（6 套 + 自由排版）
+
+每个手机端功能在蓝图里用 \`pattern\` 指定母版，取值来自下面 6 个 id；没有匹配形态时填 \`custom\`。
+母版只规定结构，颜色、圆角、阴影与间距全部取自设计系统令牌与注入的 \`.ui-*\` 积木，禁止另起配色。
+
+## 通用红线
+
+- 触控区不小于 44px；底部固定 4 到 5 个等分 Tab，点击立即切换主视图。
+- 严禁多列 \`<table>\`：记录与流水一律用 \`.ui-record-list\` / \`.ui-record-card\` 或键值行。
+- 弹窗、表单确认与详情抽屉一律调用宿主 \`window.__lcoderOpenSheet(options)\`；禁止手写全屏遮罩、\`position: fixed\` 浮层或 \`document.body.appendChild\`。
+- 「我的 / 个人中心 / 功能入口」优先 \`.ui-icon-grid\` 四列图标宫格：每项一个图标徽章 + 2 到 5 字名称，不堆说明小字。
+- 顶部二级分类用 \`.ui-subtabs\` / \`.ui-subtab\`，吸顶横滑并给当前项加 \`.is-active\`。
+
+## mobile.home
+
+适用场景：已登录首页、工作台聚合页、消息与快捷入口总览。
+结构要点：欢迎与核心数值的 \`.ui-hero-card\` → \`.ui-kpi-strip\` 三项指标 → \`.ui-icon-grid\` 四列快捷入口 → 二级 Tab → \`.ui-card-grid-2\` 内容流。
+
+\`\`\`html
+<main class="page">
+  <header class="ui-hero-card">
+    <span class="ui-hero-eyebrow">欢迎回来</span>
+    <strong class="ui-hero-value">核心数值</strong>
+    <div class="ui-kpi-strip">
+      <div class="ui-kpi"><strong class="ui-kpi-value">指标一</strong><span class="ui-kpi-label">说明</span></div>
+      <div class="ui-kpi"><strong class="ui-kpi-value">指标二</strong><span class="ui-kpi-label">说明</span></div>
+      <div class="ui-kpi"><strong class="ui-kpi-value">指标三</strong><span class="ui-kpi-label">说明</span></div>
+    </div>
+  </header>
+  <section class="ui-card">
+    <div class="ui-icon-grid">
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">A</span><span class="ui-icon-label">入口一</span></button>
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">B</span><span class="ui-icon-label">入口二</span></button>
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">C</span><span class="ui-icon-label">入口三</span></button>
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">D</span><span class="ui-icon-label">入口四</span></button>
+    </div>
+  </section>
+  <nav class="ui-subtabs">
+    <button class="ui-subtab is-active" type="button">全部</button>
+    <button class="ui-subtab" type="button">分类一</button>
+    <button class="ui-subtab" type="button">分类二</button>
+  </nav>
+  <section class="ui-card-grid-2">
+    <article class="ui-media-card">
+      <div class="ui-media-cover">A</div>
+      <div class="ui-media-body">
+        <strong class="ui-media-title">内容标题</strong>
+        <div class="ui-media-meta"><span>补充信息</span><span class="ui-chip">状态</span></div>
+      </div>
+    </article>
+    <article class="ui-media-card">
+      <div class="ui-media-cover">B</div>
+      <div class="ui-media-body">
+        <strong class="ui-media-title">内容标题</strong>
+        <div class="ui-media-meta"><span>补充信息</span><span class="ui-chip">状态</span></div>
+      </div>
+    </article>
+  </section>
+</main>
+\`\`\`
+
+## mobile.card-grid
+
+适用场景：分类浏览、列表橱窗、双列卡片流与需要就地新建的记录。
+结构要点：\`.ui-subtabs\` 分类 → \`.ui-card-grid-2\` 双列卡片（\`.ui-media-cover\` + 标题 + 状态），主操作放卡片内按钮，点开宿主弹窗。
+
+\`\`\`html
+<main class="page">
+  <nav class="ui-subtabs">
+    <button class="ui-subtab is-active" type="button">全部</button>
+    <button class="ui-subtab" type="button">分类一</button>
+  </nav>
+  <section class="ui-card-grid-2">
+    <article class="ui-media-card">
+      <div class="ui-media-cover">A</div>
+      <div class="ui-media-body">
+        <strong class="ui-media-title">条目名称</strong>
+        <div class="ui-media-meta"><span class="ui-chip ui-chip-accent">状态</span></div>
+        <button class="ui-btn ui-btn-primary" type="button" data-open-sheet>办理</button>
+      </div>
+    </article>
+  </section>
+</main>
+\`\`\`
+
+## mobile.record-list
+
+适用场景：订单、流水、审批记录、操作日志等会随条数增长的列表。
+结构要点：顶部状态 \`.ui-subtabs\` → \`.ui-record-list\`；每条 \`.ui-record-card\` 用 \`.ui-record-top\` 放主信息与状态、\`.ui-record-sub\` 放时间与次要字段。
+
+\`\`\`html
+<main class="page">
+  <nav class="ui-subtabs">
+    <button class="ui-subtab is-active" type="button">全部</button>
+    <button class="ui-subtab" type="button">状态一</button>
+    <button class="ui-subtab" type="button">状态二</button>
+  </nav>
+  <section class="ui-record-list">
+    <article class="ui-record-card">
+      <div class="ui-record-top"><strong>记录标题</strong><span class="ui-chip ui-chip-success">已完成</span></div>
+      <div class="ui-record-sub"><span>次要字段</span><span>时间</span></div>
+    </article>
+    <article class="ui-record-card">
+      <div class="ui-record-top"><strong>记录标题</strong><span class="ui-chip ui-chip-warning">处理中</span></div>
+      <div class="ui-record-sub"><span>次要字段</span><span>时间</span></div>
+    </article>
+  </section>
+</main>
+\`\`\`
+
+## mobile.profile-grid
+
+适用场景：我的、个人中心、账号与功能入口聚合。
+结构要点：身份 \`.ui-hero-card\` → 三列资产 \`.ui-kpi-strip\` → 四列 \`.ui-icon-grid\` 功能入口 → \`.ui-setting-list\` 单行设置。入口名称保持 2 到 5 字单行，不加副标题小字。
+
+\`\`\`html
+<main class="page">
+  <header class="ui-hero-card">
+    <span class="ui-hero-eyebrow">当前账号</span>
+    <strong class="ui-hero-title">用户名</strong>
+    <div class="ui-kpi-strip">
+      <div class="ui-kpi"><strong class="ui-kpi-value">数值一</strong><span class="ui-kpi-label">资产</span></div>
+      <div class="ui-kpi"><strong class="ui-kpi-value">数值二</strong><span class="ui-kpi-label">资产</span></div>
+      <div class="ui-kpi"><strong class="ui-kpi-value">数值三</strong><span class="ui-kpi-label">资产</span></div>
+    </div>
+  </header>
+  <section class="ui-card">
+    <div class="ui-icon-grid">
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">A</span><span class="ui-icon-label">我的订单</span></button>
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">B</span><span class="ui-icon-label">收货地址</span></button>
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">C</span><span class="ui-icon-label">修改密码</span></button>
+      <button class="ui-icon-tile" type="button"><span class="ui-icon-badge">D</span><span class="ui-icon-label">联系客服</span></button>
+    </div>
+  </section>
+  <section class="ui-card">
+    <div class="ui-setting-list">
+      <button class="ui-setting-row" type="button"><span class="ui-setting-left"><span class="ui-icon-badge">E</span><span>系统设置</span></span><span class="ui-setting-value">›</span></button>
+      <button class="ui-setting-row" type="button"><span class="ui-setting-left"><span class="ui-icon-badge">F</span><span>退出登录</span></span><span class="ui-setting-value">›</span></button>
+    </div>
+  </section>
+</main>
+\`\`\`
+
+## mobile.detail
+
+适用场景：单条记录详情、内容详情与需要在底部提交操作的对象页。
+结构要点：头图或信息卡 → 标题与状态 → \`.ui-kv-row\` 键值信息 → 吸底主按钮唤起弹窗；字段多时直接滚动，不拆多列。
+
+\`\`\`html
+<main class="page">
+  <div class="ui-media-cover">A</div>
+  <section class="ui-card">
+    <div class="ui-media-meta"><strong class="ui-media-title">详情标题</strong><span class="ui-chip ui-chip-accent">状态</span></div>
+    <div class="ui-kv-row"><span>字段一</span><span>取值</span></div>
+    <div class="ui-kv-row"><span>字段二</span><span>取值</span></div>
+    <div class="ui-kv-row"><span>更新时间</span><span>时间</span></div>
+  </section>
+  <button class="ui-btn ui-btn-primary" type="button" data-open-sheet>发起操作</button>
+</main>
+\`\`\`
+
+## mobile.form-step
+
+适用场景：分步提交、信息补全与较长表单。
+结构要点：顶部步骤条（\`.ui-subtabs\` 或胶囊）→ 每个步骤一组 \`.ui-form-group\` + \`.ui-form-label\` + \`.ui-input\` + \`.ui-form-hint\` → 底部主按钮；校验失败时用行内提示，保持当前步骤。
+
+\`\`\`html
+<main class="page">
+  <nav class="ui-subtabs">
+    <button class="ui-subtab is-active" type="button">第一步</button>
+    <button class="ui-subtab" type="button">第二步</button>
+  </nav>
+  <form class="ui-card">
+    <div class="ui-form-group">
+      <label class="ui-form-label" for="field-a">字段一</label>
+      <input class="ui-input" id="field-a" name="field-a" />
+      <span class="ui-form-hint">填写要求</span>
+    </div>
+    <div class="ui-form-group">
+      <label class="ui-form-label" for="field-b">字段二</label>
+      <input class="ui-input" id="field-b" name="field-b" />
+    </div>
+    <button class="ui-btn ui-btn-primary" type="submit">下一步</button>
+  </form>
+</main>
+\`\`\`
+
+## custom
+
+适用场景：强定制首页、地图、画布、时间轴等 6 套母版都装不下的形态。
+要求：仍然只复用设计令牌与 \`.ui-*\` 积木；弹窗与抽屉仍走 \`window.__lcoderOpenSheet\`；不得手写全屏遮罩、\`document.body.appendChild\` 或多列 \`<table>\`。
+
+## 宿主底部弹窗范例
+
+\`\`\`html
+<script>
+document.addEventListener('click', function (event) {
+  var trigger = event.target.closest('[data-open-sheet]')
+  if (!trigger) return
+  window.__lcoderOpenSheet({
+    title: '新建记录',
+    subtitle: '填写后保存',
+    bodyHtml: '<div class="ui-form-group"><label class="ui-form-label">字段一</label><input class="ui-input" name="field-a" /></div>',
+    primaryLabel: '保存',
+    secondaryLabel: '取消',
+    onPrimary: function () {
+      // 校验通过返回 true（关闭）；未通过返回 false（保持打开并显示行内错误）。
+      return false
+    }
+  })
+})
+</script>
+\`\`\`
+`
+
+const UI_PATTERNS_DESKTOP = `# 桌面端页面母版（4 套 + 自由排版）
+
+每个桌面端功能在蓝图里用 \`pattern\` 指定母版，取值来自下面 4 个 id；没有匹配形态时填 \`custom\`。
+令牌、\`.ui-*\` 积木与设计系统作用域与手机端一致；桌面端按不小于 1280px 的宽屏排布。
+
+## 通用红线
+
+- 左侧固定导航 + 顶部操作栏 + 宽屏数据表格或列表；表格列宽充足，不把中文压成竖排。
+- 表单与列表分离：新建/编辑放居中弹窗或右侧抽屉，一律调用宿主 \`window.__lcoderOpenModal(options)\`；禁止手写全屏遮罩与 \`document.body.appendChild\`。
+- 筛选栏置于列表上方，筛选、分页与行操作都要真实可用。
+- 状态用 \`.ui-chip\` 语义色，数字列使用等宽数字（\`.ui-table td\` 自带 tabular-nums 的风格令牌）。
+
+## desktop.dashboard
+
+适用场景：运营数据工作台、经营总览与待办聚合。
+结构要点：顶部 KPI 卡片行（\`.ui-kpi-strip\` 包在 \`.ui-card\` 内或平铺四个 \`.ui-card\`）→ 主图表卡或趋势占位 → 待处理列表。
+
+\`\`\`html
+<main class="page">
+  <section class="ui-card">
+    <div class="ui-kpi-strip">
+      <div class="ui-kpi"><span class="ui-kpi-label">指标一</span><strong class="ui-kpi-value">数值</strong></div>
+      <div class="ui-kpi"><span class="ui-kpi-label">指标二</span><strong class="ui-kpi-value">数值</strong></div>
+      <div class="ui-kpi"><span class="ui-kpi-label">指标三</span><strong class="ui-kpi-value">数值</strong></div>
+    </div>
+  </section>
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>待处理事项</span><span class="ui-muted">随时间更新</span></h3>
+    <table class="ui-table">
+      <thead><tr><th>编号</th><th>类型</th><th>申请人</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr><td>#1001</td><td>类型一</td><td>申请人</td><td><span class="ui-chip ui-chip-warning">待处理</span></td><td><button class="ui-btn ui-btn-primary" type="button" data-open-modal>审核</button></td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+\`\`\`
+
+## desktop.crud-table
+
+适用场景：成员、订单、内容等可筛选、可新增、可编辑的标准管理列表。
+结构要点：顶部筛选与新增栏 → \`.ui-table\` 宽表 → 行内操作按钮唤起 \`.ui-card\` 表单弹窗；分页或加载更多放在表格下方。
+
+\`\`\`html
+<main class="page">
+  <div class="ui-row">
+    <input class="ui-input" placeholder="搜索关键字" aria-label="搜索关键字" />
+    <button class="ui-btn ui-btn-secondary" type="button">筛选</button>
+    <button class="ui-btn ui-btn-primary" type="button" data-open-modal>新建</button>
+  </div>
+  <section class="ui-card">
+    <table class="ui-table">
+      <thead><tr><th>编号</th><th>名称</th><th>负责人</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr><td>#1001</td><td>记录名称</td><td>负责人</td><td><span class="ui-chip ui-chip-success">正常</span></td><td><button class="ui-btn ui-btn-secondary" type="button" data-open-modal>编辑</button></td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+\`\`\`
+
+## desktop.master-detail
+
+适用场景：左列表右详情的审批、工单、会话与审核台。
+结构要点：左侧 \`.ui-record-list\` 或窄列表选条目，右侧详情用 \`.ui-kv-row\` 分字段；主要操作放详情头部，二次确认走宿主弹窗。
+
+\`\`\`html
+<main class="page master-detail">
+  <aside class="ui-record-list">
+    <button class="ui-record-card" type="button"><div class="ui-record-top"><strong>记录标题</strong><span class="ui-chip">状态</span></div><div class="ui-record-sub"><span>摘要</span><span>时间</span></div></button>
+  </aside>
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>详情标题</span><button class="ui-btn ui-btn-primary" type="button" data-open-modal>处理</button></h3>
+    <div class="ui-kv-row"><span>字段一</span><span>取值</span></div>
+    <div class="ui-kv-row"><span>字段二</span><span>取值</span></div>
+  </section>
+</main>
+\`\`\`
+
+## desktop.settings
+
+适用场景：系统参数、业务规则与账号配置。
+结构要点：按主题分组的 \`.ui-card\`，每组内用 \`.ui-form-row\` 两列字段 + \`.ui-form-label\` / \`.ui-form-hint\`；开关用 \`.ui-switch\`，底部固定保存栏。
+
+\`\`\`html
+<main class="page">
+  <section class="ui-card">
+    <h3 class="ui-card-title">基础参数</h3>
+    <div class="ui-form-row">
+      <div class="ui-form-group">
+        <label class="ui-form-label" for="setting-a">参数一</label>
+        <input class="ui-input" id="setting-a" name="setting-a" value="默认值" />
+        <span class="ui-form-hint">取值范围与影响</span>
+      </div>
+      <div class="ui-form-group">
+        <label class="ui-form-label" for="setting-b">参数二</label>
+        <input class="ui-input" id="setting-b" name="setting-b" value="默认值" />
+      </div>
+    </div>
+  </section>
+  <footer class="ui-row">
+    <button class="ui-btn ui-btn-secondary" type="button">重置</button>
+    <button class="ui-btn ui-btn-primary" type="button">保存配置</button>
+  </footer>
+</main>
+\`\`\`
+
+## custom
+
+适用场景：画布、看板、地图、时间轴等强定制工作区。
+要求：仍然只复用设计令牌与 \`.ui-*\` 积木；弹窗与抽屉走 \`window.__lcoderOpenModal\`；不得手写全屏遮罩、\`document.body.appendChild\`，也不得退化成手机单列布局。
+
+## 宿主居中弹窗范例
+
+\`\`\`html
+<script>
+document.addEventListener('click', function (event) {
+  var trigger = event.target.closest('[data-open-modal]')
+  if (!trigger) return
+  window.__lcoderOpenModal({
+    title: '编辑记录',
+    subtitle: '修改后立即生效',
+    bodyHtml: '<div class="ui-form-group"><label class="ui-form-label">字段一</label><input class="ui-input" name="field-a" /></div>',
+    primaryLabel: '保存',
+    secondaryLabel: '取消',
+    onPrimary: function () {
+      // 校验通过返回 true（关闭）；未通过返回 false（保持打开）。
+      return false
+    }
+  })
+})
+</script>
+\`\`\`
+`
+
 /**
- * 五份规范文档的固定相对路径与默认正文，顺序即落盘顺序。
+ * 七份规范文档的固定相对路径与默认正文，顺序即落盘顺序。
  */
 export const STANDARD_DOCS: readonly StandardDoc[] = [
   { path: 'standards/prd-standard.md', content: PRD_STANDARD },
@@ -211,6 +562,8 @@ export const STANDARD_DOCS: readonly StandardDoc[] = [
   { path: 'standards/task-design-standard.md', content: TASK_DESIGN_STANDARD },
   { path: 'standards/prototype-standard.md', content: PROTOTYPE_STANDARD },
   { path: 'standards/visual-sync-standard.md', content: VISUAL_SYNC_STANDARD },
+  { path: 'standards/ui-patterns-mobile.md', content: UI_PATTERNS_MOBILE },
+  { path: 'standards/ui-patterns-desktop.md', content: UI_PATTERNS_DESKTOP },
 ]
 
 /**

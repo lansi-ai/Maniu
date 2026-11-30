@@ -2,7 +2,8 @@
  * 客户端侧的功能蓝图读取与分片规划。
  *
  * 蓝图由模型经 `prototype_blueprint` 落盘到 `.spec/prototypes/__project__/blueprint.json`；
- * 页面在生成前经宿主文件通道读回它，按端功能数决定「整端生成」还是「外壳 + 分片」。
+ * 页面在生成前经宿主文件通道读回它，按端功能数决定「整端生成」还是「外壳 + 分片」；
+ * 每个功能可带推荐母版 `pattern`，提示词据此指向对应的标准页型。
  * 这里的校验只做降级判定：任何字段不合法都返回 null，让页面退回现有的整端生成，
  * 并把严格校验留给内核工具与质量门禁。
  */
@@ -37,6 +38,8 @@ export interface PrototypeBlueprintFeature {
   readonly navGroup: string
   readonly mustHave: readonly BlueprintMustHave[]
   readonly keyRules: readonly string[]
+  /** 推荐母版标识，如 `mobile.card-grid` / `desktop.crud-table` / `custom`；缺省表示未指定。 */
+  readonly pattern?: string
 }
 
 /** 一个分片：稳定编号与按顺序排列的功能。 */
@@ -73,7 +76,15 @@ function featureOf(value: unknown): PrototypeBlueprintFeature | null {
   const rawKeyRules = Array.isArray(value.keyRules) ? value.keyRules : []
   const keyRules = rawKeyRules.filter((rule): rule is string => typeof rule === 'string' && rule.trim() !== '')
     .map(rule => rule.trim())
-  return { id: id.trim(), name: name.trim(), navGroup: navGroup.trim(), mustHave, keyRules }
+  const pattern = typeof value.pattern === 'string' ? value.pattern.trim() : ''
+  return {
+    id: id.trim(),
+    name: name.trim(),
+    navGroup: navGroup.trim(),
+    mustHave,
+    keyRules,
+    ...(pattern === '' ? {} : { pattern }),
+  }
 }
 
 /**
@@ -176,7 +187,7 @@ export function partitionBlueprintFeatures(
 }
 
 /**
- * 把一个功能写成提示词里的一行，含标识、分组、交互形态与关键规则。
+ * 把一个功能写成提示词里的一行，含标识、分组、交互形态、推荐母版与关键规则。
  * @param feature - 功能模块。
  * @returns 单行功能说明。
  */
@@ -185,5 +196,8 @@ export function describeBlueprintFeature(feature: PrototypeBlueprintFeature): st
     ? '无额外交互要求'
     : feature.mustHave.map(kind => BLUEPRINT_MUST_HAVE_LABELS[kind]).join('、')
   const rules = feature.keyRules.length === 0 ? '按业务常识补全' : feature.keyRules.join('；')
-  return `- ${feature.id} ${feature.name}（导航分组：${feature.navGroup}；必须包含：${mustHave}）规则：${rules}`
+  const pattern = feature.pattern === undefined || feature.pattern.trim() === ''
+    ? ''
+    : `；推荐母版：${feature.pattern.trim()}`
+  return `- ${feature.id} ${feature.name}（导航分组：${feature.navGroup}；必须包含：${mustHave}${pattern}）规则：${rules}`
 }

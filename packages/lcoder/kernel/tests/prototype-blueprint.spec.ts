@@ -71,6 +71,27 @@ describe('parseBlueprint', () => {
     expect(() => parseBlueprint(blueprintOf([feature('user.a'), feature('user.a', '另一项')]))).toThrow(/「user.a」重复/)
   })
 
+  it('可选的 pattern 去空白、限 1–40 字符并只接受小写标识；空值或缺省时省略字段', () => {
+    const withPattern = parseBlueprint(blueprintOf([
+      { ...feature('user.home'), pattern: '  mobile.home  ' },
+      { ...feature('user.grid'), pattern: '' },
+      feature('user.legacy'),
+    ]))
+    const [home, grid, legacy] = blueprintFeaturesOf(withPattern, 'user')
+    expect(home?.pattern).toBe('mobile.home')
+    expect(grid === undefined ? 'missing' : 'pattern' in grid).toBe(false)
+    expect(legacy === undefined ? 'missing' : 'pattern' in legacy).toBe(false)
+
+    expect(() => parseBlueprint(blueprintOf([{ ...feature('user.a'), pattern: 'mobile home' }])))
+      .toThrow(/pattern「mobile home」只能使用小写字母/)
+    expect(() => parseBlueprint(blueprintOf([{ ...feature('user.a'), pattern: 'Mobile.Home' }])))
+      .toThrow(/只能使用小写字母/)
+    expect(() => parseBlueprint(blueprintOf([{ ...feature('user.a'), pattern: 'a'.repeat(41) }])))
+      .toThrow(/不能超过 40 个字符/)
+    expect(() => parseBlueprint(blueprintOf([{ ...feature('user.a'), pattern: 7 }])))
+      .toThrow(/pattern 必须是文本/)
+  })
+
   it('mustHave 只认五类，keyRules 必须是字符串数组', () => {
     expect(() => parseBlueprint(blueprintOf([{ ...feature('user.a'), mustHave: ['wizard'] }]))).toThrow(/未知项「wizard」/)
     expect(() => parseBlueprint(blueprintOf([{ ...feature('user.a'), keyRules: [1] }]))).toThrow(/keyRules 必须是字符串数组/)

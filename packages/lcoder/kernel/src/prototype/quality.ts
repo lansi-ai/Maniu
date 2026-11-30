@@ -46,6 +46,12 @@ export const DESIGN_SYSTEM_CORE_TOKENS = ['--bg-canvas', '--bg-surface', '--acce
 /** 空壳占位文案；命中任一即判定界面没有实现真实功能。 */
 const STUB_PLACEHOLDER = /敬请期待|功能开发中|暂未实现|\bTODO\b|\bcoming\s+soon\b/i
 
+/**
+ * 宿主运行时外壳的样式块；外壳自带暗夜弹窗样式与主题消息，
+ * 不能算作模型给页面实现了暗夜主题或复用了设计令牌。
+ */
+const RUNTIME_SHELL_STYLE = /<style\b[^>]*\bdata-lcoder-runtime-shell\b[^>]*>[\s\S]*?<\/style\s*>/gi
+
 /** 质量门禁的可选附加要求；缺省时不启用，与历史两参调用完全一致。 */
 export interface PrototypeQualityOptions {
   /** 逐项要求出现的 CSS 变量名；与 `designSystemRequired` 合并去重。 */
@@ -219,12 +225,12 @@ export function keywordCoverage(html: string, keywords: readonly string[]): Keyw
 }
 
 /**
- * 取全部内联 `<style>` 的正文；变量声明必须写在样式块里才算复用设计系统。
+ * 取模型产物的内联 `<style>` 正文；宿主运行时外壳的样式不计入。
  * @param html - 完整 HTML。
  * @returns 拼接后的样式正文。
  */
 function inlineStyles(html: string): string {
-  return [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
+  return [...html.replace(RUNTIME_SHELL_STYLE, '').matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
     .map(match => match[1] ?? '')
     .join('\n')
 }
@@ -359,7 +365,7 @@ export function validatePrototypeHtml(
   }
 
   if (options?.requireDarkTheme === true) {
-    const hasDarkTheme = /\[data-theme\s*=\s*["']dark["']\]/.test(html)
+    const hasDarkTheme = /\[data-theme\s*=\s*["']dark["']\]/.test(html.replace(RUNTIME_SHELL_STYLE, ''))
     const listensTheme = /['"]set-theme['"]/.test(html)
     add(hasDarkTheme && listensTheme, 'dark-theme', {
       code: 'DARK_THEME_MISSING',

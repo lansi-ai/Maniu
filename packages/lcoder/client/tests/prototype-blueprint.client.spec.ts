@@ -11,6 +11,7 @@ import {
   partitionBlueprintFeatures,
 } from '../src/prototype/blueprint.ts'
 import type { PrototypeBlueprintFeature } from '../src/prototype/blueprint.ts'
+import { DEFAULT_PROTOTYPE_LIBRARY as DEFAULT_LIBRARY } from '../src/prototype/libraries.ts'
 import {
   buildBlueprintPrompt,
   buildPortalChunkPrompt,
@@ -37,6 +38,19 @@ describe('蓝图文件读取', () => {
     expect(blueprint?.user).toHaveLength(1)
     expect(blueprint?.admin[0]?.mustHave).toEqual(['table'])
     expect(blueprint?.admin[0]?.keyRules).toEqual([])
+  })
+
+  it('可选 pattern 去空白后保留；空串或缺失时省略字段', () => {
+    const blueprint = parseBlueprintText(blueprintJson({
+      user: [
+        { id: 'user.home', name: '首页', navGroup: '首页', mustHave: [], keyRules: [], pattern: '  mobile.home  ' },
+        { id: 'user.more', name: '更多', navGroup: '更多', mustHave: [], keyRules: [], pattern: '   ' },
+        { id: 'user.legacy', name: '旧数据', navGroup: '更多', mustHave: [], keyRules: [] },
+      ],
+    }))
+    expect(blueprint?.user[0]?.pattern).toBe('mobile.home')
+    expect(blueprint?.user[1] === undefined ? 'missing' : 'pattern' in blueprint.user[1]).toBe(false)
+    expect(blueprint?.user[2] === undefined ? 'missing' : 'pattern' in blueprint.user[2]).toBe(false)
   })
 
   it('坏 JSON、版本不对、两端为空或字段缺失时返回 null，页面据此降级', () => {
@@ -66,13 +80,20 @@ describe('客户端分片规划', () => {
     expect(partitionBlueprintFeatures(nine).map(chunk => chunk.features.length)).toEqual([3, 3, 3])
   })
 
-  it('功能描述包含标识、导航分组、交互形态与规则', () => {
-    const line = describeBlueprintFeature({ ...feature('user.login', '登录', '账号'), mustHave: ['form', 'modal'] })
+  it('功能描述包含标识、导航分组、交互形态、推荐母版与规则', () => {
+    const line = describeBlueprintFeature({
+      ...feature('user.login', '登录', '账号'),
+      mustHave: ['form', 'modal'],
+      pattern: 'mobile.form-step',
+    })
     expect(line).toContain('user.login 登录')
     expect(line).toContain('导航分组：账号')
     expect(line).toContain('表单')
     expect(line).toContain('弹窗 / 抽屉')
+    expect(line).toContain('推荐母版：mobile.form-step')
     expect(line).toContain('user.login 的规则')
+
+    expect(describeBlueprintFeature(feature('user.home'))).not.toContain('推荐母版')
   })
 })
 
@@ -138,6 +159,49 @@ describe('蓝图 / 外壳 / 分片提示词', () => {
     expect(prompt).toContain('15–20KB')
     expect(prompt).toContain('严禁空壳占位')
     expect(prompt).toContain('["user.login","user.orders"]')
+  })
+
+  it('提示词按端引用母版规范，并要求宿主弹窗与图标宫格', () => {
+    const blueprint = buildBlueprintPrompt(requirements)
+    expect(blueprint).toContain('.spec/standards/ui-patterns-mobile.md')
+    expect(blueprint).toContain('.spec/standards/ui-patterns-desktop.md')
+    expect(blueprint).toContain('pattern')
+    expect(blueprint).toContain('mobile.card-grid')
+    expect(blueprint).toContain('desktop.crud-table')
+    expect(blueprint).toContain('custom')
+
+    const mobileShell = buildPortalShellPrompt('user', [feature('user.home', '首页', '首页')], {
+      portal: 'user',
+      library: DEFAULT_LIBRARY,
+      scene: '示例业务',
+      device: 'mobile',
+      darkTheme: true,
+    })
+    expect(mobileShell).toContain('.spec/standards/ui-patterns-mobile.md')
+    expect(mobileShell).toContain('window.__lcoderOpenSheet')
+    expect(mobileShell).toContain('window.__lcoderOpenModal')
+    expect(mobileShell).toContain('document.body.appendChild')
+    expect(mobileShell).toContain('.ui-icon-grid')
+
+    const desktopShell = buildPortalShellPrompt('admin', [feature('admin.list', '列表', '列表')], {
+      portal: 'admin',
+      library: DEFAULT_LIBRARY,
+      scene: '示例业务',
+      device: 'desktop',
+      darkTheme: true,
+    })
+    expect(desktopShell).toContain('.spec/standards/ui-patterns-desktop.md')
+    expect(desktopShell).not.toContain('.spec/standards/ui-patterns-mobile.md')
+
+    const chunk = buildPortalChunkPrompt('user', { chunkId: 'c1', index: 1, total: 1 }, [feature('user.home')], {
+      portal: 'user',
+      library: DEFAULT_LIBRARY,
+      scene: '示例业务',
+      device: 'mobile',
+      darkTheme: true,
+    })
+    expect(chunk).toContain('.spec/standards/ui-patterns-mobile.md')
+    expect(chunk).toContain('window.__lcoderOpenSheet')
   })
 
   it('整端生成可以附带功能清单与模块标识硬约束', () => {

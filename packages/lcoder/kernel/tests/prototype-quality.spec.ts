@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   extractKeywords, hasFeatureModule, isParseableHtml, keywordCoverage, MIN_KEYWORD_HIT_RATE, validatePrototypeHtml,
 } from '../src/prototype/quality.js'
+import { injectPrototypeRuntimeShell } from '../src/prototype/runtime-shell.js'
 
 const REQ = '# 登录页改造\n\n## 功能\n用户需要邮箱登录与验证码入口，支持记住登录状态。\n'
 
@@ -176,6 +177,14 @@ describe('validatePrototypeHtml 设计系统附加门禁', () => {
     const pass = validatePrototypeHtml(DESIGN_SYSTEM_HTML, REQ, { requireDarkTheme: true })
     expect(pass.failed.map(item => item.code)).not.toContain('DARK_THEME_MISSING')
     expect(pass.passed).toContain('dark-theme')
+  })
+
+  it('运行时外壳自带的暗夜弹窗样式不算页面实现了暗夜主题', () => {
+    const withoutDark = DESIGN_SYSTEM_HTML.replace('[data-theme="dark"]{--bg-canvas:#090b10;--bg-surface:#18181e}', '')
+    const injected = injectPrototypeRuntimeShell(withoutDark)
+    expect(injected).toContain('[data-theme="dark"] .lcoder-overlay-panel')
+    expect(validatePrototypeHtml(injected, REQ, { requireDarkTheme: true }).failed.map(item => item.code))
+      .toContain('DARK_THEME_MISSING')
   })
 
   it('requireDualPortal 要求 portal-user 与 portal-admin 同时存在，缺失报 DUAL_PORTAL_MISSING', () => {

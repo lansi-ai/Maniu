@@ -3,7 +3,8 @@
  *
  * 蓝图落在 `.spec/prototypes/__project__/blueprint.json`，是分片生成与 `data-feature`
  * 覆盖率门禁的唯一依据：分片工具按它判断某端是否齐全，质量门禁按它点名缺失模块。
- * 单个功能带 `id`（形如 `user.login`）、展示名、导航分组、必需交互类型与关键业务规则。
+ * 单个功能带 `id`（形如 `user.login`）、展示名、导航分组、必需交互类型、关键业务规则
+ * 与可选的推荐母版 `pattern`（对应 `.spec/standards/ui-patterns-*.md` 里的页型 id）。
  *
  * 分片规则：不超过 {@link SHARD_THRESHOLD} 个功能时不拆分；超过时按导航分组聚合，
  * 每片 3 到 4 个功能，余数过小就与相邻分片重新平衡，避免出现只有一两个模块的碎片。
@@ -49,6 +50,8 @@ export interface BlueprintFeature {
   readonly mustHave: readonly BlueprintMustHave[]
   /** 关键业务规则，逐条给出，供分片提示词要求完整实现。 */
   readonly keyRules: readonly string[]
+  /** 推荐母版标识，如 `mobile.card-grid` / `desktop.crud-table` / `custom`；缺省表示未指定。 */
+  readonly pattern?: string
 }
 
 /** 一份项目级功能蓝图。 */
@@ -67,6 +70,10 @@ export interface PrototypeBlueprint {
 }
 
 const PORTALS: readonly BlueprintPortal[] = ['user', 'admin']
+
+/** 母版标识允许的字符与长度；与 `.spec/standards/ui-patterns-*.md` 里的 id 对齐。 */
+const PATTERN_ID = /^[a-z0-9._-]+$/
+const PATTERN_MAX_LENGTH = 40
 
 /**
  * 蓝图文件的落点：`.spec/prototypes/__project__/blueprint.json`。
@@ -100,6 +107,29 @@ function requireText(record: Record<string, unknown>, key: string, where: string
     throw new Error(`蓝图校验未通过：${where}的 ${key} 必须是非空文本`)
   }
   return value.trim()
+}
+
+/**
+ * 校验可选的母版标识；空串或缺省视为未指定，保持旧蓝图兼容。
+ * @param value - 模型给出的 pattern。
+ * @param where - 报错时的位置描述。
+ * @returns 去空白后的标识；未指定时返回 undefined。
+ * @throws 不是文本、超过 40 字符或含非法字符。
+ */
+function parsePattern(value: unknown, where: string): string | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string') {
+    throw new Error(`蓝图校验未通过：${where}的 pattern 必须是文本，或省略`)
+  }
+  const pattern = value.trim()
+  if (pattern === '') return undefined
+  if (pattern.length > PATTERN_MAX_LENGTH) {
+    throw new Error(`蓝图校验未通过：${where}的 pattern 不能超过 ${String(PATTERN_MAX_LENGTH)} 个字符`)
+  }
+  if (!PATTERN_ID.test(pattern)) {
+    throw new Error(`蓝图校验未通过：${where}的 pattern「${pattern}」只能使用小写字母、数字、点、下划线与连字符`)
+  }
+  return pattern
 }
 
 /**
@@ -141,7 +171,8 @@ function parseFeature(value: unknown, where: string): BlueprintFeature {
     const trimmed = rule.trim()
     if (trimmed !== '') keyRules.push(trimmed)
   }
-  return { id, name, navGroup, mustHave, keyRules }
+  const pattern = parsePattern(value.pattern, where)
+  return { id, name, navGroup, mustHave, keyRules, ...(pattern === undefined ? {} : { pattern }) }
 }
 
 /**

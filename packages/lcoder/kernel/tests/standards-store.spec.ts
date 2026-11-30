@@ -25,13 +25,15 @@ function readDoc(spec: string, path: string): string {
 }
 
 describe('规范文档库', () => {
-  it('固定五份规范文档，路径与顺序稳定', () => {
+  it('固定七份规范文档，路径与顺序稳定', () => {
     expect(STANDARD_DOCS.map(doc => doc.path)).toEqual([
       'standards/prd-standard.md',
       'standards/review-standard.md',
       'standards/task-design-standard.md',
       'standards/prototype-standard.md',
       'standards/visual-sync-standard.md',
+      'standards/ui-patterns-mobile.md',
+      'standards/ui-patterns-desktop.md',
     ])
   })
 
@@ -99,6 +101,31 @@ describe('规范文档库', () => {
     expect(visual).toContain('DESIGN.md')
     expect(visual).toContain('跨框架')
     expect(visual).toContain('视觉一致性检查（4 项）')
+
+    const mobilePatterns = readDoc(spec, 'standards/ui-patterns-mobile.md')
+    for (const pattern of [
+      'mobile.home',
+      'mobile.card-grid',
+      'mobile.record-list',
+      'mobile.profile-grid',
+      'mobile.detail',
+      'mobile.form-step',
+    ]) expect(mobilePatterns).toContain(`## ${pattern}`)
+    expect(mobilePatterns).toContain('## custom')
+    expect(mobilePatterns).toContain('.ui-icon-grid')
+    expect(mobilePatterns).toContain('.ui-record-card')
+    expect(mobilePatterns).toContain('window.__lcoderOpenSheet')
+
+    const desktopPatterns = readDoc(spec, 'standards/ui-patterns-desktop.md')
+    for (const pattern of [
+      'desktop.dashboard',
+      'desktop.crud-table',
+      'desktop.master-detail',
+      'desktop.settings',
+    ]) expect(desktopPatterns).toContain(`## ${pattern}`)
+    expect(desktopPatterns).toContain('## custom')
+    expect(desktopPatterns).toContain('.ui-table')
+    expect(desktopPatterns).toContain('window.__lcoderOpenModal')
   })
 
   it('已存在的自定义文档不覆盖，只补缺失的', () => {

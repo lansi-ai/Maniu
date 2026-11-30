@@ -933,7 +933,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_blueprint',
       description:
-        '把项目需求梳理成功能蓝图并落盘到 `.spec/prototypes/__project__/blueprint.json`，供后续按端分片生成界面。blueprint 必须含 version: 1、generatedAt 与 portals（键只能取 user、admin）；每个功能给 id、name、navGroup、mustHave 与 keyRules：id 在本端唯一（建议 user.login / admin.member 形态），name 与 navGroup 非空，mustHave 只能取 form、table、modal、filter、action，keyRules 是业务规则字符串数组。两端合计至少 1 个功能。落盘前会拿项目全部需求正文核对覆盖：PRD 的功能章节或功能清单行明显没被蓝图覆盖（覆盖率低于 0.75）时返回 BLUEPRINT_INCOMPLETE 与未覆盖项，不写任何文件。返回各端功能数、是否需要分片、建议分片清单（chunkId 与 featureIds）与本次 PRD 覆盖核对结果。这一步只整理功能清单，不写任何界面与 HTML。',
+        '把项目需求梳理成功能蓝图并落盘到 `.spec/prototypes/__project__/blueprint.json`，供后续按端分片生成界面。blueprint 必须含 version: 1、generatedAt 与 portals（键只能取 user、admin）；每个功能给 id、name、navGroup、mustHave、keyRules 与可选 pattern：id 在本端唯一（建议 user.login / admin.member 形态），name 与 navGroup 非空，mustHave 只能取 form、table、modal、filter、action，keyRules 是业务规则字符串数组，pattern 从 `.spec/standards/ui-patterns-mobile.md` 或 `.spec/standards/ui-patterns-desktop.md` 的母版 id 里选一个，特殊形态填 custom。两端合计至少 1 个功能。落盘前会拿项目全部需求正文核对覆盖：PRD 的功能章节或功能清单行明显没被蓝图覆盖（覆盖率低于 0.75）时返回 BLUEPRINT_INCOMPLETE 与未覆盖项，不写任何文件。返回各端功能数、是否需要分片、建议分片清单（chunkId 与 featureIds）与本次 PRD 覆盖核对结果。这一步只整理功能清单，不写任何界面与 HTML。',
       parameters: {
         blueprint: { type: 'json', required: true, description: '功能蓝图对象：version、generatedAt、portals.user / portals.admin 的功能数组' },
         supplement_portal: {

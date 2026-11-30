@@ -350,6 +350,213 @@ body {
   overflow: hidden;
 }
 .ui-progress > i { display: block; height: 100%; width: 72%; background: var(--accent); }
+/* ── 页面级布局积木：跨行业、全 token 化，10 套母版共用 ── */
+.ui-hero-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 18px 16px;
+  border-radius: var(--radius-card);
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.ui-hero-eyebrow { font-size: 12px; opacity: 0.86; }
+.ui-hero-title {
+  font-family: var(--font-display, var(--font-ui));
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.ui-hero-value { font-size: 26px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+.ui-hero-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; opacity: 0.9; }
+.ui-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: var(--border-width, 1px) solid var(--border-subtle);
+}
+.ui-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ui-kpi-value { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.ui-kpi-label { font-size: 11.5px; color: var(--fg-muted); }
+.ui-hero-card .ui-kpi-label { color: inherit; opacity: 0.86; }
+.ui-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 8px;
+  padding: 4px 0;
+}
+.ui-icon-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ui-icon-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.ui-icon-tile:hover { background: var(--bg-subtle); }
+.ui-icon-badge {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 1;
+}
+.ui-icon-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ui-card-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ui-media-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-surface);
+  color: var(--fg);
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+.ui-media-cover {
+  display: grid;
+  place-items: center;
+  height: 104px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 28px;
+  line-height: 1;
+}
+.ui-media-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px 12px; }
+.ui-media-title { font-size: 13px; font-weight: 600; line-height: 1.4; }
+.ui-media-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.ui-record-list { display: flex; flex-direction: column; gap: 10px; }
+.ui-record-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--bg-surface);
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+.ui-record-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ui-record-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.ui-kv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: var(--border-width, 1px) solid var(--border-subtle);
+  font-size: 13px;
+}
+.ui-kv-row:last-child { border-bottom: 0; }
+.ui-kv-row > :first-child { flex: 0 0 auto; color: var(--fg-muted); }
+.ui-kv-row > :last-child { min-width: 0; text-align: right; }
+.ui-subtabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -2px 12px;
+  padding: 8px 2px;
+  overflow-x: auto;
+  background: var(--bg-canvas);
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ui-subtabs::-webkit-scrollbar { display: none; }
+.ui-subtab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 13px;
+  border: var(--border-width, 1px) solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-subtab:hover { color: var(--fg); }
+.ui-subtab.is-active { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.ui-setting-list { display: flex; flex-direction: column; }
+.ui-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 11px 2px;
+  border-bottom: var(--border-width, 1px) solid var(--border-subtle);
+  color: var(--fg);
+  font-size: 13px;
+}
+.ui-setting-row:last-child { border-bottom: 0; }
+.ui-setting-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ui-setting-value { flex: 0 0 auto; color: var(--fg-muted); font-size: 12px; }
+.ui-form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.ui-form-group:last-child { margin-bottom: 0; }
+.ui-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ui-form-label { color: var(--fg-secondary); font-size: 12.5px; font-weight: 600; }
+.ui-form-hint { color: var(--fg-muted); font-size: 11.5px; }
 `
 
 /** 统一组件展板的 DOM：7 套设计系统共用同一份结构，只换令牌与基础样式。 */

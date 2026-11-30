@@ -64,6 +64,34 @@ const PROTOTYPE_STANDARD_REF = '`.spec/standards/prototype-standard.md`'
  */
 const MOBILE_LAYOUT_RULE = '手机端排版铁律（mobile 或视口 <520px 时按此渲染）：① 严禁用多列 `<table>` 展示商品、订单或流水——商品用移动端商品卡片或 2 列商品网格（封面/图标 + 右侧横排标题、价格、状态标签与独立操作按钮），订单与流水用卡片行或键值列表；严禁任何列被压成 1–2 字一行的竖排文字。② 导航分组去套娃：按 navGroup 渲染时，某分组下只有 1 个功能模块就直接渲染单行可点击菜单项，禁止「分组标题 + 缩进同名子项」两层结构。③ 禁止页面顶部堆大段规则说明：不得把 PRD 操作说明整段贴到首屏，规则放进表单占位提示、行内校验或确认弹窗，首屏直接呈现真实商品与核心操作。'
 
+/** 手机端母版规范路径；提示词只引用，不内联全文。 */
+const UI_PATTERNS_MOBILE_REF = '`.spec/standards/ui-patterns-mobile.md`'
+
+/** 桌面端母版规范路径；提示词只引用，不内联全文。 */
+const UI_PATTERNS_DESKTOP_REF = '`.spec/standards/ui-patterns-desktop.md`'
+
+/**
+ * 页面母版与宿主弹窗的硬约束：按端引用对应规范，并禁止手写全屏遮罩。
+ * @param resolved - 已解析的端配置。
+ * @returns 提示词里的母版与弹窗约束行。
+ */
+function patternRules(resolved: ResolvedPortals): string[] {
+  const usesMobile = resolved.configs.some(config => config.device !== 'desktop')
+  const usesDesktop = resolved.configs.some(config => config.device !== 'mobile')
+  const lines: string[] = []
+  if (usesMobile) {
+    lines.push(`手机端与自适应页面按 ${UI_PATTERNS_MOBILE_REF} 选择页面母版（mobile.home / mobile.card-grid / mobile.record-list / mobile.profile-grid / mobile.detail / mobile.form-step，特殊形态用 custom），只按路径引用该规范，不重复整段骨架。`)
+  }
+  if (usesDesktop) {
+    lines.push(`桌面端页面按 ${UI_PATTERNS_DESKTOP_REF} 选择页面母版（desktop.dashboard / desktop.crud-table / desktop.master-detail / desktop.settings，特殊形态用 custom），只按路径引用该规范，不重复整段骨架。`)
+  }
+  lines.push('弹窗、表单确认与详情抽屉一律优先调用宿主 `window.__lcoderOpenSheet(options)` / `window.__lcoderOpenModal(options)`；禁止手写全屏遮罩、`position: fixed` 浮层与 `document.body.appendChild`。')
+  if (usesMobile) {
+    lines.push('手机端「我的 / 个人中心 / 功能入口」优先 `.ui-icon-grid` 四列图标宫格：每项一个图标徽章 + 2 到 5 字单行名称，禁止每项堆说明小字。')
+  }
+  return lines
+}
+
 /**
  * 按端注入的形态铁律：手机端、桌面端与自适应各有独立渲染口径，避免双端互相污染。
  * @param config - 该端的素材库、业务偏向与设备形态。
@@ -534,6 +562,7 @@ function deliveryRules(resolved: ResolvedPortals): readonly string[] {
     `开工前先 file_read ${PROTOTYPE_STANDARD_REF}：单文件 SPA 多视图与表单/列表分离、禁止把 PRD 元信息画成界面卡片、登录态与退出入口、脚本判空、分片 \`window.__lcoderStore\` / \`window.__lcoderModules\` 契约、严禁空壳占位，全部以该标准为准；视觉令牌与作用域以 \`.spec/design-system/\` 为准。`,
     ...(needsMobileLayout(resolved) ? [MOBILE_LAYOUT_RULE] : []),
     ...resolved.configs.map(deviceLayoutRule),
+    ...patternRules(resolved),
     ...behaviorRules(resolved),
     '覆盖需求正文里的真实产品功能点，自然融入业务术语与关键词；示例数据真实可信，至少覆盖 3 到 6 条典型记录。',
     resolved.focused !== undefined
@@ -688,17 +717,23 @@ export function buildBlueprintPrompt(requirements: readonly ProjectPrototypeRequ
     '【有效需求列表】',
     requirements.map(formatRequirementBlock).join('\n\n'),
     '',
+    '【页型母版（按路径引用，需要时 file_read）】',
+    `- 手机端：${UI_PATTERNS_MOBILE_REF}（mobile.home、mobile.card-grid、mobile.record-list、mobile.profile-grid、mobile.detail、mobile.form-step）`,
+    `- 桌面端：${UI_PATTERNS_DESKTOP_REF}（desktop.dashboard、desktop.crud-table、desktop.master-detail、desktop.settings）`,
+    '- 不属于上述任一母版的特殊形态填 `custom`。',
+    '',
     '【梳理要求】',
-    '1. 每个功能给五项：id、name、navGroup、mustHave、keyRules。',
+    '1. 每个功能给六项：id、name、navGroup、mustHave、keyRules、pattern。',
     '2. 按端拆分：用户端功能 id 用 `user.<英文短名>`，管理端用 `admin.<英文短名>`；同一端内 id 不能重复。',
     '3. navGroup 是导航分组（如「账号」「商品」「订单」「审核」），同类功能放在同一分组。',
     '4. mustHave 只填确实需要的交互形态：form、table、modal、filter、action。',
     '5. keyRules 写 2 到 4 条可判定的业务规则（必填项、状态流转、权限、数量限制等），分片生成时按它逐条实现。',
-    '6. 每条有效需求至少落 1 个功能；只有需求包含后台管理、审核、配置或数据维护时才建管理端功能。',
-    '7. 覆盖需求里的全部核心流程；登录、找回密码等认证子流程各自单独成一个功能。',
+    '6. pattern 必须从该功能所属端的标准页型里挑一个最匹配的母版 id：手机端取 mobile.home / mobile.card-grid / mobile.record-list / mobile.profile-grid / mobile.detail / mobile.form-step，桌面端取 desktop.dashboard / desktop.crud-table / desktop.master-detail / desktop.settings；特殊形态填 custom，不要每个功能都用同一个母版。',
+    '7. 每条有效需求至少落 1 个功能；只有需求包含后台管理、审核、配置或数据维护时才建管理端功能。',
+    '8. 覆盖需求里的全部核心流程；登录、找回密码等认证子流程各自单独成一个功能。',
     '',
     '【交付要求】',
-    '1. 直接调用 prototype_blueprint：blueprint 填完整功能蓝图对象（version 填 1，generatedAt 填当前时间，portals.user 与 portals.admin 放功能数组）。',
+    '1. 直接调用 prototype_blueprint：blueprint 填完整功能蓝图对象（version 填 1，generatedAt 填当前时间，portals.user 与 portals.admin 放功能数组，每个功能带 pattern）。',
     '2. 只调用这一个工具，不要写 HTML、不要调用其它工具。',
     '3. 工具返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实说明，不要编造已完成的界面。',
     '4. 最后只用 1 句话说明整理出多少条功能，不复述工具名与内部字段。',
@@ -754,6 +789,7 @@ export function buildPortalShellPrompt(
     ...behaviorRules(resolved),
     ...(needsMobileLayout(resolved) ? [MOBILE_LAYOUT_RULE] : []),
     deviceLayoutRule(resolved.configs[0] ?? singleConfig(DEFAULT_PROTOTYPE_LIBRARY)),
+    ...patternRules(resolved),
     `调用 prototype_stage_chunk：portal 填 '${portal}'，kind 填 'shell'，content 填完整 HTML，summary 填 1 到 4 条人话摘要。`,
     '工具返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。',
   ]
@@ -808,6 +844,7 @@ export function buildPortalChunkPrompt(
     '逐条实现上面列出的 keyRules：表单要有必填与格式校验，列表要能筛选，弹窗要能开关并回写数据，操作按钮要有结果反馈（Toast 或行内提示）。',
     ...(needsMobileLayout(resolved) ? [MOBILE_LAYOUT_RULE] : []),
     deviceLayoutRule(resolved.configs[0] ?? singleConfig(DEFAULT_PROTOTYPE_LIBRARY)),
+    ...patternRules(resolved),
     'Mock 数据真实可信，每个列表至少 3 条记录；禁止在界面上渲染 `undefined` / `NaN` 文本。',
     '单次输出控制在 15–20KB 以内，只写这一片的功能，不写导航与整体样式。',
     '严禁空壳占位（敬请期待、功能开发中、暂未实现、TODO、coming soon），每个模块都要有真实内容与可点击的交互。',
