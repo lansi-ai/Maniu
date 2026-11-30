@@ -20,6 +20,7 @@ import {
   primarySessionOf,
   runDuration,
   sortTaskRuns,
+  summarizeTaskRun,
   taskRunCsvRows,
   taskRunStatus,
   type TaskRunCsvColumn,
@@ -82,6 +83,8 @@ export interface TaskHistoryPageProps {
   readonly onOpenPrototype?: ((requirementId: string | null) => void) | undefined
   /** 原型失败项的「重新装配并预览」；缺省时退回原会话继续落盘。 */
   readonly onReassemble?: ((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | undefined
+  /** 续跑入口；给了就走宿主统一入口，缺省时本页直接发提示词。 */
+  readonly onContinue?: ((sessionId: string, prompt: string) => Promise<{ readonly ok: boolean; readonly message: string }>) | undefined
 }
 
 function pad(value: number, size = 2): string {
@@ -311,6 +314,11 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
   const resumeRun = async (run: TaskRunRecord): Promise<void> => {
     const step = primarySessionOf(run)
     if (step?.sessionId === undefined) return
+    if (props.onContinue !== undefined) {
+      const result = await props.onContinue(step.sessionId, RESUME_RUN_PROMPT)
+      notify(result.ok ? t('taskHistory.action.continueSent') : result.message)
+      return
+    }
     if (!('lcoder' in window)) {
       notify(t('taskHistory.action.sessionUnavailable'))
       return
@@ -462,6 +470,7 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
 
   const renderDetail = (run: TaskRunRecord): JSX.Element => {
     const value = taskRunStatus(run)
+    const summary = summarizeTaskRun(run)
     const usage = aggregateRunUsage(run)
     const step = primarySessionOf(run)
     const failures: JSX.Element[] = []
@@ -523,6 +532,12 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
         </p>
 
         {failures.length > 0 && <div className="th-d-actions">{failures}</div>}
+
+        {value === 'pending' && summary.done > 0 && (
+          <p className="th-summary-empty" data-testid="task-history-resume-hint">
+            {t('taskHistory.hint.resumeRemaining', { done: summary.done, total: summary.total })}
+          </p>
+        )}
 
         <div className="th-meta-list">
           <div><span className="th-meta-k">{t('taskHistory.meta.startedAt')}</span><span className="th-meta-v">{formatRunStamp(run.startedAt)}</span></div>

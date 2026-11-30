@@ -13,6 +13,7 @@ import {
   finishTaskRun,
   groupTaskRuns,
   listTaskRuns,
+  reconcileRunStatus,
   sortTaskRuns,
   summarizeTaskRun,
   subscribeTaskRuns,
@@ -360,6 +361,110 @@ describe('运行编号与台账字段', () => {
       cacheReadTokens: 350,
       outputTokens: 160,
     })
+  })
+})
+
+describe('reconcileRunStatus', () => {
+  it('失败步骤人工续跑并完成后清除旧诊断，重算总状态、耗时与 Token', () => {
+    const run = createTaskRun({
+      projectPath: PROJECT,
+      kind: 'prototype',
+      title: '原型分片续跑',
+      agentPreset: 'maniu-prototype',
+      createdAt: 1_000,
+      startedAt: 1_000,
+      model: 'deepseek-flash',
+      steps: [
+        {
+          stepId: 'shell-user',
+          role: 'subtask',
+          stageLabel: '用户端',
+          label: '用户端 · 外壳',
+          status: 'done',
+          startedAt: 1_000,
+          durationMs: 1_000,
+          usage: { inputTokens: 100, cacheReadTokens: 10, outputTokens: 20 },
+        },
+        {
+          stepId: 'chunk-user-1',
+          role: 'subtask',
+          stageLabel: '用户端',
+          label: '用户端 · 分片 1',
+          status: 'failed',
+          startedAt: 2_000,
+          durationMs: 1_000,
+          errorSummary: '网络中断',
+        },
+      ],
+    })
+    finishTaskRun(PROJECT, run.runId, { endedAt: 3_000, diagnostic: '网络中断', summary: '生成失败' })
+
+    // 人工续跑：失败步骤切回运行中并清掉自身错误。
+    updateRunStep(PROJECT, run.runId, 'chunk-user-1', { status: 'running', errorSummary: null })
+    const resumed = listTaskRuns(PROJECT)[0] as TaskRunRecord
+    expect(resumed.steps[1]?.errorSummary).toBeUndefined()
+
+    updateRunStep(PROJECT, run.runId, 'chunk-user-1', {
+      status: 'done',
+      durationMs: 4_000,
+      usage: { inputTokens: 1_000, cacheReadTokens: 100, outputTokens: 500 },
+    })
+    const reconciled = reconcileRunStatus(PROJECT, run.runId)
+
+    expect(reconciled?.diagnostic).toBeUndefined()
+    expect(reconciled?.summary).toBe('生成失败')
+    expect(reconciled).toMatchObject({ endedAt: 6_000, durationMs: 5_000 })
+    expect(summarizeTaskRun(reconciled as TaskRunRecord)).toMatchObject({ status: 'done', done: 2 })
+    expect(reconciled?.usage).toMatchObject({
+      inputTokens: 1_100,
+      cacheReadTokens: 110,
+      outputTokens: 520,
+    })
+  })
+
+  it('前序已完成、末步等待时保持 pending 且不残留过期诊断', () => {
+    const run = createTaskRun({
+      projectPath: PROJECT,
+      kind: 'prototype',
+      title: '剩余步骤待续跑',
+      agentPreset: 'maniu-prototype',
+      createdAt: 1_000,
+      startedAt: 1_000,
+      steps: [
+        {
+          stepId: 'shell-user',
+          role: 'subtask',
+          stageLabel: '用户端',
+          label: '用户端 · 外壳',
+          status: 'done',
+          startedAt: 1_000,
+          durationMs: 1_000,
+        },
+        {
+          stepId: 'chunk-user-1',
+          role: 'subtask',
+          stageLabel: '用户端',
+          label: '用户端 · 分片 1',
+          status: 'pending',
+        },
+      ],
+    })
+    finishTaskRun(PROJECT, run.runId, {
+      endedAt: 2_000,
+      diagnostic: '生成中断，可继续剩余步骤',
+      summary: '生成失败',
+    })
+
+    const reconciled = reconcileRunStatus(PROJECT, run.runId)
+
+    expect(summarizeTaskRun(reconciled as TaskRunRecord)).toMatchObject({ status: 'pending', done: 1, pending: 1 })
+    expect(reconciled?.diagnostic).toBeUndefined()
+    expect(reconciled?.endedAt).toBeUndefined()
+    expect(reconciled?.summary).toBe('生成失败')
+  })
+
+  it('轮次不存在时返回 null', () => {
+    expect(reconcileRunStatus(PROJECT, 'run-missing')).toBeNull()
   })
 })
 

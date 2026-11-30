@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { App } from '../src/app.tsx'
-import { PrototypePage, type PrototypePageProps } from '../src/pages/prototype-page.tsx'
+import { PrototypePage, firstStepWithoutArtifact, type PrototypePageProps } from '../src/pages/prototype-page.tsx'
 import { PrototypePanel, type PrototypePanelProps } from '../src/pages/prototype-panel.tsx'
 import type { UnaryCall } from '../src/prototype/remote.ts'
 import { withOfflineInteractiveCsp } from '../src/prototype/sandbox-html.ts'
@@ -1833,5 +1833,61 @@ describe('画布运行期自检与一键修复', () => {
     expect(postMessage).toHaveBeenCalledWith({ type: 'switch-portal', portal: 'user' }, '*')
     expect(postMessage).toHaveBeenCalledWith({ type: 'set-theme', theme: 'light' }, '*')
     expect(postMessage.mock.calls.some(([message]) => (message as { type?: string }).type === 'lcoder-run-audit')).toBe(false)
+  })
+})
+
+describe('断点续跑产物探测', () => {
+  const shell = {
+    kind: 'shell' as const,
+    portal: 'user' as const,
+    prompt: '外壳',
+    index: 1,
+    total: 3,
+    portalTotal: 3,
+  }
+  const firstChunk = {
+    kind: 'chunk' as const,
+    portal: 'user' as const,
+    prompt: '分片 1',
+    index: 1,
+    total: 2,
+    portalTotal: 3,
+    chunkId: 'login',
+  }
+  const secondChunk = {
+    kind: 'chunk' as const,
+    portal: 'user' as const,
+    prompt: '分片 2',
+    index: 2,
+    total: 2,
+    portalTotal: 3,
+    chunkId: 'orders',
+  }
+  const shellPath = '.spec/prototypes/__project__/portals/user/shell.html'
+  const firstChunkPath = '.spec/prototypes/__project__/portals/user/chunks/login.js'
+  const secondChunkPath = '.spec/prototypes/__project__/portals/user/chunks/orders.js'
+
+  it('前序产物已落盘时返回第一个缺失步下标，不重跑已补齐的分片', async () => {
+    const existing = new Set([shellPath, firstChunkPath])
+    const probe = async (path: string): Promise<boolean> => existing.has(path)
+    expect(await firstStepWithoutArtifact([shell, firstChunk, secondChunk], probe)).toBe(2)
+  })
+
+  it('全部产物齐全时返回 null，由调用方转去本地装配', async () => {
+    const existing = new Set([shellPath, firstChunkPath, secondChunkPath])
+    const probe = async (path: string): Promise<boolean> => existing.has(path)
+    expect(await firstStepWithoutArtifact([shell, firstChunk, secondChunk], probe)).toBeNull()
+  })
+
+  it('整端步骤没有独立产物，按缺失处理后交回模型重新生成', async () => {
+    const portal = {
+      kind: 'portal' as const,
+      portal: 'admin' as const,
+      prompt: '管理端整体生成',
+      index: 1,
+      total: 1,
+      portalTotal: 1,
+    }
+    expect(await firstStepWithoutArtifact([portal], async () => true)).toBe(0)
   })
 })

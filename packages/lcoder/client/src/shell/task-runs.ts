@@ -111,8 +111,10 @@ export interface TaskRunStepInput {
   readonly errorSummary?: string | undefined
 }
 
-/** 更新已有步骤的增量字段。 */
-export type TaskRunStepPatch = Partial<Omit<TaskRunStepInput, 'stepId'>>
+/** 更新已有步骤的增量字段；`errorSummary: null` 表示清除该步的过期错误。 */
+export type TaskRunStepPatch = Omit<Partial<Omit<TaskRunStepInput, 'stepId'>>, 'errorSummary'> & {
+  readonly errorSummary?: string | null | undefined
+}
 
 /** 新建一轮执行的输入。 */
 export interface CreateTaskRunInput {
@@ -607,7 +609,7 @@ function applyPatch(step: TaskRunStep, patch: TaskRunStepPatch, endedAt: number)
     durationMs: patch.durationMs
       ?? (autoStop && startedAt !== undefined ? Math.max(0, endedAt - startedAt) : step.durationMs),
     usage: patch.usage ?? step.usage,
-    errorSummary: patch.errorSummary ?? step.errorSummary,
+    errorSummary: patch.errorSummary === null ? undefined : (patch.errorSummary ?? step.errorSummary),
   }
 }
 
@@ -688,6 +690,42 @@ export function finishTaskRun(
     diagnostic: input.diagnostic ?? run.diagnostic ?? lastErrorSummary(run),
     artifacts: input.artifacts ?? run.artifacts,
     params: input.params ?? run.params,
+  }
+  writeLedger(projectPath, [...ledger.runs.slice(0, index), next, ...ledger.runs.slice(index + 1)], ledger.nextSeq)
+  return next
+}
+
+/**
+ * 按各步骤当前状态重算一轮执行。
+ *
+ * 全部步骤完成时落下结束时刻并清除过期诊断；仍有失败步骤时保持失败并取最后一条步骤诊断；
+ * 仍有等待步骤时清空诊断，由历史页提示可继续。总状态与 `summarizeTaskRun` 一致。
+ * @param projectPath - 项目根目录；null 时写内存账本。
+ * @param runId - 目标轮次。
+ * @returns 更新后的轮次；轮次不存在时为 null。
+ */
+export function reconcileRunStatus(projectPath: string | null, runId: string): TaskRunRecord | null {
+  const ledger = readLedger(projectPath)
+  const index = ledger.runs.findIndex(run => run.runId === runId)
+  const run = ledger.runs[index]
+  if (run === undefined) return null
+  const status = summarizeTaskRun(run).status
+  const terminal = status === 'done' || status === 'failed'
+  const lastStepEnd = run.steps.reduce((latest, step) => (
+    step.startedAt === undefined || step.durationMs === undefined
+      ? latest
+      : Math.max(latest, step.startedAt + step.durationMs)
+  ), 0)
+  const endedAt = terminal
+    ? (lastStepEnd > 0 ? lastStepEnd : (run.endedAt ?? Date.now()))
+    : undefined
+  const usage = aggregateRunUsage(run)
+  const next: TaskRunRecord = {
+    ...run,
+    endedAt,
+    durationMs: endedAt === undefined ? undefined : Math.max(0, endedAt - run.startedAt),
+    usage: usageHasTokens(usage) ? usage : run.usage,
+    diagnostic: status === 'failed' ? (lastErrorSummary(run) ?? run.diagnostic) : undefined,
   }
   writeLedger(projectPath, [...ledger.runs.slice(0, index), next, ...ledger.runs.slice(index + 1)], ledger.nextSeq)
   return next

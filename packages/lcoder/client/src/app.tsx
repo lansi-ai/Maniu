@@ -30,7 +30,8 @@ import { ChatView } from './shell/chat-view.tsx'
 import { ChatSidebar } from './shell/chat-sidebar.tsx'
 import { visibleSessionsOf } from './shell/session-groups.ts'
 import {
-  estimateRunCostCny, summarizeTaskRun, useTaskRuns, type TaskRunRecord, type TaskRunSessionSignal,
+  estimateRunCostCny, findRunBySessionId, reconcileRunStatus, summarizeTaskRun, updateRunStep, useTaskRuns,
+  type TaskRunRecord, type TaskRunSessionSignal, type TaskRunUsage,
 } from './shell/task-runs.ts'
 import { PendingLayer, type AnswerResult } from './shell/pending-notification.tsx'
 import { GateChrome } from './shell/gate-chrome.tsx'
@@ -47,9 +48,9 @@ import {
   type ChatModelOption, type ChatModelSelectionView, type ChatPendingAttachment,
 } from './chat/composer.ts'
 import { interactionOf, type PendingInteraction } from './chat/pending.ts'
-import { reassemblePrototype } from './prototype/remote.ts'
+import { reassemblePrototype, type PrototypeReassembleValue } from './prototype/remote.ts'
 import { useSessionControl } from './chat/use-session-control.ts'
-import { useOpLiveFeeds } from './shell/op-live-feed.ts'
+import { useOpLiveFeeds, type OpLiveFeed } from './shell/op-live-feed.ts'
 import { createFrameBatcher, type FrameBatcher } from './chat/stream-batch.ts'
 import { useTalents } from './talents/use-talents.ts'
 import { studioDockApi } from './prototype-studio/dock-api.ts'
@@ -66,10 +67,41 @@ type PageId = 'dashboard' | 'chat' | 'requirements' | 'prototype' | 'tasks' | 'h
 /** 新会话默认使用的角色；工作台作用域会话靠它拿到人机命令面。 */
 const WORKBENCH_PRESET = 'maniu-workbench'
 
+/** 台账被动过程流最多跟随的会话数：只覆盖最近未完成的轮次，不替整本台账开流。 */
+const LEDGER_FOLLOW_LIMIT = 8
+
+/** 双端原型的两端键；装配覆盖面按它逐端核对。 */
+const PORTAL_KEYS = ['user', 'admin'] as const
+
+/**
+ * 本地装配是否覆盖了这一轮的全部步骤：外壳与整端按已装配端核对，分片按磁盘分片数核对。
+ * @param run - 台账里的一轮执行。
+ * @param result - `prototype/reassemble` 的回执。
+ * @returns 每一步都能在装配产物里找到时返回 true。
+ */
+function runCoveredByAssembly(run: TaskRunRecord, result: PrototypeReassembleValue): boolean {
+  return PORTAL_KEYS.every((portal) => {
+    const shellExpected = run.steps.some(step => step.stepId === `shell-${portal}`
+      || step.stepId === `portal-${portal}`)
+    const chunksExpected = run.steps.filter(step => step.stepId.startsWith(`chunk-${portal}-`)).length
+    if (shellExpected && !result.assembledPortals.includes(portal)) return false
+    return result.chunkCounts[portal] >= chunksExpected
+  })
+}
+
 interface NavItem {
   readonly id: PageId
   readonly key: MessageKey
   readonly icon: LucideIcon
+}
+
+/** 人工续跑的台账会话：目标步骤、所在项目、发送时的用量基线与续跑起点。 */
+interface LedgerResumeTurn {
+  readonly projectPath: string
+  readonly runId: string
+  readonly stepId: string
+  readonly usage: TaskRunUsage
+  readonly resumedAt: number
 }
 
 /** 导航上组：围绕当前项目的主工作区（对话页由办公室成员/任务/浮卡进入，不再占顶栏菜单）。 */
@@ -249,6 +281,8 @@ export function App(): JSX.Element {
   const backgroundSessionRef = useRef<string | null>(null)
   /** 上一帧运行中的会话 id；用于发现会话结束并重读看板。null 表示还没拿到首帧列表。 */
   const runningSessionsRef = useRef<ReadonlySet<string> | null>(null)
+  /** 人工续跑中的台账会话；回合结束按这里的目标步骤与用量基线回写。 */
+  const ledgerTurnsRef = useRef<Map<string, LedgerResumeTurn>>(new Map())
   const sessionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 云端模型的可选集合与当前选择；发给新会话前按它对齐，避免首条消息落到本地默认模型。 */
   const launchCloudRef = useRef<LaunchCloudModels>({ kind: 'unknown', options: [], selection: undefined })
@@ -360,6 +394,76 @@ export function App(): JSX.Element {
     }
   }, [host.kind, loadCatalog, loadSessions])
 
+  /**
+   * 人工续跑开始：把台账里的失败步骤切回运行中，并记下本次用量基线。
+   * @param sessionId - 收到新消息的会话。
+   */
+  const beginRunTurn = useCallback((sessionId: string): void => {
+    const path = project?.path ?? null
+    if (path === null) return
+    const match = findRunBySessionId(path, sessionId)
+    if (match === null || match.step.status !== 'failed') return
+    const reported = ledgerFeedsRef.current[sessionId]?.usage
+    ledgerTurnsRef.current.set(sessionId, {
+      projectPath: path,
+      runId: match.run.runId,
+      stepId: match.step.stepId,
+      usage: {
+        inputTokens: reported?.inputTokens ?? 0,
+        cacheReadTokens: reported?.cacheReadTokens ?? 0,
+        outputTokens: reported?.outputTokens ?? 0,
+      },
+      resumedAt: Date.now(),
+    })
+    updateRunStep(path, match.run.runId, match.step.stepId, { status: 'running', errorSummary: null })
+    reconcileRunStatus(path, match.run.runId)
+  }, [project?.path])
+
+  /**
+   * 人工续跑结束：按结束原因回写步骤状态、本次新增用量与耗时，并重算整轮。
+   * @param sessionId - 刚结束的会话。
+   */
+  const settleRunTurn = useCallback((sessionId: string): void => {
+    const turn = ledgerTurnsRef.current.get(sessionId)
+    if (turn === undefined) return
+    ledgerTurnsRef.current.delete(sessionId)
+    const path = turn.projectPath
+    const feed: OpLiveFeed | undefined = ledgerFeedsRef.current[sessionId]
+    // 只有本次续跑之后的活动帧才算数，避免把上一轮的结束原因误当成本轮结果。
+    const turnEnd = feed !== undefined && feed.lastActivityAt >= turn.resumedAt ? feed.turnEnd : undefined
+    if (turnEnd?.kind === 'error' || turnEnd?.kind === 'max-tokens') {
+      updateRunStep(path, turn.runId, turn.stepId, {
+        status: 'failed',
+        errorSummary: turnEnd.kind === 'error'
+          ? (turnEnd.message.trim() === '' ? t('taskRun.turnError') : turnEnd.message)
+          : t('taskRun.turnTruncated'),
+      })
+    } else {
+      const match = findRunBySessionId(path, sessionId)
+      const step = match !== null && match.run.runId === turn.runId ? match.step : undefined
+      const reported = feed?.usage
+      const addedInput = reported === undefined ? 0 : Math.max(0, reported.inputTokens - turn.usage.inputTokens)
+      const addedCache = reported === undefined ? 0 : Math.max(0, reported.cacheReadTokens - turn.usage.cacheReadTokens)
+      const addedOutput = reported === undefined ? 0 : Math.max(0, reported.outputTokens - turn.usage.outputTokens)
+      const base = step?.usage
+      const usage: TaskRunUsage | undefined = addedInput + addedCache + addedOutput === 0
+        ? base
+        : {
+          inputTokens: (base?.inputTokens ?? 0) + addedInput,
+          cacheReadTokens: (base?.cacheReadTokens ?? 0) + addedCache,
+          outputTokens: (base?.outputTokens ?? 0) + addedOutput,
+        }
+      const cost = usage === undefined ? undefined : estimateRunCostCny(match?.run.model, usage)
+      updateRunStep(path, turn.runId, turn.stepId, {
+        status: 'done',
+        durationMs: (step?.durationMs ?? 0) + Math.max(0, Date.now() - turn.resumedAt),
+        ...(usage === undefined ? {} : { usage: cost === undefined ? usage : { ...usage, costCny: cost } }),
+        errorSummary: null,
+      })
+    }
+    reconcileRunStatus(path, turn.runId)
+  }, [t])
+
   // 会话结束意味着后台任务可能改完了任务文件：防抖后重读一次看板。
   // 首帧列表只作为基线，不从空集合触发；连续结束共用同一个定时器。
   useEffect(() => {
@@ -368,12 +472,15 @@ export function App(): JSX.Element {
     runningSessionsRef.current = current
     if (previous === null) return
     if (![...previous].some(sessionId => !current.has(sessionId))) return
+    for (const sessionId of previous) {
+      if (!current.has(sessionId)) settleRunTurn(sessionId)
+    }
     if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
     sessionEndTimerRef.current = setTimeout(() => {
       sessionEndTimerRef.current = null
       projection.reload()
     }, SESSION_END_RELOAD_DELAY_MS)
-  }, [projection.reload, sessions])
+  }, [projection.reload, sessions, settleRunTurn])
 
   useEffect(() => () => {
     if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
@@ -612,12 +719,14 @@ export function App(): JSX.Element {
         setNotice(`${answer.error.code}: ${answer.error.message}`)
         return false
       }
+      // 会话属于台账的失败步骤时，人工续跑立刻把该步切回运行中并记下用量基线。
+      beginRunTurn(sessionId)
       return true
     } finally {
       sendingRef.current = false
       setSending(false)
     }
-  }, [alignSessionModel, createAndSelect, rateLimitUntil, t])
+  }, [alignSessionModel, beginRunTurn, createAndSelect, rateLimitUntil, t])
 
   const stop = useCallback(async (): Promise<void> => {
     const sessionId = activeRef.current
@@ -832,6 +941,7 @@ export function App(): JSX.Element {
       },
     })
     if (!sent.ok) return { ok: false, message: `${sent.error.code}: ${sent.error.message}` }
+    beginRunTurn(sessionId)
     const existing = sessions.find(item => item.sessionId === sessionId)
     markSessionRunning(sessionId, existing?.agentPreset ?? WORKBENCH_PRESET, existing?.cwd ?? project?.path ?? '')
     if (openChat) {
@@ -840,7 +950,7 @@ export function App(): JSX.Element {
     }
     await loadSessions()
     return { ok: true, message: t('flow.startSent', { id: sessionId.slice(0, 8) }), sessionId }
-  }, [loadSessions, markSessionRunning, project?.path, selectSession, sessions, t])
+  }, [beginRunTurn, loadSessions, markSessionRunning, project?.path, selectSession, sessions, t])
 
   const openSession = useCallback((sessionId: string): void => {
     selectSession(sessionId)
@@ -1059,13 +1169,21 @@ export function App(): JSX.Element {
     })
   }, [active, chat.failure, cloudOptions, recorded, selectModel, t])
   const usage = contextUsageOf(mergedProjection.contextPressure)
-  /** 台账里仍在途的步骤会话：跟随它们的实时过程流，用真实上报的 Token 而不是上下文占用记账。 */
-  const ledgerSessionIds = useMemo(
-    () => [...new Set(taskRuns.flatMap(run => (run.endedAt !== undefined
-      ? []
-      : run.steps.flatMap(step => (step.status === 'running' && step.sessionId !== undefined ? [step.sessionId] : [])))))],
-    [taskRuns],
-  )
+  /** 台账里仍有未完成步骤的会话：跟随实时过程流，人工续跑时也拿得到发送前的用量基线。 */
+  const ledgerSessionIds = useMemo(() => {
+    const ids: string[] = []
+    const unfinished = [...taskRuns]
+      .filter(run => summarizeTaskRun(run).status !== 'done')
+      .sort((left, right) => right.runSeq - left.runSeq)
+    for (const run of unfinished) {
+      for (const step of run.steps) {
+        if (step.sessionId === undefined || ids.includes(step.sessionId)) continue
+        ids.push(step.sessionId)
+        if (ids.length >= LEDGER_FOLLOW_LIMIT) return ids
+      }
+    }
+    return ids
+  }, [taskRuns])
   const ledgerFeeds = useOpLiveFeeds(ledgerSessionIds)
   const ledgerFeedsRef = useRef(ledgerFeeds)
   ledgerFeedsRef.current = ledgerFeeds
@@ -1124,6 +1242,13 @@ export function App(): JSX.Element {
           message: result.reason ?? t('taskHistory.action.reassembleFailed'),
         }
       }
+      // 装配成功不等于每一步都落了盘：按已装配端与分片数量核对，只把真正覆盖的步骤收口。
+      if (project !== null && runCoveredByAssembly(run, result)) {
+        for (const step of run.steps) {
+          updateRunStep(project.path, run.runId, step.stepId, { status: 'done', errorSummary: null })
+        }
+        reconcileRunStatus(project.path, run.runId)
+      }
       projection.reload()
       return {
         ok: true,
@@ -1139,7 +1264,7 @@ export function App(): JSX.Element {
         }),
       }
     }
-  }, [projection.reload, t])
+  }, [project, projection.reload, t])
   const running = active !== null && sessions.find(item => item.sessionId === active)?.running === true
   // 回合在跑或正文还在流时冻结背景漂移；两者都不是时恢复。
   const busy = running || chat.attempt !== null
@@ -1497,6 +1622,7 @@ export function App(): JSX.Element {
                     setPage('prototype')
                   }}
                   onReassemble={reassembleHistoryRun}
+                  onContinue={(sessionId, prompt) => continueSession(sessionId, prompt, false)}
                 />
               )}
 

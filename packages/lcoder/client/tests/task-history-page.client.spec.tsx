@@ -244,4 +244,31 @@ describe('任务执行历史', () => {
     expect(container.querySelector('[data-testid="task-history-kpi"]')?.textContent).toContain('3s')
     vi.useRealTimers()
   })
+
+  it('等待中的记录已有完成步骤时提示可继续剩余步骤', async () => {
+    const base = RECORDS[0]
+    const doneStep = base.steps[0]
+    if (doneStep === undefined) throw new Error('缺少步骤样本')
+    const pending: TaskRunRecord = {
+      ...base,
+      endedAt: undefined,
+      durationMs: undefined,
+      steps: [
+        doneStep,
+        {
+          stepId: 'role-1',
+          role: 'subtask',
+          stageLabel: '需求评审',
+          label: '架构师',
+          status: 'pending',
+        },
+      ],
+    }
+    renderPage([pending])
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-run-id="run-1"]')?.click()
+    })
+    const hint = container.querySelector('[data-testid="task-history-resume-hint"]')
+    expect(hint?.textContent).toContain('当前已完成 1/2 步')
+  })
 })

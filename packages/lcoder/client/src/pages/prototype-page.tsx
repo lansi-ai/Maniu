@@ -20,7 +20,7 @@ import { browserStorage } from '../prefs.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import {
-  appendRunSteps, createTaskRun, finishTaskRun, listTaskRuns, setTaskRunModel, updateRunStep,
+  appendRunSteps, createTaskRun, finishTaskRun, listTaskRuns, reconcileRunStatus, setTaskRunModel, updateRunStep,
   type TaskRunArtifact, type TaskRunParam, type TaskRunSessionSignal, type TaskRunStepInput,
 } from '../shell/task-runs.ts'
 import { prototypeRegenCardKey, prototypeRegenCardView, type PrototypeRegenPhase, type PrototypeRegenPlanProgress } from '../prototype/regen-card.ts'
@@ -368,6 +368,12 @@ interface PendingRun {
   readonly dualProduct: boolean
 }
 
+/** 手工装配时显式指定的轮次与计划：失败条与历史页进入时不再依赖活动会话。 */
+interface ReassembleTarget {
+  readonly plan: RunPlan
+  readonly runId: string | null
+}
+
 /** 一次生成失败后的诊断：卡点、原因、进度、缺失项与还能走的恢复动作。 */
 interface PrototypeRunFailure {
   /** 卡在哪一步；没有步骤计划时为页面标题。 */
@@ -383,6 +389,8 @@ interface PrototypeRunFailure {
   readonly failedStepIndex: number | null
   /** 失败步对应的生成会话；用于「查看该步对话」。 */
   readonly sessionId: string | null
+  /** 失败时收口的台账轮次；失败条上的续跑与装配仍要回写这条记录。 */
+  readonly runId: string | null
   /** 本轮已有外壳或分片步骤，可尝试本地重新装配。 */
   readonly canReassemble: boolean
 }
@@ -414,6 +422,25 @@ function fileTextOf(value: unknown): string | null {
 function stepArtifactPath(step: RunStep): string | null {
   if (step.kind === 'shell') return `.spec/prototypes/__project__/portals/${step.portal}/shell.html`
   if (step.kind === 'chunk') return `.spec/prototypes/__project__/portals/${step.portal}/chunks/${step.chunkId ?? ''}.js`
+  return null
+}
+
+/**
+ * 定位计划里第一个磁盘产物缺失的步骤；蓝图没有独立产物，直接跳过。
+ * @param steps - 本轮计划的步骤。
+ * @param hasArtifact - 判断某个产物路径是否已落盘。
+ * @returns 第一个缺失步骤的下标；全部存在或没有可探测步骤时为 null。
+ */
+export async function firstStepWithoutArtifact(
+  steps: readonly RunStep[],
+  hasArtifact: (path: string) => Promise<boolean>,
+): Promise<number | null> {
+  for (const [index, step] of steps.entries()) {
+    if (step.kind === 'blueprint') continue
+    const path = stepArtifactPath(step)
+    if (path === null) return index
+    if (!(await hasArtifact(path))) return index
+  }
   return null
 }
 
@@ -870,8 +897,13 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const isGenerating = generatingSessionId !== null
 
   /** 把当前轮次的一步收口为完成或失败；进入终态时自动补齐耗时并记录会话用量。 */
-  const settleRunStep = useCallback((stepId: string, status: 'done' | 'failed', sessionId?: string): void => {
-    const runId = activeRunIdRef.current
+  const settleRunStep = useCallback((
+    stepId: string,
+    status: 'done' | 'failed',
+    sessionId?: string,
+    explicitRunId?: string | null,
+  ): void => {
+    const runId = explicitRunId ?? activeRunIdRef.current
     if (runId === null) return
     // 逐步收口时多数调用只拿得到当前会话；统一从活动会话补读用量，避免只有最后一步有成本。
     const resolvedSession = sessionId ?? activeRunSessionRef.current ?? undefined
@@ -1168,6 +1200,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       resumablePlan: resumable ? plan : null,
       failedStepIndex: resumable ? plan.index : null,
       sessionId: activeRunSessionRef.current,
+      runId,
       canReassemble: plan !== null
         && plan.steps.some(step => step.kind === 'shell' || step.kind === 'chunk'),
     })
@@ -1189,11 +1222,14 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
    * @param turnEnd - 触发兜底的会话结束帧；缺省表示人点按钮。
    * @returns 是否拿到了可预览的暂存。
    */
-  const reassembleNow = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<boolean> => {
+  const reassembleNow = useCallback(async (
+    turnEnd?: OpLiveFeed['turnEnd'],
+    target?: ReassembleTarget,
+  ): Promise<boolean> => {
     if (scopeSessionId === null || reassembling) return false
     setReassembling(true)
     setError(null)
-    const plan = runPlanRef.current
+    const plan = target?.plan ?? runPlanRef.current
     const step = plan?.steps[plan.index]
     try {
       const result = await reassemblePrototype({ sessionId: scopeSessionId, allowPartial: true }, invoke)
@@ -1201,7 +1237,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         const detail = result.reason === undefined
           ? t('prototypePage.reassembleNothing')
           : `${t('prototypePage.reassembleNothing')}：${result.reason}`
-        if (plan !== null && step !== undefined) {
+        if (target === undefined && plan !== null && step !== undefined) {
           failRun(turnEnd, 'no-result', { detail, warnings: result.warnings })
         } else {
           setRunFailure(current => current === null ? null : {
@@ -1218,7 +1254,20 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       setAssemblyWarnings(result.warnings)
       setRunFailure(null)
       setWarningNotice(undefined)
-      if (plan !== null && step !== undefined) {
+      if (target !== undefined) {
+        // 磁盘上已有齐全部产物：已落盘的步骤逐条收口，整轮随之完成。
+        for (const item of target.plan.steps) {
+          settleRunStep(runStepId(item), 'done', undefined, target.runId)
+        }
+        if (target.runId !== null) {
+          finishTaskRun(runScope, target.runId, {
+            ...finishTiming(),
+            summary: runDoneSummary(target.plan),
+            artifacts: planArtifacts(target.plan),
+          })
+          reconcileRunStatus(runScope, target.runId)
+        }
+      } else if (plan !== null && step !== undefined) {
         const sessionId = activeRunSessionRef.current ?? undefined
         settleRunStep(runStepId(step), 'done', sessionId)
         const runId = activeRunIdRef.current
@@ -1230,6 +1279,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             artifacts: planArtifacts(plan),
             ...(signal?.model === undefined ? {} : { model: signal.model }),
           })
+          reconcileRunStatus(runScope, runId)
         }
         activeRunIdRef.current = null
         activeRunSessionRef.current = null
@@ -1259,6 +1309,40 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     clearQuietSessions, failRun, finishTiming, invoke, load, props.runSignals, reassembling, runDoneSummary,
     runScope, scopeSessionId, settleRunStep, t,
   ])
+
+  /**
+   * 从失败步恢复本轮：先核对磁盘产物，已落盘的步骤直接收口，从第一个缺失步继续；
+   * 全部产物齐全时只做本地装配，不再调用模型。
+   * @param failure - 失败条记录的计划、轮次与恢复入口。
+   */
+  const resumeRunFromDisk = useCallback(async (failure: PrototypeRunFailure): Promise<void> => {
+    const plan = failure.resumablePlan
+    if (plan === null) {
+      await reassembleNow()
+      return
+    }
+    setRunFailure(null)
+    const firstMissing = await firstStepWithoutArtifact(
+      plan.steps,
+      async path => (await readWorkspaceText(path, 1)) !== null,
+    )
+    if (firstMissing === null) {
+      await reassembleNow(undefined, { plan, runId: failure.runId })
+      return
+    }
+    for (let index = 0; index < firstMissing; index += 1) {
+      const settled = plan.steps[index]
+      if (settled !== undefined) settleRunStep(runStepId(settled), 'done', undefined, failure.runId)
+    }
+    const next = plan.steps[firstMissing]
+    if (next !== undefined && failure.runId !== null) {
+      updateRunStep(runScope, failure.runId, runStepId(next), { errorSummary: null })
+    }
+    // 失败收口会清空活动轮次；续跑要把轮次接回来，后续步骤与收尾才写得回台账。
+    if (failure.runId !== null) activeRunIdRef.current = failure.runId
+    await startStep({ ...plan, index: firstMissing })
+    if (failure.runId !== null) reconcileRunStatus(runScope, failure.runId)
+  }, [readWorkspaceText, reassembleNow, runScope, settleRunStep, startStep])
 
   const finishGenerating = useCallback(async (turnEnd?: OpLiveFeed['turnEnd']): Promise<void> => {
     if (finishingRef.current) return
@@ -1403,6 +1487,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           artifacts: planArtifacts(plan),
           ...(signal?.model === undefined ? {} : { model: signal.model }),
         })
+        reconcileRunStatus(runScope, completedRunId)
       }
       activeRunIdRef.current = null
       activeRunSessionRef.current = null
@@ -2165,7 +2250,10 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                 variant="secondary"
                 data-testid="prototype-reassemble-run"
                 isDisabled={reassembling || scopeSessionId === null}
-                onPress={() => { void reassembleNow() }}
+                onPress={() => {
+                  if (runFailure.resumablePlan !== null) void resumeRunFromDisk(runFailure)
+                  else void reassembleNow()
+                }}
               >
                 {reassembling ? t('prototypePage.reassembling') : t('prototypePage.reassembleAction')}
               </Button>
@@ -2175,12 +2263,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                 size="sm"
                 variant="secondary"
                 data-testid="prototype-resume-run"
-                onPress={() => {
-                  const failure = runFailure
-                  if (failure.resumablePlan === null || failure.failedStepIndex === null) return
-                  setRunFailure(null)
-                  void startStep({ ...failure.resumablePlan, index: failure.failedStepIndex })
-                }}
+                onPress={() => { void resumeRunFromDisk(runFailure) }}
               >
                 {t('prototypePage.resumeFailedStep', {
                   index: runFailure.failedStepIndex + 1,
