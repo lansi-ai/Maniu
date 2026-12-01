@@ -4142,6 +4142,51 @@ tracks:
       inferred: false
       note: "热修工单，来源主题切换时 Studio 窗口抛 Titlebar overlay is not enabled。改了什么：syncWindowThemeBackground 增可选 hasTitleBarOverlay，仅在该值为 true 且 setTitleBarOverlay 为函数时同步覆盖层，setBackgroundColor 不变；主窗传 true，Studio 窗口保持无参；补一条未开覆盖层窗口不调用 setTitleBarOverlay 的单测。实际命令与结果：实现线 fast-check desktop exit 0（18 文件 137 用例，rebuild auto 正常），git diff check 0；主检出合入后 rebuild lcoder-desktop 完成并重启应用。未验项：真机切主题未人工复测。未 push。"
 
+    - id: T-369
+      title: Studio 主题切换导航高亮与画布浮层
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-368]
+      inferred: false
+      note: "A 级 client 加 desktop 工单，来源用户 2026-12-01 工单（含补充单：画布浮层与 Loading）。改了什么：studio 窗口补 maximize/unmaximize/enter-full-screen/leave-full-screen/show 重排，最大化与还原补下一帧 layout 并在销毁时解绑；studio.css 用 :has(.studio-app) 锁死整页滚动，.studio-app 改 height 100%、min-height 0，顶栏/页面条/主题条/暂存条/输入区/保存栏 flex-shrink 0，只留对话流滚动；TemplateStudioContext 增 accentOverride，多页画布按 theme/library/主色输出并暴露免刷新切主题与预览态函数；studio-app 新增主题工具条（亮暗、7 套素材、6 主色加重置、正常态/骨架屏）；patterns 给图标位与底部/侧栏导航补 16px 内联线性 SVG；画布脚本同步导航 .is-active 与 aria-current，补齐 __lcoderOpenSheet/__lcoderOpenModal 与 data-open-sheet/data-open-modal 点击委托、500ms spinner 与 toast；双语词条与 4 条新单测。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check desktop 0（24 用例），fast-check client 47 用例通过但末尾 rebuild auto 因缺 cordis.yml 退出 1；主检出合入后 client spec 47 与 desktop host spec 24 通过，rebuild lcoder-desktop 与 client 完成，启动脚本重启成功。已知取舍：预览态开关切换后重建画布 HTML（两侧是独立 WebContentsView，无消息桥）。未验项：真机最大化/还原与浮层渲染未目视。未 push。"
+    - id: T-370
+      title: 云端模型清单同步进 llm-pi-ai 目录
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: []
+      inferred: false
+      note: "A 级 kernel 工单，来源用户在设置页选中云端新模型却被 session.selectModel 拒绝。改了什么：新增 cloud/model-sync.ts 的 CloudModelRouteSync 与 syncCloudModelsToSettings，models 为空或 settings 不可写时静默返回，保留同 id 的 contextWindow/maxTokens/input 只刷新 name，新模型补 128000/32768/text+image，深比较一致则跳过写入，冲突或失败只 warn；plugin 通过 ctx.get('settings') 可选注入，不把 settings 变成硬依赖；controller 在 models() 清单非空时先等待同步再返回。实际命令与结果：实现线 fast-check kernel exit 0（85 文件 1059 用例，新增 7 例），git diff check 0；主检出合入后 cloud-model-sync.spec 7 例通过，rebuild kernel 0。已知取舍：云端未列出的本机模型保留在末尾，避免默认模型当场选不到。未验项：未连真云端 /v1/models 与真实 profile 写入验证。未 push。"
+    - id: T-371
+      title: 协作流不再 0 秒假完成并透出回合错误
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-369]
+      inferred: false
+      note: "热修工单，来源 Studio 协作流发消息后 0 秒显示已完成。改了什么：applyFrame 增 replay 选项，补放缓冲历史帧不更新本轮起止时刻，实时帧还需事件时间不早于 sentAt 且本轮已发出；识别 frame.kind error、event.type error/turn-error、turn/end 带 error/message/非正常 reason，settle 时写入 round.error；错误轮显示失败徽标与原因不再显示已完成，无回复无改动且 0 秒时提示本轮未收到模型修改结果；studio-app 在 session/prompt 成功后按精确 sentAt 记轮次；双语词条与 2 条单测。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0、fast-check client 定向 0（49 用例）、git diff check 0；主检出合入后同一 spec 49 用例通过。已知取舍：无暂存改动只能从最新轮次判断；错误样式用内联 danger/warning 变量未新增 CSS。未验项：真机流联调与 frame.kind error 路径未单测。未 push。"
+    - id: T-372
+      title: 人才库岗位专属模型并在新建会话时生效
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-371]
+      inferred: false
+      note: "A 级 client 工单，来源用户 2026-12-01 工单。改了什么：新增 talents/role-models.ts（本地存储 lcoder.talents.roleModels.v1、变更事件与 storage 监听、preset 键归一化、损坏降级、resolveRoleModel 与 useRoleModels）；talents 内置卡片与详情抽屉把静态模型文案改为紧凑 HeroUI Dropdown（跟随全局默认 + 按 provider 列可用模型，stopPropagation 防误开抽屉），有定制时显示全部重置；app.tsx 建会话后按岗位绑定调用 session.selectModel，命中即跳过云端对齐，失败静默回退；studio-app 的 maniu-prototype 协作会话同样应用绑定；紧凑样式与双语词条；新增 talents.client.spec 与 app-launch-route/prototype-studio 各补用例。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 两个定向 spec 0（4 与 52 用例），git diff check 0；主检出合入后 talents 加 app-launch 16 用例、prototype-studio 52 用例通过，rebuild client 完成并重启。已知取舍：卡片与抽屉共用同一 testid（抽屉打开时并存）。未验项：跨窗口 Studio storage 实时同步只测存储层，未开双窗口。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
