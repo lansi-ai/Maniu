@@ -155,7 +155,7 @@ describe('内置 7 套设计系统', () => {
       expect(html).not.toMatch(/javascript:/i)
       expect(html).not.toMatch(/https?:\/\//i)
       const doc = new DOMParser().parseFromString(html, 'text/html')
-      expect(doc.querySelectorAll('.ui-card').length).toBe(3)
+      expect(doc.querySelectorAll('.ui-card').length).toBe(9)
       expect(doc.querySelector('.ui-btn-primary')).not.toBeNull()
       expect(doc.querySelector('.ui-chip-success')).not.toBeNull()
       expect(doc.querySelector('input.ui-input')).not.toBeNull()
@@ -202,6 +202,116 @@ describe('统一组件展板与主题', () => {
     expect(dark).toContain(liquid.tokensCss)
     expect(dark).toContain('#090b10')
     expect(light).toContain('linear-gradient(135deg, #f3f6fc')
+  })
+})
+
+describe('企业级组件矩阵与实时主题色', () => {
+  it('9 块组件卡片覆盖全部语义类名，并复用既有异步状态类', () => {
+    const library = BUILTIN_PROTOTYPE_LIBRARIES[0]
+    if (library === undefined) throw new Error('缺少内置库')
+    const html = buildSpecimenPreviewHtml(library, 'light')
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    expect(doc.querySelectorAll('.ui-card')).toHaveLength(9)
+    // 表格与浮层块跨列，其余两列自适应。
+    expect(doc.querySelectorAll('.ui-card.spec-full')).toHaveLength(2)
+    const selectors = [
+      '.specimen-select',
+      '.specimen-menu',
+      '.specimen-menu-item.is-active',
+      '.specimen-multiselect',
+      '.specimen-date',
+      '.specimen-calendar',
+      '.specimen-cal-day.is-today',
+      '.specimen-cal-day.is-range',
+      '.specimen-cal-day.is-selected',
+      '.specimen-slider',
+      '.specimen-check',
+      '.specimen-radio',
+      '.specimen-stepper',
+      '.specimen-tabs',
+      '.specimen-breadcrumb',
+      '.specimen-steps',
+      '.specimen-pagination',
+      '.specimen-modal',
+      '.specimen-sheet',
+      '.specimen-toast',
+      '.specimen-popconfirm',
+      '.specimen-alert.is-info',
+      '.specimen-alert.is-success',
+      '.specimen-alert.is-warning',
+      '.specimen-alert.is-danger',
+      '.specimen-upload',
+      '.specimen-avatars',
+      '.specimen-rating',
+      '.specimen-badge',
+      '.specimen-kpi',
+      '.specimen-timeline',
+      '.specimen-accordion',
+      '.specimen-tree',
+      '.skeleton',
+      '.spinner',
+      '.empty-state',
+      '.empty-icon',
+      '.ui-btn-primary',
+      '.ui-chip-success',
+      'input.ui-input',
+      '.ui-switch',
+      '.ui-progress',
+      '.ui-alert',
+      'table.ui-table',
+    ]
+    for (const selector of selectors) {
+      expect(doc.querySelector(selector), `展板缺少 ${selector}`).not.toBeNull()
+    }
+    for (const rule of [
+      '.specimen-select {',
+      '.specimen-menu-item.is-active {',
+      '.specimen-multiselect {',
+      '.specimen-cal-day.is-selected {',
+      '.specimen-slider {',
+      '.specimen-check,',
+      '.specimen-stepper {',
+      '.specimen-tabs {',
+      '.specimen-pagination {',
+      '.specimen-modal {',
+      '.specimen-sheet {',
+      '.specimen-toast {',
+      '.specimen-popconfirm {',
+      '.specimen-alert.is-info {',
+      '.specimen-alert.is-danger {',
+      '.specimen-upload {',
+      '.specimen-avatar {',
+      '.specimen-rating {',
+      '.specimen-badge {',
+      '.specimen-kpi {',
+      '.specimen-timeline {',
+      '.specimen-accordion {',
+      '.specimen-tree {',
+    ]) {
+      expect(SHARED_SPECIMEN_BASE_CSS, `基础层缺少 ${rule}`).toContain(rule)
+    }
+    // 新语义类同样只消费令牌，保持明暗自适应。
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('var(--radius-control)')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('var(--shadow-card)')
+  })
+
+  it('accentOverride 覆写亮暗主色与柔光，非法值被忽略', () => {
+    const library = BUILTIN_PROTOTYPE_LIBRARIES.find(lib => lib.id === 'modern-glass')
+    if (library === undefined) throw new Error('缺少 modern-glass')
+    const plain = buildSpecimenPreviewHtml(library, 'light')
+    for (const theme of ['light', 'dark'] as const) {
+      const html = buildSpecimenPreviewHtml(library, theme, '#E1251B')
+      expect(html).toContain('data-theme="' + theme + '"')
+      expect(html).toContain(':root, [data-theme="dark"] {')
+      expect(html).toContain('--accent: #E1251B;')
+      expect(html).toContain('--accent-soft: color-mix(in srgb, #E1251B 14%, transparent);')
+      // 覆写追加在 tokens 与 baseCss 之后，确保同优先级下后写生效。
+      expect(html.indexOf('--accent: #E1251B;')).toBeGreaterThan(html.indexOf(library.tokensCss.trim()))
+      expect(html.lastIndexOf('</style>')).toBeGreaterThan(html.indexOf('--accent: #E1251B;'))
+    }
+    for (const bad of ['red', '#12345', '#GGGGGG', ' #006FEE', '#006FEE;--x:1', '']) {
+      expect(buildSpecimenPreviewHtml(library, 'light', bad)).toBe(plain)
+    }
   })
 })
 

@@ -89,6 +89,50 @@ describe('资源库页面', () => {
     expect(dark).not.toBe(light)
   })
 
+  it('主题色条实时换色并可一键恢复原主色', async () => {
+    await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
+
+    const bar = container.querySelector('[data-testid="proto-lib-accent-bar"]')
+    expect(bar).not.toBeNull()
+    expect(bar?.querySelectorAll('[data-testid^="proto-lib-accent-swatch-"]')).toHaveLength(6)
+    expect(container.querySelector('[data-testid="proto-lib-accent-picker"]')?.tagName).toBe('INPUT')
+    expect(container.querySelector('[data-testid="proto-lib-accent-reset"]')).toBeNull()
+
+    const srcdoc = (): string =>
+      container.querySelector('[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    const original = srcdoc()
+    expect(original).not.toContain('--accent: #E1251B;')
+
+    await press(container.querySelector('[data-testid="proto-lib-accent-swatch-E1251B"]'))
+    expect(srcdoc()).toContain('--accent: #E1251B;')
+    expect(srcdoc()).toContain('color-mix(in srgb, #E1251B 14%, transparent)')
+    expect(container.querySelector('[data-testid="proto-lib-accent-reset"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-accent-duplicate"]')).not.toBeNull()
+
+    await press(container.querySelector('[data-testid="proto-lib-accent-reset"]'))
+    expect(srcdoc()).toBe(original)
+    expect(container.querySelector('[data-testid="proto-lib-accent-reset"]')).toBeNull()
+
+    // 切换左侧素材后临时主色清零，新展板回到原配色。
+    await press(container.querySelector('[data-testid="proto-lib-accent-swatch-E1251B"]'))
+    expect(srcdoc()).toContain('--accent: #E1251B;')
+    const cards = container.querySelectorAll('[data-testid="proto-lib-card-select"]')
+    await press(cards[1] ?? null)
+    expect(container.querySelector('[data-testid="proto-lib-accent-reset"]')).toBeNull()
+    expect(srcdoc()).not.toContain('--accent: #E1251B;')
+  })
+
+  it('按当前配色复制会打开复制弹窗并预填临时主色', async () => {
+    await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
+
+    await press(container.querySelector('[data-testid="proto-lib-accent-swatch-059669"]'))
+    await press(container.querySelector('[data-testid="proto-lib-accent-duplicate"]'))
+
+    expect(document.body.querySelector('[data-testid="proto-lib-modal"]')).not.toBeNull()
+    const dot = document.body.querySelector('[data-testid="proto-lib-form-color-059669"]')
+    expect(dot?.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('资源库顶栏只有一行：分区与操作按钮同排，没有维护开关', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
 
