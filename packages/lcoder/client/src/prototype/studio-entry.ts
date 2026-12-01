@@ -101,6 +101,11 @@ export interface BuildTemplateStudioHtmlInput {
   readonly patterns?: readonly PrototypePagePattern[] | undefined
   /** 写入上下文的作用域会话号；只用于本地存储隔离。 */
   readonly scopeSessionId?: string | null | undefined
+  /**
+   * 是否带设备画框；缺省 true，Studio 独立窗行为不变。
+   * 嵌进 `ScaledPatternFrame` 时传 false，避免手机壳套手机壳。
+   */
+  readonly framed?: boolean | undefined
 }
 
 /** 模板里的一页：页面身份、所属端与可预览正文。 */
@@ -339,6 +344,22 @@ body[data-preview-state="loading"] .lcoder-desktop-body::after {
   animation: lcoder-shimmer 1.4s linear infinite;
 }`
 
+/**
+ * 嵌入模式（`framed: false`）的画布覆写：去掉 24px 灰底留白与手机外描边/大圆角、
+ * 桌面外框与留白，让宿主 `ScaledPatternFrame` 成为唯一的设备画框。
+ */
+const TEMPLATE_UNFRAMED_CSS = `body { background: #ffffff; }
+.lcoder-canvas-mobile { min-height: 100vh; padding: 0; background: transparent; }
+.lcoder-phone {
+  width: 100%; height: 100vh; min-height: 0; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+}
+.lcoder-canvas-desktop { min-height: 100vh; padding: 0; background: transparent; }
+.lcoder-desktop {
+  max-width: none; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+}
+.lcoder-desktop-body { min-height: 100vh; }`
+
 /** 把一页正文包进手机框或宽屏画框。 */
 function pageSectionHtml(page: TemplateStudioPage): string {
   const attributes = [
@@ -432,6 +453,15 @@ ${buildPatternOverlayScript()};
       matched.setAttribute('aria-current', 'page')
     }
   }
+  // 嵌入资源库面板时把页面切换回传宿主：面板据此高亮右侧页面列表，且不重载画布。
+  function notifyHostPageChanged(pageId) {
+    if (window.parent === window) return
+    try {
+      window.parent.postMessage({ type: 'lcoder-template-page-changed', pageId: pageId }, '*')
+    } catch (error) {
+      // 跨域父窗拒绝消息时静默：画布自身切页仍然生效。
+    }
+  }
   function show(pageId, clickedIndex) {
     if (!pageId) return false
     var list = sections()
@@ -443,6 +473,7 @@ ${buildPatternOverlayScript()};
     document.body.setAttribute('data-active-page', pageId)
     syncNavActive(target, pageId, clickedIndex)
     scrollToTop(pageId)
+    notifyHostPageChanged(pageId)
     return true
   }
   function showByName(name) {
@@ -608,6 +639,7 @@ function renderTemplateStudioHtml(
   context: TemplateStudioContext,
   library: PrototypeLibrary,
   t: Translate,
+  framed = true,
 ): string {
   const activeRules = context.pages
     .map(page => `body[data-active-page="${page.pageId}"] .lcoder-tpl-page[data-tpl-page-id="${page.pageId}"] { display: block; }`)
@@ -625,6 +657,7 @@ ${library.baseCss}
 ${accentOverrideCss(context.accentOverride)}
 ${PATTERN_PREVIEW_CSS}
 ${TEMPLATE_CANVAS_CSS}
+${framed ? '' : TEMPLATE_UNFRAMED_CSS}
 ${activeRules}
 </style>
 </head>
@@ -643,7 +676,43 @@ ${templatePageScript(t)}
  * @returns 带手机框与宽屏画框的多页单文件 HTML。
  */
 export function buildTemplateStudioHtml(input: BuildTemplateStudioHtmlInput): string {
-  return renderTemplateStudioHtml(buildTemplateStudioContext(input), input.library, input.t)
+  return renderTemplateStudioHtml(
+    buildTemplateStudioContext(input),
+    input.library,
+    input.t,
+    input.framed !== false,
+  )
+}
+
+/** 画布文档里的一页：面板据此反查 pageIndex 并按 pageId 发切页消息。 */
+export interface TemplateStudioDocumentPage {
+  readonly pageId: string
+  readonly pageName: string
+  readonly portal: 'mobile' | 'desktop'
+}
+
+/** 多页画布文档：一次构造同时给出 HTML 与页面顺序。 */
+export interface TemplateStudioDocument {
+  readonly html: string
+  readonly pages: readonly TemplateStudioDocumentPage[]
+}
+
+/**
+ * 构造可嵌进 `ScaledPatternFrame` 的多页画布：一次生成 HTML 与页面顺序，
+ * 面板不再为了 pageId 反查单独重建一遍上下文。
+ * @param input - 模板、当前页、素材库、主题与是否带设备画框。
+ * @returns 画布 HTML 与按文档顺序排列的页面。
+ */
+export function buildTemplateStudioDocument(input: BuildTemplateStudioHtmlInput): TemplateStudioDocument {
+  const context = buildTemplateStudioContext(input)
+  return {
+    html: renderTemplateStudioHtml(context, input.library, input.t, input.framed !== false),
+    pages: context.pages.map(page => ({
+      pageId: page.pageId,
+      pageName: page.pageName,
+      portal: page.portal,
+    })),
+  }
 }
 
 /**

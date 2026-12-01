@@ -84,8 +84,8 @@ export function createMainWindow(): BrowserWindow {
     height: 800,
     // 无边框窗口在 Windows 上仍带不可见缩放边，按内容区算才能让渲染端正好 1280×800。
     useContentSize: true,
-    minWidth: 900,
-    minHeight: 640,
+    minWidth: 1100,
+    minHeight: 660,
     resizable: true,
     // 隐藏默认标题栏但保留系统窗口按钮：overlay 只画右上的最小化/最大化/关闭。
     titleBarStyle: 'hidden',
@@ -409,8 +409,8 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 900,
-    minHeight: 640,
+    minWidth: 1100,
+    minHeight: 680,
     useContentSize: true,
     resizable: true,
     autoHideMenuBar: true,

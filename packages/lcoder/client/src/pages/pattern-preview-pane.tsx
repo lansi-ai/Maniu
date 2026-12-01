@@ -1,7 +1,8 @@
 /**
- * 单页母版预览：左侧页型列表、右侧手机/桌面画框，顶部切换设备、皮肤与亮暗。
+ * 单页母版预览：左侧纯净画框，右侧控制台持有设备、皮肤、亮暗、手机尺寸与母版清单。
  *
  * 行业模板与资源库「模板」Tab 共用同一套实时换肤预览，不复制 iframe 逻辑。
+ * 左侧不放工具栏，窄窗口下也始终是「左大画布 + 右窄栏」。
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -15,7 +16,8 @@ import {
   resolveLibraryCopy,
   type PrototypeLibrary,
 } from '../prototype/libraries.ts'
-import { ScaledPatternFrame } from './scaled-pattern-frame.tsx'
+import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameFitMode, type PatternFrameSize } from './scaled-pattern-frame.tsx'
+import { PhoneSizeControls } from './phone-size-controls.tsx'
 import {
   buildPatternPreviewHtml,
   MOBILE_PAGE_PATTERNS,
@@ -51,7 +53,7 @@ function patternsOf(device: PatternDevice, patterns: readonly PrototypePagePatte
 /**
  * 单页母版实时预览。
  * @param props - 取词、设计风格、母版清单与维护入口。
- * @returns 设备切换、页型列表、画框与皮肤/主题控制。
+ * @returns 左侧画框与右侧设备/皮肤/尺寸控制台。
  */
 export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element {
   const t = props.t
@@ -61,6 +63,8 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
   const [patternId, setPatternId] = useState<string>(MOBILE_PAGE_PATTERNS[0]?.id ?? 'mobile.home')
   const [skinId, setSkinId] = useState<string>(props.initialLibraryId ?? props.libraries[0]?.id ?? '')
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
+  const [fitMode, setFitMode] = useState<PatternFrameFitMode>('fit')
   const frameRef = useRef<HTMLIFrameElement>(null)
 
   const patternsForDevice = patternsOf(device, patterns)
@@ -100,159 +104,201 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
     frameRef.current?.contentWindow?.postMessage({ type: 'lcoder-demo-overlay' }, '*')
   }
 
+  const resolution = device === 'desktop'
+    ? t('protoTpl.canvasDesktopResolution')
+    : t('protoTpl.phoneSizeReadout', { width: phoneSize.width, height: phoneSize.height })
+
   return (
     <section className="proto-pattern-pane" data-testid={`${prefix}-pane`}>
-      <div className="proto-pattern-toolbar">
-        <Tabs
-          className="proto-pattern-tabs"
-          selectedKey={device}
-          onSelectionChange={(key) => {
-            if (key === 'mobile' || key === 'desktop') switchDevice(key)
-          }}
-          aria-label={t('protoTpl.patternDevice')}
-        >
-          <Tabs.ListContainer>
-            <Tabs.List aria-label={t('protoTpl.patternDevice')}>
-              {(['mobile', 'desktop'] as const).map(item => (
-                <Tabs.Tab
-                  key={item}
-                  id={item}
-                  data-testid={`${prefix}-device-${item}`}
-                  className="relative z-10 whitespace-nowrap"
+      <div className="proto-pattern-body">
+        <section className="proto-pattern-stage">
+          <div className="proto-canvas-float-bar" data-testid={`${prefix}-canvas-bar`}>
+            <strong>{active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}</strong>
+            <span className="proto-canvas-float-sep" aria-hidden="true">·</span>
+            <span>{resolution}</span>
+          </div>
+          <div className="proto-pattern-canvas">
+            {upgradeTarget !== null ? (
+              <div className="proto-pattern-pending" data-testid={`${prefix}-pending`}>
+                <p>{t('cloudResources.needInstall')}</p>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  data-testid={`${prefix}-pending-upgrade`}
+                  onPress={() => { upgradeTarget.cloud.upgrade(upgradeTarget.cloudId) }}
                 >
-                  <Tabs.Indicator />
-                  {t(item === 'mobile' ? 'protoTpl.patternDeviceMobile' : 'protoTpl.patternDeviceDesktop')}
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
-          </Tabs.ListContainer>
-        </Tabs>
+                  {t('cloudResources.fetchLocal')}
+                </Button>
+              </div>
+            ) : (
+              <ScaledPatternFrame
+                device={device}
+                title={active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
+                html={srcDoc}
+                theme={theme}
+                testId={`${prefix}-iframe`}
+                iframeRef={frameRef}
+                mobileSize={phoneSize}
+                fitMode={fitMode}
+              />
+            )}
+          </div>
+        </section>
 
-        <div className="proto-pattern-skins" role="group" aria-label={t('protoTpl.patternSkin')}>
-          {props.libraries.map((item) => {
-            const color = librarySwatches(item)[0] ?? '#94A3B8'
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={item.id === library?.id ? 'proto-pattern-skin active' : 'proto-pattern-skin'}
-                data-testid={`${prefix}-skin-${item.id}`}
-                aria-pressed={item.id === library?.id}
-                title={resolveLibraryCopy(item, t).name}
-                onClick={() => { setSkinId(item.id) }}
-              >
-                <span className="proto-pattern-skin-dot" style={{ background: color }} />
-                <span className="proto-pattern-skin-name">{resolveLibraryCopy(item, t).name}</span>
-              </button>
-            )
-          })}
-        </div>
+        <aside className="proto-pattern-console" data-testid={`${prefix}-console`}>
+          <div className="proto-pattern-control">
+            <header className="proto-pattern-control-head">
+              <h3 data-testid={`${prefix}-name`}>
+                {active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
+              </h3>
+              <Chip size="sm" variant="soft" color="default">
+                {t(device === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')}
+              </Chip>
+            </header>
 
-        <div className="proto-pattern-actions">
-          {(props.onCreatePattern !== undefined || props.onEditPattern !== undefined) && (
-            <div className="proto-pattern-maintain">
-              {props.onCreatePattern !== undefined && (
+            <Tabs
+              className="proto-pattern-tabs"
+              selectedKey={device}
+              onSelectionChange={(key) => {
+                if (key === 'mobile' || key === 'desktop') switchDevice(key)
+              }}
+              aria-label={t('protoTpl.patternDevice')}
+            >
+              <Tabs.ListContainer>
+                <Tabs.List aria-label={t('protoTpl.patternDevice')}>
+                  {(['mobile', 'desktop'] as const).map(item => (
+                    <Tabs.Tab
+                      key={item}
+                      id={item}
+                      data-testid={`${prefix}-device-${item}`}
+                      className="relative z-10 whitespace-nowrap"
+                    >
+                      <Tabs.Indicator />
+                      {t(item === 'mobile' ? 'protoTpl.patternDeviceMobile' : 'protoTpl.patternDeviceDesktop')}
+                    </Tabs.Tab>
+                  ))}
+                </Tabs.List>
+              </Tabs.ListContainer>
+            </Tabs>
+
+            <div className="proto-pattern-skins" role="group" aria-label={t('protoTpl.patternSkin')}>
+              {props.libraries.map((item) => {
+                const color = librarySwatches(item)[0] ?? '#94A3B8'
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={item.id === library?.id ? 'proto-pattern-skin active' : 'proto-pattern-skin'}
+                    data-testid={`${prefix}-skin-${item.id}`}
+                    aria-pressed={item.id === library?.id}
+                    title={resolveLibraryCopy(item, t).name}
+                    onClick={() => { setSkinId(item.id) }}
+                  >
+                    <span className="proto-pattern-skin-dot" style={{ background: color }} />
+                    <span className="proto-pattern-skin-name">{resolveLibraryCopy(item, t).name}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {device === 'mobile'
+              ? (
+                <PhoneSizeControls
+                  t={t}
+                  size={phoneSize}
+                  onSizeChange={setPhoneSize}
+                  fitMode={fitMode}
+                  onFitModeChange={setFitMode}
+                  testIdPrefix={`${prefix}-phone`}
+                />
+              )
+              : <p className="proto-tpl-desktop-note">{t('protoTpl.desktopCanvasNote')}</p>}
+
+            <div className="proto-pattern-actions">
+              <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
+                {(['light', 'dark'] as const).map(item => (
+                  <button
+                    key={item}
+                    type="button"
+                    className={theme === item ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                    aria-pressed={theme === item}
+                    data-testid={`${prefix}-theme-${item}`}
+                    onClick={() => { setTheme(item) }}
+                  >
+                    {item === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
+                  </button>
+                ))}
+              </div>
+              {device === 'mobile' && (
                 <Button
                   size="sm"
                   variant="secondary"
-                  data-testid={`${prefix}-create`}
-                  onPress={props.onCreatePattern}
+                  data-testid={`${prefix}-overlay`}
+                  onPress={openOverlay}
                 >
-                  {t('protoTpl.newPattern')}
-                </Button>
-              )}
-              {props.onEditPattern !== undefined && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid={`${prefix}-edit`}
-                  isDisabled={active?.cloudId === undefined || activeMissing}
-                  onPress={() => {
-                    if (active !== undefined && props.onEditPattern !== undefined) props.onEditPattern(active)
-                  }}
-                >
-                  {t('protoTpl.editOfficialPattern')}
+                  {t('protoPattern.demoOverlay')}
                 </Button>
               )}
             </div>
-          )}
-          <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
-            {(['light', 'dark'] as const).map(item => (
-              <button
-                key={item}
-                type="button"
-                className={theme === item ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                aria-pressed={theme === item}
-                data-testid={`${prefix}-theme-${item}`}
-                onClick={() => { setTheme(item) }}
-              >
-                {item === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
-              </button>
-            ))}
-          </div>
-          {device === 'mobile' && (
-            <Button
-              size="sm"
-              variant="secondary"
-              data-testid={`${prefix}-overlay`}
-              onPress={openOverlay}
-            >
-              {t('protoPattern.demoOverlay')}
-            </Button>
-          )}
-        </div>
-      </div>
 
-      <div className="proto-pattern-body">
-        <nav className="proto-pattern-rail" aria-label={t('protoPattern.stageLabel')}>
-          {patterns.map((pattern) => {
-            const pending = pattern.cloudId !== undefined
-              && props.cloud !== undefined
-              && props.cloud.installedRevisionOf(pattern.cloudId) === null
-            return (
-              <button
-                key={pattern.id}
-                type="button"
-                className={pattern.id === active?.id ? 'proto-pattern-rail-item active' : 'proto-pattern-rail-item'}
-                aria-pressed={pattern.id === active?.id}
-                data-testid={`${prefix}-item-${pattern.id}`}
-                title={pagePatternDescription(pattern, t)}
-                onClick={() => { setPatternId(pattern.id) }}
-              >
-                {pagePatternName(pattern, t)}
-                {pending && (
-                  <Chip size="sm" variant="soft" color="accent" data-testid={`${prefix}-pending-${pattern.id}`}>
-                    {t('cloudResources.badgePendingGet')}
-                  </Chip>
+            {(props.onCreatePattern !== undefined || props.onEditPattern !== undefined) && (
+              <div className="proto-pattern-maintain">
+                {props.onCreatePattern !== undefined && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid={`${prefix}-create`}
+                    onPress={props.onCreatePattern}
+                  >
+                    {t('protoTpl.newPattern')}
+                  </Button>
                 )}
-              </button>
-            )
-          })}
-        </nav>
-        <div className="proto-pattern-canvas">
-          {upgradeTarget !== null ? (
-            <div className="proto-pattern-pending" data-testid={`${prefix}-pending`}>
-              <p>{t('cloudResources.needInstall')}</p>
-              <Button
-                size="sm"
-                variant="primary"
-                data-testid={`${prefix}-pending-upgrade`}
-                onPress={() => { upgradeTarget.cloud.upgrade(upgradeTarget.cloudId) }}
-              >
-                {t('cloudResources.fetchLocal')}
-              </Button>
-            </div>
-          ) : (
-            <ScaledPatternFrame
-              device={device}
-              title={active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
-              html={srcDoc}
-              theme={theme}
-              testId={`${prefix}-iframe`}
-              iframeRef={frameRef}
-            />
-          )}
-        </div>
+                {props.onEditPattern !== undefined && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-testid={`${prefix}-edit`}
+                    isDisabled={active?.cloudId === undefined || activeMissing}
+                    onPress={() => {
+                      if (active !== undefined && props.onEditPattern !== undefined) props.onEditPattern(active)
+                    }}
+                  >
+                    {t('protoTpl.editOfficialPattern')}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="proto-pattern-rail-head">
+            {t('protoTpl.railTabPatterns', { count: patterns.length })}
+          </div>
+          <nav className="proto-pattern-rail" aria-label={t('protoPattern.stageLabel')}>
+            {patterns.map((pattern) => {
+              const pending = pattern.cloudId !== undefined
+                && props.cloud !== undefined
+                && props.cloud.installedRevisionOf(pattern.cloudId) === null
+              return (
+                <button
+                  key={pattern.id}
+                  type="button"
+                  className={pattern.id === active?.id ? 'proto-pattern-rail-item active' : 'proto-pattern-rail-item'}
+                  aria-pressed={pattern.id === active?.id}
+                  data-testid={`${prefix}-item-${pattern.id}`}
+                  title={pagePatternDescription(pattern, t)}
+                  onClick={() => { setPatternId(pattern.id) }}
+                >
+                  {pagePatternName(pattern, t)}
+                  {pending && (
+                    <Chip size="sm" variant="soft" color="accent" data-testid={`${prefix}-pending-${pattern.id}`}>
+                      {t('cloudResources.badgePendingGet')}
+                    </Chip>
+                  )}
+                </button>
+              )
+            })}
+          </nav>
+        </aside>
       </div>
     </section>
   )

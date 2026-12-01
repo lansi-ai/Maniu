@@ -1,14 +1,17 @@
 /**
- * 素材库「行业与我的模板」：左分类栏 + 顶部筛选 + 卡片网格 + 右侧真实逐页预览。
+ * 素材库「行业与我的模板」：左纯预览画布 + 右综合控制与目录栏。
  *
  * 模板是生成原型的布局起点：这里只负责浏览、导入导出、删除自建模板与维护官方草稿，
- * 不编辑页面母版本身。页面与母版映射是可点击的高亮行，右栏按当前页实时渲染母版；
- * 放大弹窗内可切换素材与亮暗，右栏宽度可拖拽调整。
+ * 不编辑页面母版本身。左栏只放真实逐页画布与一枚轻量悬浮标识；模板名、亮暗、动作、
+ * 手机尺寸与「行业 / 页面」双 Tab 全部收进右栏，窄窗口也始终是左大画布 + 右窄栏。
+ *
+ * 画布用一份多页文档 + `postMessage` 切页：点画布内导航或右侧页面列表都只改激活页，
+ * 不重载 `srcDoc`，避免闪烁与滚动位置丢失。
  *
  * 二级分组（行业模板 / 单页模板）由资源库顶栏与一级分区并排持有，面板只按 `group` 渲染内容。
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Dropdown, Modal, useOverlayState } from '@heroui/react'
 import { ChevronDown, Maximize2, Pencil, Trash2, Wand2 } from 'lucide-react'
@@ -21,11 +24,12 @@ import {
   type CloudBinding,
 } from '../cloud/resource-actions.tsx'
 import { PatternPreviewPane } from './pattern-preview-pane.tsx'
-import { ScaledPatternFrame } from './scaled-pattern-frame.tsx'
+import { PhoneSizeControls } from './phone-size-controls.tsx'
+import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameFitMode, type PatternFrameSize } from './scaled-pattern-frame.tsx'
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
-import { buildCustomPagePreviewHtml, buildPatternPreviewHtml, PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
-import { openTemplateInStudio } from '../prototype/studio-entry.ts'
+import { PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
+import { buildTemplateStudioDocument, openTemplateInStudio } from '../prototype/studio-entry.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -52,6 +56,9 @@ type CategoryFilter = 'all' | 'mine' | TemplateIndustryCategory
 /** 端形态筛选。 */
 type PortalFilter = 'all' | TemplatePortalKind
 
+/** 右栏目录 Tab：行业模板列表或当前模板的页面列表。 */
+type RailTab = 'industry' | 'pages'
+
 /** 模板库二级分组：行业模板或单页模板。 */
 export type TemplatePanelGroup = 'industry' | 'patterns'
 
@@ -76,6 +83,9 @@ export interface PrototypeTemplatesPanelProps {
   readonly railPatterns?: readonly PrototypePagePattern[] | undefined
 }
 
+/** 行业分类筛选项；顺序与原型右栏胶囊一致。 */
+const CATEGORY_FILTERS = ['all', 'retail', 'booking', 'crm', 'community', 'productivity', 'healthcare'] as const
+
 function categoryLabel(category: TemplateIndustryCategory, t: Translate): string {
   return t(templateCategoryLabelKey(category))
 }
@@ -99,6 +109,21 @@ function matchesQuery(template: PrototypeTemplate, query: string, t: Translate):
 }
 
 /**
+ * 判断模板页属于手机端还是桌面端：母版前缀优先，自由排版页跟随模板端形态。
+ * @param template - 所属模板。
+ * @param page - 模板页。
+ * @returns 设备形态。
+ */
+function pageDeviceOf(
+  template: PrototypeTemplate,
+  page: PrototypeTemplate['pages'][number],
+): 'mobile' | 'desktop' {
+  if (page.pattern.startsWith('desktop.')) return 'desktop'
+  if (page.pattern.startsWith('mobile.')) return 'mobile'
+  return template.portal === 'desktop' ? 'desktop' : 'mobile'
+}
+
+/**
  * 行业与我的模板面板。
  * @param props - 取词函数与使用回调。
  * @returns 模板库工作区。
@@ -110,13 +135,14 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [portalFilter, setPortalFilter] = useState<PortalFilter>('all')
   const [query, setQuery] = useState('')
+  const [railTab, setRailTab] = useState<RailTab>('industry')
   const [selectedId, setSelectedId] = useState<string>(templateState.templates[0]?.id ?? '')
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [previewLibraryId, setPreviewLibraryId] = useState<string | null>(null)
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const [inspectorWidth, setInspectorWidth] = useState(420)
-  const [dragging, setDragging] = useState(false)
+  const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
+  const [fitMode, setFitMode] = useState<PatternFrameFitMode>('fit')
   const [zoomOpen, setZoomOpen] = useState(false)
   const [editor, setEditor] = useState<{
     readonly mode: TemplateEditorMode
@@ -127,7 +153,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     readonly source?: PrototypePagePattern
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const dragRef = useRef<{ readonly startX: number; readonly startWidth: number } | null>(null)
+  const iframeRef = useRef<HTMLIFrameElement>(null)
   const patterns = props.pagePatterns ?? PROTOTYPE_PAGE_PATTERNS
 
   const allTemplates = useMemo(() => {
@@ -135,12 +161,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     for (const template of props.cloudTemplates ?? []) merged.set(template.id, template)
     return [...merged.values()]
   }, [props.cloudTemplates, templateState.templates])
-
-  const counts = (filter: CategoryFilter): number => {
-    if (filter === 'all') return allTemplates.length
-    if (filter === 'mine') return allTemplates.filter(template => !template.builtin && template.cloudId === undefined).length
-    return allTemplates.filter(template => template.category === filter).length
-  }
 
   const visible = allTemplates.filter((template) => {
     if (category === 'mine' && (template.builtin || template.cloudId !== undefined)) return false
@@ -161,46 +181,77 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const pageCount = selected?.pages.length ?? 0
   const pageIndex = pageCount === 0 ? 0 : Math.min(activePageIndex, pageCount - 1)
   const activePage = selected?.pages[pageIndex]
-  const activeDevice: 'mobile' | 'desktop' = activePage === undefined
+  const activeDevice: 'mobile' | 'desktop' = selected === undefined || activePage === undefined
     ? 'mobile'
-    : activePage.pattern.startsWith('desktop.') || (activePage.pattern === 'custom' && selected?.portal === 'desktop')
-      ? 'desktop'
-      : 'mobile'
+    : pageDeviceOf(selected, activePage)
   const activePageCustomHtml = activePage?.customHtml?.trim() ?? ''
-  const activePageHtml = activePage === undefined
-    ? ''
-    : activePageCustomHtml !== ''
-      ? buildCustomPagePreviewHtml(activeLibrary, activePageCustomHtml, previewTheme)
-      : activePage.pattern === 'custom'
-        ? ''
-        : buildPatternPreviewHtml(activeLibrary, activePage.pattern, previewTheme, t, patterns)
+  const activePageEmpty = activePage !== undefined && activePage.pattern === 'custom' && activePageCustomHtml === ''
+  const activePageName = selected === undefined || activePage === undefined
+    ? t('protoTpl.empty')
+    : templatePageName(activePage, selected, t)
+
+  /**
+   * 多页画布文档：只在模板、素材、主题或母版池变化时重建。
+   * 切页不重建，靠 `postMessage` 改激活页，画布零闪烁。
+   */
+  const canvas = useMemo(() => {
+    if (selected === undefined || selected.pages.length === 0) return null
+    return buildTemplateStudioDocument({
+      template: selected,
+      activePageIndex: 0,
+      library: activeLibrary,
+      theme: previewTheme,
+      t,
+      patterns,
+      framed: false,
+    })
+  }, [activeLibrary, patterns, previewTheme, selected, t])
+  const pages = canvas?.pages ?? []
   const zoomOverlay = useOverlayState({ isOpen: zoomOpen, onOpenChange: setZoomOpen })
+
+  /** 放大预览用独立文档：按当前页直接排版，弹窗内切页即重算。 */
+  const zoomCanvas = useMemo(() => {
+    if (!zoomOpen || selected === undefined || selected.pages.length === 0) return null
+    return buildTemplateStudioDocument({
+      template: selected,
+      activePageIndex: pageIndex,
+      library: activeLibrary,
+      theme: previewTheme,
+      t,
+      patterns,
+    })
+  }, [activeLibrary, pageIndex, patterns, previewTheme, selected, t, zoomOpen])
 
   useEffect(() => {
     setActivePageIndex(0)
   }, [selected?.id])
 
+  /** 把当前页推给画布：`srcDoc` 不变，只切激活页。 */
+  const postActivePage = useCallback((pageId: string): void => {
+    iframeRef.current?.contentWindow?.postMessage({ type: 'lcoder-switch-page', pageId }, '*')
+  }, [])
+
   useEffect(() => {
-    if (!dragging) return
-    const move = (event: PointerEvent): void => {
-      const drag = dragRef.current
-      if (drag === null) return
-      const next = Math.min(760, Math.max(340, drag.startWidth + drag.startX - event.clientX))
-      setInspectorWidth(next)
+    const page = pages[pageIndex]
+    if (page !== undefined) postActivePage(page.pageId)
+  }, [pages, pageIndex, postActivePage])
+
+  // 画布内导航切页后回传 pageId：右栏页面列表跟着高亮，不重建画布。
+  useEffect(() => {
+    const onMessage = (event: MessageEvent): void => {
+      const data: unknown = event.data
+      if (typeof data !== 'object' || data === null) return
+      if (Reflect.get(data, 'type') !== 'lcoder-template-page-changed') return
+      const frameWindow = iframeRef.current?.contentWindow
+      if (event.source !== null && frameWindow !== undefined && event.source !== frameWindow) return
+      const pageId: unknown = Reflect.get(data, 'pageId')
+      if (typeof pageId !== 'string') return
+      const index = pages.findIndex(page => page.pageId === pageId)
+      if (index >= 0) setActivePageIndex(index)
     }
-    const end = (): void => {
-      dragRef.current = null
-      setDragging(false)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
-    return () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', end)
-      window.removeEventListener('pointercancel', end)
-    }
-  }, [dragging])
+    window.addEventListener('message', onMessage)
+    return () => { window.removeEventListener('message', onMessage) }
+  }, [pages])
 
   const handleDelete = (id: string): void => {
     deleteUserTemplate(id)
@@ -307,24 +358,44 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
               </div>
             </div>
           ) : (
-            <>
-              {!template.builtin && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid={`proto-tpl-delete-${template.id}`}
-                  aria-label={t('protoTpl.delete')}
-                  onPress={() => { setConfirmDeleteId(template.id) }}
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                </Button>
-              )}
-            </>
+            !template.builtin && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid={`proto-tpl-delete-${template.id}`}
+                aria-label={t('protoTpl.delete')}
+                onPress={() => { setConfirmDeleteId(template.id) }}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </Button>
+            )
           )}
         </div>
       </article>
     )
   }
+
+  /** 页面列表按手机端 / PC 管理端分组；索引沿用模板页顺序。 */
+  const pageGroups = selected === undefined
+    ? []
+    : [
+      {
+        id: 'mobile' as const,
+        title: t('protoTpl.pageGroupMobile'),
+        rows: selected.pages.map((page, index) => ({ page, index }))
+          .filter(row => pageDeviceOf(selected, row.page) === 'mobile'),
+      },
+      {
+        id: 'desktop' as const,
+        title: t('protoTpl.pageGroupDesktop'),
+        rows: selected.pages.map((page, index) => ({ page, index }))
+          .filter(row => pageDeviceOf(selected, row.page) === 'desktop'),
+      },
+    ].filter(group => group.rows.length > 0)
+
+  const canvasResolution = activeDevice === 'desktop'
+    ? t('protoTpl.canvasDesktopResolution')
+    : t('protoTpl.phoneSizeReadout', { width: phoneSize.width, height: phoneSize.height })
 
   return (
     <section className="proto-tpl-panel" data-testid="proto-tpl-panel">
@@ -348,45 +419,184 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
         />
       ) : (
         <div className="proto-tpl-workspace">
-          <aside className="proto-tpl-rail" aria-label={t('protoTpl.allTemplates')}>
-            {([
-              { id: 'all' as const, key: 'protoTpl.allTemplates' },
-              { id: 'mine' as const, key: 'protoTpl.myTemplates' },
-            ] as const).map(item => (
-              <button
-                key={item.id}
-                type="button"
-                className={category === item.id ? 'proto-tpl-cat active' : 'proto-tpl-cat'}
-                data-testid={`proto-tpl-cat-${item.id}`}
-                aria-pressed={category === item.id}
-                onClick={() => { setCategory(item.id) }}
-              >
-                <span>{t(item.key)}</span>
-                <span className="proto-tpl-cat-count">{counts(item.id)}</span>
-              </button>
-            ))}
-            <div className="proto-tpl-rail-divider" />
-            {(['retail', 'booking', 'crm', 'community', 'productivity', 'healthcare'] as const).map((id) => {
-              const labelKey: MessageKey = templateCategoryLabelKey(id)
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className={category === id ? 'proto-tpl-cat active' : 'proto-tpl-cat'}
-                  data-testid={`proto-tpl-cat-${id}`}
-                  aria-pressed={category === id}
-                  onClick={() => { setCategory(id) }}
-                >
-                  <span>{t(labelKey)}</span>
-                  <span className="proto-tpl-cat-count">{counts(id)}</span>
-                </button>
-              )
-            })}
-          </aside>
+          <section className="proto-tpl-stage" data-testid="proto-tpl-stage">
+            <button
+              type="button"
+              className="proto-canvas-float-bar"
+              data-testid="proto-tpl-canvas-bar"
+              title={t('protoTpl.canvasBarHint')}
+              onClick={() => { setRailTab('pages') }}
+            >
+              <strong>{activePageName}</strong>
+              <span>{t('protoTpl.canvasPagePosition', { index: pageIndex + 1, count: pageCount })}</span>
+              <span className="proto-canvas-float-sep" aria-hidden="true">·</span>
+              <span>{canvasResolution}</span>
+            </button>
+            {activePageEmpty ? (
+              <div className="proto-tpl-custom-placeholder" data-testid="proto-tpl-custom-placeholder">
+                <strong>{t('protoTpl.customPattern')}</strong>
+                <span>{t('protoTpl.customPatternHint')}</span>
+              </div>
+            ) : canvas === null ? (
+              <p className="empty">{t('protoTpl.empty')}</p>
+            ) : (
+              <ScaledPatternFrame
+                device={activeDevice}
+                title={activePageName}
+                html={canvas.html}
+                theme={previewTheme}
+                testId="proto-tpl-preview-iframe"
+                iframeRef={iframeRef}
+                mobileSize={phoneSize}
+                fitMode={fitMode}
+                onLoad={() => {
+                  const page = pages[pageIndex]
+                  if (page !== undefined) postActivePage(page.pageId)
+                }}
+              />
+            )}
+          </section>
 
-          <div className="proto-tpl-main">
-            <div className="proto-tpl-toolbar">
-              <div className="proto-tpl-toolbar-left">
+          <aside className="proto-tpl-console" data-testid="proto-tpl-detail" aria-label={t('protoTpl.consoleLabel')}>
+            {selected === undefined ? null : (
+              <>
+                <div className="proto-tpl-control">
+                  <header className="proto-tpl-inspector-head">
+                    <h3 data-testid="proto-tpl-detail-name" title={templateName(selected, t)}>
+                      {templateName(selected, t)}
+                    </h3>
+                    <div className="proto-tpl-preview-actions">
+                      <Chip size="sm" variant="soft" color="default" data-testid="proto-tpl-active-device">
+                        {t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')}
+                      </Chip>
+                      <button
+                        type="button"
+                        className="proto-tpl-theme"
+                        data-testid="proto-tpl-preview-theme"
+                        aria-label={t('protoTpl.zoomTheme')}
+                        onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
+                      >
+                        {previewTheme === 'light' ? '☾' : '☀'}
+                      </button>
+                    </div>
+                  </header>
+
+                  <div className="proto-tpl-detail-actions" data-testid="proto-tpl-detail-actions">
+                    {isOfficial && props.cloud.maintenance && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="proto-tpl-open-studio"
+                        onPress={() => { void openStudioForActivePage() }}
+                      >
+                        <Wand2 size={12} aria-hidden="true" />
+                        {t('protoTpl.openInStudio')}
+                      </Button>
+                    )}
+                    {isOfficial && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        data-testid="proto-tpl-copy-official"
+                        onPress={() => { openEditor('copy-official', selected) }}
+                      >
+                        {t('protoTpl.copyOfficial')}
+                      </Button>
+                    )}
+                    {!isOfficial && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="proto-tpl-edit-mine"
+                        onPress={() => { openEditor('edit-local', selected) }}
+                      >
+                        <Pencil size={12} aria-hidden="true" />
+                        {t('protoTpl.editMine')}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="proto-tpl-zoom-open"
+                      isDisabled={activePage === undefined}
+                      onPress={() => { setZoomOpen(true) }}
+                    >
+                      <Maximize2 size={13} aria-hidden="true" />
+                      {t('protoTpl.zoomPreview')}
+                    </Button>
+                  </div>
+
+                  {selected.cloudId !== undefined && (
+                    <CloudSyncBanner
+                      t={t}
+                      status={props.cloud.statusOf(selected.cloudId)}
+                      revision={props.cloud.revisionOf(selected.cloudId)}
+                      installedRevision={props.cloud.installedRevisionOf(selected.cloudId)}
+                      dirty={props.cloud.isDirty(selected.cloudId)}
+                      onUpgrade={() => { props.cloud.upgrade(selected.cloudId ?? '') }}
+                      onUpload={props.cloud.maintenance
+                        ? () => { props.cloud.upload(selected.cloudId ?? '') }
+                        : undefined}
+                      testId="proto-tpl-detail-sync"
+                    />
+                  )}
+
+                  {activeDevice === 'mobile' ? (
+                    <PhoneSizeControls
+                      t={t}
+                      size={phoneSize}
+                      onSizeChange={setPhoneSize}
+                      fitMode={fitMode}
+                      onFitModeChange={setFitMode}
+                      testIdPrefix="proto-tpl-phone"
+                    />
+                  ) : (
+                    <p className="proto-tpl-desktop-note" data-testid="proto-tpl-desktop-note">
+                      {t('protoTpl.desktopCanvasNote')}
+                    </p>
+                  )}
+
+                  {selected.cloudId !== undefined && props.cloud.maintenance && (
+                    <CloudAdminActions
+                      t={t}
+                      status={selected.cloudStatus ?? 'published'}
+                      canEdit
+                      canUpload={props.cloud.isDirty(selected.cloudId)}
+                      onEdit={() => { openEditor('edit-official', selected) }}
+                      onArchive={() => { props.cloud.archive(selected.cloudId ?? '') }}
+                      onUpload={() => { props.cloud.upload(selected.cloudId ?? '') }}
+                      testId="proto-tpl-detail"
+                    />
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="proto-tpl-rail-tabs" role="tablist" aria-label={t('protoTpl.railTabsLabel')}>
+              <button
+                type="button"
+                role="tab"
+                className={railTab === 'industry' ? 'proto-tpl-rail-tab active' : 'proto-tpl-rail-tab'}
+                data-testid="proto-tpl-rail-tab-industry"
+                aria-selected={railTab === 'industry'}
+                onClick={() => { setRailTab('industry') }}
+              >
+                {t('protoTpl.railTabIndustry', { count: visible.length })}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className={railTab === 'pages' ? 'proto-tpl-rail-tab active' : 'proto-tpl-rail-tab'}
+                data-testid="proto-tpl-rail-tab-pages"
+                aria-selected={railTab === 'pages'}
+                onClick={() => { setRailTab('pages') }}
+              >
+                {t('protoTpl.railTabPages', { count: selected?.pages.length ?? 0 })}
+              </button>
+            </div>
+
+            {railTab === 'industry' ? (
+              <div className="proto-tpl-rail-scroll" data-testid="proto-tpl-industry-list">
                 <input
                   className="proto-lib-input proto-tpl-search"
                   data-testid="proto-tpl-search"
@@ -395,7 +605,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                   placeholder={t('protoTpl.searchPlaceholder')}
                   onChange={(event) => { setQuery(event.target.value) }}
                 />
-                <div className="proto-lib-seg" role="group" aria-label={t('protoTpl.portalAll')}>
+                <div className="proto-tpl-filter-row" role="group" aria-label={t('protoTpl.portalAll')}>
                   {([{ id: 'all' as const, label: t('protoTpl.portalAll') },
                     ...(['dual', 'mobile', 'desktop'] as const).map(id => ({
                       id,
@@ -404,7 +614,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                     <button
                       key={item.id}
                       type="button"
-                      className={portalFilter === item.id ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                      className={portalFilter === item.id ? 'proto-tpl-pill active' : 'proto-tpl-pill'}
                       data-testid={`proto-tpl-portal-${item.id}`}
                       aria-pressed={portalFilter === item.id}
                       onClick={() => { setPortalFilter(item.id) }}
@@ -413,192 +623,73 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                     </button>
                   ))}
                 </div>
-              </div>
-            </div>
-
-            <div
-              className="proto-tpl-body"
-              style={{ gridTemplateColumns: `minmax(0, 1fr) 6px ${String(inspectorWidth)}px` }}
-            >
-              <div className="proto-tpl-grid-wrap">
+                <div className="proto-tpl-filter-row" role="group" aria-label={t('protoTpl.allTemplates')}>
+                  {CATEGORY_FILTERS.map((id) => {
+                    const labelKey: MessageKey = id === 'all'
+                      ? 'protoTpl.allTemplates'
+                      : templateCategoryLabelKey(id)
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className={category === id ? 'proto-tpl-pill active' : 'proto-tpl-pill'}
+                        data-testid={`proto-tpl-cat-${id}`}
+                        aria-pressed={category === id}
+                        onClick={() => { setCategory(id) }}
+                      >
+                        {t(labelKey)}
+                      </button>
+                    )
+                  })}
+                </div>
                 {visible.length === 0
                   ? <p className="empty" data-testid="proto-tpl-empty">{t('protoTpl.empty')}</p>
                   : <div className="proto-tpl-grid">{visible.map(renderCard)}</div>}
               </div>
-
-              <div
-                className={dragging ? 'proto-tpl-resize active' : 'proto-tpl-resize'}
-                data-testid="proto-tpl-resize"
-                role="separator"
-                aria-orientation="vertical"
-                aria-label={t('protoTpl.resizeInspector')}
-                onPointerDown={(event) => {
-                  event.preventDefault()
-                  dragRef.current = { startX: event.clientX, startWidth: inspectorWidth }
-                  setDragging(true)
-                }}
-                onDoubleClick={() => { setInspectorWidth(420) }}
-              />
-
-              <aside className="proto-tpl-inspector" data-testid="proto-tpl-detail">
-                {selected === undefined
-                  ? <p className="empty">{t('protoTpl.empty')}</p>
-                  : (
-                    <>
-                      <div className="proto-tpl-inspector-body">
-                        <header className="proto-tpl-inspector-head">
-                          <h3 data-testid="proto-tpl-detail-name">{templateName(selected, t)}</h3>
-                          <div className="proto-tpl-detail-actions" data-testid="proto-tpl-detail-actions">
-                            {!isOfficial && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                data-testid="proto-tpl-edit-mine"
-                                onPress={() => { openEditor('edit-local', selected) }}
-                              >
-                                <Pencil size={12} aria-hidden="true" />
-                                {t('protoTpl.editMine')}
-                              </Button>
-                            )}
-                            {isOfficial && props.cloud.maintenance && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                data-testid="proto-tpl-open-studio"
-                                onPress={() => { void openStudioForActivePage() }}
-                              >
-                                <Wand2 size={12} aria-hidden="true" />
-                                {t('protoTpl.openInStudio')}
-                              </Button>
-                            )}
-                            {isOfficial && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                data-testid="proto-tpl-copy-official"
-                                onPress={() => { openEditor('copy-official', selected) }}
-                              >
-                                {t('protoTpl.copyOfficial')}
-                              </Button>
-                            )}
-                          </div>
-                        </header>
-
-                        {selected.cloudId !== undefined && (
-                          <CloudSyncBanner
-                            t={t}
-                            status={props.cloud.statusOf(selected.cloudId)}
-                            revision={props.cloud.revisionOf(selected.cloudId)}
-                            installedRevision={props.cloud.installedRevisionOf(selected.cloudId)}
-                            dirty={props.cloud.isDirty(selected.cloudId)}
-                            onUpgrade={() => { props.cloud.upgrade(selected.cloudId ?? '') }}
-                            onUpload={props.cloud.maintenance
-                              ? () => { props.cloud.upload(selected.cloudId ?? '') }
-                              : undefined}
-                            testId="proto-tpl-detail-sync"
-                          />
-                        )}
-
-                        <section className="proto-tpl-preview-box">
-                          <div className="proto-tpl-preview-head">
-                            <div className="proto-tpl-preview-title">
-                              <span data-testid="proto-tpl-active-page">
-                                {activePage === undefined
-                                  ? t('protoTpl.empty')
-                                  : templatePageName(activePage, selected, t)}
-                              </span>
-                              <Chip size="sm" variant="soft" color="default" data-testid="proto-tpl-active-device">
-                                {t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')}
-                              </Chip>
-                            </div>
-                            <div className="proto-tpl-preview-actions">
-                              <button
-                                type="button"
-                                className="proto-tpl-theme"
-                                data-testid="proto-tpl-preview-theme"
-                                onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
-                              >
-                                {previewTheme === 'light' ? '☾' : '☀'}
-                              </button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                data-testid="proto-tpl-zoom-open"
-                                isDisabled={activePage === undefined}
-                                onPress={() => { setZoomOpen(true) }}
-                              >
-                                <Maximize2 size={13} aria-hidden="true" />
-                                {t('protoTpl.zoomPreview')}
-                              </Button>
-                            </div>
-                          </div>
-                          <div className="proto-tpl-preview-stage" data-theme={previewTheme}>
-                            {activePage === undefined ? (
-                              <p className="empty">{t('protoTpl.empty')}</p>
-                            ) : activePageHtml === '' ? (
-                              <div className="proto-tpl-custom-placeholder" data-testid="proto-tpl-custom-placeholder">
-                                <strong>{t('protoTpl.customPattern')}</strong>
-                                <span>{t('protoTpl.customPatternHint')}</span>
-                              </div>
-                            ) : (
-                              <ScaledPatternFrame
-                                device={activeDevice}
-                                title={templatePageName(activePage, selected, t)}
-                                html={activePageHtml}
-                                theme={previewTheme}
-                                testId="proto-tpl-preview-iframe"
-                                iframeStyle={dragging ? { pointerEvents: 'none' } : undefined}
-                              />
-                            )}
-                          </div>
-                        </section>
-
-                        <section className="proto-tpl-section">
-                          <h4>{t('protoTpl.detailPages', { count: selected.pages.length })}</h4>
-                          <div className="proto-tpl-page-list">
-                            {selected.pages.map((page, index) => (
-                              <button
-                                key={`${page.pattern}-${String(index)}`}
-                                type="button"
-                                className={index === pageIndex ? 'proto-tpl-page-row active' : 'proto-tpl-page-row'}
-                                data-testid={`proto-tpl-page-${index}`}
-                                data-selected={index === pageIndex ? 'true' : 'false'}
-                                aria-pressed={index === pageIndex}
-                                onClick={() => { setActivePageIndex(index) }}
-                              >
-                                <span className="proto-tpl-page-name">{templatePageName(page, selected, t)}</span>
-                                <span className="proto-tpl-page-code">{page.pattern}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </section>
-
-                        <section className="proto-tpl-section">
-                          <h4>{t('protoTpl.detailGuide')}</h4>
-                          <ul className="proto-tpl-guide" data-testid="proto-tpl-detail-guide">
-                            {templateDesignGuide(selected, t).split(/\r?\n/u).filter(Boolean).map((line, index) => (
-                              <li key={index}>{line}</li>
-                            ))}
-                          </ul>
-                        </section>
+            ) : selected === undefined ? (
+              <p className="empty">{t('protoTpl.empty')}</p>
+            ) : (
+              <div className="proto-tpl-rail-scroll" data-testid="proto-tpl-page-list">
+                <div className="proto-tpl-rail-group">
+                  <h4>{t('protoTpl.detailPages', { count: selected.pages.length })}</h4>
+                  {pageGroups.map(group => (
+                    <div key={group.id} className="proto-tpl-page-group">
+                      <div className="proto-tpl-rail-group-title">
+                        <span>{group.title}</span>
+                        <span>{t('protoTpl.pageGroupCount', { count: group.rows.length })}</span>
                       </div>
-                      {selected.cloudId !== undefined && props.cloud.maintenance && (
-                        <CloudAdminActions
-                          t={t}
-                          status={selected.cloudStatus ?? 'published'}
-                          canEdit
-                          canUpload={props.cloud.isDirty(selected.cloudId)}
-                          onEdit={() => { openEditor('edit-official', selected) }}
-                          onArchive={() => { props.cloud.archive(selected.cloudId ?? '') }}
-                          onUpload={() => { props.cloud.upload(selected.cloudId ?? '') }}
-                          testId="proto-tpl-detail"
-                        />
-                      )}
-                    </>
-                  )}
-              </aside>
-            </div>
-          </div>
+                      {group.rows.map(row => (
+                        <button
+                          key={`${row.page.pattern}-${String(row.index)}`}
+                          type="button"
+                          className={row.index === pageIndex ? 'proto-tpl-page-row active' : 'proto-tpl-page-row'}
+                          data-testid={`proto-tpl-page-${row.index}`}
+                          data-selected={row.index === pageIndex ? 'true' : 'false'}
+                          aria-pressed={row.index === pageIndex}
+                          onClick={() => { setActivePageIndex(row.index) }}
+                        >
+                          <span className="proto-tpl-page-name">
+                            {templatePageName(row.page, selected, t)}
+                          </span>
+                          <span className="proto-tpl-page-code">
+                            {row.page.pattern === 'custom' ? t('protoTpl.customPattern') : row.page.pattern}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                <div className="proto-tpl-rail-group">
+                  <h4>{t('protoTpl.detailGuide')}</h4>
+                  <ul className="proto-tpl-guide" data-testid="proto-tpl-detail-guide">
+                    {templateDesignGuide(selected, t).split(/\r?\n/u).filter(Boolean).map((line, index) => (
+                      <li key={index}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </aside>
         </div>
       )}
       {selected !== undefined && (
@@ -689,20 +780,21 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                     ))}
                   </nav>
                   <div className="proto-tpl-zoom-canvas">
-                    {activePage === undefined ? (
-                      <p className="empty">{t('protoTpl.empty')}</p>
-                    ) : activePageHtml === '' ? (
+                    {activePageEmpty ? (
                       <div className="proto-tpl-custom-placeholder">
                         <strong>{t('protoTpl.customPattern')}</strong>
                         <span>{t('protoTpl.customPatternHint')}</span>
                       </div>
+                    ) : zoomCanvas === null ? (
+                      <p className="empty">{t('protoTpl.empty')}</p>
                     ) : (
                       <ScaledPatternFrame
                         device={activeDevice}
-                        title={templatePageName(activePage, selected, t)}
-                        html={activePageHtml}
+                        title={activePageName}
+                        html={zoomCanvas.html}
                         theme={previewTheme}
                         testId="proto-tpl-zoom-iframe"
+                        mobileSize={phoneSize}
                         fixed
                       />
                     )}

@@ -1005,14 +1005,33 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
       {section === 'styles' && (
         <>
           <div className="proto-lib-workspace">
-            <aside className="proto-lib-rail" aria-label={t('protoLib.listHeading', { count: libraries.length })}>
-              <div className="proto-lib-rail-title">{t('protoLib.listHeading', { count: libraries.length })}</div>
-              <div className="proto-lib-rail-list" data-testid="proto-lib-list">
-                {libraries.map(library => renderCard(library))}
+            <section className="proto-lib-stage" data-testid="proto-lib-stage">
+              <div className="proto-canvas-float-bar" data-testid="proto-lib-canvas-bar">
+                <strong>{selectedCopy.name}</strong>
+                <span className="proto-canvas-float-sep" aria-hidden="true">·</span>
+                <span>{t('protoLib.specimenCanvasNote')}</span>
               </div>
-            </aside>
+              <div className="proto-lib-detail-body">
+                {selectedMissing ? (
+                  <p className="empty proto-lib-detail-pending" data-testid="proto-lib-detail-pending">
+                    {t('cloudResources.needInstall')}
+                  </p>
+                ) : (
+                  <div className="proto-lib-preview-pane" data-testid="proto-lib-panel-preview">
+                    <iframe
+                      title={t('protoLib.specimenLabel')}
+                      className="proto-lib-iframe"
+                      data-testid="proto-lib-preview-iframe"
+                      data-theme={previewTheme}
+                      sandbox=""
+                      srcDoc={specimenHtml}
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
 
-            <section className="proto-lib-detail info-card" data-testid="proto-lib-detail" data-library-id={selected.id}>
+            <aside className="proto-lib-detail info-card" data-testid="proto-lib-detail" data-library-id={selected.id}>
               <header className="proto-lib-detail-head">
                 <h3 data-testid="proto-lib-detail-name">
                   {selectedCopy.name}
@@ -1020,95 +1039,95 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                     ? ''
                     : ` · ${selectedCopy.nameEn}`}
                 </h3>
-                <div className="proto-lib-detail-actions">
-                  {!selectedMissing && state.defaultLibraryId !== selected.id && (
+              </header>
+              <div className="proto-lib-detail-actions">
+                {!selectedMissing && state.defaultLibraryId !== selected.id && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid="proto-lib-detail-set-default"
+                    onPress={() => { handleSetDefault(selected.id) }}
+                  >
+                    <Star size={13} aria-hidden="true" />
+                    {t('protoLib.setDefault')}
+                  </Button>
+                )}
+                {!selectedMissing && (
+                  <>
                     <Button
                       size="sm"
                       variant="secondary"
-                      data-testid="proto-lib-detail-set-default"
-                      onPress={() => { handleSetDefault(selected.id) }}
+                      data-testid="proto-lib-detail-duplicate"
+                      onPress={() => { openDuplicate(selected) }}
                     >
-                      <Star size={13} aria-hidden="true" />
-                      {t('protoLib.setDefault')}
+                      <Copy size={13} aria-hidden="true" />
+                      {t('protoLib.duplicate')}
                     </Button>
-                  )}
-                  {!selectedMissing && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="proto-lib-detail-duplicate"
-                        onPress={() => { openDuplicate(selected) }}
-                      >
-                        <Copy size={13} aria-hidden="true" />
-                        {t('protoLib.duplicate')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="proto-lib-detail-export"
-                        onPress={() => { handleExport(selected) }}
-                      >
-                        <Download size={13} aria-hidden="true" />
-                        {t('protoLib.export')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="proto-lib-contract-open"
-                        onPress={() => { setContractOpen(true) }}
-                      >
-                        {t('protoLib.contractAndTokens')}
-                      </Button>
-                    </>
-                  )}
-                  {!selected.builtin && (
-                    confirmDelete
-                      ? (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            data-testid="proto-lib-delete-confirm"
-                            onPress={() => { handleConfirmDelete(selected.id) }}
-                          >
-                            {t('protoLib.deleteConfirm')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            data-testid="proto-lib-delete-cancel"
-                            onPress={() => { setConfirmDelete(false) }}
-                          >
-                            {t('protoLib.deleteCancel')}
-                          </Button>
-                        </>
-                      )
-                      : (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            data-testid="proto-lib-detail-edit"
-                            onPress={() => { openEdit(selected) }}
-                          >
-                            <Pencil size={13} aria-hidden="true" />
-                            {t('protoLib.edit')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="danger-soft"
-                            data-testid="proto-lib-detail-delete"
-                            aria-label={t('protoLib.delete')}
-                            onPress={() => { setConfirmDelete(true) }}
-                          >
-                            <Trash2 size={13} aria-hidden="true" />
-                          </Button>
-                        </>
-                      )
-                  )}
-                </div>
-              </header>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="proto-lib-detail-export"
+                      onPress={() => { handleExport(selected) }}
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      {t('protoLib.export')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="proto-lib-contract-open"
+                      onPress={() => { setContractOpen(true) }}
+                    >
+                      {t('protoLib.contractAndTokens')}
+                    </Button>
+                  </>
+                )}
+                {!selected.builtin && (
+                  confirmDelete
+                    ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          data-testid="proto-lib-delete-confirm"
+                          onPress={() => { handleConfirmDelete(selected.id) }}
+                        >
+                          {t('protoLib.deleteConfirm')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          data-testid="proto-lib-delete-cancel"
+                          onPress={() => { setConfirmDelete(false) }}
+                        >
+                          {t('protoLib.deleteCancel')}
+                        </Button>
+                      </>
+                    )
+                    : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-testid="proto-lib-detail-edit"
+                          onPress={() => { openEdit(selected) }}
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                          {t('protoLib.edit')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger-soft"
+                          data-testid="proto-lib-detail-delete"
+                          aria-label={t('protoLib.delete')}
+                          onPress={() => { setConfirmDelete(true) }}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                        </Button>
+                      </>
+                    )
+                )}
+              </div>
 
               {selectedCloudId !== undefined && (
                 <div className="proto-lib-sync-row">
@@ -1210,25 +1229,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                 </div>
               )}
 
-              <div className="proto-lib-detail-body">
-                {selectedMissing ? (
-                  <p className="empty proto-lib-detail-pending" data-testid="proto-lib-detail-pending">
-                    {t('cloudResources.needInstall')}
-                  </p>
-                ) : (
-                  <div className="proto-lib-preview-pane" data-testid="proto-lib-panel-preview">
-                    <iframe
-                      title={t('protoLib.specimenLabel')}
-                      className="proto-lib-iframe"
-                      data-testid="proto-lib-preview-iframe"
-                      data-theme={previewTheme}
-                      sandbox=""
-                      srcDoc={specimenHtml}
-                    />
-                  </div>
-                )}
-              </div>
-
               {selectedCloudId !== undefined && cloud.maintenance && (
                 <CloudAdminActions
                   t={t}
@@ -1247,7 +1247,14 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                   testId="proto-lib-detail"
                 />
               )}
-            </section>
+
+              <div className="proto-lib-rail" role="group" aria-label={t('protoLib.listHeading', { count: libraries.length })}>
+                <div className="proto-lib-rail-title">{t('protoLib.listHeading', { count: libraries.length })}</div>
+                <div className="proto-lib-rail-list" data-testid="proto-lib-list">
+                  {libraries.map(library => renderCard(library))}
+                </div>
+              </div>
+            </aside>
           </div>
 
           <Modal.Root state={contractOverlay}>
