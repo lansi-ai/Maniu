@@ -163,7 +163,8 @@ describe('算页与覆盖度', () => {
   })
 
   it('模板覆盖度按母版与端计算并保留 0–100', () => {
-    const template = BUILTIN_PROTOTYPE_TEMPLATES.find(item => item.id === 'retail-dual')
+    // 零售双端已覆盖全部 10 套母版，这里用预约双端留出未覆盖的配置页。
+    const template = BUILTIN_PROTOTYPE_TEMPLATES.find(item => item.id === 'booking-dual')
     const pages: readonly PlannedPage[] = [
       { id: 'a', portal: 'user', name: '首页', pattern: 'mobile.home', recommendedPatterns: [] },
       { id: 'b', portal: 'admin', name: '配置', pattern: 'desktop.settings', recommendedPatterns: [] },
@@ -238,10 +239,15 @@ describe('规划工作台', () => {
     const templateCards = [...document.body.querySelectorAll('[data-testid^="planner-template-card-"]')]
     expect(templateCards[0]?.getAttribute('data-testid')).toBe('planner-template-card-booking-dual')
     await press(document.body.querySelector('[data-testid="planner-template-card-retail-dual"]'))
-    expect(container.querySelector('[data-testid="planner-template-trigger"]')?.textContent).toContain('67% 匹配')
+    expect(container.querySelector('[data-testid="planner-template-trigger"]')?.textContent).toContain('100% 匹配')
+
+    // 零售模板 14 页覆盖全部母版，缺页为空；换成覆盖较少的 CRM 模板才能验证缺页筛选。
+    await press(container.querySelector('[data-testid="planner-template-trigger"]'))
+    await press(document.body.querySelector('[data-testid="planner-template-card-crm-desktop"]'))
+    expect(container.querySelector('[data-testid="planner-template-trigger"]')?.textContent).toContain('33% 匹配')
 
     await press(container.querySelector('[data-testid="planner-filter-missing"]'))
-    expect(container.querySelectorAll('[data-testid^="planner-page-card-"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-testid^="planner-page-card-"]')).toHaveLength(2)
 
     await press(container.querySelector('[data-testid="planner-skin-trigger"]'))
     expect(document.body.querySelector('[data-testid="planner-skin-modal"]')).not.toBeNull()

@@ -563,6 +563,60 @@ body {
 .ui-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ui-form-label { color: var(--fg-secondary); font-size: 12.5px; font-weight: 600; }
 .ui-form-hint { color: var(--fg-muted); font-size: 11.5px; }
+/* ── 异步与空态：跨行业、全 token 化，明暗主题自动跟随 ── */
+@keyframes lcoder-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes lcoder-spin {
+  to { transform: rotate(360deg); }
+}
+.skeleton {
+  display: block;
+  min-height: 12px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--bg-subtle) 25%, var(--border-subtle) 50%, var(--bg-subtle) 75%);
+  background-size: 200% 100%;
+  animation: lcoder-shimmer 1.4s linear infinite;
+}
+.spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: var(--radius-pill);
+  opacity: 0.85;
+  animation: lcoder-spin 0.7s linear infinite;
+}
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 20px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 22px;
+  line-height: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton, .spinner { animation: none; }
+}
 `
 
 /** 统一组件展板的 DOM：7 套设计系统共用同一份结构，只换令牌与基础样式。 */
