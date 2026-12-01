@@ -43,6 +43,8 @@ export interface TemplatePageMapping {
   readonly pattern: string
   /** 页面属于用户端、管理端，或单端模板。 */
   readonly portal: 'user' | 'admin' | 'single'
+  /** 自由排版页的布局说明；随模板进入提示词，旧数据没有该字段。 */
+  readonly layoutNote?: string
 }
 
 /** 一套可复用的原型模板。 */
@@ -450,7 +452,13 @@ function normalizeTemplateDraft(value: unknown, storage?: LibraryStorage): Proto
     if (pagePortal !== 'user' && pagePortal !== 'admin' && pagePortal !== 'single') {
       throw new Error(`页面「${pageName}」的端归属必须是 user、admin 或 single`)
     }
-    return { name: pageName, pattern, portal: pagePortal }
+    const layoutNote = typeof item.layoutNote === 'string' ? item.layoutNote.trim() : ''
+    return {
+      name: pageName,
+      pattern,
+      portal: pagePortal,
+      ...(layoutNote === '' ? {} : { layoutNote }),
+    }
   })
   validateTemplatePages(portal, pages)
   const rawOutline = Array.isArray(value.requirementOutline)
@@ -636,6 +644,48 @@ export function createUserTemplate(
 }
 
 /**
+ * 覆盖更新一套自建模板：保留 id，刷新 `updatedAt`，同名处理与新建一致。
+ *
+ * 名称与他人模板重名时自动加「（2）」这类后缀；与自身原名称相同不算重名。
+ * @param id - 目标模板 id；必须是本机自建模板。
+ * @param draft - 新的模板内容。
+ * @param storage - 可选的本地存储实现。
+ * @returns 更新后的完整状态与被更新的模板。
+ * @throws 目标不存在、目标是内置模板，或输入不合法。
+ */
+export function updateUserTemplate(
+  id: string,
+  draft: PrototypeTemplateDraft,
+  storage?: LibraryStorage,
+): { readonly state: PrototypeTemplateState; readonly updated: PrototypeTemplate } {
+  const normalized = normalizeTemplateDraft(draft, storage)
+  const current = loadPrototypeTemplates(storage)
+  const target = current.userTemplates.find(template => template.id === id)
+  if (target === undefined) throw new Error(`未找到要更新的自建模板「${id}」`)
+  const others = current.templates.filter(template => template.id !== id)
+  const name = uniqueTemplateName(normalized.name, others)
+  const updated: PrototypeTemplate = {
+    id,
+    name,
+    category: normalized.category,
+    ...(normalized.customCategoryLabel === undefined ? {} : { customCategoryLabel: normalized.customCategoryLabel }),
+    builtin: false,
+    portal: normalized.portal,
+    libraryId: normalized.libraryId,
+    summary: normalized.summary,
+    pages: normalized.pages,
+    ...(normalized.requirementOutline === undefined ? {} : { requirementOutline: normalized.requirementOutline }),
+    updatedAt: new Date().toISOString(),
+    designGuide: normalized.designGuide,
+  }
+  saveUserTemplates(
+    current.userTemplates.map(template => (template.id === id ? updated : template)),
+    storage,
+  )
+  return { state: loadPrototypeTemplates(storage), updated }
+}
+
+/**
  * 删除一套自建模板；内置模板不可删除。
  * @param id - 目标模板 id。
  * @param storage - 可选的本地存储实现。
@@ -665,6 +715,7 @@ export function serializeTemplatePack(template: PrototypeTemplate, t?: Translate
     name: t === undefined ? page.name : templatePageName(page, template, t),
     pattern: page.pattern,
     portal: page.portal,
+    ...(page.layoutNote === undefined ? {} : { layoutNote: page.layoutNote }),
   }))
   return JSON.stringify({
     format: TEMPLATE_PACK_FORMAT,

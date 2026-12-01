@@ -23,14 +23,24 @@ export interface PrototypePagePattern {
   /** 蓝图 `pattern` 使用的稳定标识。 */
   readonly id: string
   readonly device: PatternDevice
-  /** 名称词典键。 */
-  readonly nameKey: MessageKey
-  /** 说明词典键。 */
-  readonly descriptionKey: MessageKey
+  /** 名称词典键；云端单页模板用 {@link name} 直接存文本。 */
+  readonly nameKey?: MessageKey
+  /** 说明词典键；云端单页模板用 {@link description} 直接存文本。 */
+  readonly descriptionKey?: MessageKey
+  /** 云端单页模板的名称；与 {@link nameKey} 二选一。 */
+  readonly name?: string
+  /** 云端单页模板的说明；与 {@link descriptionKey} 二选一。 */
+  readonly description?: string
   /** 规划工作台的筛选分组。 */
   readonly group: PatternGroupId
   /** 语义关键词；用于算页与搜索，中英文都收。 */
   readonly keywords: readonly string[]
+  /** 云端单页模板的中性 HTML 骨架；内置母版不填，由预览模板生成。 */
+  readonly html?: string
+  /** 云端单页模板的来源资源；内置母版与本地新增为空。 */
+  readonly cloudId?: string
+  readonly cloudStatus?: 'draft' | 'published' | 'archived'
+  readonly cloudRevision?: number
 }
 
 /** 手机端 6 套母版。 */
@@ -148,6 +158,43 @@ export function isPagePatternId(id: string): boolean {
 }
 
 /**
+ * 取母版展示名：内置母版走词典键，云端单页模板用自带文本。
+ * @param pattern - 母版元数据。
+ * @param t - 取词函数。
+ * @returns 可直接展示的名称。
+ */
+export function pagePatternName(pattern: PrototypePagePattern, t: Translate): string {
+  if (pattern.name !== undefined && pattern.name.trim() !== '') return pattern.name
+  return pattern.nameKey === undefined ? pattern.id : t(pattern.nameKey)
+}
+
+/**
+ * 取母版说明：内置母版走词典键，云端单页模板用自带文本。
+ * @param pattern - 母版元数据。
+ * @param t - 取词函数。
+ * @returns 可直接展示的说明；没有说明时为空串。
+ */
+export function pagePatternDescription(pattern: PrototypePagePattern, t: Translate): string {
+  if (pattern.description !== undefined && pattern.description.trim() !== '') return pattern.description
+  return pattern.descriptionKey === undefined ? '' : t(pattern.descriptionKey)
+}
+
+/**
+ * 把云端单页模板并入母版清单：同 id 覆盖，新 id 追加到末尾。
+ * @param base - 以内置母版为底的清单。
+ * @param cloud - 云端单页模板。
+ * @returns 合并后的清单，顺序稳定。
+ */
+export function mergePagePatterns(
+  base: readonly PrototypePagePattern[],
+  cloud: readonly PrototypePagePattern[],
+): readonly PrototypePagePattern[] {
+  const merged = new Map(base.map(pattern => [pattern.id, pattern] as const))
+  for (const pattern of cloud) merged.set(pattern.id, pattern)
+  return [...merged.values()]
+}
+
+/**
  * 判断母版是否命中搜索词；名称、说明、标识与语义关键词都参与匹配。
  * @param pattern - 母版元数据。
  * @param t - 取词函数，用于把名称与说明展开成可搜索文本。
@@ -159,8 +206,8 @@ export function patternMatchesQuery(pattern: PrototypePagePattern, t: Translate,
   if (needle === '') return true
   const haystack = [
     pattern.id,
-    t(pattern.nameKey),
-    t(pattern.descriptionKey),
+    pagePatternName(pattern, t),
+    pagePatternDescription(pattern, t),
     ...pattern.keywords,
   ].join(' ').toLowerCase()
   return haystack.includes(needle)
@@ -603,6 +650,7 @@ const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: var(--bg-
  * @param patternId - 母版标识；未知标识退回首套母版。
  * @param theme - 预览主题。
  * @param t - 取词函数；全部可见文案都来自词典。
+ * @param patterns - 参与查找的母版清单；缺省为内置 10 套。
  * @returns 可直接写进 iframe `srcDoc` 的单文件 HTML。
  */
 export function buildPatternPreviewHtml(
@@ -610,17 +658,25 @@ export function buildPatternPreviewHtml(
   patternId: string,
   theme: 'light' | 'dark',
   t: Translate,
+  patterns: readonly PrototypePagePattern[] = PROTOTYPE_PAGE_PATTERNS,
 ): string {
-  const pattern = PROTOTYPE_PAGE_PATTERNS.find(item => item.id === patternId) ?? MOBILE_PAGE_PATTERNS[0]
+  const pattern = patterns.find(item => item.id === patternId)
+    ?? patterns.find(item => item.device === 'mobile')
+    ?? MOBILE_PAGE_PATTERNS[0]
   const copy = patternCopy(t)
   const resolvedId = pattern?.id ?? 'mobile.home'
   const device = pattern?.device ?? 'mobile'
-  const title = pattern === undefined ? '' : t(pattern.nameKey)
+  const title = pattern === undefined ? '' : pagePatternName(pattern, t)
+  const skeleton = pattern?.html?.trim() ?? ''
   const body = device === 'mobile'
-    ? mobileScreen(mobilePatternBody(resolvedId, copy), copy, resolvedId === 'mobile.profile-grid' ? 3 : resolvedId === 'mobile.detail' ? 2 : 0)
+    ? mobileScreen(
+      skeleton === '' ? mobilePatternBody(resolvedId, copy) : skeleton,
+      copy,
+      resolvedId === 'mobile.profile-grid' ? 3 : resolvedId === 'mobile.detail' ? 2 : 0,
+    )
     : `<div class="preview-desktop">${desktopNav(copy, resolvedId)}<div class="preview-main">
         <header class="preview-top"><span class="preview-top-title">${title}</span><span class="preview-top-role">${copy.adminRole}</span></header>
-        <div class="preview-content">${desktopPatternBody(resolvedId, copy)}</div>
+        <div class="preview-content">${skeleton === '' ? desktopPatternBody(resolvedId, copy) : skeleton}</div>
       </div></div>`
   const sheetOptions = JSON.stringify({
     title: copy.sheetTitle,

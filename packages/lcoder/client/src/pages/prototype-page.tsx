@@ -11,9 +11,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import {
-  Button, Input, ListBox, Modal, Select, useOverlayState,
+  Button, Dropdown, Input, ListBox, Modal, Select, useOverlayState,
 } from '@heroui/react'
-import { Bookmark, Loader2, Monitor, RotateCcw, Smartphone, Tablet } from 'lucide-react'
+import { Bookmark, ChevronDown, Loader2, Monitor, RotateCcw, Smartphone, Tablet } from 'lucide-react'
 
 import type { SessionSummary } from '../store.ts'
 import { browserStorage } from '../prefs.ts'
@@ -73,7 +73,16 @@ import {
   type PrototypePlannerResult,
 } from '../prototype/planner.ts'
 import { PrototypePlannerView, type PlannerStartOptions } from './prototype-planner-view.tsx'
-import { createCloudResource, CLOUD_RESOURCES_CHANGED_EVENT, validatePrototypeTemplateForCloud, type CloudResourceStatus } from '../cloud/resources.ts'
+import {
+  createCloudResource,
+  CLOUD_RESOURCES_CHANGED_EVENT,
+  updateCloudResource,
+  useCloudPagePatterns,
+  useCloudResourceList,
+  templateOfCloudResource,
+  validatePrototypeTemplateForCloud,
+  type CloudResourceStatus,
+} from '../cloud/resources.ts'
 import { WORKSPACE_READ_LINES } from '../spec/files.ts'
 import {
   buildDesignSystemFiles,
@@ -883,6 +892,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [saveTemplateFallback, setSaveTemplateFallback] = useState(false)
   const [saveTemplateForm, setSaveTemplateForm] = useState<SaveTemplateForm>(EMPTY_SAVE_TEMPLATE_FORM)
   const [saveTarget, setSaveTarget] = useState<'local' | 'draft' | 'published'>('local')
+  const [saveTargetMode, setSaveTargetMode] = useState<'create' | 'overwrite'>('create')
+  const [saveOverwriteId, setSaveOverwriteId] = useState('')
   const [savedTemplateNotice, setSavedTemplateNotice] = useState<PrototypeTemplate | null>(null)
   const consumedTemplateRef = useRef<string | null>(null)
   const libraryName = useCallback((libraryId: string): string => {
@@ -897,6 +908,16 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       if (!open) setSaveTemplateError(null)
     },
   })
+
+  /** 规划工作台母版面板：内置 10 套 + 云端官方单页模板，打开工作台时才拉取。 */
+  const cloudPatterns = useCloudPagePatterns({ enabled: plannerOpen })
+  /** 覆盖更新入口的官方模板候选；只在管理员打开存为模板弹窗时拉取。 */
+  const officialTemplates = useCloudResourceList({
+    kind: 'prototype-template',
+    includeDrafts: true,
+    enabled: props.canManageOfficialResources === true && saveTemplateOpen,
+  })
+  const overwriteTarget = officialTemplates.items.find(item => item.id === saveOverwriteId)
 
   /** 把模板的端范围与设计系统带入规划工作台；用户随后仍可手动调整。 */
   const applyTemplateLayout = useCallback((template: PrototypeTemplate): void => {
@@ -2456,6 +2477,8 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     })
     setSaveTemplateError(null)
     setSaveTarget('local')
+    setSaveTargetMode('create')
+    setSaveOverwriteId('')
     setSaveTemplateOpen(true)
   }
 
@@ -2502,6 +2525,44 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         const status: CloudResourceStatus = saveTarget === 'published' ? 'published' : 'draft'
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
           || `template-${Date.now().toString(36)}`
+        const manifest = {
+          libraryId,
+          pages: saveTemplatePages.map(page => ({
+            name: page.name,
+            pattern: page.pattern,
+            portal: page.portal,
+            ...(page.layoutNote === undefined ? {} : { layoutNote: page.layoutNote }),
+          })),
+          designGuide: saveTemplateForm.designGuide,
+          requirementOutline: outline,
+        }
+        if (saveTargetMode === 'overwrite') {
+          if (overwriteTarget === undefined) {
+            setSaveTemplateError(t('cloudEditor.templateTargetMissing'))
+            return
+          }
+          const overwritten = await updateCloudResource({
+            id: overwriteTarget.id,
+            expectedRevision: overwriteTarget.revision,
+            name,
+            category: saveTemplateForm.category,
+            summary: saveTemplateForm.summary,
+            portal: saveTemplatePortal,
+            manifest,
+            payload: {},
+            status,
+          })
+          if (!overwritten.ok) {
+            setSaveTemplateError(t('cloudResources.publishFailed', {
+              detail: `${overwritten.error.code}: ${overwritten.error.message}`,
+            }))
+            return
+          }
+          setSaveTemplateOpen(false)
+          setWarningNotice(t('cloudEditor.savedCloud', { name }))
+          window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
+          return
+        }
         const result = await createCloudResource({
           slug,
           kind: 'prototype-template',
@@ -2510,16 +2571,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           category: saveTemplateForm.category,
           summary: saveTemplateForm.summary,
           portal: saveTemplatePortal,
-          manifest: {
-            libraryId,
-            pages: saveTemplatePages.map(page => ({
-              name: page.name,
-              pattern: page.pattern,
-              portal: page.portal,
-            })),
-            designGuide: saveTemplateForm.designGuide,
-            requirementOutline: outline,
-          },
+          manifest,
           payload: {},
         })
         if (!result.ok) {
@@ -2777,6 +2829,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
         }}
         onStart={startFromPlanner}
         onDeepPlan={templateId => runDeepPlan(templateId)}
+        pagePatterns={cloudPatterns.patterns}
       />
     )
   }
@@ -3583,6 +3636,83 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                           </button>
                         ))}
                       </div>
+                    </div>
+                  )}
+
+                  {props.canManageOfficialResources === true && saveTarget !== 'local' && (
+                    <div className="proto-lib-field" data-testid="prototype-save-template-mode">
+                      <span>{t('cloudEditor.templateMode')}</span>
+                      <div className="cloud-target-options">
+                        {(['create', 'overwrite'] as const).map(mode => (
+                          <button
+                            key={mode}
+                            type="button"
+                            className="cloud-target-option"
+                            data-selected={saveTargetMode === mode ? 'true' : 'false'}
+                            data-testid={`prototype-save-mode-${mode}`}
+                            onClick={() => { setSaveTargetMode(mode) }}
+                          >
+                            {t(mode === 'create'
+                              ? 'cloudEditor.templateModeCreate'
+                              : 'cloudEditor.templateModeUpdate')}
+                          </button>
+                        ))}
+                      </div>
+                      {saveTargetMode === 'overwrite' && (
+                        <>
+                          <Dropdown>
+                            <Dropdown.Trigger
+                              className="template-editor-trigger"
+                              data-testid="prototype-save-overwrite-trigger"
+                            >
+                              <span>
+                                {overwriteTarget === undefined
+                                  ? t('cloudEditor.templateTargetMissing')
+                                  : t('cloudEditor.templateTargetLabel', {
+                                    name: overwriteTarget.name,
+                                    version: overwriteTarget.revision,
+                                  })}
+                              </span>
+                              <ChevronDown size={12} aria-hidden="true" />
+                            </Dropdown.Trigger>
+                            <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom left">
+                              <Dropdown.Menu
+                                aria-label={t('cloudEditor.templateTarget')}
+                                selectionMode="single"
+                                selectedKeys={saveOverwriteId === '' ? [] : [saveOverwriteId]}
+                                onAction={(key) => { setSaveOverwriteId(String(key)) }}
+                              >
+                                {officialTemplates.items.map(item => (
+                                  <Dropdown.Item
+                                    key={item.id}
+                                    id={item.id}
+                                    textValue={item.name}
+                                    data-testid={`prototype-save-overwrite-${item.id}`}
+                                  >
+                                    <span>
+                                      {t('cloudEditor.templateTargetLabel', {
+                                        name: item.name,
+                                        version: item.revision,
+                                      })}
+                                    </span>
+                                    <Dropdown.ItemIndicator />
+                                  </Dropdown.Item>
+                                ))}
+                              </Dropdown.Menu>
+                            </Dropdown.Popover>
+                          </Dropdown>
+                          {overwriteTarget !== undefined && (
+                            <span className="detail-note" data-testid="prototype-save-overwrite-delta">
+                              {t('cloudEditor.templatePageDelta', {
+                                added: Math.max(0, saveTemplatePages.length
+                                  - templateOfCloudResource(overwriteTarget).pages.length),
+                                removed: Math.max(0, templateOfCloudResource(overwriteTarget).pages.length
+                                  - saveTemplatePages.length),
+                              })}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
 

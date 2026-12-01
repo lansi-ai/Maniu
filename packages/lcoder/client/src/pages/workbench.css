@@ -6793,3 +6793,225 @@ button.task-assignee-pill:disabled {
   .proto-tpl-zoom-pages { flex-direction: row; flex-wrap: wrap; overflow-x: visible; }
   .proto-tpl-zoom-page { width: auto; }
 }
+
+/* 模板编辑闭环：二级 Tabs 行、行业模板编辑器与单页模板编辑器。
+   编辑器沿用弹窗的实色 token，不再叠加背景滤镜。 */
+.proto-tpl-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.proto-tpl-notice { margin: 8px 0 0; }
+.proto-tpl-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.template-editor-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1120px, 94vw);
+  max-width: min(1120px, 94vw);
+  max-height: min(760px, 90vh);
+  overflow: hidden;
+}
+.template-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px 12px;
+  border-bottom: 1px solid var(--separator);
+}
+.template-editor-head-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.template-editor-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 390px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+.template-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 22px;
+  overflow-y: auto;
+  border-right: 1px solid var(--separator);
+}
+.template-editor-grid-3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.template-editor-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.template-editor-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+.template-editor-trigger:hover { border-color: var(--accent); }
+.template-editor-library { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.template-editor-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+.template-editor-pages-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.template-editor-pages-actions { display: flex; gap: 6px; }
+.template-editor-pages { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.template-editor-page-block { display: flex; flex-direction: column; gap: 6px; }
+.template-editor-page {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 156px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-secondary);
+}
+.template-editor-page[data-selected='true'] {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.template-editor-page-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.template-editor-page-name,
+.template-editor-layout-note {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.template-editor-layout-note { font-weight: 400; background: var(--surface); border-color: var(--separator); }
+.template-editor-page-name:focus,
+.template-editor-layout-note:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.template-editor-pattern-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.template-editor-page-actions { display: flex; gap: 2px; }
+.template-editor-error {
+  color: var(--danger, #F31260);
+  font-size: 12px;
+  font-weight: 500;
+}
+.template-editor-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  overflow-y: auto;
+  background: var(--surface-secondary);
+}
+.template-editor-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.template-editor-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 360px;
+}
+.template-editor-custom-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 220px;
+  padding: 18px;
+  border: 1px dashed var(--separator);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.template-editor-custom-note strong { color: var(--foreground); font-size: 13.5px; }
+.template-editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 22px;
+  border-top: 1px solid var(--separator);
+}
+.template-editor-foot-note { color: var(--muted); font-size: 12px; }
+.template-editor-foot-actions { display: flex; gap: 8px; }
+.template-editor-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 22px 14px; }
+.template-editor-failure:empty { display: none; }
+.template-editor-inline-error { margin: 0; padding: 0 22px 14px; }
+.proto-lib-textarea-mono { font-family: "Cascadia Mono", "SF Mono", Consolas, monospace; font-size: 12px; }
+.pattern-editor-skeleton { min-height: 220px; }
+.proto-pattern-maintain { display: flex; gap: 6px; }
+.starter-info-edit { margin-left: auto; }
+@media (max-width: 980px) {
+  .template-editor-body { grid-template-columns: minmax(0, 1fr); }
+  .template-editor-form { border-right: 0; }
+  .template-editor-grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .template-editor-page { grid-template-columns: 64px minmax(0, 1fr) 120px auto; }
+}

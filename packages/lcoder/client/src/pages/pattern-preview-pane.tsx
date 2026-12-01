@@ -16,8 +16,10 @@ import {
 } from '../prototype/libraries.ts'
 import {
   buildPatternPreviewHtml,
-  DESKTOP_PAGE_PATTERNS,
   MOBILE_PAGE_PATTERNS,
+  pagePatternDescription,
+  pagePatternName,
+  PROTOTYPE_PAGE_PATTERNS,
   type PatternDevice,
   type PrototypePagePattern,
 } from '../prototype/patterns.ts'
@@ -28,30 +30,37 @@ export interface PatternPreviewPaneProps {
   readonly libraries: readonly PrototypeLibrary[]
   /** 初始皮肤；缺省用第一个可用风格。 */
   readonly initialLibraryId?: string | undefined
+  /** 内置 10 套 + 云端单页模板；缺省只用内置。 */
+  readonly patterns?: readonly PrototypePagePattern[] | undefined
   /** 测试标识前缀；默认 `proto-pattern`。 */
   readonly testIdPrefix?: string | undefined
+  /** 官方维护者：新建单页模板入口。 */
+  readonly onCreatePattern?: (() => void) | undefined
+  /** 官方维护者：编辑当前云端单页模板入口。 */
+  readonly onEditPattern?: ((pattern: PrototypePagePattern) => void) | undefined
 }
 
-function patternsOf(device: PatternDevice): readonly PrototypePagePattern[] {
-  return device === 'mobile' ? MOBILE_PAGE_PATTERNS : DESKTOP_PAGE_PATTERNS
+function patternsOf(device: PatternDevice, patterns: readonly PrototypePagePattern[]): readonly PrototypePagePattern[] {
+  return patterns.filter(pattern => pattern.device === device)
 }
 
 /**
  * 单页母版实时预览。
- * @param props - 取词、设计风格与初始皮肤。
+ * @param props - 取词、设计风格、母版清单与维护入口。
  * @returns 设备切换、页型列表、画框与皮肤/主题控制。
  */
 export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element {
   const t = props.t
   const prefix = props.testIdPrefix ?? 'proto-pattern'
+  const patterns = props.patterns ?? PROTOTYPE_PAGE_PATTERNS
   const [device, setDevice] = useState<PatternDevice>('mobile')
   const [patternId, setPatternId] = useState<string>(MOBILE_PAGE_PATTERNS[0]?.id ?? 'mobile.home')
   const [skinId, setSkinId] = useState<string>(props.initialLibraryId ?? props.libraries[0]?.id ?? '')
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   const frameRef = useRef<HTMLIFrameElement>(null)
 
-  const patterns = patternsOf(device)
-  const active = patterns.find(pattern => pattern.id === patternId) ?? patterns[0]
+  const patternsForDevice = patternsOf(device, patterns)
+  const active = patternsForDevice.find(pattern => pattern.id === patternId) ?? patternsForDevice[0]
   const library = props.libraries.find(item => item.id === skinId) ?? props.libraries[0]
 
   useEffect(() => {
@@ -61,12 +70,12 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
   const srcDoc = useMemo(() => (
     library === undefined || active === undefined
       ? ''
-      : buildPatternPreviewHtml(library, active.id, theme, t)
-  ), [active, library, t, theme])
+      : buildPatternPreviewHtml(library, active.id, theme, t, patterns)
+  ), [active, library, patterns, t, theme])
 
   const switchDevice = (next: PatternDevice): void => {
     setDevice(next)
-    const list = patternsOf(next)
+    const list = patternsOf(next, patterns)
     if (!list.some(pattern => pattern.id === patternId)) setPatternId(list[0]?.id ?? '')
   }
 
@@ -123,6 +132,33 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
         </div>
 
         <div className="proto-pattern-actions">
+          {(props.onCreatePattern !== undefined || props.onEditPattern !== undefined) && (
+            <div className="proto-pattern-maintain">
+              {props.onCreatePattern !== undefined && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-testid={`${prefix}-create`}
+                  onPress={props.onCreatePattern}
+                >
+                  {t('protoTpl.newPattern')}
+                </Button>
+              )}
+              {props.onEditPattern !== undefined && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-testid={`${prefix}-edit`}
+                  isDisabled={active?.cloudId === undefined}
+                  onPress={() => {
+                    if (active !== undefined && props.onEditPattern !== undefined) props.onEditPattern(active)
+                  }}
+                >
+                  {t('protoTpl.editOfficialPattern')}
+                </Button>
+              )}
+            </div>
+          )}
           <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
             {(['light', 'dark'] as const).map(item => (
               <button
@@ -159,10 +195,10 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
               className={pattern.id === active?.id ? 'proto-pattern-rail-item active' : 'proto-pattern-rail-item'}
               aria-pressed={pattern.id === active?.id}
               data-testid={`${prefix}-item-${pattern.id}`}
-              title={t(pattern.descriptionKey)}
+              title={pagePatternDescription(pattern, t)}
               onClick={() => { setPatternId(pattern.id) }}
             >
-              {t(pattern.nameKey)}
+              {pagePatternName(pattern, t)}
             </button>
           ))}
         </nav>
@@ -170,7 +206,7 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
           <div className={device === 'mobile' ? 'proto-pattern-phone-frame' : 'proto-pattern-desktop-frame'}>
             <iframe
               ref={frameRef}
-              title={active === undefined ? t('protoPattern.stageLabel') : t(active.nameKey)}
+              title={active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
               className={device === 'mobile' ? 'proto-pattern-phone-iframe' : 'proto-pattern-desktop-iframe'}
               data-testid={`${prefix}-iframe`}
               data-theme={theme}

@@ -85,7 +85,9 @@ function templateContextBlock(template: PrototypeTemplate): string[] {
   const portalLabel = template.portal === 'dual' ? '双端' : template.portal === 'mobile' ? '纯手机' : '纯桌面'
   const pageLines = template.pages.map((page) => {
     const pagePortal = page.portal === 'user' ? '用户端' : page.portal === 'admin' ? '管理端' : '单端'
-    return `- ${pagePortal}：${templatePageName(page, template, zhPromptTranslate)} → ${page.pattern}`
+    const note = page.layoutNote?.trim() ?? ''
+    const layout = note === '' ? '' : `（本页布局说明：${note}）`
+    return `- ${pagePortal}：${templatePageName(page, template, zhPromptTranslate)} → ${page.pattern}${layout}`
   })
   const lines = [
     '',

@@ -26,9 +26,11 @@ import {
 } from '../prototype/planner.ts'
 import {
   PATTERN_GROUP_IDS,
-  PROTOTYPE_PAGE_PATTERNS,
+  pagePatternName,
   patternMatchesQuery,
+  PROTOTYPE_PAGE_PATTERNS,
   type PatternGroupId,
+  type PrototypePagePattern,
 } from '../prototype/patterns.ts'
 import type { PrototypeLibrary } from '../prototype/libraries.ts'
 import { resolveLibraryCopy } from '../prototype/libraries.ts'
@@ -66,6 +68,8 @@ export interface PrototypePlannerViewProps {
   readonly onStart: (result: PrototypePlannerResult, options: PlannerStartOptions) => void
   /** AI 深度算页：只跑蓝图梳理并返回新蓝图；缺省时按钮禁用。 */
   readonly onDeepPlan?: ((templateId?: string) => Promise<PrototypeBlueprint | null>) | undefined
+  /** 内置 10 套 + 云端官方单页模板；缺省只用内置。 */
+  readonly pagePatterns?: readonly PrototypePagePattern[] | undefined
 }
 
 type PageFilter = 'all' | 'user' | 'admin' | 'missing'
@@ -96,15 +100,19 @@ function accentOf(library: PrototypeLibrary | undefined, custom: string): string
 }
 
 /** 判断母版属于哪一类视觉骨架。 */
-function patternSkeleton(patternId: string): PatternGroupId {
+function patternSkeleton(patternId: string, patterns: readonly PrototypePagePattern[]): PatternGroupId {
   if (patternId === 'custom') return 'free'
-  return PROTOTYPE_PAGE_PATTERNS.find(pattern => pattern.id === patternId)?.group ?? 'home'
+  return patterns.find(pattern => pattern.id === patternId)?.group ?? 'home'
 }
 
 /** 设备形态：自定义页按端给骨架。 */
-function patternDevice(patternId: string, portal: PlannedPagePortal): 'mobile' | 'desktop' {
+function patternDevice(
+  patternId: string,
+  portal: PlannedPagePortal,
+  patterns: readonly PrototypePagePattern[],
+): 'mobile' | 'desktop' {
   if (patternId === 'custom') return portal === 'admin' ? 'desktop' : 'mobile'
-  return PROTOTYPE_PAGE_PATTERNS.find(pattern => pattern.id === patternId)?.device ?? (portal === 'admin' ? 'desktop' : 'mobile')
+  return patterns.find(pattern => pattern.id === patternId)?.device ?? (portal === 'admin' ? 'desktop' : 'mobile')
 }
 
 /** 携带主题色的行内变量。 */
@@ -114,19 +122,29 @@ function accentStyle(accent: string): AccentStyle {
   return { '--planner-accent': accent }
 }
 
+/** 未登记母版标识的展示兜底；只用于渲染卡片标题。 */
+const PATTERN_FALLBACK: PrototypePagePattern = {
+  id: 'custom',
+  device: 'mobile',
+  nameKey: 'planner.customPatternName',
+  group: 'free',
+  keywords: [],
+}
+
 /**
  * 母版缩略图：用轻量 DOM 表达页型骨架，不加载 iframe。
- * @param props - 母版、端与主色。
+ * @param props - 母版、端、主色与参与查找的清单。
  * @returns 缩略骨架。
  */
 function PatternThumbnail(props: {
   readonly pattern: string
   readonly portal: PlannedPagePortal
   readonly accent: string
+  readonly patterns: readonly PrototypePagePattern[]
   readonly compact?: boolean
 }): JSX.Element {
-  const device = patternDevice(props.pattern, props.portal)
-  const group = patternSkeleton(props.pattern)
+  const device = patternDevice(props.pattern, props.portal, props.patterns)
+  const group = patternSkeleton(props.pattern, props.patterns)
   const className = `planner-thumb planner-thumb-${device} planner-thumb-${group}${props.compact === true ? ' is-compact' : ''}`
   return (
     <span className={className} style={accentStyle(props.accent)} aria-hidden="true">
@@ -206,6 +224,7 @@ function statusOf(page: PlannedPage, covered: boolean, hasTemplate: boolean): re
  */
 export function PrototypePlannerView(props: PrototypePlannerViewProps): JSX.Element {
   const t = props.t
+  const patterns = props.pagePatterns ?? PROTOTYPE_PAGE_PATTERNS
   const initialTemplate = props.initialTemplateId === null || props.initialTemplateId === undefined
     ? undefined
     : props.templates.find(template => template.id === props.initialTemplateId)
@@ -321,7 +340,7 @@ export function PrototypePlannerView(props: PrototypePlannerViewProps): JSX.Elem
   const orderedPatterns = useMemo(() => {
     if (selectedPage === undefined) return []
     const recommended = new Set(selectedPage.recommendedPatterns)
-    return [...PROTOTYPE_PAGE_PATTERNS]
+    return [...patterns]
       .map((pattern, index) => ({ pattern, index }))
       .sort((left, right) => {
         const leftRecommended = recommended.has(left.pattern.id) ? 0 : 1
@@ -329,7 +348,7 @@ export function PrototypePlannerView(props: PrototypePlannerViewProps): JSX.Elem
         return leftRecommended - rightRecommended || left.index - right.index
       })
       .map(entry => entry.pattern)
-  }, [selectedPage])
+  }, [patterns, selectedPage])
   const visiblePatterns = orderedPatterns.filter((pattern) => {
     if (patternGroup === 'free') return false
     if (patternGroup !== 'all' && pattern.group !== patternGroup) return false
@@ -631,7 +650,7 @@ export function PrototypePlannerView(props: PrototypePlannerViewProps): JSX.Elem
                       >
                         <X size={13} aria-hidden="true" />
                       </button>
-                      <PatternThumbnail pattern={page.pattern} portal={page.portal} accent={skinAccent} />
+                      <PatternThumbnail pattern={page.pattern} portal={page.portal} accent={skinAccent} patterns={patterns} />
                       <div className="planner-page-meta">
                         <span className="planner-page-name">{page.name}</span>
                         <span className="planner-page-portal">
@@ -648,7 +667,10 @@ export function PrototypePlannerView(props: PrototypePlannerViewProps): JSX.Elem
                       <span className="planner-page-pattern">
                         {page.pattern === 'custom'
                           ? t('planner.customPatternName')
-                          : t(PROTOTYPE_PAGE_PATTERNS.find(pattern => pattern.id === page.pattern)?.nameKey ?? 'planner.customPatternName')}
+                          : pagePatternName(
+                            patterns.find(pattern => pattern.id === page.pattern) ?? PATTERN_FALLBACK,
+                            t,
+                          )}
                       </span>
                     </article>
                   )
@@ -723,9 +745,10 @@ export function PrototypePlannerView(props: PrototypePlannerViewProps): JSX.Elem
                     pattern={pattern.id}
                     portal={selectedPage?.portal ?? 'user'}
                     accent={skinAccent}
+                    patterns={patterns}
                     compact
                   />
-                  <span className="planner-pattern-name">{t(pattern.nameKey)}</span>
+                  <span className="planner-pattern-name">{pagePatternName(pattern, t)}</span>
                   <span className="planner-pattern-foot">
                     <span>{t(pattern.device === 'mobile' ? 'prototypePage.deviceMobile' : 'prototypePage.deviceDesktop')}</span>
                     {recommended && <Chip size="sm" variant="soft" color="accent">{t('planner.recommended')}</Chip>}
@@ -741,7 +764,13 @@ export function PrototypePlannerView(props: PrototypePlannerViewProps): JSX.Elem
                 data-testid="planner-pattern-card-custom"
                 onClick={() => { updatePagePattern('custom') }}
               >
-                <PatternThumbnail pattern="custom" portal={selectedPage?.portal ?? 'user'} accent={skinAccent} compact />
+                <PatternThumbnail
+                  pattern="custom"
+                  portal={selectedPage?.portal ?? 'user'}
+                  accent={skinAccent}
+                  patterns={patterns}
+                  compact
+                />
                 <span className="planner-pattern-name">{t('planner.customPatternName')}</span>
                 <span className="planner-pattern-foot">
                   <span>{t('planner.customPatternDesc')}</span>

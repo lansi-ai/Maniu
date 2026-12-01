@@ -9,13 +9,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Dropdown, Modal, Tabs, useOverlayState } from '@heroui/react'
-import { ChevronDown, Maximize2, Trash2 } from 'lucide-react'
+import { ChevronDown, Maximize2, Pencil, Plus, Trash2 } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import { CloudResourceActions } from '../cloud/resource-actions.tsx'
 import type { CloudResourceStatus } from '../cloud/resources.ts'
 import { PatternPreviewPane } from './pattern-preview-pane.tsx'
-import { buildPatternPreviewHtml } from '../prototype/patterns.ts'
+import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
+import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
+import { buildPatternPreviewHtml, PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -48,6 +50,8 @@ export interface PrototypeTemplatesPanelProps {
   /** 云端官方模板；同 id 覆盖内置模板。 */
   readonly cloudTemplates?: readonly PrototypeTemplate[] | undefined
   readonly maintenance?: boolean | undefined
+  /** 内置 10 套 + 云端单页模板；供单页预览与母版选择。 */
+  readonly pagePatterns?: readonly PrototypePagePattern[] | undefined
   readonly onCloudStatus?: ((template: PrototypeTemplate, status: CloudResourceStatus) => void) | undefined
   readonly onCloudDelete?: ((template: PrototypeTemplate) => void) | undefined
 }
@@ -95,7 +99,17 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [inspectorWidth, setInspectorWidth] = useState(420)
   const [dragging, setDragging] = useState(false)
   const [zoomOpen, setZoomOpen] = useState(false)
+  const [editor, setEditor] = useState<{
+    readonly mode: TemplateEditorMode
+    readonly source?: PrototypeTemplate
+  } | null>(null)
+  const [patternEditor, setPatternEditor] = useState<{
+    readonly mode: PatternEditorMode
+    readonly source?: PrototypePagePattern
+  } | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const dragRef = useRef<{ readonly startX: number; readonly startWidth: number } | null>(null)
+  const patterns = props.pagePatterns ?? PROTOTYPE_PAGE_PATTERNS
 
   const allTemplates = useMemo(() => {
     const merged = new Map(templateState.templates.map(template => [template.id, template] as const))
@@ -135,7 +149,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       : 'mobile'
   const activePageHtml = activePage === undefined || activePage.pattern === 'custom'
     ? ''
-    : buildPatternPreviewHtml(activeLibrary, activePage.pattern, previewTheme, t)
+    : buildPatternPreviewHtml(activeLibrary, activePage.pattern, previewTheme, t, patterns)
   const zoomOverlay = useOverlayState({ isOpen: zoomOpen, onOpenChange: setZoomOpen })
 
   useEffect(() => {
@@ -169,6 +183,18 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     setConfirmDeleteId(null)
     if (selectedId === id) setSelectedId('')
   }
+
+  const openEditor = (mode: TemplateEditorMode, source?: PrototypeTemplate): void => {
+    setNotice(null)
+    setEditor(source === undefined ? { mode } : { mode, source })
+  }
+
+  const openPatternEditor = (mode: PatternEditorMode, source?: PrototypePagePattern): void => {
+    setNotice(null)
+    setPatternEditor(source === undefined ? { mode } : { mode, source })
+  }
+
+  const isOfficial = selected !== undefined && (selected.builtin || selected.cloudId !== undefined)
 
   const renderCard = (template: PrototypeTemplate): JSX.Element => {
     const isSelected = selected?.id === template.id
@@ -262,36 +288,61 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
   return (
     <section className="proto-tpl-panel" data-testid="proto-tpl-panel">
-      <Tabs
-        className="proto-tpl-group-tabs"
-        selectedKey={group}
-        onSelectionChange={(key) => {
-          if (key === 'industry' || key === 'patterns') setGroup(key)
-        }}
-        aria-label={t('protoTpl.groupAria')}
-      >
-        <Tabs.ListContainer>
-          <Tabs.List aria-label={t('protoTpl.groupAria')}>
-            {(['industry', 'patterns'] as const).map(item => (
-              <Tabs.Tab
-                key={item}
-                id={item}
-                data-testid={`proto-tpl-group-${item}`}
-                className="relative z-10 whitespace-nowrap"
-              >
-                <Tabs.Indicator />
-                {t(item === 'industry' ? 'protoTpl.groupIndustry' : 'protoTpl.groupPatterns')}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs.ListContainer>
-      </Tabs>
+      <div className="proto-tpl-group-row">
+        <Tabs
+          className="proto-tpl-group-tabs"
+          selectedKey={group}
+          onSelectionChange={(key) => {
+            if (key === 'industry' || key === 'patterns') setGroup(key)
+          }}
+          aria-label={t('protoTpl.groupAria')}
+        >
+          <Tabs.ListContainer>
+            <Tabs.List aria-label={t('protoTpl.groupAria')}>
+              {(['industry', 'patterns'] as const).map(item => (
+                <Tabs.Tab
+                  key={item}
+                  id={item}
+                  data-testid={`proto-tpl-group-${item}`}
+                  className="relative z-10 whitespace-nowrap"
+                >
+                  <Tabs.Indicator />
+                  {t(item === 'industry' ? 'protoTpl.groupIndustry' : 'protoTpl.groupPatterns')}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs.ListContainer>
+        </Tabs>
+        {group === 'industry' && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="proto-tpl-new-template"
+            data-testid="proto-tpl-new-template"
+            onPress={() => { openEditor('create') }}
+          >
+            <Plus size={13} aria-hidden="true" />
+            {t('protoTpl.newTemplate')}
+          </Button>
+        )}
+      </div>
+
+      {notice !== null && (
+        <p className="detail-note proto-tpl-notice" role="status" data-testid="proto-tpl-notice">{notice}</p>
+      )}
 
       {group === 'patterns' ? (
         <PatternPreviewPane
           t={t}
           libraries={libraryState.libraries}
+          patterns={patterns}
           initialLibraryId={selected?.libraryId}
+          {...(props.maintenance === true
+            ? {
+              onCreatePattern: () => { openPatternEditor('create') },
+              onEditPattern: (pattern: PrototypePagePattern) => { openPatternEditor('edit', pattern) },
+            }
+            : {})}
         />
       ) : (
         <div className="proto-tpl-workspace">
@@ -395,6 +446,52 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       <div className="proto-tpl-inspector-body">
                         <header className="proto-tpl-inspector-head">
                           <h3 data-testid="proto-tpl-detail-name">{templateName(selected, t)}</h3>
+                          <div className="proto-tpl-detail-actions" data-testid="proto-tpl-detail-actions">
+                            {!isOfficial && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                data-testid="proto-tpl-edit-mine"
+                                onPress={() => { openEditor('edit-local', selected) }}
+                              >
+                                <Pencil size={12} aria-hidden="true" />
+                                {t('protoTpl.editMine')}
+                              </Button>
+                            )}
+                            {isOfficial && props.maintenance === true && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                data-testid="proto-tpl-edit-official"
+                                onPress={() => { openEditor('edit-official', selected) }}
+                              >
+                                <Pencil size={12} aria-hidden="true" />
+                                {t('protoTpl.editOfficial')}
+                              </Button>
+                            )}
+                            {isOfficial && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                data-testid="proto-tpl-copy-official"
+                                onPress={() => { openEditor('copy-official', selected) }}
+                              >
+                                {t('protoTpl.copyOfficial')}
+                              </Button>
+                            )}
+                            {isOfficial && props.maintenance === true && selected.cloudId !== undefined && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                data-testid="proto-tpl-status-official"
+                                onPress={() => {
+                                  props.onCloudStatus?.(selected, selected.cloudStatus === 'draft' ? 'published' : 'archived')
+                                }}
+                              >
+                                {t(selected.cloudStatus === 'draft' ? 'cloudResources.publish' : 'protoTpl.archiveOfficial')}
+                              </Button>
+                            )}
+                          </div>
                         </header>
 
                         <section className="proto-tpl-preview-box">
@@ -604,6 +701,32 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
           </Modal.Backdrop>
         </Modal.Root>
       )}
+      <TemplateEditorModal
+        t={t}
+        isOpen={editor !== null}
+        onOpenChange={(open) => { if (!open) setEditor(null) }}
+        mode={editor?.mode ?? 'create'}
+        {...(editor?.source === undefined ? {} : { source: editor.source })}
+        libraries={libraryState.libraries}
+        defaultLibraryId={libraryState.defaultLibraryId}
+        pagePatterns={patterns}
+        onSaved={(saved) => {
+          setSelectedId(saved.id)
+          setNotice(t('cloudEditor.savedMine', { name: saved.name }))
+        }}
+        onPublished={(name) => { setNotice(t('cloudEditor.savedCloud', { name })) }}
+      />
+      <PatternEditorModal
+        t={t}
+        isOpen={patternEditor !== null}
+        onOpenChange={(open) => { if (!open) setPatternEditor(null) }}
+        mode={patternEditor?.mode ?? 'create'}
+        {...(patternEditor?.source === undefined ? {} : { source: patternEditor.source })}
+        libraries={libraryState.libraries}
+        libraryId={selected?.libraryId}
+        pagePatterns={patterns}
+        onPublished={(pattern) => { setNotice(t('patEditor.saved', { name: pattern.name ?? pattern.id })) }}
+      />
     </section>
   )
 }

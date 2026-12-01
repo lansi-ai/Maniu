@@ -9,13 +9,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip } from '@heroui/react'
 import {
-  BookOpen, Building2, CalendarDays, KanbanSquare, ShoppingBag, Sparkles, Star,
+  BookOpen, Building2, CalendarDays, KanbanSquare, Pencil, ShoppingBag, Sparkles, Star,
   type LucideIcon,
 } from 'lucide-react'
 
 import type { Translate } from '../locale.ts'
 import { CloudResourceActions } from '../cloud/resource-actions.tsx'
 import { releaseCloudProjectStarter, type CloudResourceStatus } from '../cloud/resources.ts'
+import { ProjectInfoEditorModal } from './project-info-editor-modal.tsx'
 import {
   createProjectFromTemplate,
   deleteUserProjectTemplate,
@@ -133,6 +134,8 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [infoEditing, setInfoEditing] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -374,7 +377,23 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
                 <strong>{selected.name}</strong>
                 <span>{selected.summary}</span>
               </div>
+              {mode === 'manage' && props.maintenance === true && selected.cloudId !== undefined && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="starter-info-edit"
+                  data-testid={`${prefix}-info-edit`}
+                  onPress={() => { setInfoEditing(true) }}
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                  {t('cloudEditor.projectInfoEdit')}
+                </Button>
+              )}
             </div>
+
+            {notice !== null && (
+              <p className="detail-note" role="status" data-testid={`${prefix}-notice`}>{notice}</p>
+            )}
 
             <dl className="starter-specs">
               <div><dt>{t('starter.specPortal')}</dt><dd>{t(portalKey(selected.portal))}</dd></div>
@@ -484,6 +503,16 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
           <p className="problem starter-error" data-testid={`${prefix}-error`}>{error}</p>
         )}
       </aside>
+      {selected !== undefined && selected.cloudId !== undefined && (
+        <ProjectInfoEditorModal
+          t={t}
+          isOpen={infoEditing}
+          onOpenChange={setInfoEditing}
+          project={selected}
+          libraries={libraryState.libraries}
+          onSaved={(name) => { setNotice(t('cloudEditor.projectInfoSaved', { name })) }}
+        />
+      )}
     </div>
   )
 }

@@ -13,6 +13,14 @@ import { translate, type Translate } from '../locale.ts'
 import { cloudFace, type CloudResult } from '../account/cloud.ts'
 import { DEFAULT_PROTOTYPE_LIBRARY_ID, BUILTIN_PROTOTYPE_LIBRARIES, type PrototypeLibrary } from '../prototype/libraries.ts'
 import {
+  mergePagePatterns,
+  PATTERN_GROUP_IDS,
+  PROTOTYPE_PAGE_PATTERNS,
+  type PatternDevice,
+  type PatternGroupId,
+  type PrototypePagePattern,
+} from '../prototype/patterns.ts'
+import {
   ALLOWED_TEMPLATE_PATTERNS,
   BUILTIN_PROTOTYPE_TEMPLATES,
   TEMPLATE_INDUSTRY_CATEGORIES,
@@ -392,9 +400,44 @@ function pagesOf(summary: CloudResourceSummary): readonly TemplatePageMapping[] 
       ? item['portal']
       : 'single'
     if (name === '' || pattern === '') continue
-    pages.push({ name, pattern, portal })
+    const layoutNote = typeof item['layoutNote'] === 'string' ? item['layoutNote'].trim() : ''
+    pages.push({
+      name,
+      pattern,
+      portal,
+      ...(layoutNote === '' ? {} : { layoutNote }),
+    })
   }
   return pages
+}
+
+/**
+ * 把云端单页模板转成母版元数据。
+ * @param summary - 云端资源摘要。
+ * @param detail - 已拉取的详情；缺省时骨架为空，按占位卡渲染。
+ * @returns 可直接并入母版清单的条目。
+ */
+export function pagePatternOfCloudResource(
+  summary: CloudResourceSummary,
+  detail?: CloudResourceDetail,
+): PrototypePagePattern {
+  const rawGroup = summary.manifest['group']
+  const group: PatternGroupId = PATTERN_GROUP_IDS.find(item => item === rawGroup && item !== 'free') ?? 'browse'
+  const rawDevice = summary.manifest['device']
+  const device: PatternDevice = rawDevice === 'desktop' || summary.portal === 'desktop' ? 'desktop' : 'mobile'
+  const html = payloadText(detail, 'html')
+  return {
+    id: summary.slug === '' ? summary.id : summary.slug,
+    device,
+    name: summary.name,
+    description: summary.summary,
+    group,
+    keywords: stringArrayOf(summary.manifest['keywords']),
+    ...(html === undefined ? {} : { html }),
+    cloudId: summary.id,
+    cloudStatus: summary.status,
+    cloudRevision: summary.revision,
+  }
 }
 
 /**
@@ -612,4 +655,158 @@ export function setCloudResourceStatus(
     expectedRevision: resource.revision,
     status,
   }, callImpl)
+}
+
+/**
+ * 把云端写失败折成中文提示，并给出是否建议导出本机备份。
+ *
+ * 版本冲突给出当前版本号，权限与断网给出可执行的下一步；其余失败保留原始消息。
+ * @param t - 取词函数。
+ * @param error - 云端返回的失败。
+ * @param revision - 提交前看到的云端版本；缺省按 1 处理。
+ * @returns 展示文案与备份建议。
+ */
+export function cloudWriteFailure(
+  t: Translate,
+  error: { readonly code: string; readonly message: string },
+  revision?: number,
+): { readonly text: string; readonly backup: boolean } {
+  if (error.code === 'conflict' || error.code === 'idempotency_conflict') {
+    return { text: t('cloudEditor.errorConflict', { version: revision ?? 1 }), backup: true }
+  }
+  if (error.code === 'forbidden' || error.code === 'unauthorized') {
+    return { text: t('cloudEditor.errorForbidden'), backup: true }
+  }
+  if (error.code === 'cloud_unavailable' || error.code === 'offline' || error.code === 'network_error') {
+    return { text: t('cloudEditor.errorNetwork'), backup: true }
+  }
+  return { text: t('cloudEditor.errorGeneric', { detail: error.message }), backup: true }
+}
+
+/** 单类云端资源列表的 hook 选项。 */export interface UseCloudResourceListOptions {
+  /** 只取某一类资源；缺省取全部。 */
+  readonly kind?: CloudResourceKind | undefined
+  /** 管理员是否连草稿一起列出。 */
+  readonly includeDrafts?: boolean | undefined
+  /** 是否立即拉取；编辑器按需打开时可先置 false。 */
+  readonly enabled?: boolean | undefined
+  readonly call?: CloudResourcesCall | undefined
+}
+
+/** 单类云端资源列表的 hook 返回。 */
+export interface CloudResourceListView {
+  readonly items: readonly CloudResourceSummary[]
+  readonly loading: boolean
+}
+
+/**
+ * 拉取某一类云端资源摘要，供编辑器选覆盖目标。
+ *
+ * 接口未实现、断网或未登录时返回空列表，界面按「没有可覆盖目标」降级。
+ * 维护动作发布成功后 `CLOUD_RESOURCES_CHANGED_EVENT` 会触发重新拉取。
+ * @param options - 资源类型、草稿开关与传输注入。
+ * @returns 资源摘要列表与加载状态。
+ */
+export function useCloudResourceList(options: UseCloudResourceListOptions = {}): CloudResourceListView {
+  const enabled = options.enabled !== false
+  const [items, setItems] = useState<readonly CloudResourceSummary[]>([])
+  const [loading, setLoading] = useState(enabled)
+
+  const refresh = useCallback(async (): Promise<void> => {
+    const listed = await listCloudResources({
+      ...(options.kind === undefined ? {} : { kind: options.kind }),
+      includeDrafts: options.includeDrafts === true,
+    }, options.call)
+    if (!listed.ok || !isRecord(listed.value) || !Array.isArray(listed.value.items)) {
+      setItems([])
+      setLoading(false)
+      return
+    }
+    setItems(listed.value.items.filter((item): item is CloudResourceSummary => (
+      isRecord(item) && typeof item.id === 'string' && typeof item.kind === 'string'
+    )))
+    setLoading(false)
+  }, [options.call, options.includeDrafts, options.kind])
+
+  useEffect(() => {
+    if (!enabled) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    void refresh()
+  }, [enabled, refresh])
+
+  useEffect(() => {
+    if (!enabled) return
+    const changed = (): void => { void refresh() }
+    window.addEventListener(CLOUD_RESOURCES_CHANGED_EVENT, changed)
+    return () => { window.removeEventListener(CLOUD_RESOURCES_CHANGED_EVENT, changed) }
+  }, [enabled, refresh])
+
+  return { items, loading }
+}
+
+/** 官方单页模板 hook 选项。 */
+export interface UseCloudPagePatternsOptions {
+  /** 管理员是否连草稿一起列出。 */
+  readonly includeDrafts?: boolean | undefined
+  /** 是否立即拉取；面板未打开时可先置 false。 */
+  readonly enabled?: boolean | undefined
+  readonly call?: CloudResourcesCall | undefined
+}
+
+/** 官方单页模板 hook 返回。 */
+export interface CloudPagePatternsView {
+  /** 内置 10 套在前，云端同 id 覆盖、新 id 追加。 */
+  readonly patterns: readonly PrototypePagePattern[]
+  readonly loading: boolean
+}
+
+/**
+ * 加载官方单页模板并与内置母版合并。
+ *
+ * 合并结果同时供资源库「单页模板」与规划工作台的母版图选面板使用：
+ * 同 id 覆盖内置母版，新 id 追加到末尾；骨架取自资源 `payload.html`。
+ * @param options - 草稿开关、启用条件与传输注入。
+ * @returns 合并后的母版清单与加载状态。
+ */
+export function useCloudPagePatterns(options: UseCloudPagePatternsOptions = {}): CloudPagePatternsView {
+  const listed = useCloudResourceList({
+    kind: 'page-pattern',
+    includeDrafts: options.includeDrafts === true,
+    ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
+    ...(options.call === undefined ? {} : { call: options.call }),
+  })
+  const [cloudPatterns, setCloudPatterns] = useState<readonly PrototypePagePattern[]>([])
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  const cloudItems = listed.items
+
+  useEffect(() => {
+    if (cloudItems.length === 0) {
+      setCloudPatterns([])
+      return
+    }
+    let active = true
+    setDetailsLoading(true)
+    void Promise.all(cloudItems.map(async (item) => {
+      const detail = await getCloudResource(item.id, options.call)
+      return pagePatternOfCloudResource(item, detail.ok ? detail.value : undefined)
+    })).then((patterns) => {
+      if (!active) return
+      setCloudPatterns(patterns)
+      setDetailsLoading(false)
+    }).catch(() => {
+      if (!active) return
+      setCloudPatterns(cloudItems.map(item => pagePatternOfCloudResource(item)))
+      setDetailsLoading(false)
+    })
+    return () => { active = false }
+  }, [cloudItems, options.call])
+
+  const patterns = useMemo(
+    () => mergePagePatterns(PROTOTYPE_PAGE_PATTERNS, cloudPatterns),
+    [cloudPatterns],
+  )
+  return { patterns, loading: listed.loading || detailsLoading }
 }

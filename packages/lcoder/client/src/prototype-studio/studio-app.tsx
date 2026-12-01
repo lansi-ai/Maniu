@@ -10,7 +10,12 @@ import { GitCompareArrows, Maximize2, Minimize2, PanelRightClose } from 'lucide-
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { usePreferences } from '../prefs.ts'
+import { cloudFace } from '../account/cloud.ts'
 import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
+import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
+import { usePrototypeLibraryState } from '../prototype/libraries.ts'
+import type { PrototypePagePattern } from '../prototype/patterns.ts'
+import { PatternEditorModal } from '../pages/pattern-editor-modal.tsx'
 import type {
   PrototypeCommitResult,
   PrototypeStagedView,
@@ -35,6 +40,8 @@ export interface PrototypeStudioAppProps {
   readonly bridge?: StudioBridge | undefined
   /** 一元调用注入点；缺省走宿主 preload。 */
   readonly call?: UnaryCall | undefined
+  /** 显式注入官方维护者状态；缺省读 `cloudFace.state()`。 */
+  readonly canManageOfficialResources?: boolean | undefined
 }
 
 const PROJECT_KEY = 'lcoder.m2.project'
@@ -207,6 +214,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [syncStatus, setSyncStatus] = useState<RequirementSyncStatus | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [turnRunning, setTurnRunning] = useState(false)
+  /** 官方维护者才显示「存为官方单页」；缺省按云端账号状态探测。 */
+  const [maintenance, setMaintenance] = useState(props.canManageOfficialResources === true)
+  /** 预填好骨架的单页模板编辑器；null 表示未打开。 */
+  const [officialPatternHtml, setOfficialPatternHtml] = useState<string | null>(null)
+  const libraryState = usePrototypeLibraryState()
   /** 最近一次写给宿主的浮窗矩形；拖拽与折叠都以它为起点。 */
   const floatingRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
   /** 一次指针拖拽的起点与目标；rAF 合并同一帧内的多次移动。 */
@@ -595,6 +607,22 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     if (opened !== null) void bridge?.cancelStream?.(opened.id)
   }, [bridge])
 
+  // 官方维护者状态：显式注入优先，否则读云端账号面；失败时按普通用户处理。
+  useEffect(() => {
+    if (props.canManageOfficialResources !== undefined) {
+      setMaintenance(props.canManageOfficialResources)
+      return
+    }
+    let active = true
+    void cloudFace.state().then((result) => {
+      if (!active) return
+      setMaintenance(result.ok && result.value.user?.canManageOfficialResources === true)
+    }).catch(() => {
+      if (active) setMaintenance(false)
+    })
+    return () => { active = false }
+  }, [props.canManageOfficialResources])
+
   /**
    * 等待期探测：暂存比本轮新、或会话连续两次报告已停止，就当作这一轮结束。
    * 事件通道偶发漏帧时靠它退出等待，不再永久卡在「正在调整原型」。
@@ -674,6 +702,33 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     ? t('studio.quickCompareUnavailable')
     : t(isComparing ? 'studio.exitCompare' : 'studio.toggleCompare')
 
+  /** 把当前暂存或正式版原型抽成中性骨架，预填单页模板编辑器。 */
+  const openOfficialPatternEditor = (): void => {
+    const source = staged?.html ?? committedHtml ?? ''
+    const skeleton = extractNeutralPatternHtml(source)
+    if (skeleton === '') {
+      setNotice(t('studio.saveOfficialPatternEmpty'))
+      return
+    }
+    setNotice(undefined)
+    setOfficialPatternHtml(skeleton)
+  }
+
+  /** 单页模板编辑器的预填骨架；引用稳定，避免编辑器在输入时被重置。 */
+  const officialPatternDraft = useMemo<PrototypePagePattern | undefined>(() => (
+    officialPatternHtml === null
+      ? undefined
+      : {
+        id: '',
+        device: 'mobile',
+        name: '',
+        description: '',
+        group: 'browse',
+        keywords: [],
+        html: officialPatternHtml,
+      }
+  ), [officialPatternHtml])
+
   return (
     <div className={`studio-app${isFullscreen ? ' studio-app-pinned' : ''}`} data-testid="studio-app" data-requirement-id={requirementId}>
       {isFullscreen && floatingCollapsed && (
@@ -702,6 +757,18 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         >
           <span className="studio-title" data-testid="studio-title">{t('studio.title', { id: requirementId })}</span>
           <div className="studio-head-actions" data-testid="studio-head-actions">
+            {maintenance && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="studio-official-pattern"
+                data-testid="studio-save-official-pattern"
+                isDisabled={staged === null && committedHtml === null}
+                onPress={openOfficialPatternEditor}
+              >
+                {t('studio.saveOfficialPattern')}
+              </Button>
+            )}
             {isFullscreen && (
               <Button
                 isIconOnly
@@ -825,6 +892,19 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
         {notice !== undefined && <p className="studio-notice" data-testid="studio-notice">{notice}</p>}
       </div>
+      <PatternEditorModal
+        t={t}
+        isOpen={officialPatternHtml !== null}
+        onOpenChange={(open) => { if (!open) setOfficialPatternHtml(null) }}
+        mode="create"
+        {...(officialPatternDraft === undefined ? {} : { source: officialPatternDraft })}
+        libraries={libraryState.libraries}
+        libraryId={libraryState.defaultLibraryId}
+        canPublish
+        onPublished={(pattern) => {
+          setNotice(t('studio.officialPatternSaved', { name: pattern.name ?? pattern.id }))
+        }}
+      />
     </div>
   )
 }

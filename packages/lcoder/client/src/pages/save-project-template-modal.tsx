@@ -7,7 +7,8 @@
 
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Modal, useOverlayState } from '@heroui/react'
+import { Button, Dropdown, Modal, useOverlayState } from '@heroui/react'
+import { ChevronDown } from 'lucide-react'
 
 import type { Translate } from '../locale.ts'
 import {
@@ -15,7 +16,11 @@ import {
   type ProjectTemplateCategory,
   type ProjectTemplatesCall,
 } from '../project-templates/remote.ts'
-import { CLOUD_RESOURCES_CHANGED_EVENT, publishCloudProjectStarter } from '../cloud/resources.ts'
+import {
+  CLOUD_RESOURCES_CHANGED_EVENT,
+  publishCloudProjectStarter,
+  useCloudResourceList,
+} from '../cloud/resources.ts'
 import { usePrototypeLibraryState } from '../prototype/libraries.ts'
 
 /** 可保存的行业分类。 */
@@ -60,18 +65,30 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
   const [name, setName] = useState(props.defaultName)
   const [category, setCategory] = useState<ProjectTemplateCategory>('custom')
   const [target, setTarget] = useState<'local' | 'draft' | 'published'>('local')
+  const [publishMode, setPublishMode] = useState<'create' | 'update'>('create')
+  const [updateTargetId, setUpdateTargetId] = useState('')
+  const [updateNote, setUpdateNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'packing'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [includeRequirements, setIncludeRequirements] = useState(true)
   const [includeDesignSystem, setIncludeDesignSystem] = useState(true)
   const [includeSeedData, setIncludeSeedData] = useState(true)
+  const officialProjects = useCloudResourceList({
+    kind: 'project-starter',
+    includeDrafts: true,
+    enabled: props.isOpen && props.maintenance === true,
+  })
+  const updateTarget = officialProjects.items.find(item => item.id === updateTargetId)
 
   useEffect(() => {
     if (!props.isOpen) return
     setName(props.defaultName)
     setCategory('custom')
     setTarget('local')
+    setPublishMode('create')
+    setUpdateTargetId('')
+    setUpdateNote('')
     setPhase('idle')
     setIncludeRequirements(true)
     setIncludeDesignSystem(true)
@@ -85,19 +102,28 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
       setError(t('saveTemplate.nameRequired'))
       return
     }
+    if (target !== 'local' && publishMode === 'update' && updateTarget === undefined) {
+      setError(t('cloudEditor.projectTargetMissing'))
+      return
+    }
     setBusy(true)
     setError(null)
     if (target !== 'local') {
       setPhase('packing')
+      const status = target === 'published' ? 'published' as const : 'draft' as const
+      const overwriting = publishMode === 'update' && updateTarget !== undefined
       const published = await publishCloudProjectStarter({
         workspacePath: props.workspacePath,
         name: trimmed,
         category,
-        summary: trimmed,
+        summary: updateNote.trim() === '' ? trimmed : updateNote.trim(),
         portal: 'dual',
         libraryId: libraryState.defaultLibraryId,
         modules: [],
-        status: target === 'published' ? 'published' : 'draft',
+        status,
+        ...(overwriting
+          ? { id: updateTarget.id, expectedRevision: updateTarget.revision }
+          : {}),
       })
       setBusy(false)
       setPhase('idle')
@@ -149,22 +175,40 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
                     onChange={(event) => { setName(event.target.value) }}
                   />
                 </label>
-                <label className="proto-lib-field">
+                <div className="proto-lib-field">
                   <span>{t('saveTemplate.category')}</span>
-                  <select
-                    className="proto-lib-input"
-                    data-testid="save-template-category"
-                    value={category}
-                    onChange={(event) => {
-                      const next = CATEGORY_KEYS.find(item => item.id === event.target.value)
-                      if (next !== undefined) setCategory(next.id)
-                    }}
-                  >
-                    {CATEGORY_KEYS.map(item => (
-                      <option key={item.id} value={item.id}>{t(item.labelKey)}</option>
-                    ))}
-                  </select>
-                </label>
+                  <Dropdown>
+                    <Dropdown.Trigger className="template-editor-trigger" data-testid="save-template-category-trigger">
+                      <span>
+                        {t(CATEGORY_KEYS.find(item => item.id === category)?.labelKey ?? 'starter.category.custom')}
+                      </span>
+                      <ChevronDown size={12} aria-hidden="true" />
+                    </Dropdown.Trigger>
+                    <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom left">
+                      <Dropdown.Menu
+                        aria-label={t('saveTemplate.category')}
+                        selectionMode="single"
+                        selectedKeys={[category]}
+                        onAction={(key) => {
+                          const next = CATEGORY_KEYS.find(item => item.id === String(key))
+                          if (next !== undefined) setCategory(next.id)
+                        }}
+                      >
+                        {CATEGORY_KEYS.map(item => (
+                          <Dropdown.Item
+                            key={item.id}
+                            id={item.id}
+                            textValue={t(item.labelKey)}
+                            data-testid={`save-template-category-${item.id}`}
+                          >
+                            <span>{t(item.labelKey)}</span>
+                            <Dropdown.ItemIndicator />
+                          </Dropdown.Item>
+                        ))}
+                      </Dropdown.Menu>
+                    </Dropdown.Popover>
+                  </Dropdown>
+                </div>
 
                 {props.maintenance === true && (
                   <div className="proto-lib-field" data-testid="save-template-target">
@@ -187,6 +231,91 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {props.maintenance === true && target !== 'local' && (
+                  <div className="proto-lib-field" data-testid="save-template-publish-mode">
+                    <span>{t('cloudEditor.projectMode')}</span>
+                    <div className="cloud-target-options">
+                      {(['create', 'update'] as const).map(mode => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className="cloud-target-option"
+                          data-selected={publishMode === mode ? 'true' : 'false'}
+                          data-testid={`save-template-mode-${mode}`}
+                          onClick={() => { setPublishMode(mode) }}
+                        >
+                          {t(mode === 'create'
+                            ? 'cloudEditor.projectModeCreate'
+                            : 'cloudEditor.projectModeUpdate')}
+                        </button>
+                      ))}
+                    </div>
+                    {publishMode === 'update' && (
+                      <>
+                        <Dropdown>
+                          <Dropdown.Trigger
+                            className="template-editor-trigger"
+                            data-testid="save-template-update-trigger"
+                          >
+                            <span>
+                              {updateTarget === undefined
+                                ? t('cloudEditor.projectTargetMissing')
+                                : t('cloudEditor.projectTargetLabel', {
+                                  name: updateTarget.name,
+                                  version: updateTarget.revision,
+                                })}
+                            </span>
+                            <ChevronDown size={12} aria-hidden="true" />
+                          </Dropdown.Trigger>
+                          <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom left">
+                            <Dropdown.Menu
+                              aria-label={t('cloudEditor.projectTarget')}
+                              selectionMode="single"
+                              selectedKeys={updateTargetId === '' ? [] : [updateTargetId]}
+                              onAction={(key) => { setUpdateTargetId(String(key)) }}
+                            >
+                              {officialProjects.items.map(item => (
+                                <Dropdown.Item
+                                  key={item.id}
+                                  id={item.id}
+                                  textValue={item.name}
+                                  data-testid={`save-template-update-${item.id}`}
+                                >
+                                  <span>
+                                    {t('cloudEditor.projectTargetLabel', {
+                                      name: item.name,
+                                      version: item.revision,
+                                    })}
+                                  </span>
+                                  <Dropdown.ItemIndicator />
+                                </Dropdown.Item>
+                              ))}
+                            </Dropdown.Menu>
+                          </Dropdown.Popover>
+                        </Dropdown>
+                        <label className="proto-lib-field">
+                          <span>{t('cloudEditor.projectNote')}</span>
+                          <input
+                            className="proto-lib-input"
+                            data-testid="save-template-update-note"
+                            value={updateNote}
+                            placeholder={t('cloudEditor.projectNotePlaceholder')}
+                            onChange={(event) => { setUpdateNote(event.target.value) }}
+                          />
+                        </label>
+                        {updateTarget !== undefined && (
+                          <span className="detail-note" data-testid="save-template-update-version">
+                            {t('cloudEditor.projectVersionNext', {
+                              from: updateTarget.revision,
+                              to: updateTarget.revision + 1,
+                            })}
+                          </span>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
 

@@ -41,6 +41,7 @@ import {
   deleteCloudResource,
   setCloudResourceStatus,
   updateCloudResource,
+  useCloudPagePatterns,
   useCloudResources,
   validateDesignLibraryForCloud,
   type CloudResourceSummary,
@@ -178,6 +179,10 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     [cloud.resources],
   )
   const [section, setSection] = useState<LibrarySection>(props.initialSection ?? 'styles')
+  const pagePatterns = useCloudPagePatterns({
+    enabled: section === 'templates',
+    includeDrafts: cloud.maintenance && cloud.draftsVisible,
+  })
   const [selectedId, setSelectedId] = useState<string>(state.defaultLibraryId)
   const [previewTheme, setPreviewTheme] = useState<PreviewTheme>('light')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -724,6 +729,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           t={t}
           cloudTemplates={cloud.templates.filter(template => template.cloudId !== undefined)}
           maintenance={cloud.maintenance}
+          pagePatterns={pagePatterns.patterns}
           onCloudStatus={(template, status) => {
             const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
             if (resource !== undefined && (status === 'published' || status === 'archived')) {
