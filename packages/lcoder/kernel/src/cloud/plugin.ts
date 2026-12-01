@@ -11,6 +11,8 @@ import { CloudApi } from './api.ts'
 import { CloudController } from './controller.ts'
 import { cloudDeviceFingerprint } from './fingerprint.ts'
 import { CloudGuestManager } from './guest.ts'
+import { syncCloudModelsToSettings } from './model-sync.ts'
+import type { CloudModelRouteSync } from './model-sync.ts'
 import { CloudResourceCache } from './resources-cache.ts'
 import { CloudTokenManager, cloudErrorInfo } from './tokens.ts'
 import type { CloudSecretStore } from './tokens.ts'
@@ -75,7 +77,15 @@ export function apply(ctx: Context, config: CloudPluginConfig = {}): void {
     ...clientVersion === undefined ? {} : { clientVersion },
   })
   const cache = new CloudResourceCache()
-  new CloudController(ctx, { api, tokens, guest, fingerprint, cache })
+  // settings 只在调用时解析：headless 与测试没有这个服务时模型列表照常返回。
+  const syncModels: CloudModelRouteSync = {
+    sync: models => syncCloudModelsToSettings(
+      ctx.get('settings'),
+      models,
+      ctx.logger,
+    ),
+  }
+  new CloudController(ctx, { api, tokens, guest, fingerprint, cache, syncModels })
   void tokens.hydrate()
 
   /** 每次重试只对同一 step 放行一次。 */

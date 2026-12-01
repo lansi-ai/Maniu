@@ -9,6 +9,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CloudApiError } from './api.ts'
 import type { CloudAuthApi, CloudAuthSession, CloudModelApi, CloudResourceApi, CloudTalentApi } from './api.ts'
 import type { CloudGuestManager } from './guest.ts'
+import type { CloudModelRouteSync } from './model-sync.ts'
 import { cloudErrorInfo, type CloudTokenManager } from './tokens.ts'
 import { cloudCatalogScopeKey, packWorkspaceForCloudStarter } from './resources-cache.ts'
 import type { CloudResourceCache } from './resources-cache.ts'
@@ -64,6 +65,8 @@ export interface CloudControllerDeps {
   readonly cache: CloudResourceCache
   /** 预签名 PUT；缺省用全局 fetch。 */
   readonly putObject?: CloudObjectPut | undefined
+  /** 把云端清单同步进宿主模型目录；headless 与测试可缺省。 */
+  readonly syncModels?: CloudModelRouteSync | undefined
 }
 
 /** 把登录会话折成公开结果。 */
@@ -205,12 +208,24 @@ export class CloudController extends TypertRemoteService {
 
   /**
    * 读云端已发布且启用的模型列表；整份列表按云端顺序返回。
+   *
+   * 拿到非空清单后先同步宿主 `llm-pi-ai` 的 `lcoder-cloud` 目录，再返回：
+   * 设置页刚看见的新模型，本次会话就能选中。同步失败不影响本结果。
    * @returns 可选模型；空数组表示云端暂无可用模型。
    */
   @Remote
   async models(): Promise<CloudResult<CloudModels>> {
     try {
-      return { ok: true, value: await this.deps.tokens.authenticated(token => this.deps.api.models(token)) }
+      const value = await this.deps.tokens.authenticated(token => this.deps.api.models(token))
+      if (value.models.length > 0 && this.deps.syncModels !== undefined) {
+        try {
+          await this.deps.syncModels.sync(value.models)
+        } catch (error: unknown) {
+          // 目录同步是旁路：写不进去也不能让界面失去模型列表。
+          this.ctx.logger.warn('lcoder-cloud: 模型目录同步失败（%s）', cloudErrorInfo(error).message)
+        }
+      }
+      return { ok: true, value }
     } catch (error: unknown) {
       return failureOf(error)
     }
