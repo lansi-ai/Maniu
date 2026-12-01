@@ -421,6 +421,24 @@ describe('目录分桶与已安装版本', () => {
     expect(JSON.parse(readFileSync(legacyPath, 'utf8'))).toMatchObject({ items: [{ revision: 3 }] })
   })
 
+  it('回退旧 catalog.json 时过滤草稿条目', () => {
+    mkdirSync(cacheRoot, { recursive: true })
+    writeFileSync(join(cacheRoot, 'catalog.json'), `${JSON.stringify({
+      version: 1,
+      etag: 'W/"legacy-drafts"',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+      items: [
+        SUMMARY,
+        { ...SUMMARY, id: 'res_draft', slug: 'draft', status: 'draft', revision: 9 },
+      ],
+    }, null, 2)}\n`)
+    const cache = new CloudResourceCache({ root: cacheRoot })
+
+    expect(cache.readCatalog('all')?.items.map(item => [item.id, item.status])).toEqual([
+      [SUMMARY.id, 'published'],
+    ])
+  })
+
   it('writeDetail 清理同 id 更低 revision 的正文与归档', () => {
     const cache = new CloudResourceCache({ root: cacheRoot })
     cache.writeDetail({ ...SUMMARY, revision: 1 })
@@ -549,6 +567,33 @@ describe('单条资源安装与升级', () => {
     expect(failed).toMatchObject({ ok: false, error: { code: 'payload_integrity' } })
     expect(reopened.readDetail('res_starter')).toMatchObject({ revision: 4 })
     expect(reopened.installedRevisionOf('res_starter', 'project-starter')).toBe(4)
+  })
+
+  it('project-starter 缺归档字段时按缺包失败，不写正文也不下载', async () => {
+    const cache = new CloudResourceCache({ root: cacheRoot })
+    const detail: CloudResourceDetail = {
+      ...SUMMARY,
+      id: 'res_starter',
+      slug: 'starter',
+      kind: 'project-starter',
+      revision: 2,
+    }
+    const calls: string[] = []
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      calls.push(urlOf(input))
+      return jsonResponse(detail)
+    })
+
+    const answer = await controller(apiWith(fetchImpl), cache).resourceDetail({
+      id: 'res_starter',
+      forceRefresh: true,
+    })
+
+    expect(answer).toMatchObject({ ok: false, error: { code: 'missing_package' } })
+    // 只发了正文请求：没有下载归档地址，也没有落任何正文。
+    expect(calls).toEqual(['https://cloud.test/v1/resources/res_starter'])
+    expect(cache.readDetail('res_starter')).toBeNull()
+    expect(existsSync(join(cacheRoot, 'packages'))).toBe(false)
   })
 })
 

@@ -271,7 +271,9 @@ export class CloudResourceCache {
     const items: CloudResourceSummary[] = []
     for (const item of raw.items) {
       const summary = parseCloudResourceSummary(item)
-      if (summary !== undefined) items.push(summary)
+      // 旧版 `catalog.json` 由草稿口径写出时会混进草稿；落盘后按桶键重过滤，
+      // 保证 `all` 与非 `.drafts` 桶永远不放出草稿。
+      if (summary !== undefined && catalogScopeAccepts(scopeKey, summary)) items.push(summary)
     }
     return {
       version: 1,
