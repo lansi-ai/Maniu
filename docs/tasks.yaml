@@ -4084,6 +4084,18 @@ tracks:
       inferred: false
       note: "A 级 client 工单，来源用户 2026-12-01 工单与原型 tmp/ui-prototypes/studio-template-refiner.html。改了什么：TemplatePageMapping 增可选 customHtml 并贯通导入导出与本地存储，模板页预览优先 customHtml 再回退母版预览；studio-entry 新增 TemplateStudioContext（lcoder.studio.templateContext.v1 按 scopeSessionId 隔离）与 buildTemplateStudioHtml/openTemplateInStudio/switchTemplateStudioActivePage/extractTemplateStudioPages，多页 HTML 每页包 section data-tpl-page-id 并内嵌手机 390px 画框与桌面 1280px 居中壳，单页精调复用同壳；studio-app 顶栏极简为模板名加当前页胶囊加对比/全屏/收起，删 studio.templateMode 长文案与顶栏存为官方单页大按钮，新增可折行页面胶囊与移动端/PC 端分段、跨页批注绑定页名与页胶囊回跳、底部固定保存栏（本机保存与管理员上传覆盖云端含 409 强制覆盖）；anchor-composer 增 pageId/pageName；prompt 多页模式附加页面清单与 data-tpl-page-id 更新规则；cloud/resources.ts 回读 manifest customHtml 避免上传丢精调页；中英词典补齐。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 定向 36 用例 0（含 rebuild auto），git diff check 0；主检出合入后 vitest 三份 spec 63 用例通过，rebuild client 0，start-desktop -Fast 重启成功。未验项：真实 Studio 窗口点击与 AI 多页暂存回写未人工验证。未 push。"
 
+    - id: T-364
+      title: Studio 模板精调支持新增与删除页面并修复底栏裁切
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-363]
+      inferred: false
+      note: "A 级 client 工单，来源用户 2026-12-01 工单。改了什么：studio-entry 新增 createTemplateStudioPage（唯一 pageId、自定义空白页占位正文、母版页抽中性正文）、rebuildTemplateStudioHtml（用当前已精调各页正文重组多页 HTML 并定激活页）、writeTemplateStudioContext；studio-app 页面条放宽到 templateContext 非空，新增虚线胶囊与内联新增面板（名称、端跟随分段、母版胶囊按端过滤云端已装母版加内置母版加 custom）、确认后持久化上下文并重建播种切页、激活胶囊 × 删除并清该页批注切相邻页、保存草稿按增删后的完整 pages；studio.css 新增虚线胶囊/删除角标/母版胶囊样式并补底栏防裁切（studio-body overflow hidden、各栏 flex-shrink 0、studio-thread flex 1 1 0）；anchor-composer 增 droppedPageId 清理批注；中英词典补齐。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 定向 0（39 用例），git diff check 0；主检出合入后 vitest 同一 spec 39 用例通过，rebuild client 0，start-desktop -Fast 重启成功。已知取舍：单选一页母版入口无持久化上下文故不显示页面条与新增按钮；增删页重新播种会丢弃旧暂存但已把正文折叠进新基线。未验项：真机 Studio 点击与 AI 多页回写未人工验证。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
