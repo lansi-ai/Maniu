@@ -29,6 +29,8 @@ import {
   type PrototypePagePattern,
 } from '../prototype/patterns.ts'
 import { openStudio } from '../prototype/open.ts'
+import { seedTemplateStage, TEMPLATE_SCOPE_ID } from '../prototype/remote.ts'
+import { resolveTemplateScopeSessionId } from '../prototype/studio-entry.ts'
 
 /** 编辑器打开语义：新建官方单页，或维护已有的云端单页。 */
 export type PatternEditorMode = 'create' | 'edit'
@@ -73,56 +75,20 @@ export interface PatternEditorModalProps {
   readonly onPublished?: ((pattern: PrototypePagePattern) => void) | undefined
 }
 
-/** 本机工程档键；与主窗保存的工作区作用域一致。 */
-const PROJECT_KEY = 'lcoder.m2.project'
-
-/** 工作室会话键前缀；有它就说明这个需求在 Studio 里用过。 */
-const STUDIO_SESSION_PREFIX = 'lcoder.studio.session.'
-
 /**
- * 读取当前工作区里可用于启动 Studio 的需求上下文。
+ * 默认的 Studio 协同入口：把当前骨架种进模板精调作用域，再打开工作室继续对话与再抽取。
  *
- * Studio 需要真实需求号：没有打开工作区，或工作区里还没有用过 Studio 时返回 null，
- * 由调用方给出「先打开工作区」的提示，而不是拿错的需求号去开一个只会报错的窗口。
- * @returns 需求号与会话号；缺少上下文时为 null。
- */
-export function readStudioRequirementContext(): { readonly requirementId: string; readonly sessionId?: string } | null {
-  try {
-    const raw = localStorage.getItem(PROJECT_KEY)
-    if (raw === null) return null
-    const project: unknown = JSON.parse(raw)
-    if (typeof project !== 'object' || project === null) return null
-    const path = (project as Record<string, unknown>)['path']
-    if (typeof path !== 'string' || path === '') return null
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index)
-      if (key === null || !key.startsWith(STUDIO_SESSION_PREFIX)) continue
-      const requirementId = key.slice(STUDIO_SESSION_PREFIX.length)
-      const sessionId = localStorage.getItem(key)
-      if (requirementId === '' || sessionId === null || sessionId === '') continue
-      return { requirementId, sessionId }
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-/**
- * 默认的 Studio 协同入口：把当前骨架画进工作室，供继续对话与再抽取。
+ * 只要打开过任意项目工作区就能拉起：不再要求这个项目在 Studio 里用过某些需求，
+ * 也不借用需求编号，因此不会覆盖任何项目需求或项目级正式原型。
  * @param html - 当前骨架预览 HTML。
  * @returns 是否成功打开。
  */
 async function openStudioWithSkeleton(html: string): Promise<boolean> {
-  const context = readStudioRequirementContext()
-  if (context === null || html.trim() === '') return false
+  const sessionId = resolveTemplateScopeSessionId()
+  if (sessionId === null || html.trim() === '') return false
   try {
-    await openStudio({
-      requirementId: context.requirementId,
-      ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      html,
-      beforeHtml: html,
-    })
+    await seedTemplateStage(sessionId, html)
+    await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html, beforeHtml: html })
     return true
   } catch {
     return false

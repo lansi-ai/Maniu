@@ -42,7 +42,7 @@ function cloudOk(value: unknown): unknown {
 function installHost(options: {
   readonly canManage?: boolean
   readonly openStudio?: ((request: StudioOpenRequest) => Promise<void>) | undefined
-} = {}): void {
+} = {}): ReturnType<typeof vi.fn> {
   const call = vi.fn(async (namespace: string, method: string) => {
     if (namespace === 'projectTemplates' && method === 'list') {
       return { ok: true, value: { templates: [] } }
@@ -76,6 +76,7 @@ function installHost(options: {
       ...(options.openStudio === undefined ? {} : { openPrototypeStudio: options.openStudio }),
     },
   })
+  return call
 }
 
 async function flush(): Promise<void> {
@@ -423,16 +424,16 @@ describe('行业与我的模板面板', () => {
     expect(zoom?.style.transform).toContain('scale(1)')
   })
 
-  it('有需求上下文时「在 Studio 中精调」用当前页预览打开 Studio', async () => {
+  it('打开过工作区时「在 Studio 中精调」先种模板作用域，再以 __template__ 打开 Studio', async () => {
     const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
-    installHost({ canManage: true, openStudio })
+    const call = installHost({ canManage: true, openStudio })
     await act(async () => {
       root.render(
         <PrototypeLibraryPage
           t={zh}
           initialSection="templates"
           project={{ path: 'E:\\demo', title: '会员商城' }}
-          requirements={[{ id: 'REQ-001', title: '会员商城' }]}
+          scopeSessionId="scope-1"
         />,
       )
     })
@@ -443,14 +444,17 @@ describe('行业与我的模板面板', () => {
     expect((button as HTMLButtonElement).disabled).toBe(false)
     await press(button)
 
+    const seeded = call.mock.calls.find(entry => entry[0] === 'prototype' && entry[1] === 'seedTemplateStage')
+    expect(seeded?.[2]).toMatchObject({ input: { sessionId: 'scope-1' } })
     expect(openStudio).toHaveBeenCalledTimes(1)
     const request = openStudio.mock.calls[0]?.[0]
-    expect(request?.requirementId).toBe('REQ-001')
+    expect(request?.requirementId).toBe('__template__')
+    expect(request?.sessionId).toBe('scope-1')
     expect(request?.html).toContain('preview-mobile')
     expect(request?.html).toBe(request?.beforeHtml)
   })
 
-  it('没有项目需求时按钮仍可点，只给引导提示', async () => {
+  it('没有打开工作区时按钮仍可点，只给引导提示', async () => {
     installHost({ canManage: true })
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)

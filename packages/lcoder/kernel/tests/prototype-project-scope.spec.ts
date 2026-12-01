@@ -16,7 +16,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createRequirement, loadRequirement } from '../src/kernel/requirement-store.js'
 import { PrototypeController } from '../src/prototype/controller.js'
 import {
-  isProjectScopeDir, PROJECT_SCOPE_DIR, prototypePath, prototypeScopeDir, prototypeStagedPath,
+  isProjectScopeDir, isTemplateScopeDir, PROJECT_SCOPE_DIR, prototypePath, prototypeScopeDir, prototypeStagedPath,
+  TEMPLATE_SCOPE_DIR,
 } from '../src/prototype/paths.js'
 import {
   commitStagedPrototype, listSnapshots, prototypeReadScopes, readPrototypeHtml, readStagedPrototype,
@@ -95,6 +96,18 @@ describe('作用域目录规则', () => {
     const { spec } = makeSpec()
     expect(() => prototypePath(spec, PROJECT_SCOPE_DIR, '..', 'REQ-01', 'index.html')).toThrow(/越界/)
     expect(prototypeStagedPath(spec, PROJECT_SCOPE_DIR)).toBe(join(spec, 'prototypes', PROJECT_SCOPE_DIR, 'staged.json'))
+  })
+
+  it('模板精调是独立保留目录，与项目级目录互不相等', () => {
+    const { spec } = makeSpec()
+    expect(TEMPLATE_SCOPE_DIR).toBe('__template__')
+    expect(isTemplateScopeDir(TEMPLATE_SCOPE_DIR)).toBe(true)
+    expect(isTemplateScopeDir(PROJECT_SCOPE_DIR)).toBe(false)
+    expect(isTemplateScopeDir('REQ-01')).toBe(false)
+    expect(prototypePath(spec, TEMPLATE_SCOPE_DIR, 'index.html'))
+      .toBe(join(spec, 'prototypes', TEMPLATE_SCOPE_DIR, 'index.html'))
+    expect(prototypeStagedPath(spec, TEMPLATE_SCOPE_DIR))
+      .toBe(join(spec, 'prototypes', TEMPLATE_SCOPE_DIR, 'staged.json'))
   })
 })
 
@@ -266,6 +279,60 @@ describe('暂存 wire 校验', () => {
   it('接受旧需求编号与项目级标记，拒绝其它作用域', () => {
     expect(StagedPrototypeSchema.parse(staged('REQ-01', HTML)).requirementId).toBe('REQ-01')
     expect(StagedPrototypeSchema.parse(staged(PROJECT_SCOPE_DIR, HTML)).requirementId).toBe(PROJECT_SCOPE_DIR)
+    expect(StagedPrototypeSchema.parse(staged(TEMPLATE_SCOPE_DIR, HTML)).requirementId).toBe(TEMPLATE_SCOPE_DIR)
     expect(() => StagedPrototypeSchema.parse(staged('project', HTML))).toThrow()
+  })
+})
+
+describe('模板精调作用域', () => {
+  /** 通过质量门禁的模板页；与需求正文无关。 */
+  const TEMPLATE_HTML = '<!doctype html><html><head><meta charset="utf-8"><title>官方单页</title><style>body{color:#2468ac}</style></head><body><nav>导航</nav><h1>官方单页</h1><main><button>主要操作</button></main><footer>页脚</footer></body></html>'
+  const FOOTER_PATH = 'body:nth-child(2) > footer:nth-child(4)'
+
+  it('prototype_stage 在模板作用域局部 patch 成功，不碰 REQ-01 与 __project__，并忽略正文提案', async () => {
+    const { spec, id } = makeSpec()
+    writeCommitted(spec, TEMPLATE_SCOPE_DIR, TEMPLATE_HTML)
+    writeCommitted(spec, id, HTML)
+    writeCommitted(spec, PROJECT_SCOPE_DIR, STAGED_HTML)
+
+    const result = await callStage(spec, {
+      requirementId: TEMPLATE_SCOPE_DIR,
+      changeKind: 'business',
+      summary: ['模板页脚换个颜色'],
+      patches: [{ domPath: FOOTER_PATH, action: 'style', newCss: 'color: #00aa00' }],
+      requirementProposedContent: '# 提案\n',
+    })
+
+    expect(result).toMatchObject({ ok: true, scope: 'template', patch_count: 1 })
+    expect(result.requirement_id).toBeUndefined()
+    const stored = readStagedPrototype(spec, TEMPLATE_SCOPE_DIR)
+    expect(stored?.html).toContain('<footer style="color: #00aa00">')
+    expect(stored?.requirementDiff).toBeUndefined()
+    // 需求级与项目级原型的暂存与正式版都保持原样。
+    expect(readStagedPrototype(spec, id)).toBeNull()
+    expect(readStagedPrototype(spec, PROJECT_SCOPE_DIR)).toBeNull()
+    expect(readPrototypeHtml(spec, id)).toBe(HTML)
+    expect(readPrototypeHtml(spec, PROJECT_SCOPE_DIR)).toBe(STAGED_HTML)
+  })
+
+  it('模板作用域拒绝分端写入，也不回退项目级正式版', async () => {
+    const { spec, id, repo } = makeSpec()
+    writeCommitted(spec, id, HTML)
+    writeCommitted(spec, PROJECT_SCOPE_DIR, STAGED_HTML)
+    writeCommitted(spec, TEMPLATE_SCOPE_DIR, TEMPLATE_HTML)
+    const controller = makeController(repo)
+
+    await expect(callStage(spec, {
+      requirementId: TEMPLATE_SCOPE_DIR,
+      portal: 'user',
+      html: TEMPLATE_HTML,
+      changeKind: 'visual',
+      summary: ['模板分端'],
+    })).rejects.toThrow(/不能传 portal/)
+
+    const view = await controller.getStaged({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR })
+    expect(view.staged).toBeNull()
+    expect(view.committedHtml).toBe(TEMPLATE_HTML)
+    expect(view.hasPendingPortals).toBeUndefined()
   })
 })

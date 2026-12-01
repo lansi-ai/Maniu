@@ -1,14 +1,15 @@
 /**
- * 原型宿主 Remote：`prefetch` / `uploadRef` / `clear` / `adopt`，暂存与快照的
- * `getStaged` / `commitStaged` / `discardStaged` / `listSnapshots` / `getSnapshot` / `restoreSnapshot`，
- * 本地一键装配的 `reassemble`，外加设计系统包落盘的 `syncDesignSystem`。
+ * 原型宿主 Remote：`prefetch` / `uploadRef` / `clear` / `adopt` / `seedTemplateStage`，
+ * 暂存与快照的 `getStaged` / `commitStaged` / `discardStaged` / `listSnapshots` / `getSnapshot`
+ * / `restoreSnapshot`，本地一键装配的 `reassemble`，外加设计系统包落盘的 `syncDesignSystem`。
  *
  * `prefetch` 复用宿主已启用的 `ctx.web.fetch()`（web-fetch-http 提供方），
  * 只回结构化样式摘要；其余方法把原型产物写进会话工作区的
- * `.spec/prototypes/<作用域目录>/`，作用域是需求编号或项目级统一活原型的
- * `__project__`。全部是窄口：Web/Node 不在渲染端出现，不可信网页原文不回传，
- * 也不灌进模型；暂存与快照只经模型工具写暂存，正式版与需求正文的落盘由宿主按
- * 评审状态受控执行。
+ * `.spec/prototypes/<作用域目录>/`，作用域是需求编号、项目级统一活原型的
+ * `__project__`，或模板精调的保留目录 `__template__`。模板作用域只读暂存与它
+ * 种下的模板页，不能提交、采纳或清除。全部是窄口：Web/Node 不在渲染端出现，
+ * 不可信网页原文不回传，也不灌进模型；暂存与快照只经模型工具写暂存，正式版与
+ * 需求正文的落盘由宿主按评审状态受控执行。
  *
  * 每个方法都返回裸业务值：typert 的 wire 信封自己包一层 `{ ok, value }`，
  * 方法再包一层就成了双层，界面只剥一层会拿到 `undefined`。失败一律抛
@@ -27,13 +28,14 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assertRequirementId } from '../kernel/requirement-store.js'
 import { toRemoteError } from './errors.js'
 import { hasAssemblablePortals, reassemblePrototype } from './reassemble.js'
-import { isProjectScopeDir, PROJECT_SCOPE_DIR } from './paths.js'
+import { isProjectScopeDir, isTemplateScopeDir, PROJECT_SCOPE_DIR, prototypePath, TEMPLATE_SCOPE_DIR } from './paths.js'
+import { injectPrototypeRuntimeShell } from './runtime-shell.js'
 import { assertFetchableUrl, isHtmlBody, PrototypeError, summarizeHtml } from './summary.js'
 import type { StyleSummary } from './summary.js'
 import {
   adoptPrototype, clearPrototype, commitStagedPrototype, discardStagedPrototype,
   listSnapshots as listPrototypeSnapshots, readPrototypeHtml, readSnapshotHtml, readStagedPrototype,
-  restoreSnapshot as restorePrototypeSnapshot, writeDesignSystemPack, writePrototypeRef,
+  restoreSnapshot as restorePrototypeSnapshot, writeAtomic, writeDesignSystemPack, writePrototypeRef,
 } from './store.js'
 import type {
   PrototypeAdoptInput, PrototypeClearInput, PrototypeCommitStagedInput, PrototypeCommitResult,
@@ -41,6 +43,7 @@ import type {
   PrototypeListSnapshotsValue, PrototypeOkValue, PrototypePrefetchInput, PrototypeReassembleInput,
   PrototypeReassembleValue, PrototypeRefValue,
   PrototypeRestoreSnapshotInput, PrototypeRestoreSnapshotValue, PrototypeScopeInput,
+  PrototypeSeedTemplateInput,
   PrototypeStagedView, PrototypeSyncDesignSystemInput, PrototypeSyncDesignSystemValue, PrototypeUploadInput,
 } from './types.js'
 
@@ -88,15 +91,39 @@ export class PrototypeController extends TypertRemoteService {
   }
 
   /**
+   * 把模板预览页种进 `.spec/prototypes/__template__/index.html`，供 Studio 从干净页面开始精调。
+   *
+   * 每次播种先丢弃旧暂存，保证重新打开模板时看到的就是当前选中的模板页；
+   * 只写模板保留作用域，不碰任何需求或项目级正式原型。
+   * @param input - 会话号与模板预览 HTML。
+   * @returns 成功标记。
+   * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`，或 HTML 为空、写盘失败折成的 `PROTOTYPE/FAILED`。
+   */
+  @Remote
+  seedTemplateStage(input: PrototypeSeedTemplateInput): Promise<PrototypeOkValue> {
+    return this.perform(async () => {
+      const root = await this.specRootOf(input.sessionId)
+      if (input.html.trim() === '') {
+        throw new PrototypeError('模板页面为空，无法在 Studio 中精调', 'PROTOTYPE/FAILED')
+      }
+      discardStagedPrototype(root, TEMPLATE_SCOPE_DIR)
+      writeAtomic(prototypePath(root, TEMPLATE_SCOPE_DIR, 'index.html'), injectPrototypeRuntimeShell(input.html))
+      return { ok: true }
+    })
+  }
+
+  /**
    * 清除一条需求的原型字段与目录。
    * @param input - 会话号与需求编号。
    * @returns 成功标记。
-   * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`，或清除失败折成的 `PROTOTYPE/FAILED`。
+   * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`、`PROTOTYPE/TEMPLATE_SCOPE_READONLY`，
+   * 或清除失败折成的 `PROTOTYPE/FAILED`。
    */
   @Remote
   clear(input: PrototypeClearInput): Promise<PrototypeOkValue> {
     return this.perform(async () => {
       const root = await this.specRootOf(input.sessionId)
+      this.assertNotTemplateScope(input.requirementId.trim())
       const id = assertRequirementId(input.requirementId.trim())
       clearPrototype(root, id)
       return { ok: true }
@@ -107,12 +134,14 @@ export class PrototypeController extends TypertRemoteService {
    * 采纳一条需求的原型：在登记上写采纳时刻。
    * @param input - 会话号与需求编号。
    * @returns 成功标记。
-   * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`，或登记写入失败折成的 `PROTOTYPE/FAILED`。
+   * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`、`PROTOTYPE/TEMPLATE_SCOPE_READONLY`，
+   * 或登记写入失败折成的 `PROTOTYPE/FAILED`。
    */
   @Remote
   adopt(input: PrototypeAdoptInput): Promise<PrototypeOkValue> {
     return this.perform(async () => {
       const root = await this.specRootOf(input.sessionId)
+      this.assertNotTemplateScope(input.requirementId.trim())
       const id = assertRequirementId(input.requirementId.trim())
       adoptPrototype(root, id, new Date().toISOString())
       return { ok: true }
@@ -121,6 +150,7 @@ export class PrototypeController extends TypertRemoteService {
 
   /**
    * 读暂存原型与当前正式版 HTML；需求编号缺省时读项目级统一活原型，需求自身尚无正式版时回退到项目级正式版。
+   * 模板精调作用域只读它自己的 `__template__`，不回退项目级正式版，也不提供项目级装配入口。
    * 两者都为空但磁盘上还有可装配产物时回传 `hasPendingPortals`，供界面提供一键装配。
    * @param input - 会话号与可选需求编号。
    * @returns 暂存视图；没有暂存或没有正式版时对应字段为 null。
@@ -131,14 +161,16 @@ export class PrototypeController extends TypertRemoteService {
     return this.perform(async () => {
       const root = await this.specRootOf(input.sessionId)
       const scopeDir = this.scopeDirOf(input.requirementId)
+      // 模板精调读的是种下的模板页：既不能回退项目级正式版，也不提供项目级装配入口。
+      const isTemplate = isTemplateScopeDir(scopeDir)
       const committedHtml = readPrototypeHtml(root, scopeDir)
-        ?? (!isProjectScopeDir(scopeDir) ? readPrototypeHtml(root, PROJECT_SCOPE_DIR) : undefined)
+        ?? (!isProjectScopeDir(scopeDir) && !isTemplate ? readPrototypeHtml(root, PROJECT_SCOPE_DIR) : undefined)
         ?? null
       const staged = readStagedPrototype(root, scopeDir)
       return {
         staged,
         committedHtml,
-        ...(staged === null && committedHtml === null && hasAssemblablePortals(root)
+        ...(!isTemplate && staged === null && committedHtml === null && hasAssemblablePortals(root)
           ? { hasPendingPortals: true }
           : {}),
       }
@@ -163,16 +195,18 @@ export class PrototypeController extends TypertRemoteService {
 
   /**
    * 提交暂存：归档旧版、写回正式版，并按需求状态受控同步正文。
+   * 模板精调作用域没有正式版与需求登记，提交被显式拒绝。
    * @param input - 会话号、可选需求编号与可选的正文回写开关。
    * @returns 提交时刻、归档编号与正文同步结果。
    * @throws {RemoteError} `PROTOTYPE/NO_STAGED`、`PROTOTYPE/REQUIREMENT_BASELINE_CONFLICT`、
-   * `PROTOTYPE/NO_WORKSPACE`，或落盘失败折成的 `PROTOTYPE/FAILED`。
+   * `PROTOTYPE/TEMPLATE_SCOPE_READONLY`、`PROTOTYPE/NO_WORKSPACE`，或落盘失败折成的 `PROTOTYPE/FAILED`。
    */
   @Remote
   commitStaged(input: PrototypeCommitStagedInput): Promise<PrototypeCommitResult> {
     return this.perform(async () => {
       const root = await this.specRootOf(input.sessionId)
       const scopeDir = this.scopeDirOf(input.requirementId)
+      this.assertNotTemplateScope(scopeDir)
       return commitStagedPrototype(root, scopeDir, input)
     })
   }
@@ -270,14 +304,30 @@ export class PrototypeController extends TypertRemoteService {
   }
 
   /**
-   * 把可选的需求编号折成原型作用域目录：缺省或空白表示项目级统一活原型。
+   * 把可选的需求编号折成原型作用域目录：缺省或空白表示项目级统一活原型，
+   * 保留目录名 `__template__` 表示模板精调作用域。
    * @param requirementId - 请求带来的需求编号。
-   * @returns 需求编号，或项目级目录 `__project__`。
+   * @returns 需求编号、项目级目录 `__project__` 或模板目录 `__template__`。
    * @throws 需求编号形态不合法。
    */
   private scopeDirOf(requirementId: string | undefined): string {
     const id = requirementId?.trim() ?? ''
-    return id === '' ? PROJECT_SCOPE_DIR : assertRequirementId(id)
+    if (id === '') return PROJECT_SCOPE_DIR
+    if (isTemplateScopeDir(id)) return TEMPLATE_SCOPE_DIR
+    return assertRequirementId(id)
+  }
+
+  /**
+   * 模板精调作用域没有正式版、快照与需求登记，提交、采纳与清除对它没有落点。
+   * @param scopeDir - 归一后的作用域目录名或原始需求编号。
+   * @throws {PrototypeError} `PROTOTYPE/TEMPLATE_SCOPE_READONLY`。
+   */
+  private assertNotTemplateScope(scopeDir: string): void {
+    if (!isTemplateScopeDir(scopeDir)) return
+    throw new PrototypeError(
+      '模板精调作用域只产出暂存预览，不能提交、采纳或清除；请在 Studio 里「存为官方单页」',
+      'PROTOTYPE/TEMPLATE_SCOPE_READONLY',
+    )
   }
 
   /**

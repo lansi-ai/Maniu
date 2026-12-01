@@ -20,6 +20,8 @@ export interface ChangeCardProps {
   /** applyRequirementDiff 为真表示同步需求正文，amend 为真时用 amend 模式。 */
   readonly onCommit: (applyRequirementDiff: boolean, amend: boolean) => void
   readonly onDiscard: () => void
+  /** 模板精调作用域没有需求正文可同步；为 true 时一律按视觉卡渲染。 */
+  readonly requirementLocked?: boolean | undefined
 }
 
 /**
@@ -46,7 +48,7 @@ export function ChangeCard(props: ChangeCardProps): JSX.Element {
   const { t, staged, busy, syncStatus } = props
   const [diffOpen, setDiffOpen] = useState(false)
   const [amend, setAmend] = useState(false)
-  const isBusiness = staged.changeKind === 'business' || staged.requirementDiff !== undefined
+  const isBusiness = props.requirementLocked !== true && (staged.changeKind === 'business' || staged.requirementDiff !== undefined)
 
   const summaryList = (
     <ul className="studio-summary" data-testid="studio-change-summary">

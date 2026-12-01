@@ -332,7 +332,7 @@ describe('行业模板编辑器', () => {
     expect(document.body.querySelector('[data-testid="template-editor-modal"]')).not.toBeNull()
   })
 
-  it('「在 Studio 中精调」带需求上下文提交当前页预览，缺上下文时只给引导', async () => {
+  it('「在 Studio 中精调」先种模板作用域再开窗，缺工作区时只给引导', async () => {
     const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
     const call = installCloud()
     Object.defineProperty(window, 'lcoder', {
@@ -348,7 +348,7 @@ describe('行业模板编辑器', () => {
           mode="edit-official"
           source={cloudTemplate()}
           libraries={LIBS}
-          requirements={[{ id: 'REQ-002', title: '资产台账' }]}
+          scopeSessionId="scope-1"
         />,
       )
     })
@@ -358,9 +358,13 @@ describe('行业模板编辑器', () => {
     expect(button).not.toBeNull()
     expect((button as HTMLButtonElement).disabled).toBe(false)
     await press(button)
+
+    const seeded = call.mock.calls.find(entry => entry[0] === 'prototype' && entry[1] === 'seedTemplateStage')
+    expect(seeded?.[2]).toMatchObject({ input: { sessionId: 'scope-1' } })
     expect(openStudio).toHaveBeenCalledTimes(1)
     const request = openStudio.mock.calls[0]?.[0]
-    expect(request?.requirementId).toBe('REQ-002')
+    expect(request?.requirementId).toBe('__template__')
+    expect(request?.sessionId).toBe('scope-1')
     expect(request?.html).toContain('data-theme="light"')
 
     await act(async () => {
@@ -376,8 +380,11 @@ describe('行业模板编辑器', () => {
       )
     })
     await flush()
+    call.mockClear()
     await press(document.body.querySelector('[data-testid="template-editor-open-studio"]'))
     expect(text('template-editor-studio-notice')).toContain('请先打开任意项目工作区')
+    expect(call.mock.calls.some(entry => entry[0] === 'prototype')).toBe(false)
+    expect(openStudio).toHaveBeenCalledTimes(1)
   })
 })
 

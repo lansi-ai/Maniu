@@ -351,6 +351,18 @@ describe('暂存改动卡', () => {
     await click('studio-change-card-commit-only')
     expect(onCommit).toHaveBeenCalledWith(false, false)
   })
+
+  it('模板精调作用域按视觉卡渲染：业务态也不出现需求同步与 amend 入口', async () => {
+    await render(
+      <ChangeCard t={t} staged={BUSINESS} busy={false} requirementLocked onCommit={vi.fn()} onDiscard={vi.fn()} />,
+    )
+    expect(element('studio-change-card-visual')).not.toBeNull()
+    expect(element('studio-change-card-business')).toBeNull()
+    expect(element('studio-change-card-confirm-sync')).toBeNull()
+    expect(element('studio-change-card-commit-only')).toBeNull()
+    expect(element('studio-amend-toggle')).toBeNull()
+    expect(element('studio-requirement-diff')).toBeNull()
+  })
 })
 
 describe('暂存控制条', () => {
@@ -609,6 +621,54 @@ describe('暂存会话作用域', () => {
 
     expect(prototypeSessions('getStaged')).toEqual(['chat-1'])
     expect(element('studio-notice')?.textContent).toContain('参数不合法')
+  })
+})
+
+describe('模板精调模式', () => {
+  /** 以 `__template__` 作用域打开 Studio；官方维护者才看得到「存为官方单页」。 */
+  function renderTemplateApp(bridge: StudioBridge): Promise<void> {
+    renderSeq += 1
+    return render(
+      <PrototypeStudioApp
+        key={renderSeq}
+        requirementId="__template__"
+        initialSessionId="scope-template"
+        t={t}
+        bridge={bridge}
+        call={fakeCall}
+        canManageOfficialResources
+      />,
+    )
+  }
+
+  it('按 __template__ 读取播种页，隐藏提交与需求同步，只保留存为官方单页和撤销暂存', async () => {
+    state.committedHtml = '<html><body>模板页</body></html>'
+    state.staged = {
+      ...BUSINESS,
+      requirementId: '__template__',
+    }
+    await renderTemplateApp(makeBridge())
+
+    expect(lastPrototypeInput('getStaged')?.requirementId).toBe('__template__')
+    expect(element('studio-title')?.textContent).toContain('模板精调模式')
+    expect(element('studio-template-mode')).not.toBeNull()
+    expect(element('studio-save-official-pattern')).not.toBeNull()
+
+    // 模板作用域没有正式版与需求正文：提交正式版入口不出现，只留下撤销暂存。
+    expect(element('studio-commit-staged')).toBeNull()
+    expect(element('studio-discard-staged')?.textContent).toContain('撤销暂存')
+    expect(element('studio-staged-bar')?.getAttribute('data-staged')).toBe('true')
+  })
+
+  it('撤销暂存走 __template__，画布回到最初选中的模板页', async () => {
+    state.committedHtml = '<html><body>模板页</body></html>'
+    state.staged = { ...VISUAL, requirementId: '__template__' }
+    await renderTemplateApp(makeBridge())
+
+    await click('studio-discard-staged')
+    expect(lastPrototypeInput('discardStaged')?.requirementId).toBe('__template__')
+    expect(loadCalls.at(-1)).toMatchObject({ html: state.committedHtml })
+    expect(element('studio-notice')?.textContent).toContain('最初选中的模板页')
   })
 })
 

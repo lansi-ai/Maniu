@@ -9,6 +9,9 @@
  * 作用域：不传需求编号时暂存到 `.spec/prototypes/__project__/`，服务项目级统一
  * 活原型。HTML 不执行、不注入：这里只把它当字节写盘，预览由客户端在隔离 iframe
  * 里只读渲染。
+ *
+ * `prototype_stage` 的第三个作用是模板精调：`requirementId` 传 `__template__` 时只写
+ * `.spec/prototypes/__template__/staged.json`，不读需求正文、不产生正文提案，也不接受分端写入。
  */
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -22,8 +25,8 @@ import { assertRequirementId, listRequirementIds, loadRequirement, readRequireme
 import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
 import {
-  assertChunkId, assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, MAX_HTML_BYTES, prototypePath,
-  prototypeScopeDir,
+  assertChunkId, assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, isTemplateScopeDir,
+  MAX_HTML_BYTES, prototypePath, prototypeScopeDir, TEMPLATE_SCOPE_DIR,
 } from '../prototype/paths.js'
 import type { PrototypePortalSlot } from '../prototype/paths.js'
 import {
@@ -380,12 +383,14 @@ function stageBaseHtml(root: string, scopeDir: string): string {
 }
 
 /**
- * 取质量门禁用的需求正文：需求级作用域用它自己的正文，项目级作用域用最近一条需求的正文。
+ * 取质量门禁用的需求正文：需求级作用域用它自己的正文，项目级作用域用最近一条需求的正文；
+ * 模板精调作用域没有业务需求正文，返回空串，让关键词命中率按满分处理。
  * @param root - 规格根。
- * @param scopeDir - 作用域目录名；需求编号或项目级目录。
- * @returns 需求正文；没有需求时为空串（关键词命中率按满分处理）。
+ * @param scopeDir - 作用域目录名；需求编号、项目级目录或模板精调目录。
+ * @returns 需求正文；没有需求时为空串。
  */
 function prototypeScopeText(root: string, scopeDir: string): string {
+  if (isTemplateScopeDir(scopeDir)) return ''
   if (!isProjectScopeDir(scopeDir)) return readRequirementDocument(root, scopeDir) ?? ''
   const latest = listRequirementIds(root).at(-1)
   return latest === undefined ? '' : readRequirementDocument(root, latest) ?? ''
@@ -732,9 +737,9 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_stage',
       description:
-        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传时暂存到该需求自己的原型。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
+        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
       parameters: {
-        requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型' },
+        requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型，传 "__template__" 表示模板精调作用域' },
         portal: {
           type: 'string',
           enum: ['user', 'admin'],
@@ -769,9 +774,13 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         }
 
         const rawId = typeof args.requirementId === 'string' ? args.requirementId.trim() : ''
-        const id = rawId === '' ? undefined : assertRequirementId(rawId)
-        const scopeDir = prototypeScopeDir(id)
+        const isTemplate = isTemplateScopeDir(rawId)
+        const id = rawId === '' || isTemplate ? undefined : assertRequirementId(rawId)
+        const scopeDir = isTemplate ? TEMPLATE_SCOPE_DIR : prototypeScopeDir(id)
         const portal = args.portal
+        if (isTemplate && portal !== undefined) {
+          throw new Error('prototype_stage：模板精调作用域只收整份模板页面，不能传 portal 分端写入')
+        }
         if (id !== undefined) loadRequirement(root, id)
         const rawHtml = typeof args.html === 'string' ? args.html : ''
         const patches = stagePatchesOf(args.patches)
@@ -878,12 +887,17 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         const base = hasHtml ? rawHtml : stageBaseHtml(root, scopeDir)
         const html = assertHtml(patches.length === 0 ? base : applyStagePatches(base, patches), 'prototype_stage')
         const stagedHtml = injectPrototypeRuntimeShell(html)
-        const quality = validatePrototypeHtml(stagedHtml, baseContent, designSystemQualityOptions(root))
+        // 模板精调与项目需求、项目级蓝图、设计系统都无关：只看通用质量门禁。
+        const quality = validatePrototypeHtml(
+          stagedHtml,
+          baseContent,
+          isTemplate ? {} : designSystemQualityOptions(root),
+        )
         if (!quality.ok) {
           return {
             ok: false,
             ...(id === undefined ? {} : { requirement_id: id }),
-            scope: id === undefined ? 'project' : 'requirement',
+            scope: isTemplate ? 'template' : id === undefined ? 'project' : 'requirement',
             failed: quality.failed.map(issue => ({ code: issue.code, message: issue.message })),
             retry: '按 failed 里的失败项修正 HTML 或 patches 后重试 1 到 2 次；本次没有写入任何文件。',
             reason: describeFailures(quality),
@@ -891,7 +905,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         }
 
         const rawProposed = args.requirementProposedContent
-        // 项目级暂存不关联任何需求，正文提案无处可落，直接丢弃而不是留成假提案。
+        // 模板精调与项目级暂存都不关联任何需求，正文提案无处可落，直接丢弃而不是留成假提案。
         const proposed: string | undefined = id === undefined || typeof rawProposed !== 'string' || rawProposed.trim() === ''
           ? undefined
           : rawProposed
@@ -916,7 +930,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         return {
           ok: true,
           ...(id === undefined ? {} : { requirement_id: id }),
-          scope: id === undefined ? 'project' : 'requirement',
+          scope: isTemplate ? 'template' : id === undefined ? 'project' : 'requirement',
           change_kind: changeKind,
           summary,
           changed_dom_paths: changedDomPaths,

@@ -379,7 +379,9 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     resizable: true,
     autoHideMenuBar: true,
     backgroundColor: themeWindowBackgroundColor(),
-    title: `原型工作室 · ${request.requirementId}`,
+    title: request.requirementId === '__template__'
+      ? '模板精调模式 · 原型工作室'
+      : `原型工作室 · ${request.requirementId}`,
     icon: appIconPath(),
     webPreferences: {
       contextIsolation: true,

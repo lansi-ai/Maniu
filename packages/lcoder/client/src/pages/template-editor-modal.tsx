@@ -20,7 +20,7 @@ import {
   type CloudResourcesCall,
 } from '../cloud/resources.ts'
 import { librarySwatches, resolveLibraryCopy, type PrototypeLibrary } from '../prototype/libraries.ts'
-import { openPatternInStudio, type StudioRequirement } from '../prototype/studio-entry.ts'
+import { openPatternInStudio } from '../prototype/studio-entry.ts'
 import {
   buildPatternPreviewHtml,
   pagePatternName,
@@ -82,8 +82,8 @@ export interface TemplateEditorModalProps {
   readonly pagePatterns?: readonly PrototypePagePattern[] | undefined
   /** 云端调用注入点；缺省走宿主 preload。 */
   readonly call?: CloudResourcesCall | undefined
-  /** 当前项目的需求上下文；「在 Studio 中精调」取第一条。 */
-  readonly requirements?: readonly StudioRequirement[] | undefined
+  /** 工作区作用域会话号；「在 Studio 中精调」只用它定位规格库，不借用需求编号。 */
+  readonly scopeSessionId?: string | null | undefined
   /** 本机保存成功后的回调。 */
   readonly onSaved?: ((template: PrototypeTemplate) => void) | undefined
   /** 云端发布成功后的回调。 */
@@ -246,7 +246,7 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
       return
     }
     const result = await openPatternInStudio({
-      requirements: props.requirements,
+      scopeSessionId: props.scopeSessionId,
       library: activeLibrary,
       pattern: activePage.pattern,
       theme: 'light',

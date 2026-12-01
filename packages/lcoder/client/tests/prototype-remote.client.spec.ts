@@ -5,7 +5,7 @@ import { buildPrototypePrompt, buildStudioCoDesignPrompt, styleSummaryText } fro
 import {
   adoptPrototype, clearPrototype, commitStagedPrototype, discardStagedPrototype, getPrototypeSnapshot,
   getStagedPrototype, listPrototypeSnapshots, prefetchStyle, readPrototypeHtml, reassemblePrototype,
-  restorePrototypeSnapshot, syncDesignSystem, uploadPrototypeRef,
+  restorePrototypeSnapshot, seedTemplateStage, syncDesignSystem, uploadPrototypeRef,
 } from '../src/prototype/remote.ts'
 import { WORKSPACE_READ_LINES } from '../src/spec/files.ts'
 import { requirementTextToRow } from '../src/spec/rows.ts'
@@ -60,6 +60,17 @@ describe('原型 Remote', () => {
     expect(call).toHaveBeenCalledWith('prototype', 'adopt', { input: { sessionId: 's1', requirementId: 'REQ-01' } })
     await clearPrototype('s1', 'REQ-01', call)
     expect(call).toHaveBeenCalledWith('prototype', 'clear', { input: { sessionId: 's1', requirementId: 'REQ-01' } })
+  })
+
+  it('模板播种只传会话号与模板 HTML，回执不是对象时显式失败', async () => {
+    const call = vi.fn(async () => ({ ok: true as const, value: { ok: true } }))
+    await seedTemplateStage('s1', '<html><body>模板</body></html>', call)
+    expect(call).toHaveBeenCalledWith('prototype', 'seedTemplateStage', {
+      input: { sessionId: 's1', html: '<html><body>模板</body></html>' },
+    })
+
+    const empty = vi.fn(async () => ({ ok: true as const, value: null }))
+    await expect(seedTemplateStage('s1', '<html></html>', empty)).rejects.toThrow(/回执缺少字段/u)
   })
 
   it('原型 HTML 按宿主上限读取，不超过 maxLines', async () => {
@@ -266,6 +277,23 @@ describe('原型协作提示词', () => {
     expect(prompt).toContain('1 到 2 句')
     expect(prompt).toContain('patches')
     expect(prompt).toContain('只有大范围跨区块改版')
+    expect(prompt).not.toContain('prototype_draft')
+  })
+
+  it('模板精调作用域固定要求 prototype_stage 传 __template__，只动表现且不碰需求正文', () => {
+    const prompt = buildStudioCoDesignPrompt({
+      requirementId: '__template__',
+      requirementTitle: '__template__',
+      baselineNote: '当前基准：刚种下的模板页。',
+      instruction: '把按钮改成主色',
+      anchors: [],
+    })
+    expect(prompt).toContain('requirementId: "__template__"')
+    expect(prompt).toContain("changeKind 必须填 'visual'")
+    expect(prompt).toContain('prototype_stage')
+    expect(prompt).toContain('严禁读取或改写 `.spec/requirements/`')
+    expect(prompt).toContain('.spec/prototypes/__project__/')
+    expect(prompt).not.toContain('requirementProposedContent（提案后的需求正文全文）')
     expect(prompt).not.toContain('prototype_draft')
   })
 })

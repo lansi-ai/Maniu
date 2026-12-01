@@ -28,6 +28,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'PROTOTYPE/UNSUPPORTED_CONTENT': Record<string, never>
     /** 本地没有可装配的原型外壳或分片文件。 */
     'PROTOTYPE/NOTHING_TO_ASSEMBLE': Record<string, never>
+    /** 模板精调作用域只读：没有正式版、快照与需求登记可写。 */
+    'PROTOTYPE/TEMPLATE_SCOPE_READONLY': Record<string, never>
     /** 未分类的原型失败；`message` 带原始原因。 */
     'PROTOTYPE/FAILED': Record<string, never>
   }

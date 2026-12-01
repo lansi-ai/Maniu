@@ -5,6 +5,7 @@
 
 import type { JSX } from 'react'
 import type { Translate } from '../locale.ts'
+import { TEMPLATE_SCOPE_ID } from '../prototype/remote.ts'
 
 /** 停靠胶囊属性。 */
 export interface StudioDockProps {
@@ -29,7 +30,9 @@ export function StudioDock(props: StudioDockProps): JSX.Element {
       <span className="studio-dock-title" data-testid="studio-dock-title">
         {requirementId === undefined || requirementId === ''
           ? t('studio.dockTitlePlain')
-          : t('studio.dockTitle', { id: requirementId })}
+          : requirementId === TEMPLATE_SCOPE_ID
+            ? t('studio.dockTitleTemplate')
+            : t('studio.dockTitle', { id: requirementId })}
       </span>
       <button
         type="button"

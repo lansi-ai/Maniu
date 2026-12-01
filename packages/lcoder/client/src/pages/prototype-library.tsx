@@ -35,7 +35,6 @@ import {
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
 import { ResourceProjectsPanel } from './resource-projects-panel.tsx'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
-import type { StudioRequirement } from '../prototype/studio-entry.ts'
 import { CloudMaintenanceBar, CloudResourceActions } from '../cloud/resource-actions.tsx'
 import {
   createCloudResource,
@@ -117,8 +116,8 @@ export interface PrototypeLibraryPageProps {
   readonly initialSection?: LibrarySection | undefined
   /** 当前打开的项目；项目栏有值时显示「将当前项目存为模板」。 */
   readonly project?: ResourceProjectContext | null | undefined
-  /** 当前项目的需求清单；模板「在 Studio 中精调」取第一条作为需求上下文。 */
-  readonly requirements?: readonly StudioRequirement[] | undefined
+  /** 工作区作用域会话号；模板「在 Studio 中精调」只用它定位规格库。 */
+  readonly scopeSessionId?: string | null | undefined
   /** 项目栏创建成功后的打开流程；与项目页共用同一个 App 回调。 */
   readonly onProjectCreated?: ((created: TemplateCreatedProject) => Promise<TemplateCreatedResult>) | undefined
   /** 打开「将当前项目存为模板」弹窗。 */
@@ -213,8 +212,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const selectedCopy = resolveLibraryCopy(selected, t)
   const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme)
   const sections = designSpecSections(selected.designSpec)
-  // 没有打开项目时 requirements 可能是上一次项目残留，这里按项目上下文再收口一次。
-  const studioRequirements = props.project == null ? undefined : props.requirements
+  // 没有打开项目时作用域会话号可能是上一次项目残留，这里按项目上下文再收口一次。
+  const studioScopeSessionId = props.project == null ? null : (props.scopeSessionId ?? null)
 
   useEffect(() => {
     if (!libraries.some(lib => lib.id === selectedId)) {
@@ -781,7 +780,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           onGroupChange={setTemplateGroup}
           createOpen={templateCreateOpen}
           onCreateOpenChange={setTemplateCreateOpen}
-          requirements={studioRequirements}
+          scopeSessionId={studioScopeSessionId}
           cloudTemplates={cloud.templates.filter(template => template.cloudId !== undefined)}
           maintenance={cloud.maintenance}
           pagePatterns={pagePatterns.patterns}

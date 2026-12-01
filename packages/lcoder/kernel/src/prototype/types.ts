@@ -30,6 +30,12 @@ export interface PrototypeAdoptInput {
   readonly requirementId: string
 }
 
+/** 模板精调播种的输入：把模板预览页写进 `__template__` 作用域的正式版。 */
+export interface PrototypeSeedTemplateInput {
+  readonly sessionId: SessionId
+  readonly html: string
+}
+
 /** 参考图上传成功的回执。 */
 export interface PrototypeRefValue {
   readonly path: string
@@ -77,7 +83,7 @@ export interface PrototypeRequirementDiff {
  * 一次尚未落盘的原型打磨：只写 `staged.json`，不碰正式版 `index.html` 与需求正文。
  */
 export interface StagedPrototype {
-  /** 作用域标识：需求编号（`REQ-01`）或项目级统一活原型的 `__project__`。 */
+  /** 作用域标识：需求编号（`REQ-01`）、项目级统一活原型的 `__project__`，或模板精调的 `__template__`。 */
   readonly requirementId: string
   readonly html: string
   readonly changeKind: PrototypeChangeKind
@@ -161,10 +167,10 @@ export interface PrototypeGetSnapshotValue {
   readonly html: string
 }
 
-/** 暂存/快照 Remote 的输入；`requirementId` 缺省时作用于项目级统一活原型。 */
+/** 暂存/快照 Remote 的输入；`requirementId` 缺省时作用于项目级统一活原型，`__template__` 表示模板精调作用域。 */
 export interface PrototypeScopeInput {
   readonly sessionId: SessionId
-  /** 需求编号；缺省或空白表示项目级统一活原型。 */
+  /** 需求编号；缺省或空白表示项目级统一活原型，`__template__` 表示模板精调作用域。 */
   readonly requirementId?: string | undefined
 }
 
@@ -192,8 +198,8 @@ export const PrototypeRequirementDiffSchema = z.object({
   summary: z.string().min(1),
 }).strict()
 
-/** 原型作用域标识的 wire 校验：需求编号，或项目级统一活原型的固定目录名。 */
-const PROTOTYPE_SCOPE_ID = /^(?:REQ-\d{2,}|__project__)$/
+/** 原型作用域标识的 wire 校验：需求编号、项目级统一活原型，或模板精调作用域。 */
+const PROTOTYPE_SCOPE_ID = /^(?:REQ-\d{2,}|__project__|__template__)$/
 
 /** 暂存原型的 wire 校验；摘要必须 1–4 条。 */
 export const StagedPrototypeSchema = z.object({
@@ -216,7 +222,7 @@ export const PrototypeSnapshotMetaSchema = z.object({
 /** `getStaged` / `discardStaged` / `listSnapshots` 的 wire 输入校验；缺省需求编号表示项目级。 */
 export const PrototypeScopeInputSchema = z.object({
   sessionId: z.string().min(1),
-  requirementId: z.string().regex(/^REQ-\d{2,}$/).optional(),
+  requirementId: z.string().regex(/^(?:REQ-\d{2,}|__template__)$/).optional(),
 }).strict()
 
 /** `commitStaged` 的 wire 输入校验。 */

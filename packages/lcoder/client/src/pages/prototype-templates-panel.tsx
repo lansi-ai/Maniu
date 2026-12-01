@@ -21,7 +21,7 @@ import { ScaledPatternFrame } from './scaled-pattern-frame.tsx'
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
 import { buildPatternPreviewHtml, PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
-import { openPatternInStudio, type StudioRequirement } from '../prototype/studio-entry.ts'
+import { openPatternInStudio } from '../prototype/studio-entry.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -60,8 +60,8 @@ export interface PrototypeTemplatesPanelProps {
   /** 资源库顶栏「新建模板」按钮打开的编辑器；缺省由面板自己管理。 */
   readonly createOpen?: boolean | undefined
   readonly onCreateOpenChange?: ((open: boolean) => void) | undefined
-  /** 当前项目的需求上下文；「在 Studio 中精调」取第一条。 */
-  readonly requirements?: readonly StudioRequirement[] | undefined
+  /** 工作区作用域会话号；「在 Studio 中精调」只用它定位规格库，不借用需求编号。 */
+  readonly scopeSessionId?: string | null | undefined
   /** 云端官方模板；同 id 覆盖内置模板。 */
   readonly cloudTemplates?: readonly PrototypeTemplate[] | undefined
   readonly maintenance?: boolean | undefined
@@ -219,7 +219,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       return
     }
     const result = await openPatternInStudio({
-      requirements: props.requirements,
+      scopeSessionId: props.scopeSessionId,
       library: activeLibrary,
       pattern: activePage.pattern,
       theme: previewTheme,
@@ -714,7 +714,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
         libraries={libraryState.libraries}
         defaultLibraryId={libraryState.defaultLibraryId}
         pagePatterns={patterns}
-        {...(props.requirements === undefined ? {} : { requirements: props.requirements })}
+        {...(props.scopeSessionId === undefined ? {} : { scopeSessionId: props.scopeSessionId })}
         onSaved={(saved) => {
           setSelectedId(saved.id)
           setNotice(t('cloudEditor.savedMine', { name: saved.name }))

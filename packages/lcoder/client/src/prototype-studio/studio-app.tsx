@@ -24,7 +24,7 @@ import type {
   UnaryCall,
 } from '../prototype/remote.ts'
 import {
-  commitStagedPrototype, discardStagedPrototype, getStagedPrototype,
+  commitStagedPrototype, discardStagedPrototype, getStagedPrototype, TEMPLATE_SCOPE_ID,
 } from '../prototype/remote.ts'
 import { AnchorComposer, type StudioAnchorDraft } from './anchor-composer.tsx'
 import { ChangeCard } from './change-card.tsx'
@@ -87,17 +87,39 @@ export function resolveScopeSessionId(initialSessionId?: string): string | null 
  * 首次发送时没有会话号就新建，避免把 scopeSessionId 当聊天会话号。
  * @param requirementId - 需求编号。
  * @param initialSessionId - 显式带来的会话号；测试与注入用。
+ * @param scopeSessionId - 工作区作用域会话号；模板精调按它隔离会话。
  * @returns 会话号或 null。
  */
-export function resolveStudioSessionId(requirementId: string, initialSessionId?: string): string | null {
+export function resolveStudioSessionId(
+  requirementId: string,
+  initialSessionId?: string,
+  scopeSessionId?: string | null,
+): string | null {
   if (initialSessionId !== undefined && initialSessionId !== '') return initialSessionId
   try {
-    const stored = localStorage.getItem(`lcoder.studio.session.${requirementId}`)
+    const stored = localStorage.getItem(chatSessionStorageKey(requirementId, scopeSessionId))
     if (stored !== null && stored !== '') return stored
   } catch {
     // 偏好存储损坏时不猜会话：后续发消息会显式新建。
   }
   return null
+}
+
+/** 工作室协作会话在偏好存储里的键前缀。 */
+export const STUDIO_SESSION_PREFIX = 'lcoder.studio.session.'
+
+/**
+ * 协作会话在偏好存储里的完整键：模板精调作用域被所有项目共用，必须再按工作区作用域会话隔离，
+ * 否则换项目后会读到上一个项目种下的模板页。
+ * @param requirementId - 需求编号或模板精调作用域。
+ * @param scopeSessionId - 工作区作用域会话号；模板作用域缺省时退化为共用键。
+ * @returns 完整存储键。
+ */
+export function chatSessionStorageKey(requirementId: string, scopeSessionId?: string | null): string {
+  const scope = requirementId === TEMPLATE_SCOPE_ID ? scopeSessionId ?? '' : ''
+  return scope === ''
+    ? `${STUDIO_SESSION_PREFIX}${requirementId}`
+    : `${STUDIO_SESSION_PREFIX}${requirementId}.${scope}`
 }
 
 /** 会话没有工作区时的 Remote 错误码：只有这种失败允许换会话号重试。 */
@@ -162,13 +184,15 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   }), [bridge, props.call])
 
   const requirementId = props.requirementId
+  /** 模板精调模式：只打磨官方单页模板，没有正式版提交与需求正文同步。 */
+  const isTemplateMode = requirementId === TEMPLATE_SCOPE_ID
   // 作用域会话号只给 prototype/* Remote；协作对话有独立会话号，首次发送时才创建。
   const scopeSessionId = useMemo(
     () => resolveScopeSessionId(props.initialSessionId),
     [props.initialSessionId],
   )
   const [chatSessionId, setChatSessionId] = useState<string | null>(
-    () => resolveStudioSessionId(requirementId),
+    () => resolveStudioSessionId(requirementId, undefined, scopeSessionId),
   )
   const chatSessionIdRef = useRef(chatSessionId)
   chatSessionIdRef.current = chatSessionId
@@ -493,7 +517,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       setShowingBefore(false)
       void bridge?.highlightPrototypeStudioPaths?.([])
       loadHtml(view.committedHtml, view.committedHtml)
-      setNotice(t('studio.discardDone'))
+      setNotice(t(isTemplateMode ? 'studio.templateDiscardDone' : 'studio.discardDone'))
     } catch (cause: unknown) {
       setNotice(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -536,12 +560,12 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     chatSessionIdRef.current = sid
     setChatSessionId(sid)
     try {
-      localStorage.setItem(`lcoder.studio.session.${requirementId}`, sid)
+      localStorage.setItem(chatSessionStorageKey(requirementId, scopeSessionId), sid)
     } catch {
       // 会话已在内存里生效；存储失败不影响本轮发送。
     }
     return sid
-  }, [invoke, requirementId])
+  }, [invoke, requirementId, scopeSessionId])
 
   /**
    * 为协作会话打开跟随流；同一会话复用同一条流，换会话时先撤旧的。
@@ -743,7 +767,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           onPointerUp={endFloatingDrag}
           onPointerCancel={endFloatingDrag}
         >
-          {t('studio.expandCapsule', { id: requirementId })}
+          {t(isTemplateMode ? 'studio.templateCapsule' : 'studio.expandCapsule', { id: requirementId })}
         </button>
       )}
       <div className="studio-body" data-testid="studio-body" hidden={isFullscreen && floatingCollapsed}>
@@ -755,12 +779,17 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           onPointerUp={endFloatingDrag}
           onPointerCancel={endFloatingDrag}
         >
-          <span className="studio-title" data-testid="studio-title">{t('studio.title', { id: requirementId })}</span>
+          <span className="studio-title" data-testid="studio-title">
+            {t(isTemplateMode ? 'studio.templateTitle' : 'studio.title', { id: requirementId })}
+          </span>
+          {isTemplateMode && (
+            <span className="studio-mode-badge" data-testid="studio-template-mode">{t('studio.templateMode')}</span>
+          )}
           <div className="studio-head-actions" data-testid="studio-head-actions">
             {maintenance && (
               <Button
                 size="sm"
-                variant="secondary"
+                variant={isTemplateMode ? 'primary' : 'secondary'}
                 className="studio-official-pattern"
                 data-testid="studio-save-official-pattern"
                 isDisabled={staged === null && committedHtml === null}
@@ -856,11 +885,13 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 </div>
               )}
             <div className="studio-staged-actions">
-              <Button size="sm" variant="primary" data-testid="studio-commit-staged" isDisabled={busy} onPress={() => { void commit(false, false) }}>
-                {t('studio.confirmCommit')}
-              </Button>
-              <Button size="sm" variant="secondary" data-testid="studio-discard-staged" isDisabled={busy} onPress={() => { void discard() }}>
-                {t('studio.discard')}
+              {!isTemplateMode && (
+                <Button size="sm" variant="primary" data-testid="studio-commit-staged" isDisabled={busy} onPress={() => { void commit(false, false) }}>
+                  {t('studio.confirmCommit')}
+                </Button>
+              )}
+              <Button size="sm" variant={isTemplateMode ? 'primary' : 'secondary'} data-testid="studio-discard-staged" isDisabled={busy} onPress={() => { void discard() }}>
+                {t(isTemplateMode ? 'studio.templateDiscard' : 'studio.discard')}
               </Button>
             </div>
           </div>
@@ -883,6 +914,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 staged={staged}
                 busy={busy}
                 syncStatus={syncStatus}
+                requirementLocked={isTemplateMode}
                 onCommit={(applyDiff, amend) => { void commit(applyDiff, amend) }}
                 onDiscard={() => { void discard() }}
               />

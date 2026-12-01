@@ -2,10 +2,10 @@
  * 原型产物与设计系统包的路径规则：原型写入 `.spec/prototypes/<作用域目录>/`，
  * 设计系统包写入 `.spec/design-system/[<门户>/]`。
  *
- * 作用域目录是需求编号（`REQ-01`），或项目级统一活原型的固定目录
- * `__project__`。路径来自模型（工具入参）或界面（上传文件名），都不可信：
- * 绝对路径、`..` 越界和空段一律拒绝。这里只判定「目标是否仍在指定作用域的
- * 原型目录内」，不创建目录，也不读取内容。
+ * 作用域目录是需求编号（`REQ-01`）、项目级统一活原型的固定目录
+ * `__project__`，或模板精调的保留目录 `__template__`。路径来自模型（工具入参）
+ * 或界面（上传文件名），都不可信：绝对路径、`..` 越界和空段一律拒绝。这里只判定
+ * 「目标是否仍在指定作用域的原型目录内」，不创建目录，也不读取内容。
  */
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 
@@ -23,6 +23,12 @@ const DESIGN_SYSTEM_PORTALS: readonly DesignSystemPortal[] = ['default', 'user',
 
 /** 项目级统一活原型的作用域目录名；它不是需求编号，也不参与需求编号分配。 */
 export const PROJECT_SCOPE_DIR = '__project__'
+
+/**
+ * 模板精调作用域目录名：官方单页模板在 Studio 里打磨时落在这里，
+ * 与项目需求和项目级正式原型互不影响。
+ */
+export const TEMPLATE_SCOPE_DIR = '__template__'
 
 /** 分端暂存目录在项目级作用域下的固定段。 */
 export const PORTALS_DIR = 'portals'
@@ -94,6 +100,15 @@ export function prototypeScopeDir(requirementId: string | undefined): string {
  */
 export function isProjectScopeDir(scopeDir: string): boolean {
   return scopeDir === PROJECT_SCOPE_DIR
+}
+
+/**
+ * 判定作用域目录名是否指向模板精调作用域。
+ * @param scopeDir - `prototypes/` 下的作用域目录名。
+ * @returns 模板精调作用域时为 true。
+ */
+export function isTemplateScopeDir(scopeDir: string): boolean {
+  return scopeDir === TEMPLATE_SCOPE_DIR
 }
 
 /**

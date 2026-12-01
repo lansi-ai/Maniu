@@ -8,6 +8,7 @@ import type { PlannedPage } from './planner.ts'
 import { DEFAULT_PROTOTYPE_LIBRARY, SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
 import type { PrototypeDevice } from './recommend.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
+import { TEMPLATE_SCOPE_ID } from './remote.ts'
 import type { RuntimeAuditIssue } from './runtime-audit.ts'
 import {
   templateDesignGuide,
@@ -1050,11 +1051,13 @@ export interface StudioCoDesignInput {
 /**
  * 把协作流的一轮修改意见拼成给 maniu-prototype 的暂存指令。
  * 只要求模型调用 prototype_stage，不直接改正式版或需求正文；需求正文变更必须显式提案。
+ * 模板精调作用域（`__template__`）只打磨当前模板页，不读也不写任何业务需求正文与项目级正式原型。
  * 无锚点的一轮可能是闲聊：提示词要求这种输入直接回话，不调用任何工具。
  * @param input - 需求、基准说明、修改意见与点选锚点。
  * @returns 发给 maniu-prototype 会话的提示词。
  */
 export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
+  const isTemplate = input.requirementId === TEMPLATE_SCOPE_ID
   const anchorLines = input.anchors.length === 0
     ? '（没有点选锚点，按修改意见自行定位 DOM 区域）'
     : input.anchors.map((anchor, index) => [
@@ -1078,13 +1081,25 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
 
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。'
   const wholePageRule = '只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
-  const summaryRule = `暂存条目 requirement 填 ${input.requirementId}；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。`
-  const kindRule = "只动表现时 changeKind 填 'visual'；涉及业务规则、口径或字段增删时 changeKind 填 'business'，并同时给出 requirementProposedContent（提案后的需求正文全文），由人确认后才会同步。"
+  const summaryRule = isTemplate
+    ? '暂存条目 requirementId 固定填 "__template__"；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。'
+    : `暂存条目 requirementId 填 ${input.requirementId}；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。`
+  const kindRule = isTemplate
+    ? "模板精调只动表现：changeKind 必须填 'visual'，禁止给 requirementProposedContent；业务需求正文与项目级正式原型都不在本次范围内。"
+    : "只动表现时 changeKind 填 'visual'；涉及业务规则、口径或字段增删时 changeKind 填 'business'，并同时给出 requirementProposedContent（提案后的需求正文全文），由人确认后才会同步。"
   const retryRule = 'prototype_stage 返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。'
   const removeRule = '用户对某个选中元素填写「不需要 / 不要 / 去掉 / 删掉」等简短否定词时，代表「将该元素从界面上移除」，请直接删除该元素并暂存，切勿误解为「保持不变」。'
   const reportRule = '最后用简洁 Markdown 汇报：先用 1 句话总括，再按模块用无序列表「- **模块名**：一句话说明核心功能与交互」逐条列出；涉及多个模块或变更点时禁止挤成一大段无换行流水账；不复述工具调用与内部重试过程，也不要提 .spec/prototypes/ 这类内部文件路径或字节数。'
   const noAskRule = '暂存预览不会覆盖正式文件，因此除非指令完全空白，否则直接按最合理的界面设计调用 prototype_stage 产出暂存结果供用户看图确认，严禁调用 ask_user_question 反问打断。'
   const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系。'
+  const templateScopeBlock = isTemplate
+    ? [
+      '',
+      '【模板精调作用域】',
+      '- 本次只打磨这一页官方单页模板的界面表现：严禁读取或改写 `.spec/requirements/` 下的业务需求正文，也不要读写 `.spec/prototypes/__project__/` 里的项目级正式原型。',
+      '- 每次调用 prototype_stage 都必须传 requirementId: "__template__"，不要传 portal，也不要传 requirementProposedContent。',
+    ]
+    : []
 
   const requirementLines = input.anchors.length === 0
     ? [
@@ -1114,7 +1129,10 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ]
 
   return [
-    `请回应需求 ${input.requirementId}「${input.requirementTitle}」的这一轮原型意见：可能只是闲聊或询问现状，也可能是具体修改要求。`,
+    isTemplate
+      ? '请打磨当前官方单页模板的这一轮界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。'
+      : `请回应需求 ${input.requirementId}「${input.requirementTitle}」的这一轮原型意见：可能只是闲聊或询问现状，也可能是具体修改要求。`,
+    ...templateScopeBlock,
     '',
     '【当前基准】',
     input.baselineNote.trim(),

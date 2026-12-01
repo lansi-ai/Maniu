@@ -52,6 +52,7 @@ const UNARY_ALLOWED = new Set([
   'prototype/getSnapshot',
   'prototype/restoreSnapshot',
   'prototype/reassemble',
+  'prototype/seedTemplateStage',
   'prototype/syncDesignSystem',
   'projectTemplates/list',
   'projectTemplates/createProject',

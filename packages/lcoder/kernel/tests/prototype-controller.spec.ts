@@ -10,6 +10,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 
 import { createRequirement, loadRequirement } from '../src/kernel/requirement-store.js'
 import { PrototypeController } from '../src/prototype/controller.js'
+import { PROJECT_SCOPE_DIR, TEMPLATE_SCOPE_DIR } from '../src/prototype/paths.js'
+import { readStagedPrototype, writeStagedPrototype } from '../src/prototype/store.js'
 import { createPrototypeTools } from '../src/tools/prototype-tools.js'
 import { rejectsWithCode } from './prototype-remote-assert.js'
 
@@ -194,5 +196,115 @@ describe('prototype/uploadRef 与 clear', () => {
     const view = await controller.getStaged({ sessionId: SessionId('s1'), requirementId: 'REQ-05' })
     expect(view.staged).toEqual(stagedPayload)
     expect(view.committedHtml).toBe(committed)
+  })
+})
+
+describe('prototype/seedTemplateStage 与模板精调作用域', () => {
+  const TEMPLATE_HTML = '<!doctype html><html><head><meta charset="utf-8"><title>官方单页</title><style>body{color:#2468ac}</style></head><body><nav>导航</nav><h1>官方单页</h1><main><button>主要操作</button></main><footer>页脚</footer></body></html>'
+  const PROJECT_HTML = '<html><body>项目级正式版</body></html>'
+
+  it('播种写入 __template__/index.html、注入运行时外壳并清掉旧暂存', async () => {
+    const { controller, spec } = make()
+    const stagedPath = join(spec, 'prototypes', TEMPLATE_SCOPE_DIR, 'staged.json')
+    writeStagedPrototype(spec, TEMPLATE_SCOPE_DIR, {
+      requirementId: TEMPLATE_SCOPE_DIR,
+      html: '<html><body>旧暂存</body></html>',
+      changeKind: 'visual',
+      summary: ['旧暂存'],
+      changedDomPaths: [],
+      createdAt: '2026-11-24T00:00:00.000Z',
+    })
+    expect(existsSync(stagedPath)).toBe(true)
+
+    const result = await controller.seedTemplateStage({ sessionId: SessionId('s1'), html: TEMPLATE_HTML })
+    expect(result).toEqual({ ok: true })
+    expect(existsSync(stagedPath)).toBe(false)
+    const written = readFileSync(join(spec, 'prototypes', TEMPLATE_SCOPE_DIR, 'index.html'), 'utf8')
+    expect(written).toContain('官方单页')
+    // 注入运行时外壳：主题与端切换监听由宿主提供，模型不必手写。
+    expect(written).toContain('set-theme')
+    expect(readStagedPrototype(spec, TEMPLATE_SCOPE_DIR)).toBeNull()
+  })
+
+  it('getStaged("__template__") 返回播种页，不回退项目级正式版', async () => {
+    const { controller, spec } = make()
+    const projectDir = join(spec, 'prototypes', PROJECT_SCOPE_DIR)
+    mkdirSync(projectDir, { recursive: true })
+    writeFileSync(join(projectDir, 'index.html'), PROJECT_HTML, 'utf8')
+
+    const before = await controller.getStaged({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR })
+    expect(before).toEqual({ staged: null, committedHtml: null })
+
+    await controller.seedTemplateStage({ sessionId: SessionId('s1'), html: TEMPLATE_HTML })
+    const after = await controller.getStaged({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR })
+    expect(after.staged).toBeNull()
+    expect(after.committedHtml).toContain('官方单页')
+    expect(after.committedHtml).not.toContain('项目级正式版')
+    expect(after.hasPendingPortals).toBeUndefined()
+  })
+
+  it('commitStaged / adopt / clear 对 __template__ 都拒绝，且不改任何文件', async () => {
+    const { controller, spec } = make()
+    await controller.seedTemplateStage({ sessionId: SessionId('s1'), html: TEMPLATE_HTML })
+    const indexPath = join(spec, 'prototypes', TEMPLATE_SCOPE_DIR, 'index.html')
+    const seeded = readFileSync(indexPath, 'utf8')
+
+    writeStagedPrototype(spec, TEMPLATE_SCOPE_DIR, {
+      requirementId: TEMPLATE_SCOPE_DIR,
+      html: TEMPLATE_HTML.replace('页脚', '新页脚'),
+      changeKind: 'visual',
+      summary: ['模板改版'],
+      changedDomPaths: [],
+      createdAt: '2026-11-24T00:00:00.000Z',
+    })
+
+    await rejectsWithCode(
+      controller.commitStaged({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR }),
+      'PROTOTYPE/TEMPLATE_SCOPE_READONLY',
+    )
+    await rejectsWithCode(
+      controller.adopt({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR }),
+      'PROTOTYPE/TEMPLATE_SCOPE_READONLY',
+    )
+    await rejectsWithCode(
+      controller.clear({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR }),
+      'PROTOTYPE/TEMPLATE_SCOPE_READONLY',
+    )
+    expect(readFileSync(indexPath, 'utf8')).toBe(seeded)
+    expect(readStagedPrototype(spec, TEMPLATE_SCOPE_DIR)).not.toBeNull()
+  })
+
+  it('discardStaged 对 __template__ 可用：撤销暂存后画布回到播种页', async () => {
+    const { controller, spec } = make()
+    await controller.seedTemplateStage({ sessionId: SessionId('s1'), html: TEMPLATE_HTML })
+    writeStagedPrototype(spec, TEMPLATE_SCOPE_DIR, {
+      requirementId: TEMPLATE_SCOPE_DIR,
+      html: '<html><body>模板暂存</body></html>',
+      changeKind: 'visual',
+      summary: ['模板暂存'],
+      changedDomPaths: [],
+      createdAt: '2026-11-24T00:00:00.000Z',
+    })
+
+    expect(await controller.discardStaged({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR }))
+      .toEqual({ ok: true })
+    const view = await controller.getStaged({ sessionId: SessionId('s1'), requirementId: TEMPLATE_SCOPE_DIR })
+    expect(view.staged).toBeNull()
+    expect(view.committedHtml).toContain('官方单页')
+  })
+
+  it('空模板页与没有工作区的会话都显式失败', async () => {
+    const { controller, spec } = make()
+    await rejectsWithCode(
+      controller.seedTemplateStage({ sessionId: SessionId('s1'), html: '   ' }),
+      'PROTOTYPE/FAILED',
+    )
+    expect(existsSync(join(spec, 'prototypes', TEMPLATE_SCOPE_DIR))).toBe(false)
+
+    const orphan = new PrototypeController(new Context())
+    await rejectsWithCode(
+      orphan.seedTemplateStage({ sessionId: SessionId('missing'), html: TEMPLATE_HTML }),
+      'PROTOTYPE/NO_WORKSPACE',
+    )
   })
 })

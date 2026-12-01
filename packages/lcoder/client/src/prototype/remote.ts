@@ -12,6 +12,12 @@ import { WORKSPACE_READ_LINES } from '../spec/files.ts'
 /** 一元调用；测试可注入假传输。 */
 export type UnaryCall = (namespace: string, method: string, args: object) => Promise<RemoteResult>
 
+/**
+ * 模板精调作用域的保留目录名；与宿主 `.spec/prototypes/__template__/` 一致。
+ * 它把模板打磨与任何业务需求、项目级正式原型隔离开。
+ */
+export const TEMPLATE_SCOPE_ID = '__template__'
+
 /** 宿主回传的样式摘要。 */
 export interface PrototypeStyleSummary {
   readonly url: string
@@ -451,6 +457,21 @@ export async function discardStagedPrototype(
 ): Promise<void> {
   const answer = await call('prototype', 'discardStaged', { input: scopeInput(sessionId, requirementId) })
   unwrap(answer, '放弃回执缺少字段')
+}
+
+/**
+ * 把模板预览页种进 `__template__` 作用域：先清掉旧暂存，再写当前模板页作为精调基准。
+ * @param sessionId - 作用域会话号。
+ * @param html - 模板预览 HTML。
+ * @param call - 一元调用；默认走 preload。
+ */
+export async function seedTemplateStage(
+  sessionId: string,
+  html: string,
+  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+): Promise<void> {
+  const answer = await call('prototype', 'seedTemplateStage', { input: { sessionId, html } })
+  unwrap(answer, '模板播种回执缺少字段')
 }
 
 /**
