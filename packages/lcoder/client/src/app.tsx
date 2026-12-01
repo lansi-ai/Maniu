@@ -1556,7 +1556,6 @@ export function App(): JSX.Element {
                     <span className="nav-avatar" aria-hidden="true" />
                     <span className="nav-head-text">
                       <span className="nav-brand">{project === null ? t('app.name') : project.title}</span>
-                      <span className="nav-sub">{t('app.name')}</span>
                     </span>
                   </div>
                   <div className="nav-list window-no-drag">
@@ -1574,10 +1573,7 @@ export function App(): JSX.Element {
           <div className="shell-main">
             <Titlebar
               t={t}
-              host={host}
-              project={project}
               windowState={windowState}
-              cloud={cloud.state}
               pageTitle={pageTitle}
               leading={page === 'chat' && !chatSidebarOpen ? (
                 <Button
@@ -1591,8 +1587,6 @@ export function App(): JSX.Element {
                   <PanelLeftOpen size={14} aria-hidden="true" />
                 </Button>
               ) : undefined}
-              onPersonalCenter={openAccount}
-              onCloudChanged={cloud.refresh}
             />
 
             <div className="shell-body">
@@ -1819,6 +1813,9 @@ export function App(): JSX.Element {
                 <SettingsPage
                   t={t}
                   prefs={prefs}
+                  cloud={cloud.state}
+                  onPersonalCenter={openAccount}
+                  onCloudChanged={cloud.refresh}
                 />
               )}
 

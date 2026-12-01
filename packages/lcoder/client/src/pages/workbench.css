@@ -74,7 +74,7 @@
   background: linear-gradient(135deg, #fb923c, #94a3b8);
 }
 
-.nav-head-text { display: flex; flex-direction: column; min-width: 0; }
+.nav-head-text { display: flex; align-items: center; flex: 1; min-width: 0; }
 .nav-brand {
   color: var(--foreground);
   font-size: 13px;
@@ -83,7 +83,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nav-sub { color: var(--muted); font-size: 11px; }
 
 /* 导航：上组占据剩余高度并可滚动，下组始终贴底；上下组都不压缩。 */
 .nav-list {

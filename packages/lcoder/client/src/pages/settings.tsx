@@ -10,12 +10,18 @@ import {
   type FontWeightId, type PreferencesHandle,
 } from '../prefs.ts'
 import { useChatDisplayPrefs, writeChatDisplayPrefs, type ChatDisplayPrefs } from '../chat/display-prefs.ts'
+import type { CloudState } from '../account/cloud.ts'
+import { AccountPanel } from './account-panel.tsx'
 import { ModelPanel } from './model-panel.tsx'
 
 /** 设置页属性。 */
 export interface SettingsPageProps {
   readonly t: Translate
   readonly prefs: PreferencesHandle
+  readonly cloud: CloudState | null
+  readonly onPersonalCenter: () => void
+  /** 账号刷新或退出后通知外壳重读状态。 */
+  readonly onCloudChanged: () => void | Promise<void>
 }
 
 /** 外观词典键。 */
@@ -59,11 +65,13 @@ const PREVIEW_LINE_HEIGHT: Readonly<Record<ChatDisplayPrefs['spacing'], number>>
 /**
  * 设置页。
  *
- * 单列 760 px 卡片流：模型服务、通用、对话阅读排版、关于与更新。
- * @param props - 词典与偏好。
+ * 单列 760 px 卡片流：账号与额度、模型服务、通用、对话阅读排版、关于与更新。
+ * @param props - 词典、偏好、云端状态与账号动作。
  * @returns 直接写回 prefs 与对话排版偏好的设置卡片。
  */
-export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
+export function SettingsPage({
+  t, prefs, cloud, onPersonalCenter, onCloudChanged,
+}: SettingsPageProps): JSX.Element {
   const [version, setVersion] = useState<string | null>(null)
   const chatDisplay = useChatDisplayPrefs()
 
@@ -81,6 +89,13 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
   return (
     <section className="page settings-page" data-testid="page-settings">
       <div className="settings-stack">
+        <AccountPanel
+          t={t}
+          cloud={cloud}
+          onPersonalCenter={onPersonalCenter}
+          onCloudChanged={onCloudChanged}
+        />
+
         <ModelPanel t={t} />
 
         <Card className="settings-card" data-testid="settings-general">

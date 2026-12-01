@@ -1,4 +1,4 @@
-/* 账号面：登录页、顶栏账号入口与个人中心。 */
+/* 账号面：登录页与个人中心。 */
 
 /* 欢迎屏：官方表面浮岛，随明暗主题取色。 */
 #root .welcome-card.card {
@@ -423,81 +423,6 @@
   .login-submit:hover { animation: none; translate: none; transform: none; transition: none; }
   .login-card::before { transform: none; transition: none; }
 }
-
-/* 顶栏账号入口：语义表面信息胶囊。位于 titlebar 的 no-drag 岛内，保持无 backdrop-filter。 */
-.account-entry { position: relative; -webkit-app-region: no-drag; }
-
-#root .account-button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  max-width: 236px;
-  min-height: 36px;
-  padding: 4px 10px 4px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-secondary);
-  color: var(--foreground);
-  box-shadow: var(--surface-shadow);
-  -webkit-app-region: no-drag;
-  transition: background-color 160ms ease, border-color 160ms ease;
-}
-#root .account-button:hover {
-  background: var(--surface-hover);
-  border-color: var(--border);
-}
-
-.account-status {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--success) 18%, transparent);
-}
-
-.account-avatar {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent) 70%, var(--foreground)));
-  color: var(--accent-foreground);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.account-button-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.25; }
-.account-button-name { font-size: 12px; font-weight: 600; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 138px; }
-.account-button-meta { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 138px; }
-.account-caret { width: 12px; height: 12px; flex: 0 0 12px; color: var(--muted); }
-
-.account-scrim { position: fixed; inset: 0; z-index: 20; }
-
-#root .account-pop {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 21;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 272px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--overlay);
-  box-shadow: var(--overlay-shadow);
-  color: var(--foreground);
-}
-
-.account-pop-head { display: flex; flex-direction: column; gap: 3px; }
-.account-pop-head strong { font-size: 14px; color: var(--foreground); }
-.account-pop-head span { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.account-pop-estimate { margin: 0; font-size: 11px; color: var(--muted); }
-.account-pop-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* 个人中心。 */
 .pc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }

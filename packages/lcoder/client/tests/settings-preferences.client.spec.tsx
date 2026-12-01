@@ -16,7 +16,15 @@ let writes: Record<string, unknown>[]
 
 function Harness(): JSX.Element {
   const prefs = usePreferences()
-  return <SettingsPage t={t} prefs={prefs} />
+  return (
+    <SettingsPage
+      t={t}
+      prefs={prefs}
+      cloud={null}
+      onPersonalCenter={() => {}}
+      onCloudChanged={() => {}}
+    />
+  )
 }
 
 beforeEach(() => {
@@ -80,12 +88,12 @@ async function click(node: HTMLElement | null): Promise<void> {
 }
 
 describe('设置页单列结构', () => {
-  it('按模型服务、通用、对话阅读排版、关于与更新排序', async () => {
+  it('按账号与额度、模型服务、通用、对话阅读排版、关于与更新排序', async () => {
     await render()
     const stack = container.querySelector('.settings-stack')
     expect(stack).not.toBeNull()
     const order = Array.from(stack?.children ?? []).map(node => node.getAttribute('data-testid'))
-    expect(order).toEqual(['settings-models', 'settings-general', 'settings-chat-display', 'settings-about'])
+    expect(order).toEqual(['settings-account', 'settings-models', 'settings-general', 'settings-chat-display', 'settings-about'])
   })
 
   it('关于与更新显示版本号与产品名', async () => {
