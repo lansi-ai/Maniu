@@ -214,7 +214,7 @@ describe('蓝图 / 外壳 / 分片提示词', () => {
     expect(blueprint).toContain('【参考模板结构】')
     expect(blueprint).toContain('零售商城双端')
     expect(blueprint).toContain('用户端：商城首页 → mobile.home')
-    expect(blueprint).toContain('管理端：商品订单表 → desktop.crud-table')
+    expect(blueprint).toContain('管理端：商品与库存管理 → desktop.crud-table')
     expect(blueprint).toContain('模板设计规范（仅作体验参考）')
     expect(blueprint).toContain('四列图标宫格')
     expect(blueprint).toContain('【模板裁决（三条）】')

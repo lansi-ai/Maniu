@@ -106,11 +106,32 @@ describe('内置行业模板', () => {
     expect(retail.pages.map(page => page.pattern)).toEqual([
       'mobile.home',
       'mobile.card-grid',
+      'mobile.detail',
       'mobile.record-list',
+      'mobile.form-step',
+      'mobile.record-list',
+      'mobile.card-grid',
       'mobile.profile-grid',
       'desktop.dashboard',
       'desktop.crud-table',
+      'desktop.master-detail',
+      'desktop.crud-table',
+      'desktop.crud-table',
+      'desktop.settings',
     ])
+    // 零售双端模板固定 14 页：手机端 8 页、管理端 6 页，页名不重复。
+    expect(retail.pages).toHaveLength(14)
+    expect(retail.pages.filter(page => page.portal === 'user')).toHaveLength(8)
+    expect(retail.pages.filter(page => page.portal === 'admin')).toHaveLength(6)
+    expect(new Set(retail.pages.map(page => templatePageName(page, retail, zh))).size).toBe(14)
+    expect(retail.pages.filter(page => page.pattern.startsWith('mobile.')))
+      .toHaveLength(retail.pages.filter(page => page.portal === 'user').length)
+    const guide = templateDesignGuide(retail, zh)
+    expect(guide).toContain('__lcoderOpenSheet')
+    expect(guide).toContain('__lcoderOpenModal')
+    expect(guide).toContain('.spinner')
+    expect(guide).toContain('.skeleton')
+    expect(guide).toContain('.empty-state')
     expect(templateName(retail, zh)).toContain('零售')
     expect(templateName(retail, en)).toContain('Retail')
     expect(templatePageName(retail.pages[0]!, retail, zh)).toBe('商城首页')

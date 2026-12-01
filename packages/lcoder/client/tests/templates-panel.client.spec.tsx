@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate, type Translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
 import type { StudioOpenRequest } from '../src/prototype-studio/bridge.ts'
-import { createUserTemplate } from '../src/prototype/templates.ts'
+import { BUILTIN_PROTOTYPE_TEMPLATES, createUserTemplate } from '../src/prototype/templates.ts'
 
 const zh: Translate = (key, params) => translate('zh', key, params)
 
@@ -455,7 +455,10 @@ describe('行业与我的模板面板', () => {
     expect(request?.sessionId).toBe('scope-1')
     expect(request?.html).toContain('preview-mobile')
     expect(request?.html).toContain('data-active-page="tpl-page-1"')
-    expect((request?.html?.match(/<section class="lcoder-tpl-page"/gu) ?? [])).toHaveLength(6)
+    // 零售商城模板每页一个 lcoder-tpl-page 段，页数与模板映射一致。
+    const retailPages = BUILTIN_PROTOTYPE_TEMPLATES.find(template => template.id === 'retail-dual')?.pages.length ?? 0
+    expect(retailPages).toBe(14)
+    expect((request?.html?.match(/<section class="lcoder-tpl-page"/gu) ?? [])).toHaveLength(retailPages)
     expect(request?.html).toContain('lcoder-phone')
     expect(request?.html).toBe(request?.beforeHtml)
   })
