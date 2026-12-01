@@ -1,25 +1,26 @@
 /**
- * 素材库「行业与我的模板」：左分类栏 + 顶部筛选 + 卡片网格 + 右侧实时换肤详情。
+ * 素材库「行业与我的模板」：左分类栏 + 顶部筛选 + 卡片网格 + 右侧真实逐页预览。
  *
  * 模板是生成原型的布局起点：这里只负责浏览、导入导出、删除自建模板与维护官方草稿，
- * 不编辑页面母版本身。预览用设计系统色点切换素材库，跨项目保存在本机。
+ * 不编辑页面母版本身。页面与母版映射是可点击的高亮行，右栏按当前页实时渲染母版；
+ * 放大弹窗内可切换素材与亮暗，右栏宽度可拖拽调整。
  */
 
-import { useState, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Tabs } from '@heroui/react'
-import { Trash2 } from 'lucide-react'
+import { Button, Chip, Dropdown, Modal, Tabs, useOverlayState } from '@heroui/react'
+import { ChevronDown, Maximize2, Trash2 } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import { CloudResourceActions } from '../cloud/resource-actions.tsx'
 import type { CloudResourceStatus } from '../cloud/resources.ts'
 import { PatternPreviewPane } from './pattern-preview-pane.tsx'
+import { buildPatternPreviewHtml } from '../prototype/patterns.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
   resolvePrototypeLibrary,
   usePrototypeLibraryState,
-  type PrototypeLibrary,
 } from '../prototype/libraries.ts'
 import {
   deleteUserTemplate,
@@ -74,53 +75,6 @@ function matchesQuery(template: PrototypeTemplate, query: string, t: Translate):
 }
 
 /**
- * 模板缩略示意：手机或桌面骨架，只用设计系统色点表达换肤。
- * @param props - 目标端与素材库。
- * @returns 无文案的缩略画框。
- */
-function TemplateMiniDevice(props: {
-  readonly portal: 'mobile' | 'desktop'
-  readonly library: PrototypeLibrary
-}): JSX.Element {
-  const [accent = '#2563EB', secondary = '#94A3B8', canvas = '#F4F5F7'] = librarySwatches(props.library)
-  if (props.portal === 'mobile') {
-    return (
-      <span className="proto-tpl-mini-phone" aria-hidden="true">
-        <span className="proto-tpl-mini-screen" style={{ background: canvas }}>
-          <span className="proto-tpl-mini-hero" style={{ background: accent }} />
-          <span className="proto-tpl-mini-icon-row">
-            {[0, 1, 2, 3].map(index => (
-              <span key={index} className="proto-tpl-mini-icon" style={{ background: secondary }} />
-            ))}
-          </span>
-          <span className="proto-tpl-mini-card-row">
-            <span className="proto-tpl-mini-block" style={{ background: '#FFFFFF' }} />
-            <span className="proto-tpl-mini-block" style={{ background: '#FFFFFF' }} />
-          </span>
-        </span>
-      </span>
-    )
-  }
-  return (
-    <span className="proto-tpl-mini-desk" aria-hidden="true">
-      <span className="proto-tpl-mini-side" style={{ borderColor: secondary }}>
-        <span className="proto-tpl-mini-side-bar" style={{ background: accent }} />
-        <span className="proto-tpl-mini-side-bar" style={{ background: secondary }} />
-        <span className="proto-tpl-mini-side-bar" style={{ background: secondary }} />
-      </span>
-      <span className="proto-tpl-mini-main" style={{ background: canvas }}>
-        <span className="proto-tpl-mini-kpis">
-          {[0, 1, 2].map(index => (
-            <span key={index} className="proto-tpl-mini-kpi" style={{ background: '#FFFFFF' }} />
-          ))}
-        </span>
-        <span className="proto-tpl-mini-table" style={{ background: '#FFFFFF', borderColor: secondary }} />
-      </span>
-    </span>
-  )
-}
-
-/**
  * 行业与我的模板面板。
  * @param props - 取词函数与使用回调。
  * @returns 模板库工作区。
@@ -133,11 +87,15 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [portalFilter, setPortalFilter] = useState<PortalFilter>('all')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string>(templateState.templates[0]?.id ?? '')
-  const [previewPortal, setPreviewPortal] = useState<'mobile' | 'desktop'>('mobile')
+  const [activePageIndex, setActivePageIndex] = useState(0)
   const [previewLibraryId, setPreviewLibraryId] = useState<string | null>(null)
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [group, setGroup] = useState<'industry' | 'patterns'>('industry')
+  const [inspectorWidth, setInspectorWidth] = useState(420)
+  const [dragging, setDragging] = useState(false)
+  const [zoomOpen, setZoomOpen] = useState(false)
+  const dragRef = useRef<{ readonly startX: number; readonly startWidth: number } | null>(null)
 
   const allTemplates = useMemo(() => {
     const merged = new Map(templateState.templates.map(template => [template.id, template] as const))
@@ -161,15 +119,50 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
   const selectTemplate = (template: PrototypeTemplate): void => {
     setSelectedId(template.id)
-    setPreviewPortal(template.portal === 'desktop' ? 'desktop' : 'mobile')
     setPreviewLibraryId(null)
     setConfirmDeleteId(null)
+    setZoomOpen(false)
   }
 
-  const previewLibrary = resolvePrototypeLibrary(previewLibraryId ?? selected?.libraryId, libraryState)
-  const previewPortalKind = selected === undefined
+  const activeLibrary = resolvePrototypeLibrary(previewLibraryId ?? selected?.libraryId, libraryState)
+  const pageCount = selected?.pages.length ?? 0
+  const pageIndex = pageCount === 0 ? 0 : Math.min(activePageIndex, pageCount - 1)
+  const activePage = selected?.pages[pageIndex]
+  const activeDevice: 'mobile' | 'desktop' = activePage === undefined
     ? 'mobile'
-    : selected.portal === 'desktop' ? 'desktop' : selected.portal === 'mobile' ? 'mobile' : previewPortal
+    : activePage.pattern.startsWith('desktop.') || (activePage.pattern === 'custom' && selected?.portal === 'desktop')
+      ? 'desktop'
+      : 'mobile'
+  const activePageHtml = activePage === undefined || activePage.pattern === 'custom'
+    ? ''
+    : buildPatternPreviewHtml(activeLibrary, activePage.pattern, previewTheme, t)
+  const zoomOverlay = useOverlayState({ isOpen: zoomOpen, onOpenChange: setZoomOpen })
+
+  useEffect(() => {
+    setActivePageIndex(0)
+  }, [selected?.id])
+
+  useEffect(() => {
+    if (!dragging) return
+    const move = (event: PointerEvent): void => {
+      const drag = dragRef.current
+      if (drag === null) return
+      const next = Math.min(760, Math.max(340, drag.startWidth + drag.startX - event.clientX))
+      setInspectorWidth(next)
+    }
+    const end = (): void => {
+      dragRef.current = null
+      setDragging(false)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+  }, [dragging])
 
   const handleDelete = (id: string): void => {
     deleteUserTemplate(id)
@@ -370,12 +363,29 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
               </div>
             </div>
 
-            <div className="proto-tpl-body">
+            <div
+              className="proto-tpl-body"
+              style={{ gridTemplateColumns: `minmax(0, 1fr) 6px ${String(inspectorWidth)}px` }}
+            >
               <div className="proto-tpl-grid-wrap">
                 {visible.length === 0
                   ? <p className="empty" data-testid="proto-tpl-empty">{t('protoTpl.empty')}</p>
                   : <div className="proto-tpl-grid">{visible.map(renderCard)}</div>}
               </div>
+
+              <div
+                className={dragging ? 'proto-tpl-resize active' : 'proto-tpl-resize'}
+                data-testid="proto-tpl-resize"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={t('protoTpl.resizeInspector')}
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  dragRef.current = { startX: event.clientX, startWidth: inspectorWidth }
+                  setDragging(true)
+                }}
+                onDoubleClick={() => { setInspectorWidth(420) }}
+              />
 
               <aside className="proto-tpl-inspector" data-testid="proto-tpl-detail">
                 {selected === undefined
@@ -389,24 +399,17 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
                         <section className="proto-tpl-preview-box">
                           <div className="proto-tpl-preview-head">
-                            <span>{t('protoTpl.detailPreview')}</span>
+                            <div className="proto-tpl-preview-title">
+                              <span data-testid="proto-tpl-active-page">
+                                {activePage === undefined
+                                  ? t('protoTpl.empty')
+                                  : templatePageName(activePage, selected, t)}
+                              </span>
+                              <Chip size="sm" variant="soft" color="default" data-testid="proto-tpl-active-device">
+                                {t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')}
+                              </Chip>
+                            </div>
                             <div className="proto-tpl-preview-actions">
-                              {selected.portal === 'dual' && (
-                                <div className="proto-lib-seg" role="group" aria-label={t('protoTpl.detailPreview')}>
-                                  {(['mobile', 'desktop'] as const).map(kind => (
-                                    <button
-                                      key={kind}
-                                      type="button"
-                                      className={previewPortal === kind ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                                      data-testid={`proto-tpl-preview-${kind}`}
-                                      aria-pressed={previewPortal === kind}
-                                      onClick={() => { setPreviewPortal(kind) }}
-                                    >
-                                      {kind === 'mobile' ? t('protoTpl.previewMobile') : t('protoTpl.previewDesktop')}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
                               <button
                                 type="button"
                                 className="proto-tpl-theme"
@@ -415,27 +418,39 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                               >
                                 {previewTheme === 'light' ? '☾' : '☀'}
                               </button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                data-testid="proto-tpl-zoom-open"
+                                isDisabled={activePage === undefined}
+                                onPress={() => { setZoomOpen(true) }}
+                              >
+                                <Maximize2 size={13} aria-hidden="true" />
+                                {t('protoTpl.zoomPreview')}
+                              </Button>
                             </div>
                           </div>
                           <div className="proto-tpl-preview-stage" data-theme={previewTheme}>
-                            <TemplateMiniDevice portal={previewPortalKind} library={previewLibrary} />
-                          </div>
-                          <div className="proto-tpl-skin-dots" role="group" aria-label={t('protoTpl.previewSkin')}>
-                            {libraryState.libraries.map((library) => {
-                              const swatches = librarySwatches(library)
-                              return (
-                                <button
-                                  key={library.id}
-                                  type="button"
-                                  className={previewLibrary.id === library.id ? 'proto-tpl-skin-dot active' : 'proto-tpl-skin-dot'}
-                                  style={{ background: swatches[0] ?? '#94A3B8' }}
-                                  title={resolveLibraryCopy(library, t).name}
-                                  aria-label={resolveLibraryCopy(library, t).name}
-                                  data-testid={`proto-tpl-skin-${library.id}`}
-                                  onClick={() => { setPreviewLibraryId(library.id) }}
+                            {activePage === undefined ? (
+                              <p className="empty">{t('protoTpl.empty')}</p>
+                            ) : activePage.pattern === 'custom' ? (
+                              <div className="proto-tpl-custom-placeholder" data-testid="proto-tpl-custom-placeholder">
+                                <strong>{t('protoTpl.customPattern')}</strong>
+                                <span>{t('protoTpl.customPatternHint')}</span>
+                              </div>
+                            ) : (
+                              <div className={activeDevice === 'mobile' ? 'proto-pattern-phone-frame' : 'proto-pattern-desktop-frame'}>
+                                <iframe
+                                  title={templatePageName(activePage, selected, t)}
+                                  className={activeDevice === 'mobile' ? 'proto-pattern-phone-iframe' : 'proto-pattern-desktop-iframe'}
+                                  data-testid="proto-tpl-preview-iframe"
+                                  data-theme={previewTheme}
+                                  sandbox="allow-scripts"
+                                  srcDoc={activePageHtml}
+                                  style={dragging ? { pointerEvents: 'none' } : undefined}
                                 />
-                              )
-                            })}
+                              </div>
+                            )}
                           </div>
                         </section>
 
@@ -443,10 +458,18 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                           <h4>{t('protoTpl.detailPages', { count: selected.pages.length })}</h4>
                           <div className="proto-tpl-page-list">
                             {selected.pages.map((page, index) => (
-                              <div key={`${page.pattern}-${String(index)}`} className="proto-tpl-page-row">
+                              <button
+                                key={`${page.pattern}-${String(index)}`}
+                                type="button"
+                                className={index === pageIndex ? 'proto-tpl-page-row active' : 'proto-tpl-page-row'}
+                                data-testid={`proto-tpl-page-${index}`}
+                                data-selected={index === pageIndex ? 'true' : 'false'}
+                                aria-pressed={index === pageIndex}
+                                onClick={() => { setActivePageIndex(index) }}
+                              >
                                 <span className="proto-tpl-page-name">{templatePageName(page, selected, t)}</span>
                                 <span className="proto-tpl-page-code">{page.pattern}</span>
-                              </div>
+                              </button>
                             ))}
                           </div>
                         </section>
@@ -466,6 +489,120 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
             </div>
           </div>
         </div>
+      )}
+      {selected !== undefined && (
+        <Modal.Root state={zoomOverlay}>
+          <Modal.Backdrop isDismissable variant="transparent" className="glass-modal-backdrop">
+            <Modal.Container placement="center" size="lg" className="glass-modal">
+              <Modal.Dialog className="glass-modal-panel proto-tpl-zoom-modal" data-testid="proto-tpl-zoom-modal">
+                <Modal.Header className="proto-tpl-zoom-head">
+                  <div className="proto-tpl-zoom-title">
+                    <Modal.Heading>{templateName(selected, t)}</Modal.Heading>
+                    {activePage !== undefined && (
+                      <>
+                        <Chip size="sm" variant="soft" color="default">
+                          {templatePageName(activePage, selected, t)}
+                        </Chip>
+                        <Chip size="sm" variant="soft" color="accent">{activePage.pattern}</Chip>
+                      </>
+                    )}
+                  </div>
+                  <div className="proto-tpl-zoom-actions">
+                    <Dropdown>
+                      <Dropdown.Trigger
+                        className="proto-tpl-material-trigger"
+                        data-testid="proto-tpl-material-trigger"
+                      >
+                        <span
+                          className="proto-tpl-material-dot"
+                          style={{ background: librarySwatches(activeLibrary)[0] ?? '#94A3B8' }}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {t('protoTpl.previewStyle', { name: resolveLibraryCopy(activeLibrary, t).name })}
+                        </span>
+                        <ChevronDown size={12} aria-hidden="true" />
+                      </Dropdown.Trigger>
+                      <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom left">
+                        <Dropdown.Menu
+                          aria-label={t('protoTpl.previewStyleAria')}
+                          selectionMode="single"
+                          selectedKeys={[activeLibrary.id]}
+                          onAction={(key) => { setPreviewLibraryId(String(key)) }}
+                        >
+                          {libraryState.libraries.map(library => (
+                            <Dropdown.Item
+                              key={library.id}
+                              id={library.id}
+                              textValue={resolveLibraryCopy(library, t).name}
+                              data-testid={`proto-tpl-material-${library.id}`}
+                            >
+                              <span
+                                className="proto-tpl-material-dot"
+                                style={{ background: librarySwatches(library)[0] ?? '#94A3B8' }}
+                                aria-hidden="true"
+                              />
+                              <span>{resolveLibraryCopy(library, t).name}</span>
+                              <Dropdown.ItemIndicator />
+                            </Dropdown.Item>
+                          ))}
+                        </Dropdown.Menu>
+                      </Dropdown.Popover>
+                    </Dropdown>
+                    <button
+                      type="button"
+                      className="proto-tpl-theme"
+                      data-testid="proto-tpl-zoom-theme"
+                      aria-label={t('protoTpl.zoomTheme')}
+                      onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
+                    >
+                      {previewTheme === 'light' ? '☾' : '☀'}
+                    </button>
+                    <Modal.CloseTrigger data-testid="proto-tpl-zoom-close" aria-label={t('protoLib.modalClose')} />
+                  </div>
+                </Modal.Header>
+                <Modal.Body className="proto-tpl-zoom-body">
+                  <nav className="proto-tpl-zoom-pages" aria-label={t('protoTpl.detailPages', { count: selected.pages.length })}>
+                    {selected.pages.map((page, index) => (
+                      <button
+                        key={`${page.pattern}-${String(index)}`}
+                        type="button"
+                        className={index === pageIndex ? 'proto-tpl-zoom-page active' : 'proto-tpl-zoom-page'}
+                        data-testid={`proto-tpl-zoom-page-${index}`}
+                        aria-pressed={index === pageIndex}
+                        onClick={() => { setActivePageIndex(index) }}
+                      >
+                        <span>{templatePageName(page, selected, t)}</span>
+                        <small>{page.pattern}</small>
+                      </button>
+                    ))}
+                  </nav>
+                  <div className="proto-tpl-zoom-canvas">
+                    {activePage === undefined ? (
+                      <p className="empty">{t('protoTpl.empty')}</p>
+                    ) : activePage.pattern === 'custom' ? (
+                      <div className="proto-tpl-custom-placeholder">
+                        <strong>{t('protoTpl.customPattern')}</strong>
+                        <span>{t('protoTpl.customPatternHint')}</span>
+                      </div>
+                    ) : (
+                      <div className={activeDevice === 'mobile' ? 'proto-pattern-phone-frame' : 'proto-pattern-desktop-frame'}>
+                        <iframe
+                          title={templatePageName(activePage, selected, t)}
+                          className={activeDevice === 'mobile' ? 'proto-pattern-phone-iframe' : 'proto-pattern-desktop-iframe'}
+                          data-testid="proto-tpl-zoom-iframe"
+                          data-theme={previewTheme}
+                          sandbox="allow-scripts"
+                          srcDoc={activePageHtml}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </Modal.Body>
+              </Modal.Dialog>
+            </Modal.Container>
+          </Modal.Backdrop>
+        </Modal.Root>
       )}
     </section>
   )

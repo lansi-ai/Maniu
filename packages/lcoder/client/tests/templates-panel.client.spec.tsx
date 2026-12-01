@@ -149,21 +149,85 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('.proto-pattern-desktop-frame')).not.toBeNull()
   })
 
-  it('右侧详情可切换手机/桌面预览并点色点换肤', async () => {
+  it('点击页面映射行即时切换真实母版预览，且不再有裸色点', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
     await flush()
 
     await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
-    expect(container.querySelector('[data-testid="proto-tpl-preview-mobile"]')?.getAttribute('aria-pressed')).toBe('true')
-    await press(container.querySelector('[data-testid="proto-tpl-preview-desktop"]'))
-    expect(container.querySelector('[data-testid="proto-tpl-preview-desktop"]')?.getAttribute('aria-pressed')).toBe('true')
+    const iframe = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')
+    expect(iframe?.getAttribute('sandbox')).toBe('allow-scripts')
+    const first = iframe?.getAttribute('srcdoc') ?? ''
+    expect(first).toContain('data-theme="light"')
+    expect(container.querySelector('.proto-tpl-skin-dot')).toBeNull()
+    expect(container.querySelector('.proto-tpl-skin-dots')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-active-device"]')?.textContent).toContain('手机')
 
-    await press(container.querySelector('[data-testid="proto-tpl-skin-modern-glass"]'))
-    expect(container.querySelector('[data-testid="proto-tpl-skin-modern-glass"]')?.classList.contains('active')).toBe(true)
+    await press(container.querySelector('[data-testid="proto-tpl-page-4"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-page-4"]')?.getAttribute('aria-pressed')).toBe('true')
+    const second = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(second).not.toBe(first)
+    expect(second).toContain('preview-desktop')
+    expect(container.querySelector('[data-testid="proto-tpl-active-device"]')?.textContent).toContain('桌面')
 
     await press(container.querySelector('[data-testid="proto-tpl-preview-theme"]'))
     expect(container.querySelector('.proto-tpl-preview-stage')?.getAttribute('data-theme')).toBe('dark')
+  })
+
+  it('详情栏可拖拽调宽，双击恢复默认宽度', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const body = container.querySelector<HTMLElement>('.proto-tpl-body')
+    const handle = container.querySelector('[data-testid="proto-tpl-resize"]')
+    expect(body).not.toBeNull()
+    expect(handle).not.toBeNull()
+    expect(body?.style.gridTemplateColumns).toContain('420px')
+
+    await act(async () => {
+      handle?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 700 }))
+    })
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 600, bubbles: true }))
+    })
+    expect(body?.style.gridTemplateColumns).toContain('520px')
+    expect(container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe"]')?.style.pointerEvents).toBe('none')
+
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 600 }))
+    })
+    expect(container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe"]')?.style.pointerEvents).toBe('')
+
+    await act(async () => {
+      handle?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    })
+    expect(body?.style.gridTemplateColumns).toContain('420px')
+  })
+
+  it('放大预览弹窗可切换页面与素材并实时重算画布', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-zoom-open"]'))
+    expect(document.body.querySelector('[data-testid="proto-tpl-zoom-modal"]')).not.toBeNull()
+
+    const zoomSrc = (): string =>
+      document.body.querySelector('[data-testid="proto-tpl-zoom-iframe"]')?.getAttribute('srcdoc') ?? ''
+    const first = zoomSrc()
+    expect(first).not.toBe('')
+
+    await press(document.body.querySelector('[data-testid="proto-tpl-zoom-page-4"]'))
+    const second = zoomSrc()
+    expect(second).not.toBe(first)
+
+    await press(document.body.querySelector('[data-testid="proto-tpl-material-trigger"]'))
+    await press(document.body.querySelector('[data-testid="proto-tpl-material-minimal-linear"]'))
+    expect(zoomSrc()).not.toBe(second)
   })
 })
