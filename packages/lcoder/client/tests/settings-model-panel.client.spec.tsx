@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate, type Translate } from '../src/locale.ts'
 import { ModelPanel } from '../src/pages/model-panel.tsx'
+import type { RemoteResult } from '../src/contract.ts'
 
 const t: Translate = (key, params) => translate('zh', key, params)
 
@@ -229,7 +230,7 @@ describe('模型服务卡刷新', () => {
     expect(rows()).toHaveLength(2)
 
     const base = window.lcoder.call.bind(window.lcoder)
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object) => {
+    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       if (namespace === 'settings' && method === 'describe') {
         return { ok: false, error: { code: 'host/down', message: '主机未响应' } }
       }
@@ -257,7 +258,7 @@ describe('切换默认模型', () => {
     const base = window.lcoder.call.bind(window.lcoder)
     let created = 0
     let selected: unknown
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object) => {
+    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       if (namespace === 'session' && method === 'create') {
         created += 1
         return { ok: true, value: { sessionId: 'session-1' } }
@@ -302,7 +303,7 @@ describe('切换默认模型', () => {
     await render()
     await expandProviderRow('deepseek-official')
     const base = window.lcoder.call.bind(window.lcoder)
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object) => {
+    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       if (namespace === 'session' && (method === 'create' || method === 'selectModel')) {
         return { ok: false, error: { code: 'session/denied', message: '没有权限' } }
       }

@@ -51,7 +51,7 @@ const BARE_RESULT_SYMBOLS: Readonly<Record<string, string>> = {
 }
 
 /** 声明合并后应可用的原型错误码。 */
-const PROTOTYPE_CODES: readonly RemoteErrorCode[] = [
+const PROTOTYPE_CODES: readonly string[] = [
   'PROTOTYPE/NO_WORKSPACE',
   'PROTOTYPE/NO_STAGED',
   'PROTOTYPE/SNAPSHOT_NOT_FOUND',
@@ -129,7 +129,7 @@ function overTheWire(value: unknown): unknown {
 /** 断言值是一个普通对象并返回它。 */
 function recordOf(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('wire 值不是对象')
-  return value
+  return value as Record<string, unknown>
 }
 
 describe('生成的 typert 结果 codec 与裸值一致', () => {
@@ -198,6 +198,6 @@ describe('生成的 typert 结果 codec 与裸值一致', () => {
     expect(PROTOTYPE_CODES).toContain(failure.code)
     const declared = PROTOTYPE_CODES.find(known => known === failure.code)
     if (declared === undefined || typeof failure.message !== 'string') throw new Error('wire 失败字段不完整')
-    expect(new RemoteError(declared, failure.message, {}).code).toBe('PROTOTYPE/SNAPSHOT_NOT_FOUND')
+    expect(new RemoteError(declared as RemoteErrorCode, failure.message, {}).code).toBe('PROTOTYPE/SNAPSHOT_NOT_FOUND')
   })
 })

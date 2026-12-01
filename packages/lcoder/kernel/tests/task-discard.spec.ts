@@ -65,6 +65,7 @@ describe('task_discard 命令', () => {
     const { task: t3 } = transition(
       openTask({ id: 'T-08', title: '已签约任务', grade: 'B', opened_at: '2026-11-25T10:02:00+08:00' }),
       'contracted',
+      '2026-11-25T10:03:00+08:00',
     )
     saveTask(spec, t1)
     saveTask(spec, t2)

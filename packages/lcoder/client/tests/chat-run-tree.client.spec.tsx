@@ -14,12 +14,16 @@ const t: Translate = (key, params) => translate('zh', key, params)
 
 const RUN_NEW: TaskRunRecord = {
   runId: 'run-new',
+  runSeq: 2,
+  displayId: 'RUN-002',
   kind: 'prototype',
   title: '生成项目原型（双端）',
   agentPreset: 'maniu-prototype',
   requirementId: 'REQ-01',
   requirementLabel: 'REQ-01 直销系统需求整理稿',
+  taskKey: 'REQ-01',
   createdAt: 2_000,
+  startedAt: 2_000,
   steps: [
     {
       stepId: 'blueprint',
@@ -54,12 +58,16 @@ const RUN_NEW: TaskRunRecord = {
 
 const RUN_OLD: TaskRunRecord = {
   runId: 'run-old',
+  runSeq: 1,
+  displayId: 'RUN-001',
   kind: 'prototype',
   title: '生成项目原型（仅用户端）',
   agentPreset: 'maniu-prototype',
   requirementId: 'REQ-01',
   requirementLabel: 'REQ-01 直销系统需求整理稿',
+  taskKey: 'REQ-01',
   createdAt: 100,
+  startedAt: 100,
   steps: [
     {
       stepId: 'blueprint',

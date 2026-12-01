@@ -6,10 +6,16 @@ import type { JSX } from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HostEvent, StreamFrame } from '@maniu/desktop/contract'
+import type { HostEvent, RemoteResult, StreamFrame } from '@maniu/desktop/contract'
 import { translate, type Translate } from '../src/locale.ts'
 import type { StagedPrototype } from '../src/prototype/remote.ts'
-import type { StudioBridge, StudioSelectionInfo } from '../src/prototype-studio/bridge.ts'
+import type {
+  StudioBridge,
+  StudioFloatingBounds,
+  StudioFloatingRect,
+  StudioHtmlPayload,
+  StudioSelectionInfo,
+} from '../src/prototype-studio/bridge.ts'
 import { AnchorComposer, type StudioAnchorDraft } from '../src/prototype-studio/anchor-composer.tsx'
 import { buildStudioCoDesignPrompt } from '../src/prototype/prompt.ts'
 import { ChangeCard } from '../src/prototype-studio/change-card.tsx'
@@ -67,10 +73,10 @@ let root: Root
 let state: HarnessState
 let sessionGate: SessionGate | null
 let calls: CallRecord[]
-let loadCalls: Record<string, unknown>[]
+let loadCalls: StudioHtmlPayload[]
 let highlightCalls: string[][]
 let modeCalls: string[]
-let boundsCalls: Record<string, unknown>[]
+let boundsCalls: StudioFloatingBounds[]
 let interactionCalls: string[]
 let selectionListeners: Array<(info: StudioSelectionInfo) => void>
 let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
@@ -81,7 +87,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** 一元调用替身：原型 Remote 改 state，会话发消息只记账。 */
-async function fakeCall(namespace: string, method: string, args: object): Promise<unknown> {
+async function fakeCall(namespace: string, method: string, args: object): Promise<RemoteResult> {
   calls.push({ namespace, method, args: isRecord(args) ? args : {} })
   const input = isRecord(args) && isRecord(args.input) ? args.input : undefined
   const sessionId = typeof input?.sessionId === 'string' ? input.sessionId : ''
@@ -123,9 +129,12 @@ function makeBridge(): StudioBridge {
     call: fakeCall,
     setPrototypeStudioInteraction: vi.fn(async (_mode: string) => { interactionCalls.push(_mode) }),
     setPrototypeStudioMode: vi.fn(async (mode: string) => { modeCalls.push(mode) }),
-    loadPrototypeStudioHtml: vi.fn(async (payload: Record<string, unknown>) => { loadCalls.push(payload) }),
+    loadPrototypeStudioHtml: vi.fn(async (payload: StudioHtmlPayload) => { loadCalls.push(payload) }),
     highlightPrototypeStudioPaths: vi.fn(async (paths: readonly string[]) => { highlightCalls.push([...paths]) }),
-    setPrototypeStudioFloatingBounds: vi.fn(async (bounds: Record<string, unknown>) => { boundsCalls.push(bounds) }),
+    setPrototypeStudioFloatingBounds: vi.fn(async (bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined> => {
+      boundsCalls.push(bounds)
+      return undefined
+    }),
     onPrototypeSelection: (listener: (info: StudioSelectionInfo) => void) => {
       selectionListeners.push(listener)
       return () => {
@@ -266,7 +275,7 @@ describe('锚点输入区', () => {
   })
 
   it('每个锚点渲染独立输入框，只填逐锚点意见也能发送并绑定到提示词', async () => {
-    const onSend = vi.fn(async () => true)
+    const onSend = vi.fn(async (_instruction: string, _anchors: readonly StudioAnchorDraft[]): Promise<boolean> => true)
     await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
 
     const emit = (domPath: string, label: string): void => {
@@ -302,7 +311,9 @@ describe('锚点输入区', () => {
     expect((element('studio-send-instruction') as HTMLButtonElement).disabled).toBe(false)
     await click('studio-send-instruction')
     expect(onSend).toHaveBeenCalledTimes(1)
-    const [, sent] = onSend.mock.calls[0] as [string, readonly StudioAnchorDraft[]]
+    const first = onSend.mock.calls[0]
+    if (first === undefined) throw new Error('缺少发送调用')
+    const [, sent] = first
     expect(sent.map(anchor => anchor.note)).toEqual(['改成主色按钮', '按提交时间倒序'])
 
     const prompt = buildStudioCoDesignPrompt({

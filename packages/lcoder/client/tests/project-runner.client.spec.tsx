@@ -154,7 +154,7 @@ describe('ProjectRunnerPanel 与 Dashboard 快速启动入口', () => {
       cwd: 'E:/repo/app',
       agentPreset: 'maniu-ops',
       running: true,
-      createdAt: 1,
+      blank: false,
       updatedAt: 1,
     }
     await mount(
@@ -238,7 +238,7 @@ describe('ProjectRunnerPanel 与 Dashboard 快速启动入口', () => {
       cwd: 'E:/repo/app',
       agentPreset: 'maniu-ops',
       running: false,
-      createdAt: 1,
+      blank: false,
       updatedAt: 2,
     }
     await mount(
@@ -313,7 +313,7 @@ describe('ProjectRunnerPanel 与 Dashboard 快速启动入口', () => {
     await mount(
       <DashboardPage
         t={t}
-        project={{ workspaceId: 'ws-1', id: 'p-1', title: 'Demo', path: 'E:/repo/app', scopeSessionId: 's-1' }}
+        project={{ workspaceId: 'ws-1', title: 'Demo', path: 'E:/repo/app', scopeSessionId: 's-1' }}
         projection={{ ...emptyProjection, envCommands: [{ id: 'dev', cmd: 'pnpm dev' }] }}
         loading={false}
         error={null}

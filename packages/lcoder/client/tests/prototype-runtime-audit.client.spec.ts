@@ -17,13 +17,14 @@ import {
   runtimeAuditIssueLabelKey,
   runtimeAuditSummary,
 } from '../src/prototype/runtime-audit.ts'
+import type { RuntimeAuditIssue } from '../src/prototype/runtime-audit.ts'
 
 const ISSUE = {
   kind: 'squished-table',
   message: '窄屏表格列被严重挤压成竖排文字（宽 20px）',
   selector: 'td.col-name',
   context: '无线蓝牙耳机',
-}
+} satisfies RuntimeAuditIssue
 
 function feature(id: string, name = id, navGroup = '默认'): PrototypeBlueprintFeature {
   return { id, name, navGroup, mustHave: ['table'], keyRules: [`${id} 的规则`] }

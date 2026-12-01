@@ -12,7 +12,7 @@ import {
   sortTasks,
   trackLabel,
 } from '../src/spec/board.ts'
-import type { SpecProjection } from '../src/spec/load.ts'
+import { emptyProjection, type SpecProjection } from '../src/spec/load.ts'
 import type { TaskRow } from '../src/spec/rows.ts'
 import type { ProjectScope } from '../src/workspace/use-workspaces.ts'
 
@@ -100,19 +100,17 @@ describe('TasksPage board cards', () => {
       role: 'fe-dev',
     })
     const projection: SpecProjection = {
-      root: `${PROJECT.path}/.spec`,
-      project: { name: 'seed-sandbox', description: '', tracks: [] },
-      requirements: [],
-      proposals: [],
+      ...emptyProjection,
+      project: {
+        kind: 'web',
+        repoUrl: '',
+        branch: '—',
+        docs: { product: '', architecture: '', tests: '' },
+        environments: [],
+        tracks: [],
+      },
       tasks: [t01, t02],
-      contracts: [],
-      deliverables: [],
-      roles: [],
-      rules: [],
       flow: null,
-      automation: null,
-      env: null,
-      issues: [],
     }
 
     await act(async () => {
@@ -121,7 +119,10 @@ describe('TasksPage board cards', () => {
           project={PROJECT}
           projection={projection}
           sessions={[]}
-          onOpenDoc={vi.fn()}
+          loading={false}
+          error={null}
+          requirementFilter={null}
+          onClearRequirementFilter={vi.fn()}
           onReload={vi.fn()}
         />,
       )
@@ -141,19 +142,17 @@ describe('TasksPage board cards', () => {
 describe('任务卡运行态徽标', () => {
   function projectionOf(tasks: readonly TaskRow[]): SpecProjection {
     return {
-      root: `${PROJECT.path}/.spec`,
-      project: { name: 'seed-sandbox', description: '', tracks: [] },
-      requirements: [],
-      proposals: [],
+      ...emptyProjection,
+      project: {
+        kind: 'web',
+        repoUrl: '',
+        branch: '—',
+        docs: { product: '', architecture: '', tests: '' },
+        environments: [],
+        tracks: [],
+      },
       tasks: [...tasks],
-      contracts: [],
-      deliverables: [],
-      roles: [],
-      rules: [],
       flow: null,
-      automation: null,
-      env: null,
-      issues: [],
     }
   }
 
@@ -167,7 +166,10 @@ describe('任务卡运行态徽标', () => {
           project={PROJECT}
           projection={projectionOf(tasks)}
           sessions={sessions}
-          onOpenDoc={vi.fn()}
+          loading={false}
+          error={null}
+          requirementFilter={null}
+          onClearRequirementFilter={vi.fn()}
           onReload={vi.fn()}
         />,
       )

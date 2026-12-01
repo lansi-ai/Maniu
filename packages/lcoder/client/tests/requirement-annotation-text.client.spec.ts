@@ -30,7 +30,7 @@ describe('批注片段 Markdown 清理', () => {
   })
 
   it('行首标题、反引号与链接只去掉标记，正文一字不少', () => {
-    expect(textOf(cleanDiffSegments([{ kind: 'modified', text: '## 适用角色' }]))).toBe('适用角色')
+    expect(textOf(cleanDiffSegments([{ kind: 'added', text: '## 适用角色' }]))).toBe('适用角色')
     expect(textOf(cleanDiffSegments([{ kind: 'equal', text: '`REQ-01` 正文' }]))).toBe('REQ-01 正文')
     expect(textOf(cleanDiffSegments([{ kind: 'equal', text: '参见[设计稿](https://example.com/a)说明' }])))
       .toBe('参见设计稿说明')

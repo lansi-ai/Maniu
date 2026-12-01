@@ -100,12 +100,16 @@ describe('sessionLabel', () => {
 function taskRun(overrides: Partial<TaskRunRecord> = {}): TaskRunRecord {
   return {
     runId: 'run-1',
+    runSeq: 1,
+    displayId: 'RUN-001',
     kind: 'prototype',
     title: '生成项目原型（双端）',
     agentPreset: 'maniu-prototype',
     requirementId: 'REQ-01',
     requirementLabel: 'REQ-01 直销系统需求整理稿',
+    taskKey: 'REQ-01',
     createdAt: 10,
+    startedAt: 10,
     steps: [
       {
         stepId: 'blueprint',

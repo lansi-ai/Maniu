@@ -146,7 +146,7 @@ describe('自建模板持久化', () => {
 
   it('localStorage 里损坏的条目被跳过，其余模板仍可读取', () => {
     const good = createUserTemplate(draft())
-    const raw = JSON.parse(localStorage.getItem(PROTOTYPE_TEMPLATES_STORAGE_KEY) ?? '[]') as unknown[]
+    const raw = JSON.parse(localStorage.getItem(PROTOTYPE_TEMPLATES_STORAGE_KEY) ?? '[]') as Record<string, unknown>[]
     localStorage.setItem(PROTOTYPE_TEMPLATES_STORAGE_KEY, JSON.stringify([
       ...raw,
       { id: 'broken', name: '', pages: [] },

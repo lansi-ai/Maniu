@@ -50,7 +50,7 @@ const ROW: RequirementDocRow = {
 }
 
 interface ViewState {
-  readonly staged: typeof STAGED | null
+  staged: typeof STAGED | null
   readonly committedHtml: string | null
   /** 磁盘上还有未收尾的分片成果；渲染空态时提供一键装配。 */
   hasPendingPortals?: boolean
@@ -58,6 +58,9 @@ interface ViewState {
 
 let container: HTMLDivElement
 let root: Root
+
+/** 页面注入的会话启动签名；替身按它定型后才能按下标断言提示词与标签。 */
+type StartSession = NonNullable<PrototypePageProps['onStartSession']>
 
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
@@ -121,7 +124,7 @@ async function dispatchAuditResult(source: unknown, data: unknown): Promise<void
 function callsOf(call: ReturnType<typeof pageCall>, method: string): Record<string, unknown>[] {
   return call.mock.calls
     .filter(entry => entry[0] === 'prototype' && entry[1] === method)
-    .map(entry => entry[2])
+    .map(entry => entry[2] as Record<string, unknown>)
 }
 
 /** 浮卡步骤清单：悬浮 popover 里每步的完成态与步骤名。 */
@@ -155,9 +158,10 @@ function pageCall(
   files: PageFiles = {},
   reassemble?: ReassemblePlan,
 ) {
-  return vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
+  return vi.fn(async (namespace: string, method: string, args: object) => {
+    const input = args as Record<string, unknown>
     if (namespace === 'workspaceFiles' && method === 'read') {
-      const path = typeof args.path === 'string' ? args.path : ''
+      const path = typeof input.path === 'string' ? input.path : ''
       if (path.endsWith('blueprint.json')) {
         return files.blueprint === undefined || files.blueprint === null
           ? { ok: false as const, error: { code: 'fs/not-found', message: '缺少功能清单' } }
@@ -203,8 +207,8 @@ function pageCall(
       return { ok: true as const, value: { snapshots } }
     }
     if (namespace === 'prototype' && method === 'getSnapshot') {
-      const input = args.input as { readonly snapshotId?: string } | undefined
-      return { ok: true as const, value: { html: `${SNAPSHOT_HTML}<!--${input?.snapshotId ?? ''}-->` } }
+      const snapshotInput = input.input as { readonly snapshotId?: string } | undefined
+      return { ok: true as const, value: { html: `${SNAPSHOT_HTML}<!--${snapshotInput?.snapshotId ?? ''}-->` } }
     }
     if (namespace === 'prototype' && method === 'commitStaged') {
       return { ok: true as const, value: { committedAt: '2026-11-24T00:00:00.000Z', requirementSync: 'none' } }
@@ -329,7 +333,7 @@ async function finishSession(props: PrototypePageProps, sessionId: string): Prom
     root.render(
       <PrototypePage
         {...props}
-        sessions={[{ sessionId, title: '原型生成', running: true, updatedAt: '2026-11-24T00:00:00.500Z' }]}
+        sessions={[{ sessionId, title: '原型生成', running: true, blank: false, updatedAt: Date.parse('2026-11-24T00:00:00.500Z') }]}
       />,
     )
   })
@@ -338,7 +342,7 @@ async function finishSession(props: PrototypePageProps, sessionId: string): Prom
     root.render(
       <PrototypePage
         {...props}
-        sessions={[{ sessionId, title: '原型生成', running: false, updatedAt: '2026-11-24T00:00:01.000Z' }]}
+        sessions={[{ sessionId, title: '原型生成', running: false, blank: false, updatedAt: Date.parse('2026-11-24T00:00:01.000Z') }]}
       />,
     )
   })
@@ -597,7 +601,7 @@ describe('原型页重新生成与增量补充', () => {
   it('打开规划工作台：页面卡与皮肤入口齐全，提交先梳理功能清单再落盘双端设计系统', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
     const onOpenSession = vi.fn()
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-1' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-1' }))
     const props = pageProps(call, {
       requirements: REQUIREMENTS,
       onStartSession,
@@ -676,7 +680,7 @@ describe('原型页重新生成与增量补充', () => {
     const view: ViewState = { staged: null, committedHtml: HTML }
     const call = pageCall(view)
     let started = 0
-    const onStartSession = vi.fn(async () => {
+    const onStartSession = vi.fn<StartSession>(async () => {
       started += 1
       return {
         ok: true,
@@ -735,7 +739,7 @@ describe('原型页重新生成与增量补充', () => {
     const call = pageCall(view, [SNAPSHOT], { blueprint: blueprintJson(8, 1) })
     const ids = ['gen-blueprint', 'gen-shell', 'gen-c1', 'gen-c2', 'gen-admin']
     let started = 0
-    const onStartSession = vi.fn(async () => {
+    const onStartSession = vi.fn<StartSession>(async () => {
       const sessionId = ids[started] ?? 'gen-extra'
       started += 1
       return { ok: true, message: 'started', sessionId }
@@ -820,7 +824,7 @@ describe('原型页重新生成与增量补充', () => {
     })
     const ids = ['gen-blueprint', 'gen-shell']
     let started = 0
-    const onStartSession = vi.fn(async () => {
+    const onStartSession = vi.fn<StartSession>(async () => {
       const sessionId = ids[started] ?? 'gen-extra'
       started += 1
       return { ok: true, message: 'started', sessionId }
@@ -844,7 +848,7 @@ describe('原型页重新生成与增量补充', () => {
 
   it('蓝图缺失或非法时给温和提示并降级为整端生成', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML }, [SNAPSHOT], { blueprint: '{ 坏掉的蓝图' })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-fallback' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-fallback' }))
     const props = pageProps(call, { requirements: REQUIREMENTS, sessions: [], onStartSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
@@ -860,7 +864,7 @@ describe('原型页重新生成与增量补充', () => {
 
   it('首次生成没有正式或暂存原型时隐藏生成方式，只按全部有效需求生成', async () => {
     const call = pageCall({ staged: null, committedHtml: null }, [])
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-first' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-first' }))
     await act(async () => {
       root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
     })
@@ -880,7 +884,7 @@ describe('原型页重新生成与增量补充', () => {
 
   it('首次生成没有原型时不画顶部横幅与空态卡，只显示居中等待占位', async () => {
     const call = pageCall({ staged: null, committedHtml: null }, [])
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-wait' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-wait' }))
     await act(async () => {
       root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
     })
@@ -906,7 +910,7 @@ describe('原型页重新生成与增量补充', () => {
 
   it('合并输入框提取首个网址抓样式，其余文本作为补充说明', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-url' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-url' }))
     const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
@@ -925,7 +929,7 @@ describe('原型页重新生成与增量补充', () => {
 
   it('合并输入框没有网址时不抓样式，文本仍作为补充说明', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-note' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-note' }))
     const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
@@ -943,7 +947,7 @@ describe('原型页重新生成与增量补充', () => {
 
   it('生成会话结束但未产出暂存原型时，提示并可点击查看生成过程', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-empty' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-empty' }))
     const onOpenSession = vi.fn()
     const baseProps = pageProps(call, {
       requirements: REQUIREMENTS,
@@ -976,7 +980,7 @@ describe('原型页重新生成与增量补充', () => {
       }
       return baseCall(namespace, method, args)
     }) as unknown as ReturnType<typeof pageCall>
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-warn' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-warn' }))
     await act(async () => {
       root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
     })
@@ -999,7 +1003,7 @@ describe('原型页重新生成与增量补充', () => {
       }
       return baseCall(namespace, method, args)
     }) as unknown as ReturnType<typeof pageCall>
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-sync' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-sync' }))
     await act(async () => {
       root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />)
     })
@@ -1021,7 +1025,7 @@ describe('原型页重新生成与增量补充', () => {
     })
     const ids = ['gen-blueprint', 'gen-shell', 'gen-c1', 'gen-c2']
     let started = 0
-    const onStartSession = vi.fn(async () => {
+    const onStartSession = vi.fn<StartSession>(async () => {
       const sessionId = ids[started] ?? 'gen-extra'
       started += 1
       return { ok: true, message: 'started', sessionId }
@@ -1056,7 +1060,7 @@ describe('原型页重新生成与增量补充', () => {
     const call = pageCall(view, [], { blueprint: blueprintJson(8, 0) }, { staged: false })
     const ids = ['gen-blueprint', 'gen-shell', 'gen-c1', 'gen-c2']
     let started = 0
-    const onStartSession = vi.fn(async () => {
+    const onStartSession = vi.fn<StartSession>(async () => {
       const sessionId = ids[started] ?? 'gen-extra'
       started += 1
       return { ok: true, message: 'started', sessionId }
@@ -1097,9 +1101,10 @@ describe('原型页重新生成与增量补充', () => {
       '.spec/prototypes/__project__/portals/user/chunks/c1.js',
       '.spec/prototypes/__project__/portals/user/chunks/c2.js',
     ])
-    const call = vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
+    const call = vi.fn(async (namespace: string, method: string, args: object) => {
+      const input = args as Record<string, unknown>
       if (namespace === 'workspaceFiles' && method === 'stat') {
-        const path = typeof args.path === 'string' ? args.path : ''
+        const path = typeof input.path === 'string' ? input.path : ''
         if (!settled.has(path)) {
           return { ok: false as const, error: { code: 'workspace-file/not-found', message: '缺少产物' } }
         }
@@ -1132,7 +1137,7 @@ describe('原型页重新生成与增量补充', () => {
     ])
     const ledger = listTaskRuns(projectPath)[0]
     if (ledger === undefined) throw new Error('缺少台账样本')
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-resume' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-resume' }))
     type ResumeHandler = (target: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>
     const registered: { current: ResumeHandler | null } = { current: null }
     const onResumeHandle = vi.fn((handler: ResumeHandler | null) => { registered.current = handler })
@@ -1182,7 +1187,7 @@ describe('原型页重新生成与增量补充', () => {
     const view: ViewState = { staged: null, committedHtml: HTML }
     const call = pageCall(view, [], { blueprint: blueprintJson(2, 1) })
     let started = 0
-    const onStartSession = vi.fn(async () => {
+    const onStartSession = vi.fn<StartSession>(async () => {
       started += 1
       return { ok: true, message: 'started', sessionId: started === 1 ? 'deep-1' : 'gen-portal' }
     })
@@ -1208,7 +1213,7 @@ describe('原型页重新生成与增量补充', () => {
     const view: ViewState = { staged: null, committedHtml: HTML }
     const files = { blueprint: null as string | null }
     const call = pageCall(view, [], files)
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-fill' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-fill' }))
     const props = pageProps(call, { requirements: [REQUIREMENTS[0]!], sessions: [], onStartSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
@@ -1239,7 +1244,7 @@ describe('单端 / 双端对称闭环', () => {
 
   it('双端原型显示端 Tab 与「仅改当前端」', async () => {
     const call = pageCall({ staged: null, committedHtml: HTML }, [])
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-both' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-both' }))
     await act(async () => { root.render(<PrototypePage {...pageProps(call, { requirements: REQUIREMENTS, onStartSession })} />) })
     await flush()
 
@@ -1252,7 +1257,7 @@ describe('单端 / 双端对称闭环', () => {
 
   it('仅用户端时隐藏端 Tab 与「仅改当前端」，提供「+ 补充管理端」并预置增量双端补充模式', async () => {
     const call = pageCall({ staged: null, committedHtml: USER_ONLY_HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-supp-admin' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-supp-admin' }))
     const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
@@ -1283,7 +1288,7 @@ describe('单端 / 双端对称闭环', () => {
 
   it('仅管理端时对称隐藏端 Tab，提供「+ 补充用户端」并切到用户端 Tab', async () => {
     const call = pageCall({ staged: null, committedHtml: ADMIN_ONLY_HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-supp-user' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-supp-user' }))
     const props = pageProps(call, { requirements: REQUIREMENTS, onStartSession })
     await act(async () => { root.render(<PrototypePage {...props} />) })
     await flush()
@@ -1545,7 +1550,7 @@ describe('画布运行期自检与一键修复', () => {
 
   it('失败结果显示最多三条明细，一键修复发起会话；修复失败保留诊断条，可手动忽略', async () => {
     const call = pageCall({ staged: STAGED, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'fix-1' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'fix-1' }))
     const props = pageProps(call, { requirements: [ROW], onStartSession })
     const { target, auditId } = await startAudit(props)
     await dispatchAuditResult(target, { type: 'lcoder-audit-result', auditId, ok: false, issues: AUDIT_ISSUES })
@@ -1767,7 +1772,7 @@ describe('规划工作台套用模板', () => {
   it('选择行业模板后带入端范围与设计系统，并把模板结构写进蓝图提示词', async () => {
     localStorage.clear()
     const call = pageCall({ staged: null, committedHtml: HTML })
-    const onStartSession = vi.fn(async () => ({ ok: true, message: 'started', sessionId: 'gen-tpl' }))
+    const onStartSession = vi.fn<StartSession>(async () => ({ ok: true, message: 'started', sessionId: 'gen-tpl' }))
     await act(async () => {
       root.render(<PrototypePage {...pageProps(call, {
         requirements: [ROW],

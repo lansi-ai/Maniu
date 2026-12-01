@@ -18,22 +18,27 @@ const PROJECT: ProjectScope = {
 
 const RULE: RuleRow = { id: 'R-01', module: 'order', kind: 'behavior', status: 'confirmed', text: '订单导出必须校验权限\n细则见正文。' }
 
+const TASK_BASE: Omit<TaskRow, 'role'> = {
+  id: 'T-01',
+  title: '订单导出',
+  description: '',
+  attachments: [],
+  state: 'drafting',
+  grade: 'B',
+  rules: ['R-01'],
+  evidence: [],
+  dependsOn: [],
+  paths: [],
+  irreversible: [],
+}
+
 function task(overrides: Partial<TaskRow> = {}): TaskRow {
-  return {
-    id: 'T-01',
-    title: '订单导出',
-    description: '',
-    attachments: [],
-    state: 'drafting',
-    grade: 'B',
-    rules: ['R-01'],
-    evidence: [],
-    dependsOn: [],
-    paths: [],
-    irreversible: [],
-    role: 'fe-dev',
-    ...overrides,
-  }
+  return { ...TASK_BASE, role: 'fe-dev', ...overrides }
+}
+
+/** 未分配负责人的任务：沿用同一份基线，但不带 `role` 属性。 */
+function unassignedTask(overrides: Partial<Omit<TaskRow, 'role'>> = {}): TaskRow {
+  return { ...TASK_BASE, ...overrides }
 }
 
 const ROLES = [
@@ -312,7 +317,7 @@ describe('TaskDetail 负责人人物名片', () => {
   })
 
   it('未分配时胶囊直接进改派列表，没有名片与返回入口', async () => {
-    renderDetail(projection(), task({ role: undefined }))
+    renderDetail(projection(), unassignedTask())
     expect(element('task-assignee-name').textContent).toBe('待指定')
     expect(container.querySelector('.task-assignee-avatar')).toBeNull()
     expect(element('task-assignee-pill').getAttribute('aria-label')).toBe('指定负责人')
@@ -360,7 +365,7 @@ describe('TaskDetail 负责人人物名片', () => {
         splitPlan: { at: '2026-01-01T00:00:00.000Z', entries: [{ task: 'T-01', role: 'api-dev', reason: '接口' }] },
       }],
     })
-    renderDetail(data, task({ role: undefined, requirement: 'REQ-01' }))
+    renderDetail(data, unassignedTask({ requirement: 'REQ-01' }))
     expect(element('task-assignee-name').textContent).toBe('陈默')
     await press('task-confirm-advance')
     const start = document.body.querySelector<HTMLElement>('[data-testid="task-advance-confirm-start"]')
