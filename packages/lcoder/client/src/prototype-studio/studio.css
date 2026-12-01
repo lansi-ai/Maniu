@@ -42,6 +42,7 @@
   gap: 10px;
   padding: 12px;
   box-sizing: border-box;
+  overflow: hidden;
   border: 1px solid var(--glass-outline);
   border-radius: 16px;
   background: var(--glass-surface);
@@ -57,6 +58,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 /* 浮窗顶栏整条可拖：指针事件换算窗口坐标，不用 app-region。 */
@@ -106,6 +108,7 @@
 .studio-page-bar {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--glass-outline);
@@ -215,6 +218,131 @@
   color: var(--glass-slot-active-fg);
 }
 
+/* 激活胶囊的删除角标：绝对定位在胶囊右端，不撑高胶囊也不产生横向滚动。 */
+.studio-page-pill-wrap {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.studio-page-pill-deletable {
+  padding-right: 26px;
+}
+
+.studio-page-pill-del {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.studio-page-pill-del:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* 胶囊末尾的虚线新增按钮：展开面板时点亮，与胶囊同排且可换行。 */
+.studio-page-pill-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px dashed var(--glass-outline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground, var(--foreground));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.studio-page-pill-add:hover,
+.studio-page-pill-add-on {
+  border-color: rgba(0, 111, 238, 0.35);
+  background: rgba(0, 111, 238, 0.10);
+  color: #006fee;
+}
+
+/* 新增页面内联面板：名称、初始母版胶囊与确认动作自上而下排列。 */
+.studio-page-add-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 12px;
+  background: var(--glass-surface-elevated);
+  box-shadow: var(--glass-card-shadow);
+}
+
+.studio-page-add-name {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 8px;
+  background: var(--glass-inset-soft);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+}
+
+.studio-page-add-hint {
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-foreground, var(--foreground));
+}
+
+.studio-pattern-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.studio-pattern-pill {
+  padding: 3px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 8px;
+  background: var(--glass-inset-soft);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.studio-pattern-pill:hover {
+  background: var(--glass-nav-hover);
+}
+
+.studio-pattern-pill-on {
+  border-color: rgba(0, 111, 238, 0.35);
+  background: rgba(0, 111, 238, 0.10);
+  color: #006fee;
+  font-weight: 600;
+}
+
+.studio-page-add-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 /* 模板保存栏：固定在输入区下方，左侧状态、右侧动作。 */
 .studio-template-save {
   display: flex;
@@ -222,6 +350,7 @@
   justify-content: space-between;
   gap: 8px;
   flex: none;
+  flex-shrink: 0;
   padding: 8px 10px;
   border: 1px solid var(--glass-outline);
   border-radius: 12px;
@@ -291,6 +420,7 @@
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
+  flex-shrink: 0;
   padding: 6px 8px;
   border: 1px solid var(--glass-outline);
   border-radius: 12px;
@@ -363,14 +493,21 @@
 
 /* 对话流吃掉剩余高度并自己滚动；其余区域保持自然高度，输入区固定沉底。 */
 .studio-thread {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
 }
 
 .studio-composer {
   flex: none;
+  flex-shrink: 0;
   margin-top: auto;
+}
+
+/* 底栏常驻：面板展开或对话变长时只有对话流滚动，保存栏与提示不被裁掉。 */
+.studio-notice {
+  flex-shrink: 0;
+  word-break: break-word;
 }
 
 .studio-empty,

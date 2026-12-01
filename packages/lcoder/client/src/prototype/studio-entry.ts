@@ -232,6 +232,14 @@ function escapeAttribute(value: string): string {
     .replaceAll('>', '&gt;')
 }
 
+/** 转义 HTML 文本节点。 */
+function escapeText(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+}
+
 /**
  * 把整套模板折成 Studio 上下文；写入本地存储前也走同一份归一化。
  * @param input - 模板、当前页、素材库与作用域会话号。
@@ -573,6 +581,124 @@ export function extractTemplateStudioPages(html: string): readonly TemplateStudi
       html: (body ?? section).innerHTML.trim(),
     }]
   })
+}
+
+/** 在 Studio 内新增一页的输入。 */
+export interface CreateTemplateStudioPageInput {
+  /** 新页面名称；空名时回退成「新页面 N」。 */
+  readonly pageName: string
+  /** 新页面所属端；跟随页面条当前分段。 */
+  readonly portal: 'mobile' | 'desktop'
+  /** 初始页型母版：`mobile.*` / `desktop.*`，或 `custom` 表示空白自由页。 */
+  readonly pattern: string
+  readonly library: PrototypeLibrary
+  readonly theme: 'light' | 'dark'
+  readonly t: Translate
+  /** 内置与云端已装母版清单；缺省为内置 10 套。 */
+  readonly patterns?: readonly PrototypePagePattern[] | undefined
+  /** 现有页面 id；用于生成不冲突的新 id。 */
+  readonly existingIds: readonly string[]
+}
+
+/** 空白自由页里可精调的占位正文；没有母版骨架时用它撑起一页。 */
+function customPageHtml(pageName: string, t: Translate): string {
+  const title = escapeText(pageName)
+  const hint = escapeText(t('studio.pageCustomPlaceholder'))
+  const body = escapeText(t('studio.pageCustomPlaceholderBody'))
+  return `<div class="lcoder-custom-page" style="display:flex;flex-direction:column;gap:12px;padding:20px;box-sizing:border-box;min-height:100%;">
+<div style="padding:16px;border:1px dashed rgba(15, 23, 42, 0.18);border-radius:12px;background:#ffffff;">
+<p style="margin:0;font-size:14px;font-weight:600;color:#18181b;">${title}</p>
+<p style="margin:6px 0 0;font-size:12px;line-height:1.6;color:#71717a;">${hint}</p>
+</div>
+<div style="display:flex;flex:1 1 auto;align-items:center;justify-content:center;min-height:120px;border:1px dashed rgba(15, 23, 42, 0.18);border-radius:12px;background:#fafafa;color:#a1a1aa;font-size:12px;">${body}</div>
+</div>`
+}
+
+/**
+ * 生成一个不与现有页面冲突的新页面 id。
+ * @param portal - 页面所属端。
+ * @param existingIds - 现有页面 id。
+ * @returns 唯一 id，形如 `tpl-mobile-1`。
+ */
+function uniquePageId(portal: 'mobile' | 'desktop', existingIds: readonly string[]): string {
+  const prefix = portal === 'mobile' ? 'tpl-mobile' : 'tpl-desktop'
+  const taken = new Set(existingIds)
+  let index = 1
+  while (taken.has(`${prefix}-${index}`)) index += 1
+  return `${prefix}-${index}`
+}
+
+/**
+ * 在 Studio 内新增一页：母版页抽中性正文，空白自由页生成带占位容器的初始正文。
+ * @param input - 页面名、所属端、初始母版、设计系统与现有页面 id。
+ * @returns 可直接追加进上下文的页面。
+ */
+export function createTemplateStudioPage(input: CreateTemplateStudioPageInput): TemplateStudioPage {
+  const pageId = uniquePageId(input.portal, input.existingIds)
+  const pageName = input.pageName.trim() === ''
+    ? input.t('studio.pageAddDefaultName', { index: input.existingIds.length + 1 })
+    : input.pageName.trim()
+  const html = input.pattern === 'custom'
+    ? customPageHtml(pageName, input.t)
+    : normalizePageHtml(previewBodyHtml(buildPatternPreviewHtml(
+      input.library,
+      input.pattern,
+      input.theme,
+      input.t,
+      input.patterns,
+    )))
+  return {
+    pageId,
+    pageName,
+    portal: input.portal,
+    portalKind: input.portal === 'desktop' ? 'admin' : 'user',
+    pattern: input.pattern,
+    html,
+  }
+}
+
+/** 重建整套多页 HTML 的输入。 */
+export interface RebuildTemplateStudioHtmlInput {
+  /** 页集合与画框来源；页顺序即画布顺序。 */
+  readonly context: TemplateStudioContext
+  readonly library: PrototypeLibrary
+  /** 目标激活页；缺省沿用上下文里的激活页。 */
+  readonly activePageId?: string | undefined
+  /** 当前已精调的各页正文（优先 staged html 抽取结果）；缺省用上下文正文。 */
+  readonly currentPages?: readonly TemplateStudioPage[] | undefined
+}
+
+/**
+ * 用当前已精调的各页正文重建整套多页 HTML。
+ *
+ * 增删页后既要保留设备画框壳与切页脚本，也要把已精调正文折叠进新基线，
+ * 因此逐页优先取 `currentPages` 里的正文；`currentPages` 缺页时退回上下文正文。
+ * @param input - 上下文、设计系统、目标激活页与当前页正文。
+ * @returns 可直接写回 Studio 画布与模板基线的多页单文件 HTML。
+ */
+export function rebuildTemplateStudioHtml(input: RebuildTemplateStudioHtmlInput): string {
+  const currentById = new Map((input.currentPages ?? []).map(page => [page.pageId, page] as const))
+  const pages = input.context.pages.map((page) => {
+    const current = currentById.get(page.pageId)
+    return current === undefined || current.html.trim() === ''
+      ? page
+      : { ...page, html: current.html }
+  })
+  const requested = input.activePageId ?? ''
+  const activePageId = pages.some(page => page.pageId === requested)
+    ? requested
+    : pages[0]?.pageId ?? input.context.activePageId
+  return renderTemplateStudioHtml({ ...input.context, pages, activePageId }, input.library)
+}
+
+/**
+ * 写入或覆盖一套模板上下文；按作用域会话号隔离在同一份存储里。
+ *
+ * 与 {@link saveTemplateStudioContext} 同一实现，供 Studio 内增删页后立即同步存储。
+ * @param context - 已归一化的多页上下文。
+ */
+export function writeTemplateStudioContext(context: TemplateStudioContext): void {
+  saveTemplateStudioContext(context)
 }
 
 /**

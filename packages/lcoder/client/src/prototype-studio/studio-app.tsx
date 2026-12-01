@@ -13,13 +13,20 @@ import { usePreferences } from '../prefs.ts'
 import { cloudFace } from '../account/cloud.ts'
 import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
 import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
-import { usePrototypeLibraryState } from '../prototype/libraries.ts'
-import type { PrototypePagePattern } from '../prototype/patterns.ts'
+import { resolvePrototypeLibrary, usePrototypeLibraryState } from '../prototype/libraries.ts'
 import {
+  pagePatternName,
+  type PrototypePagePattern,
+} from '../prototype/patterns.ts'
+import {
+  createTemplateStudioPage,
   extractTemplateStudioPages,
   loadTemplateStudioContext,
+  rebuildTemplateStudioHtml,
   switchTemplateStudioActivePage,
+  writeTemplateStudioContext,
   type TemplateStudioContext,
+  type TemplateStudioPage,
 } from '../prototype/studio-entry.ts'
 import {
   createUserTemplate,
@@ -31,6 +38,7 @@ import {
   overrideFailureText,
   saveCloudOverride,
   uploadCloudOverride,
+  useCloudPagePatterns,
 } from '../cloud/resources.ts'
 import { PatternEditorModal } from '../pages/pattern-editor-modal.tsx'
 import type {
@@ -41,7 +49,7 @@ import type {
   UnaryCall,
 } from '../prototype/remote.ts'
 import {
-  commitStagedPrototype, discardStagedPrototype, getStagedPrototype, TEMPLATE_SCOPE_ID,
+  commitStagedPrototype, discardStagedPrototype, getStagedPrototype, seedTemplateStage, TEMPLATE_SCOPE_ID,
 } from '../prototype/remote.ts'
 import { AnchorComposer, type StudioAnchorDraft } from './anchor-composer.tsx'
 import { ChangeCard } from './change-card.tsx'
@@ -261,15 +269,40 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [officialPatternHtml, setOfficialPatternHtml] = useState<string | null>(null)
   const libraryState = usePrototypeLibraryState()
   /** 多页模板上下文：由模板库打开 Studio 前按作用域会话号写入，单选一页模板没有。 */
-  const templateContext = useMemo<TemplateStudioContext | null>(
+  const loadedTemplateContext = useMemo<TemplateStudioContext | null>(
     () => (isTemplateMode ? loadTemplateStudioContext(scopeSessionId) : null),
     [isTemplateMode, scopeSessionId],
   )
-  const [activePageId, setActivePageId] = useState<string | null>(() => templateContext?.activePageId ?? null)
+  /** 增删页后的上下文；null 表示还没有结构改动，沿用打开时读取的上下文。 */
+  const [editedTemplateContext, setEditedTemplateContext] = useState<TemplateStudioContext | null>(null)
+  const templateContext = editedTemplateContext ?? loadedTemplateContext
+  const [activePageId, setActivePageId] = useState<string | null>(() => loadedTemplateContext?.activePageId ?? null)
   const activePageIdRef = useRef(activePageId)
   activePageIdRef.current = activePageId
   const activePage = templateContext?.pages.find(page => page.pageId === activePageId) ?? templateContext?.pages[0]
   const [pagePortalTab, setPagePortalTab] = useState<'mobile' | 'desktop'>(activePage?.portal ?? 'mobile')
+  /** 新增页面面板；打开时原地展开在页面条下方。 */
+  const [addingPage, setAddingPage] = useState(false)
+  const [newPageName, setNewPageName] = useState('')
+  const [newPagePattern, setNewPagePattern] = useState('')
+  /** 已删除的页面 id：输入区据此清掉该页批注。 */
+  const [droppedPageId, setDroppedPageId] = useState<string | undefined>(undefined)
+  /** 页面条当前分段可选的母版；云端已装母版并入内置清单。 */
+  const cloudPatterns = useCloudPagePatterns({ enabled: isTemplateMode && addingPage, call: invoke })
+  const templateLibrary = useMemo(
+    () => resolvePrototypeLibrary(templateContext?.libraryId, libraryState),
+    [libraryState, templateContext?.libraryId],
+  )
+  const patternChoices = useMemo(() => {
+    const installed = cloudPatterns.patterns
+      .filter(pattern => pattern.device === pagePortalTab)
+      .map(pattern => ({ id: pattern.id, label: pagePatternName(pattern, t) }))
+    return [...installed, { id: 'custom', label: t('studio.pagePatternCustom') }]
+  }, [cloudPatterns.patterns, pagePortalTab, t])
+  /** 选中母版；切到另一端后旧选择不在清单里时回退首个母版。 */
+  const patternChoiceId = patternChoices.some(choice => choice.id === newPagePattern)
+    ? newPagePattern
+    : patternChoices[0]?.id ?? 'custom'
   /** 当前待发锚点；由输入区回传，页面胶囊用它显示待发批注数。 */
   const [anchors, setAnchors] = useState<readonly StudioAnchorDraft[]>([])
   const [cloudConflict, setCloudConflict] = useState(false)
@@ -302,10 +335,14 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   /** 读取标记要经函数返回：静态分析会把闭包里的 ref 误判成恒 false。 */
   const isStagedReadDisposed = (): boolean => stagedReadDisposedRef.current
 
+  /** 模板精调是否有多页上下文；只按引用读取，避免载入回调随上下文变化重建。 */
+  const templateModeRef = useRef(false)
+  templateModeRef.current = templateContext !== null
+
   const loadHtml = useCallback((html: string | null, beforeHtml: string | null): void => {
     if (html === null) return
     // 多页模板：无论载入暂存还是正式版，都保持当前激活页，不因重载跳回第一页。
-    const pageId = templateContext === null ? null : activePageIdRef.current
+    const pageId = templateModeRef.current ? activePageIdRef.current : null
     const next = pageId === null ? html : switchTemplateStudioActivePage(html, pageId)
     const previous = beforeHtml === null
       ? null
@@ -314,7 +351,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       html: next,
       ...(previous === null ? {} : { beforeHtml: previous }),
     })
-  }, [bridge, templateContext])
+  }, [bridge])
 
   const refreshStaged = useCallback(async (): Promise<PrototypeStagedView> => {
     const view = await withRemoteSession(sessionId => getStagedPrototype(sessionId, requirementId, invoke))
@@ -340,23 +377,33 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const visiblePagePills = bothPortals ? templatePages.filter(page => page.portal === pagePortalTab) : templatePages
 
   /** 暂存 HTML 里的每页正文；用它和打开时的上下文比对哪些页面已被精调。 */
-  const currentTemplatePages = useMemo(
+  const stagedTemplatePages = useMemo(
     () => (staged?.html === undefined ? [] : extractTemplateStudioPages(staged.html)),
     [staged?.html],
   )
+  /** 增删页后重建的页正文；播种清掉暂存后仍能拿回完整页集合。 */
+  const [capturedTemplatePages, setCapturedTemplatePages] = useState<readonly TemplateStudioPage[]>([])
+  const currentTemplatePages = stagedTemplatePages.length > 0 ? stagedTemplatePages : capturedTemplatePages
   const originalPageHtml = useMemo(
-    () => new Map(templatePages.map(page => [page.pageId, page.html] as const)),
-    [templatePages],
+    () => new Map((loadedTemplateContext?.pages ?? []).map(page => [page.pageId, page.html] as const)),
+    [loadedTemplateContext],
   )
   const refinedPageIds = useMemo(() => new Set(
     currentTemplatePages
       .filter((page) => {
         const original = originalPageHtml.get(page.pageId)
-        return original !== undefined && original !== page.html
+        // 新增页没有打开时的基线正文，同样算作待保存的改动。
+        return original === undefined || original !== page.html
       })
       .map(page => page.pageId),
   ), [currentTemplatePages, originalPageHtml])
-  const refinedCount = templateContext === null ? (staged === null ? 0 : 1) : refinedPageIds.size
+  /** 被删掉的页面数：只剩删页时也算一次待保存的结构改动。 */
+  const removedPageCount = loadedTemplateContext === null
+    ? 0
+    : loadedTemplateContext.pages.filter(page => !templatePages.some(item => item.pageId === page.pageId)).length
+  const refinedCount = templateContext === null
+    ? (staged === null ? 0 : 1)
+    : Math.max(refinedPageIds.size, removedPageCount > 0 ? 1 : 0)
   const pendingByPage = useMemo(() => {
     const counts = new Map<string, number>()
     for (const anchor of anchors) {
@@ -415,6 +462,136 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         : { requirementOutline: templateContext.requirementOutline }),
       designGuide: templateContext.designGuide,
     }
+  }
+
+  /**
+   * 重组后的各页正文：逐页优先取当前画布（staged 抽取或上一次重建）的正文，
+   * 增删页时不会把已精调内容回退成打开时的原始正文。
+   * @param context - 增删页后的上下文。
+   * @returns 与上下文页顺序一致的正文列表。
+   */
+  const rebuiltPagesOfContext = (context: TemplateStudioContext): readonly TemplateStudioPage[] => {
+    const currentById = new Map(currentTemplatePages.map(page => [page.pageId, page] as const))
+    return context.pages.map((page) => {
+      const current = currentById.get(page.pageId)
+      return current === undefined || current.html.trim() === '' ? page : { ...page, html: current.html }
+    })
+  }
+
+  /**
+   * 把增删页后的完整多页 HTML 写回模板基线。
+   *
+   * 先播种再刷新暂存：下一轮 AI 以新页集合为基准，不会读到缺页的旧基线；
+   * 已精调正文已折叠进这份 HTML，播种丢弃旧暂存也不会丢改动。
+   * @param html - 重组后的多页单文件 HTML。
+   */
+  const seedTemplateBaseline = async (html: string): Promise<void> => {
+    const scope = templateContext?.scopeSessionId.trim() ?? ''
+    try {
+      if (scope !== '') {
+        await seedTemplateStage(scope, html, invoke)
+      } else {
+        await withRemoteSession(sessionId => seedTemplateStage(sessionId, html, invoke))
+      }
+      await refreshStaged()
+    } catch (cause: unknown) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  /**
+   * 应用一次页面结构变化：同步上下文与本地存储、重建画布、播种新基线并切到目标页。
+   * @param nextContext - 增删页后的上下文。
+   * @param targetPageId - 变化后要激活的页面。
+   * @param html - 重组后的多页单文件 HTML。
+   */
+  const applyTemplatePages = (
+    nextContext: TemplateStudioContext,
+    targetPageId: string,
+    html: string,
+  ): void => {
+    setEditedTemplateContext(nextContext)
+    writeTemplateStudioContext(nextContext)
+    setCapturedTemplatePages(rebuiltPagesOfContext(nextContext))
+    // 播种会清掉旧暂存；界面立刻按「基线已含新页集合」显示，保存按钮不会短暂失效。
+    setStaged(null)
+    setCommittedHtml(html)
+    const target = nextContext.pages.find(page => page.pageId === targetPageId)
+    if (target !== undefined) {
+      activePageIdRef.current = target.pageId
+      setActivePageId(target.pageId)
+      setPagePortalTab(target.portal)
+    }
+    loadHtml(html, html)
+    void seedTemplateBaseline(html)
+  }
+
+  /** 打开或收起新增页面面板；展开时按当前分段预选初始母版。 */
+  const toggleAddPagePanel = (): void => {
+    const next = !addingPage
+    setAddingPage(next)
+    if (!next) return
+    setNewPageName('')
+    setNewPagePattern(patternChoices[0]?.id ?? 'custom')
+  }
+
+  /** 追加一页并切过去；名称留空时回退默认名。 */
+  const confirmAddPage = (): void => {
+    const context = templateContext
+    if (context === null) return
+    const page = createTemplateStudioPage({
+      pageName: newPageName,
+      portal: pagePortalTab,
+      pattern: patternChoiceId,
+      library: templateLibrary,
+      theme: context.theme,
+      t,
+      patterns: cloudPatterns.patterns,
+      existingIds: context.pages.map(item => item.pageId),
+    })
+    const nextContext: TemplateStudioContext = {
+      ...context,
+      pages: [...context.pages, page],
+      activePageId: page.pageId,
+      updatedAt: new Date().toISOString(),
+    }
+    const html = rebuildTemplateStudioHtml({
+      context: nextContext,
+      library: templateLibrary,
+      activePageId: page.pageId,
+      currentPages: currentTemplatePages,
+    })
+    applyTemplatePages(nextContext, page.pageId, html)
+    setAddingPage(false)
+    setNotice(t('studio.pageAddDone', { name: page.pageName }))
+  }
+
+  /** 删除一页并切到同端相邻页；同端没有页面时落到另一端首页。 */
+  const deletePage = (pageId: string): void => {
+    const context = templateContext
+    if (context === null || context.pages.length <= 1) return
+    const target = context.pages.find(page => page.pageId === pageId)
+    if (target === undefined) return
+    const remaining = context.pages.filter(page => page.pageId !== pageId)
+    const adjacent = remaining.find(page => page.portal === target.portal) ?? remaining[0]
+    if (adjacent === undefined) return
+    const nextContext: TemplateStudioContext = {
+      ...context,
+      pages: remaining,
+      activePageId: adjacent.pageId,
+      updatedAt: new Date().toISOString(),
+    }
+    const html = rebuildTemplateStudioHtml({
+      context: nextContext,
+      library: templateLibrary,
+      activePageId: adjacent.pageId,
+      currentPages: currentTemplatePages.filter(page => page.pageId !== pageId),
+    })
+    // 该页的批注随页面一起消失；输入区据 droppedPageId 同步清掉自己的副本。
+    setAnchors(current => current.filter(anchor => anchor.pageId !== pageId))
+    setDroppedPageId(pageId)
+    applyTemplatePages(nextContext, adjacent.pageId, html)
+    setNotice(t('studio.pageDeleteDone', { name: target.pageName }))
   }
 
   /** 仅保存本机：自建模板原地更新，内置或云端模板另存一份本地副本。 */
@@ -1051,7 +1228,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           </div>
         </header>
 
-        {templateContext !== null && templatePages.length > 1 && (
+        {templateContext !== null && (
           <div className="studio-page-bar" data-testid="studio-page-bar">
             <div className="studio-page-bar-head">
               <span className="studio-page-label" data-testid="studio-page-label">
@@ -1084,34 +1261,119 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               {visiblePagePills.map((page) => {
                 const pending = pendingByPage.get(page.pageId) ?? 0
                 const active = page.pageId === activePage?.pageId
+                const deletable = active && templatePages.length > 1
+                const pillClass = [
+                  'studio-page-pill',
+                  active ? 'studio-page-pill-on' : '',
+                  deletable ? 'studio-page-pill-deletable' : '',
+                ].filter(token => token !== '').join(' ')
                 return (
-                  <button
-                    key={page.pageId}
-                    type="button"
-                    className={active ? 'studio-page-pill studio-page-pill-on' : 'studio-page-pill'}
-                    data-testid="studio-page-pill"
-                    data-page-id={page.pageId}
-                    data-active={active ? 'true' : 'false'}
-                    aria-pressed={active}
-                    onClick={() => { switchPage(page.pageId) }}
-                  >
-                    {refinedPageIds.has(page.pageId) && (
-                      <span className="studio-page-dot" data-testid="studio-page-refined" aria-label={t('studio.pageRefined')} />
-                    )}
-                    <span>{page.pageName}</span>
-                    {pending > 0 && (
-                      <span
-                        className="studio-page-count"
-                        data-testid="studio-page-notes"
-                        title={t('studio.pagePendingNotes', { count: pending })}
+                  <span key={page.pageId} className="studio-page-pill-wrap" data-page-id={page.pageId}>
+                    <button
+                      type="button"
+                      className={pillClass}
+                      data-testid="studio-page-pill"
+                      data-page-id={page.pageId}
+                      data-active={active ? 'true' : 'false'}
+                      aria-pressed={active}
+                      onClick={() => { switchPage(page.pageId) }}
+                    >
+                      {refinedPageIds.has(page.pageId) && (
+                        <span className="studio-page-dot" data-testid="studio-page-refined" aria-label={t('studio.pageRefined')} />
+                      )}
+                      <span>{page.pageName}</span>
+                      {pending > 0 && (
+                        <span
+                          className="studio-page-count"
+                          data-testid="studio-page-notes"
+                          title={t('studio.pagePendingNotes', { count: pending })}
+                        >
+                          {pending}
+                        </span>
+                      )}
+                    </button>
+                    {deletable && (
+                      <button
+                        type="button"
+                        className="studio-page-pill-del"
+                        data-testid="studio-page-delete"
+                        data-page-id={page.pageId}
+                        aria-label={t('studio.pageDelete')}
+                        title={t('studio.pageDelete')}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          deletePage(page.pageId)
+                        }}
                       >
-                        {pending}
-                      </span>
+                        ×
+                      </button>
                     )}
-                  </button>
+                  </span>
                 )
               })}
+              <button
+                type="button"
+                className={addingPage ? 'studio-page-pill-add studio-page-pill-add-on' : 'studio-page-pill-add'}
+                data-testid="studio-page-add-toggle"
+                aria-expanded={addingPage}
+                onClick={toggleAddPagePanel}
+              >
+                {t('studio.pageAddToggle')}
+              </button>
             </div>
+            {addingPage && (
+              <div className="studio-page-add-panel" data-testid="studio-page-add-panel">
+                <input
+                  className="studio-page-add-name"
+                  data-testid="studio-page-add-name"
+                  value={newPageName}
+                  placeholder={t('studio.pageAddNamePlaceholder')}
+                  aria-label={t('studio.pageAddNamePlaceholder')}
+                  onChange={(event) => { setNewPageName(event.target.value) }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                    event.preventDefault()
+                    confirmAddPage()
+                  }}
+                />
+                <span className="studio-page-add-hint">{t('studio.pageAddPatternLabel')}</span>
+                <div className="studio-pattern-pills" data-testid="studio-page-add-patterns">
+                  {patternChoices.map(choice => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      className={choice.id === patternChoiceId
+                        ? 'studio-pattern-pill studio-pattern-pill-on'
+                        : 'studio-pattern-pill'}
+                      data-testid="studio-pattern-pill"
+                      data-pattern-id={choice.id}
+                      aria-pressed={choice.id === patternChoiceId}
+                      onClick={() => { setNewPagePattern(choice.id) }}
+                    >
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="studio-page-add-actions">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid="studio-page-add-cancel"
+                    onPress={() => { setAddingPage(false) }}
+                  >
+                    {t('studio.pageAddCancel')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    data-testid="studio-page-add-confirm"
+                    onPress={confirmAddPage}
+                  >
+                    {t('studio.pageAddConfirm')}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1199,14 +1461,17 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           {...(activePage === undefined ? {} : { page: { id: activePage.pageId, name: activePage.pageName } })}
           onJumpToPage={switchPage}
           onAnchorsChange={setAnchors}
+          {...(droppedPageId === undefined ? {} : { droppedPageId })}
         />
 
         {isTemplateMode && (
           <div className="studio-template-save" data-testid="studio-template-save">
             <span className="studio-template-save-info" data-testid="studio-template-save-info">
-              {refinedCount === 0
-                ? t('studio.saveBarUntouched')
-                : t('studio.saveBarRefined', { count: refinedCount })}
+              {refinedPageIds.size === 0 && removedPageCount > 0
+                ? t('studio.saveBarStructure')
+                : refinedCount === 0
+                  ? t('studio.saveBarUntouched')
+                  : t('studio.saveBarRefined', { count: refinedCount })}
             </span>
             <div className="studio-template-save-actions">
               {templateContext === null ? (

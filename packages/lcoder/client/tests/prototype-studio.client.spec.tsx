@@ -743,6 +743,24 @@ describe('多页模板联合精调', () => {
     })
   }
 
+  async function typePageName(value: string): Promise<void> {
+    const input = element('studio-page-add-name') as HTMLInputElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await flush()
+  }
+
+  async function openPage(pageId: string): Promise<void> {
+    const pill = elements('studio-page-pill').find(node => node.dataset.pageId === pageId)
+    expect(pill).toBeDefined()
+    await act(async () => { pill?.click() })
+    await flush()
+  }
+
   it('整套模板组装成多页 HTML，全部页面都带 data-tpl-page-id，移动端页包手机框', async () => {
     const { context, html } = multiPageFixture()
     expect(loadTemplateStudioContext('scope-template')?.templateId).toBe(context.templateId)
@@ -874,6 +892,96 @@ describe('多页模板联合精调', () => {
     const updated = calls.filter(call => call.namespace === 'lcoderCloud' && call.method === 'updateResource').at(-1)
     expect(isRecord(updated?.args.input) && updated?.args.input.forceOverwrite).toBe(true)
     expect(element('studio-notice')?.textContent).toContain('已上传覆盖云端模板')
+  })
+
+  it('新增页面后胶囊 +1、自动切到新页并启用保存', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    const before = elements('studio-page-pill').length
+    await click('studio-page-add-toggle')
+    expect(element('studio-page-add-panel')).not.toBeNull()
+    // 初始页型是胶囊组，不是原生下拉；空白自由页也在候选里。
+    expect(element('studio-page-add-patterns')?.querySelector('select')).toBeNull()
+    expect(elements('studio-pattern-pill').length).toBeGreaterThan(1)
+    expect(elements('studio-pattern-pill').some(node => node.getAttribute('data-pattern-id') === 'custom')).toBe(true)
+
+    await typePageName('优惠券中心')
+    await click('studio-page-add-confirm')
+
+    expect(elements('studio-page-pill')).toHaveLength(before + 1)
+    const added = loadTemplateStudioContext('scope-template')?.pages.at(-1)
+    expect(added?.pageName).toBe('优惠券中心')
+    // 自动切到新页：画布激活页与顶栏当前页一致。
+    expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${added?.pageId}"`)
+    expect(element('studio-current-page')?.textContent).toBe('优惠券中心')
+    expect(element('studio-notice')?.textContent).toContain('优惠券中心')
+    expect(element('studio-template-save-info')?.textContent).toContain('已精调')
+    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
+    // 新页集合已种进模板基线，下一轮 AI 的基准包含新页。
+    const seeded = calls.filter(call => call.namespace === 'prototype' && call.method === 'seedTemplateStage').at(-1)
+    expect(isRecord(seeded?.args.input) && seeded?.args.input.html).toContain(`data-tpl-page-id="${added?.pageId}"`)
+    expect(element('studio-page-add-panel')).toBeNull()
+  })
+
+  it('删除页面后移除胶囊并切到同端相邻页，仅剩一页时没有删除入口', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    const before = elements('studio-page-pill').length
+    const removed = context.pages[2]
+    // 删除角标只挂在当前激活胶囊上。
+    expect(elements('studio-page-delete')).toHaveLength(1)
+    await click('studio-page-delete')
+
+    expect(elements('studio-page-pill')).toHaveLength(before - 1)
+    expect(loadTemplateStudioContext('scope-template')?.pages.some(page => page.pageId === removed?.pageId)).toBe(false)
+    // 同端相邻页成为激活页。
+    const adjacent = context.pages[0]
+    expect(element('studio-current-page')?.textContent).toBe(adjacent?.pageName)
+    expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${adjacent?.pageId}"`)
+    expect(element('studio-notice')?.textContent).toContain('删除')
+
+    // 一直删到只剩一页：删除入口消失，页面条与新增按钮仍在。
+    for (let index = 0; index < context.pages.length - 2; index += 1) {
+      await click('studio-page-delete')
+    }
+    expect(elements('studio-page-pill')).toHaveLength(1)
+    expect(element('studio-page-delete')).toBeNull()
+    expect(element('studio-page-bar')).not.toBeNull()
+    expect(element('studio-page-add-toggle')).not.toBeNull()
+  })
+
+  it('只增删页面也能保存本机，写回的模板含新页且不含被删页', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    const removed = context.pages[2]
+    await openPage(removed?.pageId ?? '')
+    await click('studio-page-delete')
+
+    await click('studio-page-add-toggle')
+    await typePageName('优惠券中心')
+    await click('studio-page-add-confirm')
+
+    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
+    await click('studio-template-save-local')
+
+    const stored = loadPrototypeTemplates().userTemplates
+    expect(stored).toHaveLength(1)
+    const pages = stored[0]?.pages ?? []
+    expect(pages).toHaveLength(context.pages.length)
+    expect(pages.map(page => page.name)).toContain('优惠券中心')
+    expect(pages.map(page => page.name)).not.toContain(removed?.pageName)
+    const added = pages.find(page => page.name === '优惠券中心')
+    expect(added?.customHtml !== undefined && added.customHtml !== '').toBe(true)
+    expect(element('studio-notice')?.textContent).toContain('已保存到本机模板')
   })
 })
 

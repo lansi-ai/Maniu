@@ -38,6 +38,8 @@ export interface AnchorComposerProps {
   readonly onJumpToPage?: ((pageId: string) => void) | undefined
   /** 锚点列表变化时通知画布，用于页面胶囊的待发批注计数。 */
   readonly onAnchorsChange?: ((anchors: readonly StudioAnchorDraft[]) => void) | undefined
+  /** 刚被删除的页面 id；该页批注随之清掉。 */
+  readonly droppedPageId?: string | undefined
 }
 
 /**
@@ -81,6 +83,13 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   useEffect(() => {
     notifyAnchors?.(anchors)
   }, [anchors, notifyAnchors])
+
+  // 页面被删掉后，它名下的批注没有归属页，随页面一起清掉。
+  const droppedPageId = props.droppedPageId
+  useEffect(() => {
+    if (droppedPageId === undefined || droppedPageId === '') return
+    setAnchors(current => current.filter(anchor => anchor.pageId !== droppedPageId))
+  }, [droppedPageId])
 
   /** 只改一个锚点的专属要求；其它锚点的输入保持原样。 */
   const setAnchorNote = (domPath: string, note: string): void => {
