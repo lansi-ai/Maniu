@@ -4187,6 +4187,18 @@ tracks:
       inferred: false
       note: "A 级 client 工单，来源用户 2026-12-01 工单。改了什么：新增 talents/role-models.ts（本地存储 lcoder.talents.roleModels.v1、变更事件与 storage 监听、preset 键归一化、损坏降级、resolveRoleModel 与 useRoleModels）；talents 内置卡片与详情抽屉把静态模型文案改为紧凑 HeroUI Dropdown（跟随全局默认 + 按 provider 列可用模型，stopPropagation 防误开抽屉），有定制时显示全部重置；app.tsx 建会话后按岗位绑定调用 session.selectModel，命中即跳过云端对齐，失败静默回退；studio-app 的 maniu-prototype 协作会话同样应用绑定；紧凑样式与双语词条；新增 talents.client.spec 与 app-launch-route/prototype-studio 各补用例。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 两个定向 spec 0（4 与 52 用例），git diff check 0；主检出合入后 talents 加 app-launch 16 用例、prototype-studio 52 用例通过，rebuild client 完成并重启。已知取舍：卡片与抽屉共用同一 testid（抽屉打开时并存）。未验项：跨窗口 Studio storage 实时同步只测存储层，未开双窗口。未 push。"
 
+    - id: T-373
+      title: 清理残留默认模型并对齐 Studio 与启动链路
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-370]
+      inferred: false
+      note: "热修工单，来源发布 profile 仍把默认模型写死 deepseek-flash，Studio 复用旧会话时继续报模型不可用。改了什么：host-workbench.patch.yml 的 agent-default-model 改为 hy4-flash-free（已确认该文件是源文件，profile.ts 与 package-win.mjs 直接消费）；kernel plugin 新增 hydrateAndSyncModels，在 hydrate 后仅当本地有刷新令牌时静默拉一次云端模型并走同一 sync 写目录，失败只 warn；Studio 新增 ensureSessionModel，发送前先按 maniu-prototype 岗位绑定切模型，失败再查 modelCatalog 或用云端清单兜底，当前模型不在可选集时对齐到默认或首个可用；app.tsx 续跑旧会话前用同一口径迁移；kernel 新增 cloud-startup-sync.spec 3 例、client spec 补 2 例。实际命令与结果：实现线 fast-check kernel 0（86 文件 1062 通过 1 跳过）、client 定向 0（54 用例）、git diff check 0；主检出合入后 cloud-startup-sync 3 例与 prototype-studio 54 例通过，rebuild kernel 与 client 完成，启动脚本重启成功。未验项：真机登录态下的云端目录落盘与旧会话端到端未跑。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
