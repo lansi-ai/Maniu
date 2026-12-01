@@ -4048,6 +4048,28 @@ tracks:
 
 
 
+    - id: T-361
+      title: 主窗口原生 titleBarOverlay 标题栏
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: []
+      inferred: false
+      note: "A 级 desktop 加 client 工单，来源用户 2026-12-01 工单。改了什么：window.ts 新增 titleBarOverlayOptions（透明底 00000000、52px、符号色随 nativeTheme）并把 frame:false 换成 titleBarStyle hidden 加 titleBarOverlay，外观切换时 setTitleBarOverlay 判空刷新；client 删除 titlebar 与 gate-chrome 的三枚自绘窗口按钮及 window-gutter.tsx 组件和 spec，标题栏 padding 改为 0 138px 0 18px 给原生按钮净空，gate-drag 高度对齐 52px，清理 window-buttons gate-window-buttons window-gutter titlebar-pad titlebar-tools 死样式；新增 desktop tests native-titlebar.host.spec.ts。实际命令与结果：实现线 fast-check desktop 与 client 的 typecheck oxlint vitest 全过（133 与 8 用例）但末尾内置 rebuild auto 报 .spec/profiles/desktop/cordis.yml 缺失 exit 1，属本机环境缺口与本改动无关（主检出同样缺该目录）；主检出合入后 pnpm exec vitest 定向 desktop spec 3 通过与 client titlebar spec 8 通过，verify-client-ui-i18n 1318 文件 exit 0，rebuild desktop kernel client lcoder-desktop 各 exit 0，git diff check 0。未验项：真机启动与视觉未看；worktree 内 profile-slice 合成校验因缺 cordis.yml 未跑通。未 push。"
+    - id: T-362
+      title: 云端资源草稿缓存过滤与项目模板缺包失败
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: []
+      inferred: false
+      note: "A 级 kernel 加 client 工单，来源用户 2026-12-01 工单。改了什么：readCatalog 解析 raw.items 时用 catalogScopeAccepts 按桶过滤，回退读旧版 catalog.json 也不再放出 status draft 条目；resourceDetail 在 forceRefresh 且 kind 为 project-starter 时，payloadUrl payloadSha256 payloadBytes 任一缺失即按 missing_package 失败，不写正文不下载归档（原先静默跳过导致升级假成功卡在 5 项）；cloudResources.upgradeAllDone 中英改为云端资源与 cloud resources；kernel tests cloud-resources.spec 补草稿过滤与缺包失败两条。实际命令与结果：实现线 fast-check kernel exit 0（含 typecheck oxlint 22 用例与 rebuild auto），verify-client-ui-i18n 1318 文件 exit 0，git diff check 0；主检出合入后 cloud-resources.spec 22 通过、i18n 0、rebuild kernel 与 client 0。claim 该槽时 PowerShell 5.1 需清空 PSModulePath 才过 Get-FileHash，属环境问题脚本未改。pool-slot-1 已 release。未验项：真机与真云端联调未做。未 push。"
 
 
 milestones:
