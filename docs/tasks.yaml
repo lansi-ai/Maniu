@@ -4211,6 +4211,18 @@ tracks:
       inferred: false
       note: "根治工单，来源 llm-pi-ai 命名空间里的 !!js baseURL 让 settings.mutate 的 JSON 克隆整段拒绝，云端模型永远同步不进目录。改了什么：desktop profile.ts 的 composeReleasePatch 增可选 cloudBaseUrl（默认取环境变量再退本地 mock），把 baseURL 与 baseUrl 两处 !!js 表达式物化成单引号字面量，并加物化后仍残留表达式就抛错的守卫，materializeReleaseProfile 显式传值；kernel model-sync 构造 ops 时先把描述符里求值后的 baseURL 以 set 写回、再写 models，兼容未走 compose 的宿主；client 在 selectModel 与 setDefaultModel 遇 lcoder-cloud 的 session/model-unavailable 时先刷 lcoderCloud.models 再重试一次。实际命令与结果：实现线 fast-check desktop 0（18 文件 139 用例）、kernel 定向 0（9 用例）、client 定向 0（15 用例）、git diff check 0；主检出合入后 profile host spec 8、cloud-model-sync 9、settings-model-panel 15 均通过，rebuild lcoder-desktop/kernel/client 完成并整进程重启。实测发现：开发态 home 的 profiles/desktop/cordis.patch.yml 由 rebuild 脚本直接拷贝源文件，仍保留 !!js，未走 composeReleasePatch；该场景靠 kernel 首个同步批次把 baseURL 物化回写自愈，静态 models 仅 hy4-flash-free 与云端清单必然有差异所以首批必写；发布态 profile 已彻底无表达式。未验项：真机首次同步后 settings 落盘与选 deepseek-v4.1-flash 的端到端未人工确认。未 push。"
 
+    - id: T-375
+      title: 系统提示词对外统一自称慢牛 Maniu
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-374]
+      inferred: false
+      note: "配置工单，来源会话最顶部注入 You are an AI agent powered by DeepSeek Harness. 改了什么：lcoder/host-workbench.patch.yml 增加 system-prompt 覆盖块，includeHarnessIdentity 置 false 并把 personaPrefix 改为「你是慢牛 Maniu（LCoder）AI 软件工程助手，当前运行模型为 {{model}}。」；因 vendor patch 按 id 命中后整块替换 config，块内重述 web-app 层原有的 personaPrefix；已核对上游 core/system-prompt 的 includeHarnessIdentity 与 personaPrefix 为真实配置键，并用 applyEntryPatches 组合核对合成结果。实际命令与结果：pnpm run verify-cordis-config exit 1，但 6 条报错均为既有问题（acp 测试 profile 非数组根、lcoder/cordis.patch.yml 5 条 @maniu paths 缺映射），stash 对照改动前后一致；该门禁 glob 只扫 **/*cordis*.yml，不覆盖 host-workbench.patch.yml，因此另做组合语义校验；git diff check 0。主检出合入后 rebuild desktop 完成，启动脚本重启，实测 .dsh-home/profiles/lcoder/cordis.patch.yml 第 992 行起已含 includeHarnessIdentity: false 与慢牛 persona。未验项：未真机查看实际发送的系统提示词全文。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
