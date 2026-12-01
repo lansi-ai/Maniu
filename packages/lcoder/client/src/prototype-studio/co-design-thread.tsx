@@ -41,6 +41,13 @@ export interface StudioSettledRound {
   readonly seconds: number
   /** 助手正文摘要；模型没有文字回复时为空串。 */
   readonly reply: string
+  /** 本轮失败原因；只有模型/宿主报错时存在，存在即不再显示「已完成」。 */
+  readonly error?: string
+}
+
+/** 补放缓冲帧时的选项：历史帧只重建对话，不参与本轮起止判定。 */
+interface ApplyFrameOptions {
+  readonly replay?: boolean
 }
 
 /** 协作流属性。 */
@@ -144,6 +151,53 @@ function isLiveTurnEvent(value: unknown, type: 'turn/start' | 'turn/end'): boole
     && value.event.type === type
 }
 
+/** 宿主事件帧自带的 epoch 毫秒时间戳；快照、历史记录或非法值返回 undefined。 */
+function eventTimeOf(value: unknown): number | undefined {
+  if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return undefined
+  const time = value.event.time
+  return typeof time === 'number' && Number.isFinite(time) && time > 0 ? time : undefined
+}
+
+/** 从错误载荷里取一行可读文案；兼容字符串、宿主失败字段与事件 data。 */
+function failureTextOf(value: unknown): string {
+  if (typeof value === 'string') return oneLineOf(value)
+  if (!isRecord(value)) return ''
+  for (const key of ['message', 'reason', 'code'] as const) {
+    const text = value[key]
+    if (typeof text === 'string' && text.trim() !== '') return oneLineOf(text)
+  }
+  return ''
+}
+
+/**
+ * 一帧是否报告本轮失败：`error`/`turn/error` 物品帧，或带错误原因的 `turn/end`。
+ * @param value - 宿主流帧的 `frame.value`。
+ * @returns 展示用错误文案；不是失败帧时为空串。
+ */
+function turnFailureOf(value: unknown): string {
+  if (!isRecord(value)) return ''
+  if (value.type === 'error' || value.type === 'turn/error') {
+    const event = isRecord(value.event) ? value.event : value
+    const data = isRecord(event.data) ? event.data : undefined
+    return failureTextOf(event.error)
+      || (data === undefined ? '' : failureTextOf(data.error) || failureTextOf(data))
+      || failureTextOf(event)
+  }
+  if (!isLiveTurnEvent(value, 'turn/end')) return ''
+  const event = isRecord(value.event) ? value.event : {}
+  const data = isRecord(event.data) ? event.data : undefined
+  const explicit = data === undefined
+    ? ''
+    : failureTextOf(data.error) || failureTextOf(data.message)
+  if (explicit !== '') return explicit
+  const reason = data !== undefined && isRecord(data.reason) ? data.reason : undefined
+  if (reason === undefined) return ''
+  const kind = typeof reason.kind === 'string' ? reason.kind : ''
+  // completed 是唯一正常收束；aborted/forked 是主动取消或种子收尾，不当成失败。
+  if (kind === 'completed' || kind === 'aborted' || kind === 'forked') return ''
+  return failureTextOf(reason.error) || failureTextOf(reason)
+}
+
 /**
  * 画协作流：运行进度、完成摘要与会话内提问卡。
  * @param props - 词典、宿主桥、会话号、跟随流与回合完成回调。
@@ -174,6 +228,12 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   /** 本回合流式写出的助手正文；回合收束时 chat 行还没落行，它兜底成回复气泡。 */
   const liveReplyRef = useRef('')
   const lastTurnRef = useRef<StudioTurnEcho | undefined>(undefined)
+  /** 本轮的失败原因；settle 时写进 round.error。 */
+  const turnErrorRef = useRef('')
+  /** 当前轮次的发出时刻；渲染期同步，避免流回调闭包读到上一轮的值。 */
+  const activeSentAtRef = useRef(0)
+  const translateRef = useRef(t)
+  translateRef.current = t
   const stageCompleteRef = useRef(onStageComplete)
   stageCompleteRef.current = onStageComplete
   const runningChangeRef = useRef(props.onRunningChange)
@@ -181,6 +241,14 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
 
   const applying = turn !== undefined && turn.sentAt > settledAt
   const activeSentAt = turn === undefined ? 0 : turn.sentAt
+  activeSentAtRef.current = activeSentAt
+
+  /** 记下本轮的失败原因；没有具体文案时用一句兜底提示，保证错误轮不再显示完成。 */
+  const recordTurnFailure = useCallback((text: string): void => {
+    if (activeSentAtRef.current <= 0) return
+    const detail = text.trim()
+    turnErrorRef.current = detail !== '' ? detail : translateRef.current('studio.turnErrorUnknown')
+  }, [])
 
   /** 结束本轮等待：把这一轮连同助手回复收进历史，放行发送入口，并让上层刷新暂存与画布。 */
   const settle = useCallback((): void => {
@@ -192,22 +260,53 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     const seconds = start === null ? 0 : Math.max(0, Math.round((Date.now() - start) / 1000))
     // chat 行要等下一帧才落行；回复优先取已落行的摘要，否则用本轮流式正文。
     const reply = briefRef.current !== '' ? briefRef.current : liveReplyRef.current.trim()
+    const error = turnErrorRef.current
     setSettledAt(active.sentAt)
     setRounds(current => [
       ...current.filter(round => round.sentAt !== active.sentAt),
-      { instruction: active.instruction, anchors: active.anchors, sentAt: active.sentAt, seconds, reply },
+      {
+        instruction: active.instruction,
+        anchors: active.anchors,
+        sentAt: active.sentAt,
+        seconds,
+        reply,
+        ...(error === '' ? {} : { error }),
+      },
     ])
     stageCompleteRef.current()
   }, [])
 
-  const applyFrame = useCallback((frame: StreamFrame): void => {
+  const applyFrame = useCallback((frame: StreamFrame, options: ApplyFrameOptions = {}): void => {
+    const replay = options.replay === true
+    if (frame.kind === 'error') {
+      // 补放的旧帧只说明历史通道状态，不能把错误算到当前这一轮头上。
+      if (replay || activeSentAtRef.current <= 0) return
+      recordTurnFailure(failureTextOf(frame.error))
+      settle()
+      return
+    }
     if (frame.kind !== 'item') return
-    if (isLiveTurnEvent(frame.value, 'turn/start')) setTurnStartAt(Date.now())
-    else if (isLiveTurnEvent(frame.value, 'turn/end')) setTurnEndAt(Date.now())
+    const sentAt = activeSentAtRef.current
+    const eventTime = eventTimeOf(frame.value)
+    // 补放帧、本轮尚未发出时到达的帧、以及事件时间早于本轮发出时刻的帧都只重建历史，
+    // 绝不更新本轮起止时刻：否则开场快照里的历史 turn/start、turn/end 会让新轮次瞬间完成。
+    const live = !replay
+      && sentAt > 0
+      && (eventTime === undefined || eventTime >= sentAt)
+    if (live) {
+      if (isLiveTurnEvent(frame.value, 'turn/start')) setTurnStartAt(eventTime ?? Date.now())
+      if (isLiveTurnEvent(frame.value, 'turn/end')) setTurnEndAt(eventTime ?? Date.now())
+      const failure = turnFailureOf(frame.value)
+      if (failure !== '') {
+        recordTurnFailure(failure)
+        settle()
+      }
+    }
     const action = actionOfFrame(frame.value)
     if (action !== undefined) dispatch(action)
-    setFeed(current => foldOpLiveFrame(current, frame.value))
-  }, [])
+    // 进度快照属于当前运行态，历史补放不覆盖它，免得上一轮的工具行和正文漏进本轮。
+    if (!replay) setFeed(current => foldOpLiveFrame(current, frame.value))
+  }, [recordTurnFailure, settle])
 
   useEffect(() => {
     const off = bridge?.onStreamFrame?.((frameStreamId, frame) => {
@@ -229,7 +328,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     const buffered = bufferedFramesRef.current
     bufferedFramesRef.current = []
     for (const entry of buffered) {
-      if (entry.streamId === streamId) applyFrame(entry.frame)
+      if (entry.streamId === streamId) applyFrame(entry.frame, { replay: true })
     }
   }, [streamId, applyFrame])
 
@@ -240,6 +339,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     briefRef.current = ''
     liveReplyRef.current = ''
     runningSinceRef.current = 0
+    turnErrorRef.current = ''
     // 上一轮的回合开始/结束时刻不能算到新一轮头上，否则会立刻误判本轮已结束。
     setTurnStartAt(0)
     setTurnEndAt(0)
@@ -357,22 +457,43 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
           onChange={(next) => { setDrafts(current => ({ ...current, [interaction.id]: next })) }}
         />
       ))}
-      {rounds.map(round => (
-        <div key={round.sentAt} className="studio-round" data-testid="studio-round" data-sent-at={round.sentAt}>
-          <UserTurn instruction={round.instruction} anchors={round.anchors} />
-          <div className="studio-turn-done" data-testid="studio-turn-done">
-            <span className="studio-turn-badge" data-testid="studio-turn-collapsed">
-              {t('studio.turnDone', { seconds: round.seconds })}
-            </span>
-            {round.reply !== '' && (
-              <p className="studio-turn-brief" data-testid="studio-turn-brief">{round.reply}</p>
+      {rounds.map((round) => {
+        const failed = round.error !== undefined && round.error !== ''
+        const isLatest = round === latestSettled
+        const hasChangeCard = isLatest && props.changeCard !== undefined && props.changeCard !== null
+        // 既没有错误、也没有助手正文与暂存改动，耗时还是 0s：多半是没跑到模型就结束了。
+        const emptyResult = !failed && round.reply === '' && round.seconds === 0 && !hasChangeCard
+        return (
+          <div key={round.sentAt} className="studio-round" data-testid="studio-round" data-sent-at={round.sentAt}>
+            <UserTurn instruction={round.instruction} anchors={round.anchors} />
+            <div className="studio-turn-done" data-testid="studio-turn-done" data-failed={failed ? 'true' : undefined}>
+              <span
+                className="studio-turn-badge"
+                data-testid={failed ? 'studio-turn-error-badge' : 'studio-turn-collapsed'}
+                style={failed ? { color: 'var(--danger)' } : undefined}
+              >
+                {failed ? t('studio.turnFailed') : t('studio.turnDone', { seconds: round.seconds })}
+              </span>
+              {failed && (
+                <p className="studio-turn-brief" data-testid="studio-turn-error-detail" style={{ color: 'var(--danger)' }}>
+                  {round.error}
+                </p>
+              )}
+              {!failed && round.reply !== '' && (
+                <p className="studio-turn-brief" data-testid="studio-turn-brief">{round.reply}</p>
+              )}
+              {emptyResult && (
+                <p className="studio-turn-brief" data-testid="studio-turn-empty-result" style={{ color: 'var(--warning)' }}>
+                  {t('studio.turnEmptyResult')}
+                </p>
+              )}
+            </div>
+            {isLatest && props.changeCard !== undefined && props.changeCard !== null && (
+              <div className="studio-round-card" data-testid="studio-round-card">{props.changeCard}</div>
             )}
           </div>
-          {round === latestSettled && props.changeCard !== undefined && props.changeCard !== null && (
-            <div className="studio-round-card" data-testid="studio-round-card">{props.changeCard}</div>
-          )}
-        </div>
-      ))}
+        )
+      })}
       {applying && (
         <>
           {hasTurn && <UserTurn instruction={turn.instruction} anchors={turnAnchors} />}

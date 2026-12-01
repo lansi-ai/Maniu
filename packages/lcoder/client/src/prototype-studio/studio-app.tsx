@@ -1159,13 +1159,14 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           activePageId: activePageId ?? undefined,
         }),
     })
-    // 顺序固定：先拿到会话号，再确保跟随流已打开，再回显本轮，最后才发消息。
+    // 顺序固定：先拿到会话号，再确保跟随流已打开，再发消息；回显等宿主接受后才记录。
     // 反过来的话宿主会在流打开前就报 running=true，界面收不到那次回执，永远等不到结束。
     const sid = await ensureChatSession()
     if (sid === null) return false
     await openFollowStream(sid)
     setNotice(undefined)
-    setTurn({ instruction, anchors, sentAt: Date.now() })
+    // 发出时刻取在发消息之前：此后的运行态回执与实时帧才属于本轮。
+    const sentAt = Date.now()
     const accepted = await invoke('session', 'prompt', {
       request: { requestId: requestId(), sessionId: sid, mode: 'queue', content: [{ type: 'text', text: prompt }] },
     })
@@ -1175,6 +1176,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       setTurn(undefined)
       return false
     }
+    // 只有宿主接受之后才回显本轮：接受前到达的实时帧属于上一轮或排队噪声，不能算到本轮头上。
+    setTurn({ instruction, anchors, sentAt })
     return true
   }
 
