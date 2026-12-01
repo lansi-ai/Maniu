@@ -4072,6 +4072,18 @@ tracks:
       note: "A 级 kernel 加 client 工单，来源用户 2026-12-01 工单。改了什么：readCatalog 解析 raw.items 时用 catalogScopeAccepts 按桶过滤，回退读旧版 catalog.json 也不再放出 status draft 条目；resourceDetail 在 forceRefresh 且 kind 为 project-starter 时，payloadUrl payloadSha256 payloadBytes 任一缺失即按 missing_package 失败，不写正文不下载归档（原先静默跳过导致升级假成功卡在 5 项）；cloudResources.upgradeAllDone 中英改为云端资源与 cloud resources；kernel tests cloud-resources.spec 补草稿过滤与缺包失败两条。实际命令与结果：实现线 fast-check kernel exit 0（含 typecheck oxlint 22 用例与 rebuild auto），verify-client-ui-i18n 1318 文件 exit 0，git diff check 0；主检出合入后 cloud-resources.spec 22 通过、i18n 0、rebuild kernel 与 client 0。claim 该槽时 PowerShell 5.1 需清空 PSModulePath 才过 Get-FileHash，属环境问题脚本未改。pool-slot-1 已 release。未验项：真机与真云端联调未做。未 push。"
 
 
+    - id: T-363
+      title: Studio 模板精调多页联合修改与设备自适应画布
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: []
+      inferred: false
+      note: "A 级 client 工单，来源用户 2026-12-01 工单与原型 tmp/ui-prototypes/studio-template-refiner.html。改了什么：TemplatePageMapping 增可选 customHtml 并贯通导入导出与本地存储，模板页预览优先 customHtml 再回退母版预览；studio-entry 新增 TemplateStudioContext（lcoder.studio.templateContext.v1 按 scopeSessionId 隔离）与 buildTemplateStudioHtml/openTemplateInStudio/switchTemplateStudioActivePage/extractTemplateStudioPages，多页 HTML 每页包 section data-tpl-page-id 并内嵌手机 390px 画框与桌面 1280px 居中壳，单页精调复用同壳；studio-app 顶栏极简为模板名加当前页胶囊加对比/全屏/收起，删 studio.templateMode 长文案与顶栏存为官方单页大按钮，新增可折行页面胶囊与移动端/PC 端分段、跨页批注绑定页名与页胶囊回跳、底部固定保存栏（本机保存与管理员上传覆盖云端含 409 强制覆盖）；anchor-composer 增 pageId/pageName；prompt 多页模式附加页面清单与 data-tpl-page-id 更新规则；cloud/resources.ts 回读 manifest customHtml 避免上传丢精调页；中英词典补齐。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 定向 36 用例 0（含 rebuild auto），git diff check 0；主检出合入后 vitest 三份 spec 63 用例通过，rebuild client 0，start-desktop -Fast 重启成功。未验项：真实 Studio 窗口点击与 AI 多页暂存回写未人工验证。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
