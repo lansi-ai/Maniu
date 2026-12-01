@@ -121,6 +121,34 @@ describe('行业与我的模板面板', () => {
     expect(detail?.querySelectorAll('[data-testid="proto-tpl-detail-guide"] li').length).toBeGreaterThan(2)
   })
 
+  it('单页模板二级切换承接 10 套母版并实时换肤', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    expect(container.querySelector('[data-testid="proto-tpl-group-industry"]')?.getAttribute('aria-selected')).toBe('true')
+    await press(container.querySelector('[data-testid="proto-tpl-group-patterns"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-group-patterns"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(container.querySelector('[data-testid="proto-pattern-pane"]')).not.toBeNull()
+    expect(container.querySelectorAll('[data-testid^="proto-pattern-item-mobile."]')).toHaveLength(6)
+    expect(container.querySelector('[data-testid="proto-pattern-iframe"]')).not.toBeNull()
+
+    const light = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(light).toContain('data-theme="light"')
+    await press(container.querySelector('[data-testid="proto-pattern-skin-modern-glass"]'))
+    const skinChanged = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(skinChanged).not.toBe(light)
+    await press(container.querySelector('[data-testid="proto-pattern-theme-dark"]'))
+    const dark = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(dark).toContain('data-theme="dark"')
+    expect(dark).not.toBe(skinChanged)
+
+    await press(container.querySelector('[data-testid="proto-pattern-device-desktop"]'))
+    expect(container.querySelectorAll('[data-testid^="proto-pattern-item-desktop."]')).toHaveLength(4)
+    expect(container.querySelector('.proto-pattern-desktop-frame')).not.toBeNull()
+  })
+
   it('右侧详情可切换手机/桌面预览并点色点换肤', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)

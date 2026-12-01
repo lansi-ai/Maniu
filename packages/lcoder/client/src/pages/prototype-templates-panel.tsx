@@ -7,12 +7,13 @@
 
 import { useState, useMemo } from 'react'
 import type { JSX } from 'react'
-import { Button } from '@heroui/react'
+import { Button, Tabs } from '@heroui/react'
 import { Trash2 } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import { CloudResourceActions } from '../cloud/resource-actions.tsx'
 import type { CloudResourceStatus } from '../cloud/resources.ts'
+import { PatternPreviewPane } from './pattern-preview-pane.tsx'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -136,6 +137,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [previewLibraryId, setPreviewLibraryId] = useState<string | null>(null)
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [group, setGroup] = useState<'industry' | 'patterns'>('industry')
 
   const allTemplates = useMemo(() => {
     const merged = new Map(templateState.templates.map(template => [template.id, template] as const))
@@ -267,171 +269,204 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
   return (
     <section className="proto-tpl-panel" data-testid="proto-tpl-panel">
-      <div className="proto-tpl-workspace">
-        <aside className="proto-tpl-rail" aria-label={t('protoTpl.allTemplates')}>
-          {([
-            { id: 'all' as const, key: 'protoTpl.allTemplates' },
-            { id: 'mine' as const, key: 'protoTpl.myTemplates' },
-          ] as const).map(item => (
-            <button
-              key={item.id}
-              type="button"
-              className={category === item.id ? 'proto-tpl-cat active' : 'proto-tpl-cat'}
-              data-testid={`proto-tpl-cat-${item.id}`}
-              aria-pressed={category === item.id}
-              onClick={() => { setCategory(item.id) }}
-            >
-              <span>{t(item.key)}</span>
-              <span className="proto-tpl-cat-count">{counts(item.id)}</span>
-            </button>
-          ))}
-          <div className="proto-tpl-rail-divider" />
-          {(['retail', 'booking', 'crm', 'community', 'productivity', 'healthcare'] as const).map((id) => {
-            const labelKey: MessageKey = templateCategoryLabelKey(id)
-            return (
-              <button
-                key={id}
-                type="button"
-                className={category === id ? 'proto-tpl-cat active' : 'proto-tpl-cat'}
-                data-testid={`proto-tpl-cat-${id}`}
-                aria-pressed={category === id}
-                onClick={() => { setCategory(id) }}
+      <Tabs
+        className="proto-tpl-group-tabs"
+        selectedKey={group}
+        onSelectionChange={(key) => {
+          if (key === 'industry' || key === 'patterns') setGroup(key)
+        }}
+        aria-label={t('protoTpl.groupAria')}
+      >
+        <Tabs.ListContainer>
+          <Tabs.List aria-label={t('protoTpl.groupAria')}>
+            {(['industry', 'patterns'] as const).map(item => (
+              <Tabs.Tab
+                key={item}
+                id={item}
+                data-testid={`proto-tpl-group-${item}`}
+                className="relative z-10 whitespace-nowrap"
               >
-                <span>{t(labelKey)}</span>
-                <span className="proto-tpl-cat-count">{counts(id)}</span>
-              </button>
-            )
-          })}
-        </aside>
+                <Tabs.Indicator />
+                {t(item === 'industry' ? 'protoTpl.groupIndustry' : 'protoTpl.groupPatterns')}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        </Tabs.ListContainer>
+      </Tabs>
 
-        <div className="proto-tpl-main">
-          <div className="proto-tpl-toolbar">
-            <div className="proto-tpl-toolbar-left">
-              <input
-                className="proto-lib-input proto-tpl-search"
-                data-testid="proto-tpl-search"
-                value={query}
-                aria-label={t('protoTpl.searchPlaceholder')}
-                placeholder={t('protoTpl.searchPlaceholder')}
-                onChange={(event) => { setQuery(event.target.value) }}
-              />
-              <div className="proto-lib-seg" role="group" aria-label={t('protoTpl.portalAll')}>
-                {([{ id: 'all' as const, label: t('protoTpl.portalAll') },
-                  ...(['dual', 'mobile', 'desktop'] as const).map(id => ({
-                    id,
-                    label: portalLabel(id, t),
-                  }))]).map(item => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={portalFilter === item.id ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                    data-testid={`proto-tpl-portal-${item.id}`}
-                    aria-pressed={portalFilter === item.id}
-                    onClick={() => { setPortalFilter(item.id) }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+      {group === 'patterns' ? (
+        <PatternPreviewPane
+          t={t}
+          libraries={libraryState.libraries}
+          initialLibraryId={selected?.libraryId}
+        />
+      ) : (
+        <div className="proto-tpl-workspace">
+          <aside className="proto-tpl-rail" aria-label={t('protoTpl.allTemplates')}>
+            {([
+              { id: 'all' as const, key: 'protoTpl.allTemplates' },
+              { id: 'mine' as const, key: 'protoTpl.myTemplates' },
+            ] as const).map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className={category === item.id ? 'proto-tpl-cat active' : 'proto-tpl-cat'}
+                data-testid={`proto-tpl-cat-${item.id}`}
+                aria-pressed={category === item.id}
+                onClick={() => { setCategory(item.id) }}
+              >
+                <span>{t(item.key)}</span>
+                <span className="proto-tpl-cat-count">{counts(item.id)}</span>
+              </button>
+            ))}
+            <div className="proto-tpl-rail-divider" />
+            {(['retail', 'booking', 'crm', 'community', 'productivity', 'healthcare'] as const).map((id) => {
+              const labelKey: MessageKey = templateCategoryLabelKey(id)
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={category === id ? 'proto-tpl-cat active' : 'proto-tpl-cat'}
+                  data-testid={`proto-tpl-cat-${id}`}
+                  aria-pressed={category === id}
+                  onClick={() => { setCategory(id) }}
+                >
+                  <span>{t(labelKey)}</span>
+                  <span className="proto-tpl-cat-count">{counts(id)}</span>
+                </button>
+              )
+            })}
+          </aside>
+
+          <div className="proto-tpl-main">
+            <div className="proto-tpl-toolbar">
+              <div className="proto-tpl-toolbar-left">
+                <input
+                  className="proto-lib-input proto-tpl-search"
+                  data-testid="proto-tpl-search"
+                  value={query}
+                  aria-label={t('protoTpl.searchPlaceholder')}
+                  placeholder={t('protoTpl.searchPlaceholder')}
+                  onChange={(event) => { setQuery(event.target.value) }}
+                />
+                <div className="proto-lib-seg" role="group" aria-label={t('protoTpl.portalAll')}>
+                  {([{ id: 'all' as const, label: t('protoTpl.portalAll') },
+                    ...(['dual', 'mobile', 'desktop'] as const).map(id => ({
+                      id,
+                      label: portalLabel(id, t),
+                    }))]).map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={portalFilter === item.id ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                      data-testid={`proto-tpl-portal-${item.id}`}
+                      aria-pressed={portalFilter === item.id}
+                      onClick={() => { setPortalFilter(item.id) }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="proto-tpl-body">
-            <div className="proto-tpl-grid-wrap">
-              {visible.length === 0
-                ? <p className="empty" data-testid="proto-tpl-empty">{t('protoTpl.empty')}</p>
-                : <div className="proto-tpl-grid">{visible.map(renderCard)}</div>}
-            </div>
+            <div className="proto-tpl-body">
+              <div className="proto-tpl-grid-wrap">
+                {visible.length === 0
+                  ? <p className="empty" data-testid="proto-tpl-empty">{t('protoTpl.empty')}</p>
+                  : <div className="proto-tpl-grid">{visible.map(renderCard)}</div>}
+              </div>
 
-            <aside className="proto-tpl-inspector" data-testid="proto-tpl-detail">
-              {selected === undefined
-                ? <p className="empty">{t('protoTpl.empty')}</p>
-                : (
-                  <>
-                    <div className="proto-tpl-inspector-body">
-                      <header className="proto-tpl-inspector-head">
-                        <h3 data-testid="proto-tpl-detail-name">{templateName(selected, t)}</h3>
-                      </header>
+              <aside className="proto-tpl-inspector" data-testid="proto-tpl-detail">
+                {selected === undefined
+                  ? <p className="empty">{t('protoTpl.empty')}</p>
+                  : (
+                    <>
+                      <div className="proto-tpl-inspector-body">
+                        <header className="proto-tpl-inspector-head">
+                          <h3 data-testid="proto-tpl-detail-name">{templateName(selected, t)}</h3>
+                        </header>
 
-                      <section className="proto-tpl-preview-box">
-                        <div className="proto-tpl-preview-head">
-                          <span>{t('protoTpl.detailPreview')}</span>
-                          <div className="proto-tpl-preview-actions">
-                            {selected.portal === 'dual' && (
-                              <div className="proto-lib-seg" role="group" aria-label={t('protoTpl.detailPreview')}>
-                                {(['mobile', 'desktop'] as const).map(kind => (
-                                  <button
-                                    key={kind}
-                                    type="button"
-                                    className={previewPortal === kind ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                                    data-testid={`proto-tpl-preview-${kind}`}
-                                    aria-pressed={previewPortal === kind}
-                                    onClick={() => { setPreviewPortal(kind) }}
-                                  >
-                                    {kind === 'mobile' ? t('protoTpl.previewMobile') : t('protoTpl.previewDesktop')}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                            <button
-                              type="button"
-                              className="proto-tpl-theme"
-                              data-testid="proto-tpl-preview-theme"
-                              onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
-                            >
-                              {previewTheme === 'light' ? '☾' : '☀'}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="proto-tpl-preview-stage" data-theme={previewTheme}>
-                          <TemplateMiniDevice portal={previewPortalKind} library={previewLibrary} />
-                        </div>
-                        <div className="proto-tpl-skin-dots" role="group" aria-label={t('protoTpl.previewSkin')}>
-                          {libraryState.libraries.map((library) => {
-                            const swatches = librarySwatches(library)
-                            return (
+                        <section className="proto-tpl-preview-box">
+                          <div className="proto-tpl-preview-head">
+                            <span>{t('protoTpl.detailPreview')}</span>
+                            <div className="proto-tpl-preview-actions">
+                              {selected.portal === 'dual' && (
+                                <div className="proto-lib-seg" role="group" aria-label={t('protoTpl.detailPreview')}>
+                                  {(['mobile', 'desktop'] as const).map(kind => (
+                                    <button
+                                      key={kind}
+                                      type="button"
+                                      className={previewPortal === kind ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                                      data-testid={`proto-tpl-preview-${kind}`}
+                                      aria-pressed={previewPortal === kind}
+                                      onClick={() => { setPreviewPortal(kind) }}
+                                    >
+                                      {kind === 'mobile' ? t('protoTpl.previewMobile') : t('protoTpl.previewDesktop')}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                               <button
-                                key={library.id}
                                 type="button"
-                                className={previewLibrary.id === library.id ? 'proto-tpl-skin-dot active' : 'proto-tpl-skin-dot'}
-                                style={{ background: swatches[0] ?? '#94A3B8' }}
-                                title={resolveLibraryCopy(library, t).name}
-                                aria-label={resolveLibraryCopy(library, t).name}
-                                data-testid={`proto-tpl-skin-${library.id}`}
-                                onClick={() => { setPreviewLibraryId(library.id) }}
-                              />
-                            )
-                          })}
-                        </div>
-                      </section>
-
-                      <section className="proto-tpl-section">
-                        <h4>{t('protoTpl.detailPages', { count: selected.pages.length })}</h4>
-                        <div className="proto-tpl-page-list">
-                          {selected.pages.map((page, index) => (
-                            <div key={`${page.pattern}-${String(index)}`} className="proto-tpl-page-row">
-                              <span className="proto-tpl-page-name">{templatePageName(page, selected, t)}</span>
-                              <span className="proto-tpl-page-code">{page.pattern}</span>
+                                className="proto-tpl-theme"
+                                data-testid="proto-tpl-preview-theme"
+                                onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
+                              >
+                                {previewTheme === 'light' ? '☾' : '☀'}
+                              </button>
                             </div>
-                          ))}
-                        </div>
-                      </section>
+                          </div>
+                          <div className="proto-tpl-preview-stage" data-theme={previewTheme}>
+                            <TemplateMiniDevice portal={previewPortalKind} library={previewLibrary} />
+                          </div>
+                          <div className="proto-tpl-skin-dots" role="group" aria-label={t('protoTpl.previewSkin')}>
+                            {libraryState.libraries.map((library) => {
+                              const swatches = librarySwatches(library)
+                              return (
+                                <button
+                                  key={library.id}
+                                  type="button"
+                                  className={previewLibrary.id === library.id ? 'proto-tpl-skin-dot active' : 'proto-tpl-skin-dot'}
+                                  style={{ background: swatches[0] ?? '#94A3B8' }}
+                                  title={resolveLibraryCopy(library, t).name}
+                                  aria-label={resolveLibraryCopy(library, t).name}
+                                  data-testid={`proto-tpl-skin-${library.id}`}
+                                  onClick={() => { setPreviewLibraryId(library.id) }}
+                                />
+                              )
+                            })}
+                          </div>
+                        </section>
 
-                      <section className="proto-tpl-section">
-                        <h4>{t('protoTpl.detailGuide')}</h4>
-                        <ul className="proto-tpl-guide" data-testid="proto-tpl-detail-guide">
-                          {templateDesignGuide(selected, t).split(/\r?\n/u).filter(Boolean).map((line, index) => (
-                            <li key={index}>{line}</li>
-                          ))}
-                        </ul>
-                      </section>
-                    </div>
-                  </>
-                )}
-            </aside>
+                        <section className="proto-tpl-section">
+                          <h4>{t('protoTpl.detailPages', { count: selected.pages.length })}</h4>
+                          <div className="proto-tpl-page-list">
+                            {selected.pages.map((page, index) => (
+                              <div key={`${page.pattern}-${String(index)}`} className="proto-tpl-page-row">
+                                <span className="proto-tpl-page-name">{templatePageName(page, selected, t)}</span>
+                                <span className="proto-tpl-page-code">{page.pattern}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+
+                        <section className="proto-tpl-section">
+                          <h4>{t('protoTpl.detailGuide')}</h4>
+                          <ul className="proto-tpl-guide" data-testid="proto-tpl-detail-guide">
+                            {templateDesignGuide(selected, t).split(/\r?\n/u).filter(Boolean).map((line, index) => (
+                              <li key={index}>{line}</li>
+                            ))}
+                          </ul>
+                        </section>
+                      </div>
+                    </>
+                  )}
+              </aside>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </section>
   )
 }

@@ -30,11 +30,6 @@ import {
   type PrototypeLibraryDraft,
 } from '../prototype/libraries.ts'
 import {
-  buildPatternPreviewHtml,
-  DESKTOP_PAGE_PATTERNS,
-  MOBILE_PAGE_PATTERNS,
-} from '../prototype/patterns.ts'
-import {
   createUserTemplate, parseTemplatePackJson,
 } from '../prototype/templates.ts'
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
@@ -55,9 +50,6 @@ const zhText: Translate = (key, params) => translate('zh', key, params)
 
 /** 展板主题。 */
 type PreviewTheme = 'light' | 'dark'
-
-/** 预览二级模式：基础组件、手机母版或桌面母版。 */
-type PreviewMode = 'specimen' | 'mobile' | 'desktop'
 
 /** 弹窗打开模式：新建、复制既有库或编辑自定义库。 */
 type ModalMode =
@@ -187,8 +179,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   )
   const [section, setSection] = useState<LibrarySection>(props.initialSection ?? 'styles')
   const [selectedId, setSelectedId] = useState<string>(state.defaultLibraryId)
-  const [previewMode, setPreviewMode] = useState<PreviewMode>('specimen')
-  const [patternId, setPatternId] = useState<string>(MOBILE_PAGE_PATTERNS[0]?.id ?? 'mobile.home')
   const [previewTheme, setPreviewTheme] = useState<PreviewTheme>('light')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [contractOpen, setContractOpen] = useState(false)
@@ -208,18 +198,11 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const [notice, setNotice] = useState<PageNotice | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
   const templateImportInputRef = useRef<HTMLInputElement>(null)
-  const patternFrameRef = useRef<HTMLIFrameElement>(null)
 
   const selected = resolvePrototypeLibrary(selectedId, libraryStateView)
   const selectedCopy = resolveLibraryCopy(selected, t)
   const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme)
   const sections = designSpecSections(selected.designSpec)
-  const patternList = previewMode === 'desktop' ? DESKTOP_PAGE_PATTERNS : MOBILE_PAGE_PATTERNS
-  const activePattern = patternList.find(pattern => pattern.id === patternId) ?? patternList[0]
-  const patternName = activePattern === undefined ? '' : t(activePattern.nameKey)
-  const patternHtml = activePattern === undefined
-    ? ''
-    : buildPatternPreviewHtml(selected, activePattern.id, previewTheme, t)
 
   useEffect(() => {
     if (!libraries.some(lib => lib.id === selectedId)) {
@@ -422,14 +405,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     await cloud.refresh(false)
   }
 
-  const switchPreviewMode = (mode: PreviewMode): void => {
-    setPreviewMode(mode)
-    const list = mode === 'desktop' ? DESKTOP_PAGE_PATTERNS : MOBILE_PAGE_PATTERNS
-    if (mode !== 'specimen' && !list.some(pattern => pattern.id === patternId)) {
-      setPatternId(list[0]?.id ?? '')
-    }
-  }
-
   const handleSetDefault = (id: string): void => {
     setDefaultPrototypeLibraryId(id)
     setSelectedId(id)
@@ -498,10 +473,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
         text: t('protoTpl.importFailed', { detail: error instanceof Error ? error.message : String(error) }),
       })
     }
-  }
-
-  const openPatternOverlay = (): void => {
-    patternFrameRef.current?.contentWindow?.postMessage({ type: 'lcoder-demo-overlay' }, '*')
   }
 
   const modalHeading = modal.kind === 'edit'
@@ -895,38 +866,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
               </header>
 
               <div className="proto-lib-subbar">
-                <Tabs
-                  className="proto-lib-preview-tabs"
-                  selectedKey={previewMode}
-                  onSelectionChange={(key) => {
-                    if (key === 'specimen' || key === 'mobile' || key === 'desktop') switchPreviewMode(key)
-                  }}
-                  aria-label={t('protoPattern.stageLabel')}
-                >
-                  <Tabs.ListContainer>
-                    <Tabs.List aria-label={t('protoPattern.stageLabel')}>
-                      {(['specimen', 'mobile', 'desktop'] as const).map((mode) => {
-                        const label = mode === 'specimen'
-                          ? t('protoPattern.previewModeSpecimen')
-                          : mode === 'mobile'
-                            ? t('protoPattern.previewModeMobile', { count: MOBILE_PAGE_PATTERNS.length })
-                            : t('protoPattern.previewModeDesktop', { count: DESKTOP_PAGE_PATTERNS.length })
-                        return (
-                          <Tabs.Tab
-                            key={mode}
-                            id={mode}
-                            data-testid={`proto-lib-preview-mode-${mode}`}
-                            className="relative z-10 whitespace-nowrap"
-                          >
-                            <Tabs.Indicator />
-                            {label}
-                          </Tabs.Tab>
-                        )
-                      })}
-                    </Tabs.List>
-                  </Tabs.ListContainer>
-                </Tabs>
-
                 <div className="proto-lib-preview-actions">
                   <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
                     {(['light', 'dark'] as const).map(theme => (
@@ -942,70 +881,19 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                       </button>
                     ))}
                   </div>
-                  {previewMode !== 'specimen' && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      data-testid="proto-lib-pattern-overlay"
-                      onPress={openPatternOverlay}
-                    >
-                      {t('protoPattern.demoOverlay')}
-                    </Button>
-                  )}
                 </div>
               </div>
 
               <div className="proto-lib-detail-body">
                 <div className="proto-lib-preview-pane" data-testid="proto-lib-panel-preview">
-                  {previewMode === 'specimen'
-                    ? (
-                      <iframe
-                        title={t('protoLib.specimenLabel')}
-                        className="proto-lib-iframe"
-                        data-testid="proto-lib-preview-iframe"
-                        data-theme={previewTheme}
-                        sandbox=""
-                        srcDoc={specimenHtml}
-                      />
-                    )
-                    : (
-                      <div className="proto-lib-pattern-split" data-testid="proto-lib-pattern-split">
-                        <nav
-                          className="proto-lib-pattern-rail"
-                          aria-label={t('protoPattern.stageLabel')}
-                          data-testid="proto-lib-pattern-list"
-                        >
-                          {patternList.map(pattern => (
-                            <button
-                              key={pattern.id}
-                              type="button"
-                              className={pattern.id === activePattern?.id
-                                ? 'proto-lib-pattern-rail-item active'
-                                : 'proto-lib-pattern-rail-item'}
-                              aria-pressed={pattern.id === activePattern?.id}
-                              title={t(pattern.descriptionKey)}
-                              data-testid={`proto-lib-pattern-${pattern.id}`}
-                              onClick={() => { setPatternId(pattern.id) }}
-                            >
-                              {t(pattern.nameKey)}
-                            </button>
-                          ))}
-                        </nav>
-                        <div className="proto-lib-pattern-canvas">
-                          <div className={previewMode === 'mobile' ? 'proto-lib-phone-frame' : 'proto-lib-desktop-frame'}>
-                            <iframe
-                              ref={patternFrameRef}
-                              title={`${t('protoPattern.stageLabel')} · ${patternName}`}
-                              className={previewMode === 'mobile' ? 'proto-lib-phone-iframe' : 'proto-lib-desktop-iframe'}
-                              data-testid="proto-lib-pattern-iframe"
-                              data-theme={previewTheme}
-                              sandbox="allow-scripts"
-                              srcDoc={patternHtml}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                  <iframe
+                    title={t('protoLib.specimenLabel')}
+                    className="proto-lib-iframe"
+                    data-testid="proto-lib-preview-iframe"
+                    data-theme={previewTheme}
+                    sandbox=""
+                    srcDoc={specimenHtml}
+                  />
                 </div>
               </div>
             </section>
