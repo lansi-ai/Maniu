@@ -525,7 +525,20 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     }
   }
 
+  /**
+   * Windows 最大化/还原时，Electron 的 resize 与最终客户区尺寸可能差一帧；
+   * 因此除 resize 外再监听状态事件，并在最大化/还原后补一次下一帧重排。
+   */
+  const relayoutAfterStateChange = (): void => {
+    layout()
+    setImmediate(layout)
+  }
   window.on('resize', layout)
+  window.on('maximize', relayoutAfterStateChange)
+  window.on('unmaximize', relayoutAfterStateChange)
+  window.on('enter-full-screen', layout)
+  window.on('leave-full-screen', layout)
+  window.on('show', layout)
   window.once('ready-to-show', () => { window.show() })
   void afterView.webContents.loadURL(prototypePreviewDataUrl(request.html))
   if (isCompareMode(mode) && beforeHtml !== undefined) {
@@ -585,6 +598,11 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       // Electron 在 `closed` 回调里触发 dispose 时窗口已销毁，再碰监听或子视图会抛 Object has been destroyed。
       if (window.isDestroyed()) return
       window.removeListener('resize', layout)
+      window.removeListener('maximize', relayoutAfterStateChange)
+      window.removeListener('unmaximize', relayoutAfterStateChange)
+      window.removeListener('enter-full-screen', layout)
+      window.removeListener('leave-full-screen', layout)
+      window.removeListener('show', layout)
       for (const view of [afterView, uiView, ...(beforeView === undefined ? [] : [beforeView])]) {
         window.contentView.removeChildView(view)
       }

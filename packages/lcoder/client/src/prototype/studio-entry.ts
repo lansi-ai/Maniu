@@ -17,9 +17,11 @@ import type { Translate } from '../locale.ts'
 import { SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
 import { causeText, lcoderBridge, openStudio } from './open.ts'
 import {
+  buildPatternOverlayScript,
   buildPatternPreviewHtml,
   PATTERN_PREVIEW_CSS,
   pagePatternName,
+  patternOverlayOptions,
   type PrototypePagePattern,
 } from './patterns.ts'
 import { seedTemplateStage, TEMPLATE_SCOPE_ID } from './remote.ts'
@@ -40,6 +42,9 @@ const PROJECT_KEY = 'lcoder.m2.project'
 
 /** 模板 Studio 上下文存储键；按作用域会话号隔离，换项目不会读到上一套模板。 */
 export const TEMPLATE_STUDIO_CONTEXT_KEY = 'lcoder.studio.templateContext.v1'
+
+/** 主色覆写只接受 `#rrggbb`；非法值一律忽略，避免把任意字符串写进样式。 */
+const ACCENT_HEX_PATTERN = /^#[0-9a-fA-F]{6}$/
 
 /** 单页模板精调使用的页面 id。 */
 const SINGLE_PAGE_ID = 'single-page'
@@ -129,6 +134,8 @@ export interface TemplateStudioContext {
   readonly cloudRevision?: number
   readonly activePageId: string
   readonly theme: 'light' | 'dark'
+  /** 精调时覆写的主色；缺省沿用素材库令牌。 */
+  readonly accentOverride?: string
   readonly pages: readonly TemplateStudioPage[]
   readonly updatedAt: string
 }
@@ -297,24 +304,40 @@ body[data-active-page] .lcoder-tpl-page { display: none; }
     #eef0f4;
 }
 .lcoder-phone {
+  position: relative;
   flex: 0 0 auto; display: flex; flex-direction: column;
   width: 390px; height: 844px; max-height: calc(100vh - 48px); min-height: 640px;
   border: 8px solid #18181b; border-radius: 36px; overflow: hidden;
   background: #f8fafc;
   box-shadow: 0 24px 60px -20px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
-.lcoder-phone-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; background: #f8fafc; }
+.lcoder-phone-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; background: #f8fafc; }
 .lcoder-phone-body > .preview-mobile { min-height: 100%; height: 100%; }
 .lcoder-canvas-desktop {
   display: flex; justify-content: center;
   min-height: 100vh; padding: 24px; box-sizing: border-box; background: #f4f4f5;
 }
 .lcoder-desktop {
+  position: relative;
   width: 100%; max-width: 1280px; overflow: hidden;
   border-radius: 14px; border: 1px solid rgba(15, 23, 42, 0.08); background: #ffffff;
   box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.16);
 }
-.lcoder-desktop-body { min-height: calc(100vh - 48px); }`
+.lcoder-desktop-body { position: relative; min-height: calc(100vh - 48px); }
+/* 预览骨架态：保留画框与导航，正文铺一层可感知的加载骨架。 */
+body[data-preview-state="loading"] .lcoder-phone-body::after,
+body[data-preview-state="loading"] .lcoder-desktop-body::after {
+  content: ''; position: absolute; inset: 0; z-index: 6;
+  background-color: var(--bg-canvas, #f8fafc);
+  background-image:
+    linear-gradient(90deg, var(--bg-subtle, #e4e4e7) 25%, var(--border-subtle, #d4d4d8) 50%, var(--bg-subtle, #e4e4e7) 75%),
+    linear-gradient(90deg, var(--bg-subtle, #e4e4e7) 25%, var(--border-subtle, #d4d4d8) 50%, var(--bg-subtle, #e4e4e7) 75%),
+    linear-gradient(90deg, var(--bg-subtle, #e4e4e7) 25%, var(--border-subtle, #d4d4d8) 50%, var(--bg-subtle, #e4e4e7) 75%);
+  background-repeat: no-repeat;
+  background-size: 62% 16px, 82% 12px, 82% 12px;
+  background-position: 20px 24px, 20px 56px, 20px 78px;
+  animation: lcoder-shimmer 1.4s linear infinite;
+}`
 
 /** 把一页正文包进手机框或宽屏画框。 */
 function pageSectionHtml(page: TemplateStudioPage): string {
@@ -333,12 +356,18 @@ function pageSectionHtml(page: TemplateStudioPage): string {
 /**
  * 页面切换脚本：body 上的激活页属性是唯一状态，消息与全局函数都走它。
  *
- * 画布内点击也直接切页：带 data-go-page / data-nav-page / data-page 的元素或祖先、
+ * 画布内点击直接切页：带 data-go-page / data-nav-page / data-page 的元素或祖先、
  * 指向 `#tpl-page-*` 的锚点按页面 id 或页面名匹配；普通底部导航与侧栏导航没有标注时，
  * 先按文本匹配同端页面名，再按导航序号落到第 N 个同端页面。Alt 点击与选择模式放行给
- * 检查器上报元素，不在这里跳页。
+ * 检查器上报元素，不在这里跳页；同一规则也保护浮层委托，Alt 点按钮不会弹抽屉。
+ * @param t - 取词函数；浮层文案与页面可见文案都来自词典。
+ * @returns 可直接内联进多页画布的脚本源码。
  */
-const TEMPLATE_PAGE_SCRIPT = `(function () {
+function templatePageScript(t: Translate): string {
+  const overlayOptions = JSON.stringify(patternOverlayOptions(t))
+  return `(function () {
+  var OVERLAY_OPTIONS = ${overlayOptions};
+${buildPatternOverlayScript()};
   var PAGE_SELECTOR = '.lcoder-tpl-page'
   var NAV_SELECTOR = '.preview-tabbar button, .preview-side .preview-nav, .tabbar button, [role="tablist"] button, [data-sidebar-nav]'
   var GO_ATTRIBUTES = ['data-go-page', 'data-nav-page', 'data-page']
@@ -364,15 +393,55 @@ const TEMPLATE_PAGE_SCRIPT = `(function () {
     if (scroller !== null) scroller.scrollTop = 0
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0)
   }
-  function show(pageId) {
+  function navItems(section) {
+    if (section === null) return []
+    return Array.prototype.slice.call(section.querySelectorAll('.preview-tabbar button, .preview-side .preview-nav, .tabbar button'))
+  }
+  function goAttributeOf(item) {
+    var go = item.getAttribute('data-go-page')
+    if (go === null || go === '') go = item.getAttribute('data-nav-page')
+    return go === null ? '' : go
+  }
+  function syncNavActive(section, pageId, clickedIndex) {
+    if (section === null) return
+    var items = navItems(section)
+    var pageName = normalize(section.getAttribute('data-tpl-page-name'))
+    for (var reset = 0; reset < items.length; reset += 1) {
+      items[reset].classList.remove('is-active')
+      items[reset].removeAttribute('aria-current')
+    }
+    var matched = null
+    for (var scan = 0; scan < items.length; scan += 1) {
+      var go = goAttributeOf(items[scan])
+      var text = normalize(items[scan].textContent)
+      var byAttribute = go !== '' && (go === pageId || normalize(go) === pageName)
+      var byText = text !== '' && pageName !== '' && (text === pageName || pageName.indexOf(text) >= 0 || text.indexOf(pageName) >= 0)
+      if (matched === null && (byAttribute || byText)) matched = items[scan]
+    }
+    if (matched === null) {
+      var position = typeof clickedIndex === 'number' ? clickedIndex : -1
+      if (position < 0) {
+        var portal = portalOf(section)
+        var siblings = sections().filter(function (entry) { return portalOf(entry) === portal })
+        position = siblings.indexOf(section)
+      }
+      if (position >= 0 && items.length > 0) matched = items[Math.min(position, items.length - 1)]
+    }
+    if (matched !== null) {
+      matched.classList.add('is-active')
+      matched.setAttribute('aria-current', 'page')
+    }
+  }
+  function show(pageId, clickedIndex) {
     if (!pageId) return false
     var list = sections()
-    var matched = false
+    var target = null
     for (var index = 0; index < list.length; index += 1) {
-      if (list[index].getAttribute('data-tpl-page-id') === pageId) matched = true
+      if (list[index].getAttribute('data-tpl-page-id') === pageId) target = list[index]
     }
-    if (!matched) return false
+    if (target === null) return false
     document.body.setAttribute('data-active-page', pageId)
+    syncNavActive(target, pageId, clickedIndex)
     scrollToTop(pageId)
     return true
   }
@@ -433,11 +502,11 @@ const TEMPLATE_PAGE_SCRIPT = `(function () {
         if (name !== '' && (name.indexOf(text) >= 0 || text.indexOf(name) >= 0)) matched = list[scan]
       }
     }
-    if (matched !== null) return show(matched.getAttribute('data-tpl-page-id'))
     var position = navIndexOf(item)
+    if (matched !== null) return show(matched.getAttribute('data-tpl-page-id'), position)
     if (position < 0) return false
     var fallback = list[Math.min(position, list.length - 1)]
-    return fallback === undefined ? false : show(fallback.getAttribute('data-tpl-page-id'))
+    return fallback === undefined ? false : show(fallback.getAttribute('data-tpl-page-id'), position)
   }
   function handleClick(event) {
     var target = event.target
@@ -448,6 +517,14 @@ const TEMPLATE_PAGE_SCRIPT = `(function () {
       ? root.getAttribute('data-lcoder-select-mode')
       : root.dataset.lcoderSelectMode
     if (selectMode === 'true') return
+    var sheet = target.closest('[data-open-sheet]')
+    var modal = target.closest('[data-open-modal]')
+    if (sheet !== null || modal !== null) {
+      event.preventDefault()
+      var opener = sheet !== null ? window.__lcoderOpenSheet : window.__lcoderOpenModal
+      if (typeof opener === 'function') opener(OVERLAY_OPTIONS)
+      return
+    }
     var go = attributeTarget(target)
     if (go !== null && showTarget(go)) {
       event.preventDefault()
@@ -461,22 +538,77 @@ const TEMPLATE_PAGE_SCRIPT = `(function () {
     var nav = target.closest(NAV_SELECTOR)
     if (nav !== null && jumpByNav(nav)) event.preventDefault()
   }
+  function setTheme(theme) {
+    var next = theme === 'dark' ? 'dark' : 'light'
+    document.documentElement.setAttribute('data-theme', next)
+    return next
+  }
+  function setAccent(color) {
+    var value = String(color || '').trim()
+    if (!/^#[0-9a-fA-F]{6}$/.test(value)) return false
+    var rootStyle = document.documentElement.style
+    rootStyle.setProperty('--accent', value)
+    rootStyle.setProperty('--accent-soft', 'color-mix(in srgb, ' + value + ' 14%, transparent)')
+    return true
+  }
+  function setPreviewState(state) {
+    var next = state === 'loading' ? 'loading' : 'normal'
+    if (next === 'loading') document.body.setAttribute('data-preview-state', 'loading')
+    else document.body.removeAttribute('data-preview-state')
+    return next
+  }
   window.__lcoderSwitchTemplatePage = show
+  window.__lcoderSetTheme = setTheme
+  window.__lcoderSetAccent = setAccent
+  window.__lcoderSetPreviewState = setPreviewState
   document.addEventListener('click', handleClick)
   window.addEventListener('message', function (event) {
     var data = event && event.data
-    if (!data || typeof data !== 'object' || data.type !== 'lcoder-switch-page') return
-    show(String(data.pageId || ''))
+    if (!data || typeof data !== 'object') return
+    if (data.type === 'lcoder-switch-page') {
+      show(String(data.pageId || ''))
+      return
+    }
+    if (data.type === 'lcoder-set-theme') {
+      setTheme(data.theme)
+      return
+    }
+    if (data.type === 'lcoder-set-accent') {
+      setAccent(data.accent)
+      return
+    }
+    if (data.type === 'lcoder-preview-state') setPreviewState(data.state)
   })
 })()`
+}
+
+/**
+ * 主色覆写样式：亮暗两套同步，非法值直接忽略。
+ * @param accentOverride - 可选 `#rrggbb` 主色。
+ * @returns 追加到画布样式后的覆写规则；没有合法主色时为空串。
+ */
+function accentOverrideCss(accentOverride: string | undefined): string {
+  if (accentOverride === undefined || !ACCENT_HEX_PATTERN.test(accentOverride)) return ''
+  return `
+/* 模板精调：主色覆写（亮/暗同步） */
+:root, [data-theme="dark"] {
+  --accent: ${accentOverride};
+  --accent-soft: color-mix(in srgb, ${accentOverride} 14%, transparent);
+}`
+}
 
 /**
  * 把上下文渲染成带设备画框的多页单文件 HTML。
  * @param context - 模板页与激活页。
  * @param library - 提供令牌与基础层的设计系统。
+ * @param t - 取词函数；画布浮层文案走词典。
  * @returns 可直接写进 Studio 画布的单文件 HTML。
  */
-function renderTemplateStudioHtml(context: TemplateStudioContext, library: PrototypeLibrary): string {
+function renderTemplateStudioHtml(
+  context: TemplateStudioContext,
+  library: PrototypeLibrary,
+  t: Translate,
+): string {
   const activeRules = context.pages
     .map(page => `body[data-active-page="${page.pageId}"] .lcoder-tpl-page[data-tpl-page-id="${page.pageId}"] { display: block; }`)
     .join('\n')
@@ -490,6 +622,7 @@ function renderTemplateStudioHtml(context: TemplateStudioContext, library: Proto
 ${library.tokensCss}
 ${SHARED_SPECIMEN_BASE_CSS}
 ${library.baseCss}
+${accentOverrideCss(context.accentOverride)}
 ${PATTERN_PREVIEW_CSS}
 ${TEMPLATE_CANVAS_CSS}
 ${activeRules}
@@ -498,7 +631,7 @@ ${activeRules}
 <body data-active-page="${escapeAttribute(context.activePageId)}" data-template-name="${escapeAttribute(context.templateName)}">
 ${context.pages.map(pageSectionHtml).join('\n')}
 <script>
-${TEMPLATE_PAGE_SCRIPT}
+${templatePageScript(t)}
 </script>
 </body>
 </html>`
@@ -510,7 +643,7 @@ ${TEMPLATE_PAGE_SCRIPT}
  * @returns 带手机框与宽屏画框的多页单文件 HTML。
  */
 export function buildTemplateStudioHtml(input: BuildTemplateStudioHtmlInput): string {
-  return renderTemplateStudioHtml(buildTemplateStudioContext(input), input.library)
+  return renderTemplateStudioHtml(buildTemplateStudioContext(input), input.library, input.t)
 }
 
 /**
@@ -616,6 +749,9 @@ function parseTemplateStudioContext(value: unknown): TemplateStudioContext | nul
   const cloudRevision = typeof value.cloudRevision === 'number' && Number.isInteger(value.cloudRevision)
     ? value.cloudRevision
     : undefined
+  const accentOverride = typeof value.accentOverride === 'string' && ACCENT_HEX_PATTERN.test(value.accentOverride)
+    ? value.accentOverride
+    : undefined
   return {
     scopeSessionId: typeof value.scopeSessionId === 'string' ? value.scopeSessionId : '',
     templateId: typeof value.templateId === 'string' ? value.templateId : '',
@@ -634,6 +770,7 @@ function parseTemplateStudioContext(value: unknown): TemplateStudioContext | nul
     ...(cloudRevision === undefined ? {} : { cloudRevision }),
     activePageId,
     theme: value.theme === 'dark' ? 'dark' : 'light',
+    ...(accentOverride === undefined ? {} : { accentOverride }),
     pages,
     updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : new Date().toISOString(),
   }
@@ -675,6 +812,21 @@ export function switchTemplateStudioActivePage(html: string, pageId: string): st
     ))
   }
   return html.replace(/<body\b/iu, () => `<body data-active-page="${pageId}"`)
+}
+
+/**
+ * 切换画布预览态：加载骨架屏只改 body 上的 `data-preview-state`。
+ * @param html - 多页单文件 HTML。
+ * @param state - `loading` 铺骨架屏，其余按正常态处理。
+ * @returns 切换后的 HTML。
+ */
+export function setTemplateStudioPreviewState(
+  html: string,
+  state: 'normal' | 'loading',
+): string {
+  const cleared = html.replace(/ data-preview-state="[^"]*"/iu, '')
+  if (state !== 'loading') return cleared
+  return cleared.replace(/<body\b/iu, () => '<body data-preview-state="loading"')
 }
 
 /**
@@ -782,6 +934,8 @@ export interface RebuildTemplateStudioHtmlInput {
   /** 页集合与画框来源；页顺序即画布顺序。 */
   readonly context: TemplateStudioContext
   readonly library: PrototypeLibrary
+  /** 取词函数；重建画布内的浮层文案走词典。 */
+  readonly t: Translate
   /** 目标激活页；缺省沿用上下文里的激活页。 */
   readonly activePageId?: string | undefined
   /** 当前已精调的各页正文（优先 staged html 抽取结果）；缺省用上下文正文。 */
@@ -808,7 +962,7 @@ export function rebuildTemplateStudioHtml(input: RebuildTemplateStudioHtmlInput)
   const activePageId = pages.some(page => page.pageId === requested)
     ? requested
     : pages[0]?.pageId ?? input.context.activePageId
-  return renderTemplateStudioHtml({ ...input.context, pages, activePageId }, input.library)
+  return renderTemplateStudioHtml({ ...input.context, pages, activePageId }, input.library, input.t)
 }
 
 /**
@@ -835,7 +989,7 @@ export async function openPatternInStudio(input: OpenPatternStudioInput): Promis
   if (typeof host?.openPrototypeStudio !== 'function') {
     return { ok: false, reason: input.t('protoTpl.studioUnavailable') }
   }
-  const html = renderTemplateStudioHtml(singlePageContext(input), input.library)
+  const html = renderTemplateStudioHtml(singlePageContext(input), input.library, input.t)
   try {
     await seedTemplateStage(sessionId, html)
     await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html, beforeHtml: html })
@@ -871,7 +1025,7 @@ export async function openTemplateInStudio(input: OpenTemplateStudioInput): Prom
     scopeSessionId: sessionId,
   })
   saveTemplateStudioContext(context)
-  const html = renderTemplateStudioHtml(context, input.library)
+  const html = renderTemplateStudioHtml(context, input.library, input.t)
   try {
     await seedTemplateStage(sessionId, html)
     await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html, beforeHtml: html })

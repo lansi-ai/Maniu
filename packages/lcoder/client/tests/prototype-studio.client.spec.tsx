@@ -15,6 +15,7 @@ import {
   loadPrototypeTemplates,
 } from '../src/prototype/templates.ts'
 import { resolvePrototypeLibrary } from '../src/prototype/libraries.ts'
+import { buildPatternPreviewHtml } from '../src/prototype/patterns.ts'
 import {
   buildTemplateStudioContext,
   buildTemplateStudioHtml,
@@ -227,6 +228,14 @@ function elements(testId: string): HTMLElement[] {
 
 async function click(testId: string): Promise<void> {
   const node = element(testId)
+  expect(node).not.toBeNull()
+  await act(async () => { node?.click() })
+  await flush()
+}
+
+/** 按选择器点击（同组多个 testid 时用 data-* 精确定位）。 */
+async function clickSelector(selector: string): Promise<void> {
+  const node = container.querySelector<HTMLElement>(selector)
   expect(node).not.toBeNull()
   await act(async () => { node?.click() })
   await flush()
@@ -778,6 +787,22 @@ describe('多页模板联合精调', () => {
     await flush()
   }
 
+  it('母版预览的图标宫格、设置行与底部导航都内联 16px 线性 SVG', () => {
+    const library = resolvePrototypeLibrary('modern-glass')
+    const mobile = buildPatternPreviewHtml(library, 'mobile.home', 'light', t)
+    expect(mobile).toContain('preview-tabbar')
+    expect(mobile).toMatch(/<span class="preview-tab-dot"><svg[^>]*width="16"/u)
+    expect(mobile).toMatch(/<span class="ui-icon-badge"><svg[^>]*width="16"/u)
+    expect(mobile).toContain('stroke="currentColor"')
+
+    const profile = buildPatternPreviewHtml(library, 'mobile.profile-grid', 'light', t)
+    expect(profile).toMatch(/<span class="ui-icon-badge"><svg[^>]*width="16"/u)
+    expect(profile).toContain('ui-setting-row')
+
+    const desktop = buildPatternPreviewHtml(library, 'desktop.dashboard', 'light', t)
+    expect(desktop).toMatch(/<div class="preview-nav[^"]*"><svg[^>]*width="16"/u)
+  })
+
   it('整套模板组装成多页 HTML，全部页面都带 data-tpl-page-id，移动端页包手机框', async () => {
     const { context, html } = multiPageFixture()
     expect(loadTemplateStudioContext('scope-template')?.templateId).toBe(context.templateId)
@@ -802,17 +827,54 @@ describe('多页模板联合精调', () => {
     expect(extracted.some(page => page.html.includes('preview-desktop'))).toBe(true)
   })
 
+  it('主题工具条切亮暗、素材、主色与预览态都会重载画布并写回上下文', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    expect(element('studio-theme-bar')).not.toBeNull()
+    await click('studio-theme-dark')
+    expect(element('studio-theme-dark')?.getAttribute('aria-pressed')).toBe('true')
+    const darkHtml = loadCalls.at(-1)?.html ?? ''
+    expect(darkHtml).toContain('data-theme="dark"')
+    // 保留激活页：切换前后仍是第 3 页。
+    expect(darkHtml).toContain(`data-active-page="${context.activePageId}"`)
+
+    await clickSelector('[data-testid="studio-theme-accent"][data-accent="#7C3AED"]')
+    const accentHtml = loadCalls.at(-1)?.html ?? ''
+    expect(accentHtml).toContain('--accent: #7C3AED')
+    expect(accentHtml).toContain('--accent-soft: color-mix(in srgb, #7C3AED 14%, transparent)')
+    expect(loadTemplateStudioContext('scope-template')?.theme).toBe('dark')
+    expect(loadTemplateStudioContext('scope-template')?.accentOverride).toBe('#7C3AED')
+
+    await click('studio-theme-accent-reset')
+    expect(loadCalls.at(-1)?.html ?? '').not.toContain('--accent: #7C3AED')
+    expect(loadTemplateStudioContext('scope-template')?.accentOverride).toBeUndefined()
+
+    await clickSelector('[data-testid="studio-theme-library"][data-library-id="pixel-8bit"]')
+    expect(loadTemplateStudioContext('scope-template')?.libraryId).toBe('pixel-8bit')
+    expect(loadCalls.at(-1)?.html).toContain(resolvePrototypeLibrary('pixel-8bit').tokensCss)
+
+    await click('studio-preview-loading')
+    expect(loadCalls.at(-1)?.html ?? '').toMatch(/<body[^>]*data-preview-state="loading"/u)
+    await click('studio-preview-normal')
+    expect(loadCalls.at(-1)?.html ?? '').not.toMatch(/<body[^>]*data-preview-state="loading"/u)
+  })
+
   it('页面胶囊切换激活页并保留跨页批注计数与卡片', async () => {
     const { context, html } = multiPageFixture()
     state.committedHtml = html
     state.staged = null
     await renderMultiTemplate(makeBridge())
 
+    const mobilePages = context.pages.filter(page => page.portal === 'mobile')
+    const desktopPages = context.pages.filter(page => page.portal === 'desktop')
     expect(element('studio-page-bar')).not.toBeNull()
     expect(element('studio-current-page')?.textContent).toBe(context.pages[2]?.pageName)
-    // 双端模板先分段：默认移动端 4 页，切到 PC 端只剩 2 页。
+    // 双端模板先分段：默认只显示当前端的页面胶囊。
     expect(element('studio-page-portal-mobile')?.getAttribute('aria-pressed')).toBe('true')
-    expect(elements('studio-page-pill')).toHaveLength(4)
+    expect(elements('studio-page-pill')).toHaveLength(mobilePages.length)
 
     emitSelection('body > div.hero', '核心数值卡')
     expect(element('studio-page-notes')?.textContent).toBe('1')
@@ -820,8 +882,8 @@ describe('多页模板联合精调', () => {
 
     await click('studio-page-portal-desktop')
     expect(element('studio-page-portal-desktop')?.getAttribute('aria-pressed')).toBe('true')
-    expect(elements('studio-page-pill')).toHaveLength(2)
-    expect(loadCalls.at(-1)?.html).toContain('data-active-page="tpl-page-5"')
+    expect(elements('studio-page-pill')).toHaveLength(desktopPages.length)
+    expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${desktopPages[0]?.pageId}"`)
     // 跨页批注不因切页丢失。
     expect(elements('studio-anchor-chip')).toHaveLength(1)
     expect(element('studio-anchor-page')?.textContent).toBe(context.pages[2]?.pageName)
@@ -839,14 +901,14 @@ describe('多页模板联合精调', () => {
     const loadsBefore = loadCalls.length
     expect(element('studio-current-page')?.textContent).toBe(context.pages[2]?.pageName)
 
-    const target = context.pages[4]
+    const target = context.pages.find(page => page.portal === 'desktop')
     if (target === undefined) throw new Error('缺少 PC 端页面')
     emitPageChange(target.pageId)
 
     // 右端分段与高亮跟着画布走：切到 PC 端并只显示 PC 页胶囊。
     expect(element('studio-current-page')?.textContent).toBe(target.pageName)
     expect(element('studio-page-portal-desktop')?.getAttribute('aria-pressed')).toBe('true')
-    expect(elements('studio-page-pill')).toHaveLength(2)
+    expect(elements('studio-page-pill')).toHaveLength(context.pages.filter(page => page.portal === 'desktop').length)
     expect(elements('studio-page-pill').some(node => node.dataset.pageId === target.pageId)).toBe(true)
     // 存储里的激活页也写回，重新打开 Studio 不会跳回旧页。
     expect(loadTemplateStudioContext('scope-template')?.activePageId).toBe(target.pageId)
@@ -1030,7 +1092,7 @@ describe('画布内点击跳页', () => {
   let host: HTMLDivElement | null = null
 
   /** 按画布口径把多页 HTML 挂进文档，再执行同一份切页脚本。 */
-  function mountCanvas(): { readonly context: TemplateStudioContext; readonly canvas: HTMLDivElement } {
+  function mountCanvas(): { readonly context: TemplateStudioContext; readonly canvas: HTMLDivElement; readonly html: string } {
     const template = BUILTIN_PROTOTYPE_TEMPLATES[0]
     if (template === undefined) throw new Error('缺少内置零售模板')
     const input = {
@@ -1042,7 +1104,8 @@ describe('画布内点击跳页', () => {
       scopeSessionId: '',
     }
     const context = buildTemplateStudioContext(input)
-    const parsed = new DOMParser().parseFromString(buildTemplateStudioHtml(input), 'text/html')
+    const html = buildTemplateStudioHtml(input)
+    const parsed = new DOMParser().parseFromString(html, 'text/html')
     const scriptText = parsed.querySelector('script')?.textContent ?? ''
     // 内联脚本带着点击跳页的委托；脚本没进 HTML 就说明画布拿不到这份行为。
     expect(scriptText).toContain('data-go-page')
@@ -1054,7 +1117,7 @@ describe('画布内点击跳页', () => {
     runner.textContent = scriptText
     canvas.append(runner)
     host = canvas
-    return { context, canvas }
+    return { context, canvas, html }
   }
 
   function pageSection(canvas: HTMLDivElement, pageId: string): HTMLElement {
@@ -1102,6 +1165,59 @@ describe('画布内点击跳页', () => {
     tabs[2]?.click()
 
     expect(activePage()).toBe(mobilePages[2]?.pageId)
+  })
+
+  it('点底部导航第 2/3 项后目标页对应导航带 .is-active 且旧项移除', () => {
+    const { context, canvas } = mountCanvas()
+    const mobilePages = context.pages.filter(page => page.portal === 'mobile')
+    const first = mobilePages[0]
+    if (first === undefined) throw new Error('缺少移动端页面')
+
+    const firstTabs = [...pageSection(canvas, first.pageId).querySelectorAll<HTMLElement>('.preview-tabbar button')]
+    firstTabs[1]?.click()
+    expect(activePage()).toBe(mobilePages[1]?.pageId)
+    const secondTabs = [...pageSection(canvas, mobilePages[1]?.pageId ?? '').querySelectorAll<HTMLElement>('.preview-tabbar button')]
+    const secondActive = secondTabs.filter(tab => tab.classList.contains('is-active'))
+    expect(secondActive).toHaveLength(1)
+    expect(secondActive[0]).toBe(secondTabs[1])
+    expect(secondTabs[0]?.classList.contains('is-active')).toBe(false)
+    expect(secondActive[0]?.getAttribute('aria-current')).toBe('page')
+
+    const secondFirstTabs = [...pageSection(canvas, mobilePages[1]?.pageId ?? '').querySelectorAll<HTMLElement>('.preview-tabbar button')]
+    secondFirstTabs[2]?.click()
+    expect(activePage()).toBe(mobilePages[2]?.pageId)
+    const thirdTabs = [...pageSection(canvas, mobilePages[2]?.pageId ?? '').querySelectorAll<HTMLElement>('.preview-tabbar button')]
+    const thirdActive = thirdTabs.filter(tab => tab.classList.contains('is-active'))
+    expect(thirdActive).toHaveLength(1)
+    expect(thirdActive[0]).toBe(thirdTabs[2])
+    expect(thirdTabs[0]?.classList.contains('is-active')).toBe(false)
+  })
+
+  it('多页画布含浮层入口；普通点击弹出底部抽屉，Alt+点击不弹', () => {
+    const { context, canvas, html } = mountCanvas()
+    expect(html).toContain('window.__lcoderOpenSheet')
+    expect(html).toContain('window.__lcoderOpenModal')
+    expect(html).toContain('data-open-sheet')
+    expect(html).toContain('data-open-modal')
+
+    const first = context.pages[0]
+    if (first === undefined) throw new Error('缺少首页')
+    document.body.setAttribute('data-active-page', first.pageId)
+    const section = pageSection(canvas, first.pageId)
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.setAttribute('data-open-sheet', '')
+    section.querySelector('.lcoder-phone-body')?.append(button)
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }))
+    expect(document.querySelector('.lcoder-overlay-backdrop')).toBeNull()
+
+    button.click()
+    const backdrop = document.querySelector<HTMLElement>('.lcoder-overlay-backdrop[data-kind="sheet"]')
+    expect(backdrop).not.toBeNull()
+    // 抽屉挂进手机框，不越出设备边界。
+    expect(backdrop?.closest('.lcoder-phone')).not.toBeNull()
+    expect(backdrop?.querySelector('.lcoder-overlay-panel')).not.toBeNull()
   })
 
   it('Alt+点击与选择模式下的点击都不跳页，留给元素选择', () => {
