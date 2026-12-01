@@ -1,11 +1,11 @@
-/** 设置页的模型服务面板：只读展示 provider 目录、默认模型与密钥状态。 */
+/** 设置页的模型服务面板：展示 provider 目录与密钥状态，并切换默认模型。 */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Card, Chip, Separator } from '@heroui/react'
+import { Button, Card, Chip } from '@heroui/react'
 import { ChevronDown, Cpu, RefreshCw } from 'lucide-react'
 import type { Translate } from '../locale.ts'
-import { loadModelSettings, rowStatus, type ModelSnapshot, type ProviderRow } from '../settings/model-settings.ts'
+import { loadModelSettings, rowStatus, setDefaultModel, type ModelSnapshot, type ProviderRow } from '../settings/model-settings.ts'
 
 /** 面板挂载期间的自动重读间隔；云端模型目录可能在面板打开后变化。 */
 const REFRESH_INTERVAL_MS = 60_000
@@ -25,6 +25,8 @@ function defaultLabelOf(snapshot: ModelSnapshot): string | undefined {
 
 /**
  * 模型服务面板：服务列表默认折叠，展开后先给出默认模型明细，再按官方/其他分组列出 provider。
+ *
+ * 点选模型即把它设为默认：没有当前会话时由宿主新建一个空白会话保存选择。
  * @param props - 词典。
  * @returns 折叠时只有标题、当前模型胶囊与操作按钮；展开后追加明细与分组行表。
  */
@@ -33,6 +35,8 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [selecting, setSelecting] = useState<string | null>(null)
+  const [selectError, setSelectError] = useState<string | null>(null)
   const inFlight = useRef(false)
   const mounted = useRef(true)
 
@@ -88,6 +92,25 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
     }
   }), [reload])
 
+  const selectModel = useCallback(async (provider: string, model: string): Promise<void> => {
+    if (selecting !== null) return
+    if (snapshot?.defaultSelection?.provider === provider && snapshot.defaultSelection.model === model) return
+    const key = `${provider}\u0000${model}`
+    setSelecting(key)
+    setSelectError(null)
+    try {
+      const error = await setDefaultModel(null, provider, model)
+      if (!mounted.current) return
+      if (error !== undefined) {
+        setSelectError(error)
+        return
+      }
+      await reload()
+    } finally {
+      if (mounted.current) setSelecting(null)
+    }
+  }, [reload, selecting, snapshot])
+
   const groups = snapshot === null
     ? []
     : [
@@ -97,22 +120,25 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
     ].filter(group => group.rows.length > 0)
 
   const currentLabel = snapshot === null ? undefined : defaultLabelOf(snapshot)
-  const currentText = currentLabel === undefined ? t('settings.defaultUnset') : t('settings.defaultCurrent', { model: currentLabel })
+  const chipText = snapshot === null
+    ? (loadError === null ? t('settings.loading') : t('settings.broken'))
+    : currentLabel ?? t('settings.defaultUnset')
+  const detailText = currentLabel === undefined
+    ? t('settings.defaultUnset')
+    : t('settings.defaultCurrent', { model: currentLabel })
 
   return (
-    <Card className="bento-card bento-wide" aria-label={t('settings.models')} data-testid="settings-models">
-      <Card.Header className="bento-card-head">
-        <span className="bento-icon bento-icon-accent" aria-hidden="true"><Cpu /></span>
-        <div className="bento-heading">
-          <Card.Title>{t('settings.models')}</Card.Title>
-        </div>
-        <div className="bento-head-actions">
-          <Chip size="sm" variant="soft" color="accent" data-testid="settings-default-model-chip">{currentText}</Chip>
+    <Card className="settings-card" aria-label={t('settings.models')} data-testid="settings-models">
+      <Card.Header className="settings-card-head">
+        <span className="settings-icon settings-icon-accent" aria-hidden="true"><Cpu /></span>
+        <Card.Title>{t('settings.models')}</Card.Title>
+        <div className="settings-card-head-actions">
+          <Chip size="sm" variant="soft" color="accent" data-testid="settings-default-model-chip">{chipText}</Chip>
           <Button
             isIconOnly
             size="sm"
             variant="ghost"
-            className="bento-refresh"
+            className="settings-models-refresh"
             data-testid="settings-models-refresh"
             aria-label={refreshing ? t('settings.modelsRefreshing') : t('settings.modelsRefresh')}
             isDisabled={refreshing}
@@ -121,57 +147,65 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
           >
             <RefreshCw
               size={14}
-              className={refreshing ? 'bento-refresh-icon spinning' : 'bento-refresh-icon'}
+              className={refreshing ? 'settings-models-refresh-icon spinning' : 'settings-models-refresh-icon'}
               aria-hidden="true"
             />
           </Button>
           <Button
             size="sm"
             variant="secondary"
-            className="bento-toggle"
+            className="settings-models-toggle"
             data-testid="settings-models-toggle"
             aria-expanded={expanded}
             onPress={() => { setExpanded(value => !value) }}
           >
-            {expanded ? t('settings.modelsCollapse') : t('settings.modelsExpand', { count: snapshot?.rows.length ?? 0 })}
-            <ChevronDown className={expanded ? 'bento-chevron expanded' : 'bento-chevron'} size={14} aria-hidden="true" />
+            {t('settings.modelsList', { count: snapshot?.rows.length ?? 0 })}
+            <ChevronDown className={expanded ? 'settings-models-chevron expanded' : 'settings-models-chevron'} size={14} aria-hidden="true" />
           </Button>
         </div>
       </Card.Header>
-      {expanded ? <Separator className="bento-divider" /> : null}
-      <Card.Content className="bento-card-body">
-        {loadError !== null ? <p className="notice" data-testid="settings-models-error">{t('settings.loadError', { detail: loadError })}</p> : null}
-        {snapshot === null && loadError === null ? <p className="settings-muted">{t('settings.loading')}</p> : null}
+      {expanded || loadError !== null || snapshot?.credentialError != null || snapshot?.cloudFallback === true ? (
+        <Card.Content className="settings-models-body">
+          {loadError !== null ? <p className="notice" data-testid="settings-models-error">{t('settings.loadError', { detail: loadError })}</p> : null}
+          {expanded && snapshot === null && loadError === null ? <p className="settings-muted">{t('settings.loading')}</p> : null}
+          {snapshot?.credentialError != null ? (
+            <p className="settings-muted">{t('settings.credentialsError', { detail: snapshot.credentialError })}</p>
+          ) : null}
+          {snapshot?.cloudFallback === true ? (
+            <p className="settings-muted" data-testid="settings-cloud-fallback">{t('settings.cloudModelsFallback')}</p>
+          ) : null}
 
-        {snapshot !== null && snapshot.status === 'ready' ? (
-          <>
-            {snapshot.credentialError !== null ? (
-              <p className="settings-muted">{t('settings.credentialsError', { detail: snapshot.credentialError })}</p>
-            ) : null}
-            {snapshot.cloudFallback === true ? (
-              <p className="settings-muted" data-testid="settings-cloud-fallback">{t('settings.cloudModelsFallback')}</p>
-            ) : null}
+          {expanded && snapshot !== null && snapshot.status === 'ready' ? (
+            <>
+              {selectError !== null ? (
+                <p className="notice" data-testid="settings-select-error">{t('settings.selectModelFailed', { detail: selectError })}</p>
+              ) : null}
 
-            {expanded ? (
-              <>
+              <div className="settings-models-list">
                 <div className="model-default" data-testid="settings-default-model">
                   <h4>{t('settings.defaultModel')}</h4>
-                  <p className="settings-muted">{currentText}</p>
+                  <p className="settings-muted">{detailText}</p>
                 </div>
                 {groups.length === 0 ? <p className="settings-muted" data-testid="settings-no-providers">{t('settings.noProviders')}</p> : null}
                 {groups.map(group => (
                   <div key={group.id} className="model-group">
                     <div className="model-group-title">{group.title}</div>
                     {group.rows.map(row => (
-                      <ProviderRowView key={`${row.provider}:${row.revision}`} row={row} t={t} />
+                      <ProviderRowView
+                        key={`${row.provider}:${row.revision}`}
+                        row={row}
+                        t={t}
+                        busy={selecting !== null}
+                        onSelect={(provider, model) => { void selectModel(provider, model) }}
+                      />
                     ))}
                   </div>
                 ))}
-              </>
-            ) : null}
-          </>
-        ) : null}
-      </Card.Content>
+              </div>
+            </>
+          ) : null}
+        </Card.Content>
+      ) : null}
     </Card>
   )
 }
@@ -180,12 +214,19 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
 interface RowProps {
   readonly row: ProviderRow
   readonly t: Translate
+  /** 有模型正在切换时，其余模型行不可再点。 */
+  readonly busy: boolean
+  readonly onSelect: (provider: string, model: string) => void
 }
 
 /** 一行 provider：摘要按钮与展开后的账号说明与模型列表。 */
-function ProviderRowView({ row, t }: RowProps): JSX.Element {
+function ProviderRowView({ row, t, busy, onSelect }: RowProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const status = rowStatus(row)
+  // 默认模型标签用目录里的展示名；目录里查不到时退回模型 id。
+  const defaultName = row.defaultModel === undefined
+    ? undefined
+    : row.models.find(model => model.id === row.defaultModel)?.name ?? row.defaultModel
 
   return (
     <div className="model-row" data-testid="settings-provider-row" data-provider={row.provider}>
@@ -195,8 +236,8 @@ function ProviderRowView({ row, t }: RowProps): JSX.Element {
           <span className="model-id">{row.provider}</span>
         </span>
         <span className="model-row-meta">
-          {row.defaultModel === undefined ? null : (
-            <span className="model-tag model-tag-ok">{t('settings.isDefault', { model: row.defaultModel })}</span>
+          {defaultName === undefined ? null : (
+            <span className="model-tag model-tag-ok">{t('settings.isDefault', { model: defaultName })}</span>
           )}
           {row.models.length === 0 ? null : <span className="model-tag">{t('settings.modelCount', { count: row.models.length })}</span>}
           <span className={status.className}>{t(status.key)}</span>
@@ -211,12 +252,21 @@ function ProviderRowView({ row, t }: RowProps): JSX.Element {
           {row.models.length === 0 ? <p className="settings-muted">{t('settings.modelsEmpty')}</p> : (
             <ul className="model-model-list">
               {row.models.map(model => (
-                <li key={model.id} className="model-model-row">
-                  <span className="model-name">{model.name}</span>
-                  <span className="model-id">{model.id}</span>
-                  {row.defaultModel === model.id ? (
-                    <span className="model-tag model-tag-ok">{t('settings.isDefault', { model: model.name })}</span>
-                  ) : null}
+                <li key={model.id}>
+                  <button
+                    type="button"
+                    className="model-model-row"
+                    data-testid={`settings-model-${row.provider}-${model.id}`}
+                    aria-pressed={row.defaultModel === model.id}
+                    disabled={busy}
+                    onClick={() => { onSelect(row.provider, model.id) }}
+                  >
+                    <span className="model-name">{model.name}</span>
+                    <span className="model-id">{model.id}</span>
+                    {row.defaultModel === model.id ? (
+                      <span className="model-tag model-tag-ok">{t('settings.modelCurrent')}</span>
+                    ) : null}
+                  </button>
                 </li>
               ))}
             </ul>

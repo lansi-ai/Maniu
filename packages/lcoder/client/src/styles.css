@@ -24,6 +24,7 @@ html body {
   color: var(--foreground);
   font-family: var(--app-font);
   font-size: 14px;
+  font-weight: var(--app-weight, 400);
   -webkit-font-smoothing: antialiased;
 }
 

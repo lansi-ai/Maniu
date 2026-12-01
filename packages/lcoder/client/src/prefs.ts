@@ -1,4 +1,4 @@
-/** 外观、字体与语言的本地偏好：读取、应用与持久化。 */
+/** 外观、字体、字号、字重与语言的本地偏好：读取、应用与持久化。 */
 
 import { useCallback, useEffect, useState } from 'react'
 import { isLocaleId, localeTag, type LocaleId } from './locale.ts'
@@ -9,11 +9,17 @@ export const APPEARANCES = ['light', 'dark', 'system'] as const
 /** 外观标识。 */
 export type AppearanceId = (typeof APPEARANCES)[number]
 
-/** 两套字体。 */
-export const FONTS = ['system', 'modern'] as const
+/** 八套界面字体；不做本机字体探测，找不到时按栈内回退。 */
+export const FONTS = ['system', 'modern', 'yahei', 'dengxian', 'noto', 'serif', 'kai', 'mono'] as const
 
 /** 字体标识。 */
 export type FontId = (typeof FONTS)[number]
+
+/** 四档界面字重。 */
+export const FONT_WEIGHTS = ['light', 'normal', 'medium', 'bold'] as const
+
+/** 界面字重标识。 */
+export type FontWeightId = (typeof FONT_WEIGHTS)[number]
 
 /** 默认外观：深邃暗黑。 */
 export const DEFAULT_APPEARANCE: AppearanceId = 'dark'
@@ -21,10 +27,40 @@ export const DEFAULT_APPEARANCE: AppearanceId = 'dark'
 /** 默认字体。 */
 export const DEFAULT_FONT: FontId = 'system'
 
+/** 界面字号下限；与字号上限一起定义可调范围。 */
+export const MIN_FONT_SIZE = 12
+
+/** 界面字号上限。 */
+export const MAX_FONT_SIZE = 18
+
+/** 默认界面字号；`applyPreferences` 以它为缩放基准。 */
+export const DEFAULT_FONT_SIZE = 14
+
+/** 默认界面字重。 */
+export const DEFAULT_FONT_WEIGHT: FontWeightId = 'normal'
+
+/**
+ * 字体标识对应的 CSS 字体栈。
+ *
+ * 预览菜单逐项用自身字体渲染；`index.css` 的 `:root[data-font='…']` 写同一组栈。
+ */
+export const FONT_STACKS: Readonly<Record<FontId, string>> = {
+  system: '-apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
+  modern: '"Inter Variable", Inter, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
+  yahei: '"Microsoft YaHei", "PingFang SC", sans-serif',
+  dengxian: 'DengXian, "Microsoft YaHei", sans-serif',
+  noto: '"Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif',
+  serif: '"Songti SC", SimSun, "Noto Serif SC", serif',
+  kai: 'KaiTi, STKaiti, "Kaiti SC", serif',
+  mono: '"Cascadia Mono", Consolas, "Courier New", monospace',
+}
+
 /** 本地存储键；只存标识，不存宿主侧设置。字段名 skin 保持与 IPC 载荷一致。 */
 export const PREFERENCE_KEYS = {
   skin: 'lcoder.skin',
   font: 'lcoder.font',
+  fontSize: 'lcoder.fontSize',
+  fontWeight: 'lcoder.fontWeight',
   locale: 'lcoder.locale',
   welcomeSeen: 'lcoder.welcome-seen',
 } as const
@@ -33,6 +69,9 @@ export const PREFERENCE_KEYS = {
 export interface Preferences {
   readonly skin: AppearanceId
   readonly font: FontId
+  /** 界面字号，1 px 步进的 12–18 整数。 */
+  readonly fontSize: number
+  readonly fontWeight: FontWeightId
   readonly locale: LocaleId
 }
 
@@ -58,6 +97,36 @@ export function isAppearanceId(value: unknown): value is AppearanceId {
  */
 export function isFontId(value: unknown): value is FontId {
   return typeof value === 'string' && FONTS.some(font => font === value)
+}
+
+/**
+ * 判定任意值是已知界面字重。
+ * @param value - 来自存储或调用的值。
+ * @returns value 是 `FontWeightId` 时为 true。
+ */
+export function isFontWeightId(value: unknown): value is FontWeightId {
+  return typeof value === 'string' && FONT_WEIGHTS.some(weight => weight === value)
+}
+
+/**
+ * 判定任意值是可用的界面字号。
+ * @param value - 来自存储或调用的值。
+ * @returns value 是 12–18 的整数时为 true。
+ */
+export function isFontSize(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_FONT_SIZE && value <= MAX_FONT_SIZE
+}
+
+/**
+ * 把任意值折成界面字号；无法解析时用回落值，越界时夹到 12–18。
+ * @param value - 来自磁盘、存储或 IPC 的值。
+ * @param fallback - 无法解析时的回落字号。
+ * @returns 12–18 之间的整数字号。
+ */
+export function fontSizeOf(value: unknown, fallback: number = DEFAULT_FONT_SIZE): number {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(parsed)))
 }
 
 /**
@@ -92,10 +161,14 @@ export function readPreferences(storage: PreferenceStorage | undefined): Prefere
   }
   const skin = read(PREFERENCE_KEYS.skin)
   const font = read(PREFERENCE_KEYS.font)
+  const fontSize = read(PREFERENCE_KEYS.fontSize)
+  const fontWeight = read(PREFERENCE_KEYS.fontWeight)
   const locale = read(PREFERENCE_KEYS.locale)
   return {
     skin: isAppearanceId(skin) ? skin : DEFAULT_APPEARANCE,
     font: isFontId(font) ? font : DEFAULT_FONT,
+    fontSize: fontSizeOf(fontSize, DEFAULT_FONT_SIZE),
+    fontWeight: isFontWeightId(fontWeight) ? fontWeight : DEFAULT_FONT_WEIGHT,
     locale: isLocaleId(locale) ? locale : 'zh',
   }
 }
@@ -142,12 +215,16 @@ export function welcomeSeen(storage: PreferenceStorage | undefined): boolean {
  * skin 字段值保持三态原文写入 `data-skin`；实际生效主题解析 system 后落到
  * `.dark` / `.light` 类，供 Tailwind 与 HeroUI 读取。`data-theme` 保持
  * `liquid-glass` 作为惰性属性，外观由根元素上的 `dark` / `light` 类承载。
+ * 字体写 `data-font`，字重写 `data-font-weight`，字号按 14 px 基准写到根元素缩放。
  * @param preferences - 当前偏好。
  */
 export function applyPreferences(preferences: Preferences): void {
   const root = document.documentElement
   root.dataset.skin = preferences.skin
   root.dataset.font = preferences.font
+  root.dataset.fontWeight = preferences.fontWeight
+  // 界面字号以 14 px 为基准整体缩放；浏览器缩放按同一比例作用于布局与命中区。
+  root.style.zoom = String(preferences.fontSize / DEFAULT_FONT_SIZE)
   root.lang = localeTag(preferences.locale)
   const systemDark = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -175,6 +252,8 @@ export function preferencesOf(value: unknown, fallback: Preferences): Preference
   return {
     skin: isAppearanceId(value.skin) ? value.skin : fallback.skin,
     font: isFontId(value.font) ? value.font : fallback.font,
+    fontSize: fontSizeOf(value.fontSize, fallback.fontSize),
+    fontWeight: isFontWeightId(value.fontWeight) ? value.fontWeight : fallback.fontWeight,
     locale: isLocaleId(value.locale) ? value.locale : fallback.locale,
   }
 }
@@ -184,6 +263,8 @@ function cachePreferences(preferences: Preferences): void {
   const storage = browserStorage()
   writePreference(storage, PREFERENCE_KEYS.skin, preferences.skin)
   writePreference(storage, PREFERENCE_KEYS.font, preferences.font)
+  writePreference(storage, PREFERENCE_KEYS.fontSize, String(preferences.fontSize))
+  writePreference(storage, PREFERENCE_KEYS.fontWeight, preferences.fontWeight)
   writePreference(storage, PREFERENCE_KEYS.locale, preferences.locale)
 }
 
@@ -222,12 +303,14 @@ function persistPreference(patch: Partial<Preferences>, key: string, value: stri
 export interface PreferencesHandle extends Preferences {
   readonly setSkin: (skin: AppearanceId) => void
   readonly setFont: (font: FontId) => void
+  readonly setFontSize: (size: number) => void
+  readonly setFontWeight: (weight: FontWeightId) => void
   readonly setLocale: (locale: LocaleId) => void
 }
 
 /**
  * 订阅并持久化偏好；改完立即应用到根元素。
- * @returns 当前偏好与三个写入口。
+ * @returns 当前偏好与各个写入口。
  */
 export function usePreferences(): PreferencesHandle {
   const [preferences, setPreferences] = useState<Preferences>(initialPreferences)
@@ -253,6 +336,13 @@ export function usePreferences(): PreferencesHandle {
     ...preferences,
     setSkin: useCallback((skin: AppearanceId) => { write(PREFERENCE_KEYS.skin, skin, { skin }) }, [write]),
     setFont: useCallback((font: FontId) => { write(PREFERENCE_KEYS.font, font, { font }) }, [write]),
+    setFontSize: useCallback((size: number) => {
+      const fontSize = fontSizeOf(size, DEFAULT_FONT_SIZE)
+      write(PREFERENCE_KEYS.fontSize, String(fontSize), { fontSize })
+    }, [write]),
+    setFontWeight: useCallback((fontWeight: FontWeightId) => {
+      write(PREFERENCE_KEYS.fontWeight, fontWeight, { fontWeight })
+    }, [write]),
     setLocale: useCallback((locale: LocaleId) => { write(PREFERENCE_KEYS.locale, locale, { locale }) }, [write]),
   }
 }

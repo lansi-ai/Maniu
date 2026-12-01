@@ -124,13 +124,13 @@ describe('模型服务卡折叠', () => {
     await render()
     const toggle = query('settings-models-toggle')
     expect(toggle).not.toBeNull()
-    expect(toggle?.textContent).toContain('展开服务列表（2）')
+    expect(toggle?.textContent).toContain('服务列表（2）')
 
     await act(async () => { toggle?.click() })
     expect(query('settings-default-model')?.textContent).toContain('DeepSeek · DeepSeek Chat')
     expect(rows()).toHaveLength(2)
     expect(rows().map(row => row.getAttribute('data-provider'))).toEqual(['deepseek-official', 'openai'])
-    expect(query('settings-models-toggle')?.textContent).toContain('收起')
+    expect(query('settings-models-toggle')?.getAttribute('aria-expanded')).toBe('true')
 
     await act(async () => { query('settings-models-toggle')?.click() })
     expect(query('settings-default-model')).toBeNull()
@@ -240,7 +240,82 @@ describe('模型服务卡刷新', () => {
 
     expect(query('settings-models-error')?.textContent).toContain('host/down: 主机未响应')
     expect(rows()).toHaveLength(2)
-    expect(query('settings-models-toggle')?.textContent).toContain('收起')
+    expect(query('settings-models-toggle')?.getAttribute('aria-expanded')).toBe('true')
+  })
+})
+
+describe('切换默认模型', () => {
+  it('点选模型后新建空白会话保存默认，并标出「当前」', async () => {
+    catalogAnswer = {
+      groups: [{ id: 'deepseek-official', models: [
+        { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+        { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+      ] }],
+      default: { provider: 'deepseek-official', model: 'deepseek-chat' },
+    }
+    await render()
+    const base = window.lcoder.call.bind(window.lcoder)
+    let created = 0
+    let selected: unknown
+    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object) => {
+      if (namespace === 'session' && method === 'create') {
+        created += 1
+        return { ok: true, value: { sessionId: 'session-1' } }
+      }
+      if (namespace === 'session' && method === 'selectModel') {
+        selected = args
+        catalogAnswer = {
+          groups: [{ id: 'deepseek-official', models: [
+            { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+            { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+          ] }],
+          default: { provider: 'deepseek-official', model: 'deepseek-reasoner' },
+        }
+        return { ok: true, value: undefined }
+      }
+      return base(namespace, method, args)
+    })
+
+    await expandProviderRow('deepseek-official')
+    await act(async () => {
+      query('settings-model-deepseek-official-deepseek-reasoner')?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await act(async () => {})
+
+    expect(created).toBe(1)
+    expect(selected).toEqual({ request: { sessionId: 'session-1', provider: 'deepseek-official', model: 'deepseek-reasoner' } })
+    expect(query('settings-default-model-chip')?.textContent).toContain('DeepSeek · DeepSeek Reasoner')
+    expect(rows().find(item => item.getAttribute('data-provider') === 'deepseek-official')
+      ?.querySelector('[data-testid="settings-model-deepseek-official-deepseek-reasoner"]')?.textContent)
+      .toContain('当前')
+  })
+
+  it('切换失败时在原位报错并保留当前默认模型', async () => {
+    catalogAnswer = {
+      groups: [{ id: 'deepseek-official', models: [
+        { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+        { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+      ] }],
+      default: { provider: 'deepseek-official', model: 'deepseek-chat' },
+    }
+    await render()
+    await expandProviderRow('deepseek-official')
+    const base = window.lcoder.call.bind(window.lcoder)
+    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object) => {
+      if (namespace === 'session' && (method === 'create' || method === 'selectModel')) {
+        return { ok: false, error: { code: 'session/denied', message: '没有权限' } }
+      }
+      return base(namespace, method, args)
+    })
+
+    await act(async () => {
+      query('settings-model-deepseek-official-deepseek-reasoner')?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+
+    expect(query('settings-select-error')?.textContent).toContain('没有权限')
+    expect(query('settings-default-model-chip')?.textContent).toContain('DeepSeek · DeepSeek Chat')
   })
 })
 

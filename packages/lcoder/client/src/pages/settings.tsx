@@ -1,12 +1,15 @@
-/** 设置页：只读模型服务、外观、字体、语言、手动更新与关于。 */
+/** 设置页：模型服务、通用偏好、对话阅读排版与关于。 */
 
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Card, ListBox, Select } from '@heroui/react'
-import { Globe, Info, Palette, RefreshCw, Type } from 'lucide-react'
+import { Button, Card, Chip, Dropdown } from '@heroui/react'
+import { ChevronDown, Palette, RefreshCw, Type } from 'lucide-react'
 import type { LocaleId, MessageKey, Translate } from '../locale.ts'
-import { APPEARANCES, FONTS, type AppearanceId, type FontId, type PreferencesHandle } from '../prefs.ts'
-import { useChatDisplayPrefs, writeChatDisplayPrefs } from '../chat/display-prefs.ts'
+import {
+  APPEARANCES, DEFAULT_FONT_SIZE, FONT_STACKS, FONTS, MAX_FONT_SIZE, MIN_FONT_SIZE, type AppearanceId, type FontId,
+  type FontWeightId, type PreferencesHandle,
+} from '../prefs.ts'
+import { useChatDisplayPrefs, writeChatDisplayPrefs, type ChatDisplayPrefs } from '../chat/display-prefs.ts'
 import { ModelPanel } from './model-panel.tsx'
 
 /** 设置页属性。 */
@@ -26,6 +29,20 @@ const APPEARANCE_KEY: Readonly<Record<AppearanceId, MessageKey>> = {
 const FONT_KEY: Readonly<Record<FontId, MessageKey>> = {
   system: 'settings.fontSystem',
   modern: 'settings.fontModern',
+  yahei: 'settings.fontYahei',
+  dengxian: 'settings.fontDengxian',
+  noto: 'settings.fontNoto',
+  serif: 'settings.fontSerif',
+  kai: 'settings.fontKai',
+  mono: 'settings.fontMono',
+}
+
+/** 界面字重词典键。 */
+const WEIGHT_KEY: Readonly<Record<FontWeightId, MessageKey>> = {
+  light: 'settings.weightLight',
+  normal: 'settings.weightNormal',
+  medium: 'settings.weightMedium',
+  bold: 'settings.weightBold',
 }
 
 /** 语言词典键。 */
@@ -34,10 +51,17 @@ const LOCALE_KEY: Readonly<Record<LocaleId, MessageKey>> = {
   en: 'settings.languageEn',
 }
 
+/** 对话阅读排版的实时预览尺寸；只作用于预览块，不改对话页。 */
+const PREVIEW_FONT_SIZE: Readonly<Record<ChatDisplayPrefs['fontSize'], number>> = { sm: 12, md: 14, lg: 16 }
+const PREVIEW_FONT_WEIGHT: Readonly<Record<ChatDisplayPrefs['fontWeight'], number>> = { light: 300, normal: 400, medium: 500 }
+const PREVIEW_LINE_HEIGHT: Readonly<Record<ChatDisplayPrefs['spacing'], number>> = { compact: 1.5, comfy: 1.75, relaxed: 2 }
+
 /**
  * 设置页。
+ *
+ * 单列 760 px 卡片流：模型服务、通用、对话阅读排版、关于与更新。
  * @param props - 词典与偏好。
- * @returns Bento 分组卡片；外观、字体与语言直接写回 prefs。
+ * @returns 直接写回 prefs 与对话排版偏好的设置卡片。
  */
 export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
   const [version, setVersion] = useState<string | null>(null)
@@ -50,91 +74,179 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
   }, [])
 
   const selectFont = (key: unknown): void => {
-    if (key !== 'system' && key !== 'modern') return
-    prefs.setFont(key)
+    const next = FONTS.find(font => font === String(key))
+    if (next !== undefined) prefs.setFont(next)
   }
 
   return (
     <section className="page settings-page" data-testid="page-settings">
-      <div className="bento-grid">
+      <div className="settings-stack">
         <ModelPanel t={t} />
 
-        <Card className="bento-card bento-appearance" data-testid="settings-appearance">
-          <Card.Header className="bento-card-head">
-            <span className="bento-icon bento-icon-accent" aria-hidden="true"><Palette /></span>
-            <div className="bento-heading">
-              <Card.Title>{t('settings.appearance')}</Card.Title>
-            </div>
+        <Card className="settings-card" data-testid="settings-general">
+          <Card.Header className="settings-card-head">
+            <span className="settings-icon settings-icon-accent" aria-hidden="true"><Palette /></span>
+            <Card.Title>{t('settings.general')}</Card.Title>
           </Card.Header>
-          <Card.Content className="bento-card-body">
-            <div className="bento-row">
-              <span className="settings-label">{t('settings.skin')}</span>
-              <div className="bento-segments" role="group" aria-label={t('settings.skin')}>
-                {APPEARANCES.map(appearance => (
-                  <Button
-                    key={appearance}
-                    className={prefs.skin === appearance ? 'bento-segment active' : 'bento-segment'}
-                    data-testid={`settings-appearance-${appearance}`}
-                    aria-pressed={prefs.skin === appearance}
-                    variant={prefs.skin === appearance ? 'primary' : 'secondary'}
-                    size="sm"
-                    onPress={() => { prefs.setSkin(appearance) }}
+          <Card.Content className="settings-card-body">
+            <div className="settings-row">
+              <span className="settings-row-label">{t('settings.skin')}</span>
+              <div className="settings-row-control">
+                <div className="bento-segments" role="group" aria-label={t('settings.skin')}>
+                  {APPEARANCES.map(appearance => (
+                    <Button
+                      key={appearance}
+                      className={prefs.skin === appearance ? 'bento-segment active' : 'bento-segment'}
+                      data-testid={`settings-appearance-${appearance}`}
+                      aria-pressed={prefs.skin === appearance}
+                      variant={prefs.skin === appearance ? 'primary' : 'secondary'}
+                      size="sm"
+                      onPress={() => { prefs.setSkin(appearance) }}
+                    >
+                      {t(APPEARANCE_KEY[appearance])}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <span className="settings-row-label">{t('settings.interfaceFont')}</span>
+              <div className="settings-row-control">
+                <Dropdown>
+                  <Dropdown.Trigger
+                    className="settings-font-trigger"
+                    data-testid="settings-font-select"
+                    aria-label={t('settings.interfaceFont')}
                   >
-                    {t(APPEARANCE_KEY[appearance])}
-                  </Button>
-                ))}
+                    <span>{t(FONT_KEY[prefs.font])}</span>
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </Dropdown.Trigger>
+                  <Dropdown.Popover className="settings-font-popover" placement="bottom right">
+                    <Dropdown.Menu
+                      className="settings-font-menu"
+                      aria-label={t('settings.interfaceFont')}
+                      selectionMode="single"
+                      selectedKeys={[prefs.font]}
+                      onAction={selectFont}
+                    >
+                      {FONTS.map(font => (
+                        <Dropdown.Item
+                          key={font}
+                          id={font}
+                          className="settings-font-item"
+                          textValue={t(FONT_KEY[font])}
+                          data-testid={`settings-font-${font}`}
+                        >
+                          <span className="settings-font-name" style={{ fontFamily: FONT_STACKS[font] }}>
+                            {t(FONT_KEY[font])}
+                          </span>
+                          <span className="settings-font-preview" style={{ fontFamily: FONT_STACKS[font] }}>
+                            {t('settings.fontPreview')}
+                          </span>
+                        </Dropdown.Item>
+                      ))}
+                    </Dropdown.Menu>
+                  </Dropdown.Popover>
+                </Dropdown>
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <span className="settings-row-label">{t('settings.fontSize')}</span>
+              <div className="settings-row-control">
+                <Button
+                  isIconOnly
+                  size="sm"
+                  variant="secondary"
+                  className="settings-step"
+                  data-testid="settings-font-size-decrease"
+                  aria-label={t('settings.fontSizeDecrease')}
+                  isDisabled={prefs.fontSize <= MIN_FONT_SIZE}
+                  onPress={() => { prefs.setFontSize(prefs.fontSize - 1) }}
+                >
+                  <span aria-hidden="true">A−</span>
+                </Button>
+                <Chip size="sm" variant="soft" color="default" className="settings-font-size-value" data-testid="settings-font-size-value">
+                  {t('settings.fontSizeValue', { size: prefs.fontSize })}
+                </Chip>
+                <Button
+                  isIconOnly
+                  size="sm"
+                  variant="secondary"
+                  className="settings-step"
+                  data-testid="settings-font-size-increase"
+                  aria-label={t('settings.fontSizeIncrease')}
+                  isDisabled={prefs.fontSize >= MAX_FONT_SIZE}
+                  onPress={() => { prefs.setFontSize(prefs.fontSize + 1) }}
+                >
+                  <span aria-hidden="true">A+</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="settings-reset"
+                  data-testid="settings-font-size-reset"
+                  onPress={() => { prefs.setFontSize(DEFAULT_FONT_SIZE) }}
+                >
+                  {t('settings.fontSizeReset')}
+                </Button>
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <span className="settings-row-label">{t('settings.fontWeight')}</span>
+              <div className="settings-row-control">
+                <div className="bento-segments" role="group" aria-label={t('settings.fontWeight')}>
+                  {(['light', 'normal', 'medium', 'bold'] as const).map(weight => (
+                    <Button
+                      key={weight}
+                      className={prefs.fontWeight === weight ? 'bento-segment active' : 'bento-segment'}
+                      data-testid={`settings-font-weight-${weight}`}
+                      aria-pressed={prefs.fontWeight === weight}
+                      variant={prefs.fontWeight === weight ? 'primary' : 'secondary'}
+                      size="sm"
+                      onPress={() => { prefs.setFontWeight(weight) }}
+                    >
+                      {t(WEIGHT_KEY[weight])}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <span className="settings-row-label">{t('settings.language')}</span>
+              <div className="settings-row-control">
+                <div className="bento-segments" role="group" aria-label={t('settings.language')}>
+                  {(['zh', 'en'] as const).map(locale => (
+                    <Button
+                      key={locale}
+                      className={prefs.locale === locale ? 'bento-segment active' : 'bento-segment'}
+                      data-testid={`settings-locale-${locale}`}
+                      aria-pressed={prefs.locale === locale}
+                      variant={prefs.locale === locale ? 'primary' : 'secondary'}
+                      size="sm"
+                      onPress={() => { prefs.setLocale(locale) }}
+                    >
+                      {t(LOCALE_KEY[locale])}
+                    </Button>
+                  ))}
+                </div>
               </div>
             </div>
           </Card.Content>
         </Card>
 
-        <Card className="bento-card bento-font" data-testid="settings-font-card">
-          <Card.Header className="bento-card-head">
-            <span className="bento-icon bento-icon-violet" aria-hidden="true"><Type /></span>
-            <div className="bento-heading">
-              <Card.Title>{t('settings.font')}</Card.Title>
-            </div>
+        <Card className="settings-card" data-testid="settings-chat-display">
+          <Card.Header className="settings-card-head">
+            <span className="settings-icon settings-icon-neutral" aria-hidden="true"><Type /></span>
+            <Card.Title>{t('settings.chatDisplay')}</Card.Title>
           </Card.Header>
-          <Card.Content className="bento-card-body">
-            <div className="bento-row">
-              <span className="settings-label">{t('settings.interfaceFont')}</span>
-              <Select
-                className="bento-select"
-                data-testid="settings-font-select"
-                value={prefs.font}
-                onChange={selectFont}
-                aria-label={t('settings.font')}
-                variant="secondary"
-              >
-                <Select.Trigger>
-                  <Select.Value />
-                  <Select.Indicator />
-                </Select.Trigger>
-                <Select.Popover>
-                  <ListBox>
-                    {FONTS.map(font => (
-                      <ListBox.Item key={font} id={font} data-testid={`settings-font-${font}`}>
-                        {t(FONT_KEY[font])}
-                      </ListBox.Item>
-                    ))}
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-            </div>
-          </Card.Content>
-        </Card>
-
-        <Card className="bento-card bento-chat-display" data-testid="settings-chat-display">
-          <Card.Header className="bento-card-head">
-            <span className="bento-icon bento-icon-accent" aria-hidden="true"><Type /></span>
-            <div className="bento-heading">
-              <Card.Title>{t('settings.chatDisplay')}</Card.Title>
-            </div>
-          </Card.Header>
-          <Card.Content className="bento-card-body">
-            <div className="bento-chat-grid">
-              <div className="bento-row">
-                <span className="settings-label">{t('chat.widthLabel')}</span>
+          <Card.Content className="settings-card-body">
+            <div className="settings-row">
+              <span className="settings-row-label">{t('chat.widthLabel')}</span>
+              <div className="settings-row-control">
                 <div className="bento-segments" role="group" aria-label={t('chat.widthLabel')}>
                   {(
                     [
@@ -157,8 +269,10 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
                   ))}
                 </div>
               </div>
-              <div className="bento-row">
-                <span className="settings-label">{t('chat.fontSizeLabel')}</span>
+            </div>
+            <div className="settings-row">
+              <span className="settings-row-label">{t('chat.fontSizeLabel')}</span>
+              <div className="settings-row-control">
                 <div className="bento-segments" role="group" aria-label={t('chat.fontSizeLabel')}>
                   {(
                     [
@@ -181,8 +295,10 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
                   ))}
                 </div>
               </div>
-              <div className="bento-row">
-                <span className="settings-label">{t('chat.fontWeightLabel')}</span>
+            </div>
+            <div className="settings-row">
+              <span className="settings-row-label">{t('chat.fontWeightLabel')}</span>
+              <div className="settings-row-control">
                 <div className="bento-segments" role="group" aria-label={t('chat.fontWeightLabel')}>
                   {(
                     [
@@ -205,8 +321,10 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
                   ))}
                 </div>
               </div>
-              <div className="bento-row">
-                <span className="settings-label">{t('chat.spacingLabel')}</span>
+            </div>
+            <div className="settings-row">
+              <span className="settings-row-label">{t('chat.spacingLabel')}</span>
+              <div className="settings-row-control">
                 <div className="bento-segments" role="group" aria-label={t('chat.spacingLabel')}>
                   {(
                     [
@@ -230,66 +348,34 @@ export function SettingsPage({ t, prefs }: SettingsPageProps): JSX.Element {
                 </div>
               </div>
             </div>
+            <p
+              className="settings-chat-preview"
+              data-testid="settings-chat-preview"
+              style={{
+                fontSize: `${PREVIEW_FONT_SIZE[chatDisplay.fontSize]}px`,
+                fontWeight: PREVIEW_FONT_WEIGHT[chatDisplay.fontWeight],
+                lineHeight: PREVIEW_LINE_HEIGHT[chatDisplay.spacing],
+              }}
+            >
+              {t('settings.chatPreview')}
+            </p>
           </Card.Content>
         </Card>
 
-        <Card className="bento-card bento-language" data-testid="settings-language-card">
-          <Card.Header className="bento-card-head">
-            <span className="bento-icon bento-icon-teal" aria-hidden="true"><Globe /></span>
-            <div className="bento-heading">
-              <Card.Title>{t('settings.language')}</Card.Title>
-            </div>
+        <Card className="settings-card" data-testid="settings-about">
+          <Card.Header className="settings-card-head">
+            <span className="settings-icon settings-icon-success" aria-hidden="true"><RefreshCw /></span>
+            <Card.Title>{t('settings.aboutUpdate')}</Card.Title>
           </Card.Header>
-          <Card.Content className="bento-card-body">
-            <div className="bento-row">
-              <span className="settings-label">{t('settings.language')}</span>
-              <div className="bento-segments" role="group" aria-label={t('settings.language')}>
-                {(['zh', 'en'] as const).map(locale => (
-                  <Button
-                    key={locale}
-                    className={prefs.locale === locale ? 'bento-segment active' : 'bento-segment'}
-                    data-testid={`settings-locale-${locale}`}
-                    aria-pressed={prefs.locale === locale}
-                    variant={prefs.locale === locale ? 'primary' : 'secondary'}
-                    size="sm"
-                    onPress={() => { prefs.setLocale(locale) }}
-                  >
-                    {t(LOCALE_KEY[locale])}
-                  </Button>
-                ))}
+          <Card.Content className="settings-card-body">
+            <div className="settings-row">
+              <span className="settings-row-label">{t('app.name')}</span>
+              <div className="settings-row-control">
+                <Chip size="sm" variant="soft" color="accent" data-testid="settings-version">
+                  {version === null ? t('settings.loading') : t('settings.version', { version })}
+                </Chip>
               </div>
             </div>
-          </Card.Content>
-        </Card>
-
-        <Card className="bento-card bento-update" data-testid="settings-update">
-          <Card.Header className="bento-card-head">
-            <span className="bento-icon bento-icon-amber" aria-hidden="true"><RefreshCw /></span>
-            <div className="bento-heading">
-              <Card.Title>{t('settings.update')}</Card.Title>
-            </div>
-          </Card.Header>
-          <Card.Content className="bento-card-body">
-            <div className="bento-row">
-              <span className="settings-label" data-testid="settings-version">
-                {version === null ? t('settings.loading') : t('settings.updateCurrent', { version })}
-              </span>
-            </div>
-            <p className="settings-muted" data-testid="settings-update-state">{t('settings.updateLatestHint')}</p>
-          </Card.Content>
-        </Card>
-
-        <Card className="bento-card bento-about" data-testid="settings-about">
-          <Card.Header className="bento-card-head">
-            <span className="bento-icon bento-icon-slate" aria-hidden="true"><Info /></span>
-            <div className="bento-heading">
-              <Card.Title>{t('settings.about')}</Card.Title>
-            </div>
-          </Card.Header>
-          <Card.Content className="bento-card-body">
-            <p className="settings-muted" data-testid="settings-about-product">
-              {version === null ? t('settings.loading') : t('settings.aboutProduct', { version })}
-            </p>
           </Card.Content>
         </Card>
       </div>

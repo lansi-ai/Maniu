@@ -143,11 +143,26 @@ export const DESKTOP_SKINS = ['light', 'dark', 'system'] as const
 /** 外观标识。 */
 export type DesktopSkinId = (typeof DESKTOP_SKINS)[number]
 
-/** 两套字体；与渲染端 `FontId` 同一组字面量。 */
-export const DESKTOP_FONTS = ['system', 'modern'] as const
+/** 八套字体；与渲染端 `FontId` 同一组字面量。 */
+export const DESKTOP_FONTS = ['system', 'modern', 'yahei', 'dengxian', 'noto', 'serif', 'kai', 'mono'] as const
 
 /** 字体标识。 */
 export type DesktopFontId = (typeof DESKTOP_FONTS)[number]
+
+/** 四档界面字重；与渲染端 `FontWeightId` 同一组字面量。 */
+export const DESKTOP_FONT_WEIGHTS = ['light', 'normal', 'medium', 'bold'] as const
+
+/** 界面字重标识。 */
+export type DesktopFontWeightId = (typeof DESKTOP_FONT_WEIGHTS)[number]
+
+/** 界面字号下限。 */
+export const MIN_DESKTOP_FONT_SIZE = 12
+
+/** 界面字号上限。 */
+export const MAX_DESKTOP_FONT_SIZE = 18
+
+/** 默认界面字号。 */
+export const DEFAULT_DESKTOP_FONT_SIZE = 14
 
 /**
  * 跨重启保留的界面偏好。
@@ -158,6 +173,9 @@ export type DesktopFontId = (typeof DESKTOP_FONTS)[number]
 export interface DesktopPreferences {
   readonly skin: DesktopSkinId
   readonly font: DesktopFontId
+  /** 界面字号，1 px 步进的 12–18 整数。 */
+  readonly fontSize: number
+  readonly fontWeight: DesktopFontWeightId
   readonly locale: DesktopLocaleId
   /** 上次成功选择的目录；取消对话框不更新，作为下次选择的起始目录。 */
   readonly lastPickedDirectory: string | null

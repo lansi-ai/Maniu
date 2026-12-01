@@ -43,6 +43,7 @@
 @layer base {
   :root {
     --app-font: -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    --app-weight: 400;
 
     /* T-294 中性 Glass 与环境光：浅色。纯净中性，不含任何紫色调。 */
     --glass-shell: rgba(255, 255, 255, 0.52);
@@ -73,6 +74,36 @@
   :root[data-font='modern'] {
     --app-font: 'Inter Variable', Inter, 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
   }
+
+  :root[data-font='yahei'] {
+    --app-font: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  }
+
+  :root[data-font='dengxian'] {
+    --app-font: DengXian, 'Microsoft YaHei', sans-serif;
+  }
+
+  :root[data-font='noto'] {
+    --app-font: 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', sans-serif;
+  }
+
+  :root[data-font='serif'] {
+    --app-font: 'Songti SC', SimSun, 'Noto Serif SC', serif;
+  }
+
+  :root[data-font='kai'] {
+    --app-font: KaiTi, STKaiti, 'Kaiti SC', serif;
+  }
+
+  :root[data-font='mono'] {
+    --app-font: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  }
+
+  /* 界面字重四档；微软雅黑等只有常规/粗体的字体按最近可用字重渲染。 */
+  :root[data-font-weight='light'] { --app-weight: 300; }
+  :root[data-font-weight='normal'] { --app-weight: 400; }
+  :root[data-font-weight='medium'] { --app-weight: 500; }
+  :root[data-font-weight='bold'] { --app-weight: 600; }
 
   /* T-294 中性 Glass 与环境光：深色。与 HeroUI 的 .dark / data-theme 选择器保持一致。 */
   .dark,

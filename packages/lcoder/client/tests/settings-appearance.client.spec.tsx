@@ -25,6 +25,9 @@ beforeEach(() => {
   localStorage.clear()
   document.documentElement.className = ''
   delete document.documentElement.dataset.skin
+  delete document.documentElement.dataset.font
+  delete document.documentElement.dataset.fontWeight
+  document.documentElement.style.zoom = ''
   Object.defineProperty(window, 'lcoder', {
     configurable: true,
     value: {
@@ -47,6 +50,9 @@ afterEach(() => {
   localStorage.clear()
   document.documentElement.className = ''
   delete document.documentElement.dataset.skin
+  delete document.documentElement.dataset.font
+  delete document.documentElement.dataset.fontWeight
+  document.documentElement.style.zoom = ''
 })
 
 async function render(): Promise<void> {
@@ -92,9 +98,11 @@ describe('设置页外观三态', () => {
     expect(pill?.getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('对话阅读排版卡占满整行网格', async () => {
+  it('设置卡片在 760 px 单列栈里纵向排列', async () => {
     await render()
-    const card = container.querySelector('[data-testid="settings-chat-display"]')
-    expect(card?.classList.contains('bento-chat-display')).toBe(true)
+    const stack = container.querySelector('.settings-stack')
+    expect(stack).not.toBeNull()
+    expect(container.querySelector('.bento-grid')).toBeNull()
+    expect(container.querySelector('[data-testid="settings-chat-display"]')?.parentElement).toBe(stack)
   })
 })
