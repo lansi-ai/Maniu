@@ -49,6 +49,8 @@ export const IPC_CHANNELS = {
   prototypeStudioRestore: 'lcoder:prototype-studio-restore',
   /** 原型画布 preload 单向通知主进程微调并排对比的左右比例。 */
   prototypeStudioCompareResize: 'lcoder:prototype-studio-compare-resize',
+  /** 原型画布 preload 单向通知主进程 body 激活页变化（画布内点导航切页）。 */
+  prototypeStudioPageChanged: 'lcoder:prototype-studio-page-changed',
   /** 启动受控项目预览进程。 */
   projectRunnerStart: 'lcoder:project-runner-start',
   /** 停止受控项目预览进程。 */
@@ -276,6 +278,12 @@ export interface PrototypeStudioDockState {
 /** 主窗对停靠工作台的动作：恢复窗口或直接关闭。 */
 export type PrototypeStudioDockAction = 'restore' | 'close'
 
+/** 原型画布切页上报：只带新的激活页 id，不带任何页面内容。 */
+export interface PrototypeStudioPageInfo {
+  /** body[data-active-page] 的当前值。 */
+  readonly pageId: string
+}
+
 /** 受控项目启动器状态。 */
 export type ProjectRunnerStatus = 'idle' | 'starting' | 'running' | 'stopped' | 'error'
 
@@ -372,6 +380,11 @@ export interface LcoderApi {
    * @param action - `restore` 唤醒窗口，`close` 直接关掉它。
    */
   controlPrototypeStudioDock(action: PrototypeStudioDockAction): Promise<void>
+  /**
+   * 订阅画布内切页上报；返回取消订阅函数。
+   * @param listener - 收到最新激活页 id 的渲染端回调。
+   */
+  onPrototypeStudioPageChanged(listener: (info: PrototypeStudioPageInfo) => void): () => void
   /** 启动指定工作目录在 `.spec/env.yaml` 中登记的预览命令。 */
   projectRunnerStart(workspacePath: string, commandId?: string): Promise<ProjectRunnerSnapshot>
   /** 停止指定工作目录的预览进程树。 */

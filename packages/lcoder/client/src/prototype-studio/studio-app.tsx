@@ -338,6 +338,9 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   /** 模板精调是否有多页上下文；只按引用读取，避免载入回调随上下文变化重建。 */
   const templateModeRef = useRef(false)
   templateModeRef.current = templateContext !== null
+  /** 画布切页订阅里读最新的多页上下文；订阅本身不随上下文重建。 */
+  const templateContextRef = useRef<TemplateStudioContext | null>(templateContext)
+  templateContextRef.current = templateContext
 
   const loadHtml = useCallback((html: string | null, beforeHtml: string | null): void => {
     if (html === null) return
@@ -1001,6 +1004,23 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const opened = streamRef.current
     streamRef.current = null
     if (opened !== null) void bridge?.cancelStream?.(opened.id)
+  }, [bridge])
+
+  // 画布内点击跳页：只同步右侧激活页、端分段与存储，不重载画布（重载会闪一下并丢滚动位置）。
+  useEffect(() => {
+    const subscribe = bridge?.onPrototypeStudioPageChanged
+    if (subscribe === undefined) return
+    return subscribe((info) => {
+      const context = templateContextRef.current
+      const pageId = info.pageId.trim()
+      if (context === null || pageId === '' || pageId === activePageIdRef.current) return
+      const page = context.pages.find(item => item.pageId === pageId)
+      if (page === undefined) return
+      activePageIdRef.current = page.pageId
+      setActivePageId(page.pageId)
+      setPagePortalTab(page.portal)
+      writeTemplateStudioContext({ ...context, activePageId: page.pageId, updatedAt: new Date().toISOString() })
+    })
   }, [bridge])
 
   // 官方维护者状态：显式注入优先，否则读云端账号面；失败时按普通用户处理。

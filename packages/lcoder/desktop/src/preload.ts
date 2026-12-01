@@ -5,7 +5,8 @@ import { IPC_CHANNELS } from './contract.ts'
 import type {
   CloseRequest, DesktopLocaleId, DesktopPreferences, DirectoryPickResult, EventOutcome, HostEvent, HostState,
   HostWaterfall, HostWaterfallCancel, LcoderApi, ProjectRunnerSnapshot, PrototypeSelectionInfo,
-  PrototypeStudioDockAction, PrototypeStudioDockState, PrototypeStudioFloatingRect, RemoteResult, StreamFrame,
+  PrototypeStudioDockAction, PrototypeStudioDockState, PrototypeStudioFloatingRect, PrototypeStudioPageInfo,
+  RemoteResult, StreamFrame,
   UpdateCheck, WindowStateInfo,
 } from './contract.ts'
 
@@ -63,6 +64,12 @@ function onPrototypeStudioDockState(listener: (state: PrototypeStudioDockState) 
   return () => { ipcRenderer.removeListener(IPC_CHANNELS.prototypeStudioDockState, handler) }
 }
 
+function onPrototypeStudioPageChanged(listener: (info: PrototypeStudioPageInfo) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, info: PrototypeStudioPageInfo): void => { listener(info) }
+  ipcRenderer.on(IPC_CHANNELS.prototypeStudioPageChanged, handler)
+  return () => { ipcRenderer.removeListener(IPC_CHANNELS.prototypeStudioPageChanged, handler) }
+}
+
 function onProjectRunnerState(listener: (snapshot: ProjectRunnerSnapshot) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, snapshot: ProjectRunnerSnapshot): void => { listener(snapshot) }
   ipcRenderer.on(IPC_CHANNELS.projectRunnerState, handler)
@@ -112,6 +119,7 @@ const api: LcoderApi = {
   setPrototypeStudioFloatingBounds: bounds =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSetFloatingBounds, bounds) as Promise<PrototypeStudioFloatingRect | undefined>,
   onPrototypeStudioDockState,
+  onPrototypeStudioPageChanged,
   controlPrototypeStudioDock: (action: PrototypeStudioDockAction) =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioRestore, action) as Promise<void>,
   projectRunnerStart: (workspacePath, commandId) =>

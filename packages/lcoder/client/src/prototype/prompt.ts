@@ -1128,6 +1128,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       '涉及页面清单：',
       ...templatePageList.map(page => `- 【${page.pageName}】data-tpl-page-id=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`),
       '- 每条批注都标注了所属页面；必须在同一份多页 HTML 内同步更新所有涉及的页面 section。',
+      '- 页面内跳转按钮/导航项用 data-go-page="<pageId 或页面名>" 标注目标页，点它会按页面 id 或页面名切到对应页面。',
       '- 保留其余未涉及页面的内容以及 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变。',
       '- 保留每页外层设备画框壳（移动端 390px 手机框、PC 端宽屏居中）与页面切换脚本不变。',
       '- 需要大范围修改时把完整多页 HTML 传给 prototype_stage，不要拆成多个单页文件或只提交当前页。',

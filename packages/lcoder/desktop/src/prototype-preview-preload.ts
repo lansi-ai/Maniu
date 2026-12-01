@@ -435,9 +435,20 @@ function selectModeLabel(): string {
   return selectionMode ? '选择模式：开' : '选择模式：关'
 }
 
+/**
+ * 把选择模式同步到页面根节点：画布里的切页脚本据此放行，不把点选当成跳页。
+ * @param next - 是否处于元素选择模式。
+ */
+function paintSelectMode(next: boolean): void {
+  const root = document.documentElement
+  if (next) root.setAttribute('data-lcoder-select-mode', 'true')
+  else root.removeAttribute('data-lcoder-select-mode')
+}
+
 /** 提示条按钮与工作台下行控制共用的选择模式切换；退出选择模式时清掉悬停高亮。 */
 function setSelectionMode(next: boolean): void {
   selectionMode = next
+  paintSelectMode(next)
   if (selectModeToggle !== undefined) {
     selectModeToggle.textContent = selectModeLabel()
     selectModeToggle.setAttribute('aria-pressed', String(next))
@@ -532,11 +543,37 @@ function installHint(): HTMLElement {
   return bar
 }
 
+/** 最近一次上报的激活页；同一页重复上报会让协作界面做无意义的重渲染。 */
+let reportedPageId = ''
+let pageObserver: MutationObserver | undefined
+
+/** 读取 body 上的激活页并上行；没有激活页属性时不把空值当成一次切页。 */
+function reportActivePage(): void {
+  const pageId = (document.body.getAttribute('data-active-page') ?? '').trim()
+  if (pageId === '' || pageId === reportedPageId) return
+  reportedPageId = pageId
+  ipcRenderer.send(IPC_CHANNELS.prototypeStudioPageChanged, { pageId })
+}
+
+/**
+ * 只监听 body 的 `data-active-page`：画布内点导航切页后把它同步给协作界面。
+ * 初始激活页由协作界面自己按上下文渲染，首帧不重复上行。
+ */
+function watchActivePage(): void {
+  if (pageObserver !== undefined) return
+  const body = document.body
+  reportedPageId = (body.getAttribute('data-active-page') ?? '').trim()
+  const observer = new MutationObserver(reportActivePage)
+  observer.observe(body, { attributes: true, attributeFilter: ['data-active-page'] })
+  pageObserver = observer
+}
+
 let installed = false
 function install(): void {
   if (installed) return
   installed = true
   hintBar = installHint()
+  watchActivePage()
   document.addEventListener('mouseover', onOver, true)
   document.addEventListener('mouseout', onOut, true)
   document.addEventListener('click', onClick, true)
