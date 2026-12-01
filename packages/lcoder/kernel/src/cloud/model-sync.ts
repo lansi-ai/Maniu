@@ -4,6 +4,8 @@
  * 设置页直接读云端清单，会话选择却要经过 `llm-pi-ai` 的模型目录；两边不同步时
  * 新模型「看得见、选不了」。这里只补目录里的条目：同 id 保留本机已调好的
  * contextWindow / maxTokens / input，只刷新展示名；云端新增的模型补安全默认。
+ * 写目录前先把描述符里求值过的 `baseURL` 物化成字面量，否则 profile 里残留的
+ * `!!js` 表达式节点会让整批 `mutate` 被 JSON 克隆拒绝。
  *
  * settings 是可选依赖：headless 或测试没有它时静默跳过。任何失败都不抛回
  * `models()`，只记一条 warn，云端清单本身照常返回。
@@ -144,6 +146,26 @@ function describeFailure(error: unknown): string {
 }
 
 /**
+ * 构造一次目录同步的路径编辑：先物化基地址，再写模型目录。
+ *
+ * `settings.mutate` 会把整个命名空间按 JSON 克隆后落盘；profile 里
+ * `baseURL: !!js ...` 留下的未求值节点会让整批写入被拒。描述符里的值经过
+ * Loader 求值，所以只要它是非空字符串，就先作为字面量覆盖回同一个字段。
+ * @param route - `lcoder-cloud` 路由当前值。
+ * @param models - 合并后的模型条目。
+ * @returns 有序的路径编辑；基地址不是字符串时只写模型目录。
+ */
+function syncOps(route: unknown, models: readonly ModelEntry[]): CloudSettingsSetOp[] {
+  const ops: CloudSettingsSetOp[] = []
+  const baseURL: unknown = member(route, 'baseURL')
+  if (typeof baseURL === 'string' && baseURL.trim() !== '') {
+    ops.push({ op: 'set', path: ['providers', CLOUD_PROVIDER, 'baseURL'], value: baseURL })
+  }
+  ops.push({ op: 'set', path: ['providers', CLOUD_PROVIDER, 'models'], value: models })
+  return ops
+}
+
+/**
  * 把云端模型清单写进 `llm-pi-ai` 的 `lcoder-cloud` 目录。
  *
  * 空清单、settings 缺失或只读、命名空间或路由不存在都静默返回，绝不清空目录。
@@ -166,11 +188,7 @@ export async function syncCloudModelsToSettings(
     const current = Array.isArray(route.models) ? route.models : []
     const nextModels = mergeCloudModels(current, models)
     if (canonicalJson(nextModels) === canonicalJson(current)) return
-    await settings.mutate(
-      SETTINGS_NS,
-      [{ op: 'set', path: ['providers', CLOUD_PROVIDER, 'models'], value: nextModels }],
-      descriptor.revision,
-    )
+    await settings.mutate(SETTINGS_NS, syncOps(route, nextModels), descriptor.revision)
   } catch (error: unknown) {
     logger.warn('lcoder-cloud: 云端模型清单同步到 %s 失败（%s）', SETTINGS_NS, describeFailure(error))
   }

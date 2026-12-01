@@ -336,6 +336,53 @@ async function expandProviderRow(providerId: string): Promise<HTMLElement> {
 }
 
 describe('云端模型列表', () => {
+  it('云路由切换遇 model-unavailable 时先刷云端模型目录再重试一次', async () => {
+    useCloudFixture()
+    cloudAnswer = { ok: true, value: { ok: true, value: { models: [
+      { id: 'hy4-flash-free', displayName: 'HY4-Flash-Free' },
+      { id: 'hy4-flash-pro', displayName: 'HY4-Flash-Pro' },
+    ] } } }
+    await render()
+    const base = window.lcoder.call.bind(window.lcoder)
+    const calls: string[] = []
+    let selects = 0
+    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+      calls.push(`${namespace}.${method}`)
+      if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'session-1' } }
+      if (namespace === 'session' && method === 'selectModel') {
+        selects += 1
+        if (selects === 1) return { ok: false, error: { code: 'session/model-unavailable', message: '目录里没有这个模型' } }
+        catalogAnswer = {
+          groups: [{ id: 'lcoder-cloud', models: [
+            { id: 'hy4-flash-free', name: 'HY4-Flash-Free' },
+            { id: 'hy4-flash-pro', name: 'HY4-Flash-Pro' },
+          ] }],
+          default: { provider: 'lcoder-cloud', model: 'hy4-flash-pro' },
+        }
+        return { ok: true, value: undefined }
+      }
+      return base(namespace, method, args)
+    })
+
+    await expandProviderRow('lcoder-cloud')
+    calls.length = 0
+    await act(async () => {
+      query('settings-model-lcoder-cloud-hy4-flash-pro')?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await act(async () => {})
+
+    expect(selects).toBe(2)
+    expect(calls.slice(0, 4)).toEqual([
+      'session.create',
+      'session.selectModel',
+      'lcoderCloud.models',
+      'session.selectModel',
+    ])
+    expect(query('settings-select-error')).toBeNull()
+    expect(query('settings-default-model-chip')?.textContent).toContain('慢牛云 · HY4-Flash-Pro')
+  })
+
   it('云路由行的模型来自云端列表，默认 Chip 与摘要显示云端展示名', async () => {
     useCloudFixture()
     await render()

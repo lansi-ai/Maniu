@@ -364,6 +364,30 @@ export async function removeKey(row: ProviderRow): Promise<string | undefined> {
 }
 
 /**
+ * 选模型；云路由在宿主目录未就绪时先同步一次云端目录，再重试一次。
+ *
+ * 只对 `lcoder-cloud*` 的 `session/model-unavailable` 重试：其它失败（权限、
+ * 会话已关）重试也不会变，只会多打一倍请求。
+ * @param sessionId - 目标会话。
+ * @param provider - 路线 id。
+ * @param model - 模型 id。
+ * @returns 最后一次选择的结果。
+ */
+async function selectWithCloudRetry(
+  sessionId: string,
+  provider: string,
+  model: string,
+): Promise<Result<unknown>> {
+  const request = { sessionId, provider, model }
+  const selected = await call<unknown>('session', 'selectModel', { request })
+  if (selected.ok || !provider.startsWith('lcoder-cloud') || selected.error.code !== 'session/model-unavailable') {
+    return selected
+  }
+  await call<unknown>('lcoderCloud', 'models', {})
+  return await call<unknown>('session', 'selectModel', { request })
+}
+
+/**
  * 把一条模型设为默认：没有会话时先建一个空白会话。
  * @param sessionId - 当前会话；null 表示还没有。
  * @param provider - 路线 id。
@@ -383,7 +407,7 @@ export async function setDefaultModel(
     target = isRecord(value) && typeof value.sessionId === 'string' ? value.sessionId : null
     if (target === null) return 'session.create 返回了无法识别的会话'
   }
-  const selected = await call('session', 'selectModel', { request: { sessionId: target, provider, model } })
+  const selected = await selectWithCloudRetry(target, provider, model)
   return selected.ok ? undefined : selected.error.message
 }
 

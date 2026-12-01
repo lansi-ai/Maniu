@@ -1,4 +1,4 @@
-/** 发布 profile 的拼装：来源目录、文档目录替换与落盘三件。 */
+/** 发布 profile 的拼装：来源目录、文档目录替换、云端地址物化与落盘三件。 */
 import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,7 +18,23 @@ function scratch(): string {
   return dir
 }
 
-function writeSource(dir: string, documentsLine = '    documentsDirectory: \'D:/old/documents\''): void {  writeFileSync(join(dir, RELEASE_PROFILE_SOURCES[0]), `- id: workspace-controller\n  config:\n${documentsLine}\n`)
+/** 装配源：文档目录占位行 + 两条 `!!js` 云端地址（provider 大写、控制器小写）。 */
+function writeSource(dir: string, documentsLine = '    documentsDirectory: \'D:/old/documents\''): void {
+  writeFileSync(join(dir, RELEASE_PROFILE_SOURCES[0]), [
+    '- id: workspace-controller',
+    '  config:',
+    documentsLine,
+    '- id: llm-pi-ai',
+    '  config:',
+    '    providers:',
+    '      lcoder-cloud:',
+    "        baseURL: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'",
+    '- insert:',
+    '    - id: lcoder-cloud',
+    '      config:',
+    "        baseUrl: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'",
+    '',
+  ].join('\n'))
   for (const file of RELEASE_PROFILE_SOURCES.slice(1)) writeFileSync(join(dir, file), `- id: ${file}\n`)
 }
 
@@ -54,6 +70,17 @@ describe('composeReleasePatch', () => {
     writeSource(dir)
     const path = 'E:\\it\'s here'
     expect(composeReleasePatch(dir, path)).toContain(`documentsDirectory: '${path.replaceAll("'", "''")}'`)
+  })
+
+  it('把云端 baseURL 的 !!js 物化成单引号字面量，只替换两条地址行', () => {
+    const dir = scratch()
+    writeSource(dir)
+    const composed = composeReleasePatch(dir, 'E:\\home\\documents', 'https://cloud.test/v1')
+    expect(composed).not.toContain('baseURL: !!js')
+    expect(composed).not.toContain('baseUrl: !!js')
+    expect(composed).not.toContain('LCODER_CLOUD_BASE_URL')
+    expect(composed).toContain("        baseURL: 'https://cloud.test/v1'")
+    expect(composed).toContain("        baseUrl: 'https://cloud.test/v1'")
   })
 
   it('装配源缺文档目录行时直接失败', () => {

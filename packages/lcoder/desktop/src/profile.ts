@@ -20,6 +20,32 @@ export const RELEASE_PROFILE_SOURCES = [
 /** 装配源里的文档目录占位行；落盘时替换成本 home 下真实存在的目录。 */
 const DOCUMENTS_LINE = /^(\s*documentsDirectory:\s*).*$/mu
 
+/** 云端 `/v1` 基地址的发布默认；与 kernel `cloud/plugin.ts` 的默认一致。 */
+export const DEFAULT_CLOUD_BASE_URL = 'http://127.0.0.1:5091/v1'
+
+/**
+ * `llm-pi-ai` 云路由的基地址行（`!!js` 表达式）。
+ *
+ * 只认大写 `baseURL`：`lcoder-cloud` 控制器用的是小写 `baseUrl`，另见
+ * {@link CONTROLLER_BASE_URL_LINE}。settings 写入按 JSON 克隆整个命名空间，
+ * 残留未求值的表达式节点会让整批 `mutate` 被拒，所以落盘前必须物化成字面量。
+ */
+const PROVIDER_BASE_URL_LINE = /^(\s*baseURL:\s*)!!js[^\r\n]*$/gmu
+
+/** `lcoder-cloud` 控制器的基地址行（`!!js` 表达式）；与上面同源同值。 */
+const CONTROLLER_BASE_URL_LINE = /^(\s*baseUrl:\s*)!!js[^\r\n]*$/gmu
+
+/** 物化后仍残留的基地址表达式：宁可落盘失败，也不带病启动。 */
+const LEFTOVER_BASE_URL_EXPRESSION = /^\s*baseUrl(?:URL)?:\s*!!js/imu
+
+/**
+ * 求值后的云端基地址：环境变量优先，退到本机 mock。
+ * @returns 去掉首尾空白的绝对地址。
+ */
+export function cloudBaseUrlFromEnv(): string {
+  return process.env.LCODER_CLOUD_BASE_URL?.trim() || DEFAULT_CLOUD_BASE_URL
+}
+
 /**
  * 解析装配源目录：开发态读仓内 `lcoder/`，发布态读 `resources/profile/`。
  * @param packaged - Electron `app.isPackaged`。
@@ -34,16 +60,29 @@ export function releaseProfileSourceDir(packaged: boolean, resourcesPath: string
  * 拼出发布 profile 的 `cordis.patch.yml` 正文。
  * @param sourceDir - 含 `RELEASE_PROFILE_SOURCES` 的目录。
  * @param documents - 本 home 下真实存在的文档目录。
- * @returns 追加层 YAML 文本。
+ * @param cloudBaseUrl - 云端基地址；缺省取 `LCODER_CLOUD_BASE_URL`，再退到本机 mock。
+ * @returns 追加层 YAML 文本，云端地址已是单引号字面量。
  */
-export function composeReleasePatch(sourceDir: string, documents: string): string {
+export function composeReleasePatch(
+  sourceDir: string,
+  documents: string,
+  cloudBaseUrl: string = cloudBaseUrlFromEnv(),
+): string {
   const quoted = `'${documents.replaceAll("'", "''")}'`
+  const endpoint = `'${(cloudBaseUrl.trim() || DEFAULT_CLOUD_BASE_URL).replaceAll("'", "''")}'`
   const sections = RELEASE_PROFILE_SOURCES.map(file => readFileSync(join(sourceDir, file), 'utf8').trimEnd())
   const composed = `${sections.join('\n\n')}\n`
   if (!DOCUMENTS_LINE.test(composed)) {
     throw new Error(`lcoder desktop: 发布 profile 缺少 documentsDirectory 行（PITFALLS W-08）：${sourceDir}`)
   }
-  return composed.replace(DOCUMENTS_LINE, `$1${quoted}`)
+  const materialized = composed
+    .replace(DOCUMENTS_LINE, `$1${quoted}`)
+    .replace(PROVIDER_BASE_URL_LINE, `$1${endpoint}`)
+    .replace(CONTROLLER_BASE_URL_LINE, `$1${endpoint}`)
+  if (LEFTOVER_BASE_URL_EXPRESSION.test(materialized)) {
+    throw new Error(`lcoder desktop: 发布 profile 里还有未物化的云端 baseURL 表达式：${sourceDir}`)
+  }
+  return materialized
 }
 
 /**
@@ -59,7 +98,7 @@ export function materializeReleaseProfile(home: string, sourceDir: string, nodeM
   const documents = join(home, 'documents')
   mkdirSync(documents, { recursive: true })
   mkdirSync(profileDir, { recursive: true })
-  writeFileSync(join(profileDir, 'cordis.patch.yml'), composeReleasePatch(sourceDir, documents))
+  writeFileSync(join(profileDir, 'cordis.patch.yml'), composeReleasePatch(sourceDir, documents, cloudBaseUrlFromEnv()))
   writeFileSync(join(profileDir, 'cordis.yml'), '[]\n')
   writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
     name: 'dsh-profile-lcoder',

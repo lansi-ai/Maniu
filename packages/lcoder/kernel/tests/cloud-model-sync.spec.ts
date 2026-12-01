@@ -119,6 +119,53 @@ describe('syncCloudModelsToSettings', () => {
     expect(route.displayName).toBe('慢牛云')
   })
 
+  it('描述符里已求值的 baseURL 先于 models 物化，残留表达式不会拖垮整批写入', async () => {
+    logger.warn.mockClear()
+    const fake = fakeSettings({
+      providers: {
+        'lcoder-cloud': {
+          ...CURRENT.providers['lcoder-cloud'],
+          baseURL: 'http://127.0.0.1:5091/v1',
+        },
+      },
+    })
+    await syncCloudModelsToSettings(fake.settings, MODELS, logger)
+
+    expect(fake.mutate).toHaveBeenCalledTimes(1)
+    expect(fake.mutate.mock.calls[0]?.[1]).toEqual([
+      { op: 'set', path: ['providers', 'lcoder-cloud', 'baseURL'], value: 'http://127.0.0.1:5091/v1' },
+      {
+        op: 'set',
+        path: ['providers', 'lcoder-cloud', 'models'],
+        value: [
+          { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 128000, maxTokens: 32768, input: ['text', 'image'] },
+          { id: 'hy4-flash-free', name: 'HY4 Flash（免费）', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'] },
+        ],
+      },
+    ])
+    expect(logger.warn).not.toHaveBeenCalled()
+    const route = (fake.value() as { providers: { 'lcoder-cloud': { baseURL?: unknown } } }).providers['lcoder-cloud']
+    expect(route.baseURL).toBe('http://127.0.0.1:5091/v1')
+  })
+
+  it('baseURL 仍是未求值节点时不猜值，只写模型目录', async () => {
+    logger.warn.mockClear()
+    const fake = fakeSettings({
+      providers: {
+        'lcoder-cloud': {
+          ...CURRENT.providers['lcoder-cloud'],
+          baseURL: { __jsExpr: "process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'" },
+        },
+      },
+    })
+    await syncCloudModelsToSettings(fake.settings, MODELS, logger)
+
+    expect(fake.mutate).toHaveBeenCalledTimes(1)
+    const ops = fake.mutate.mock.calls[0]?.[1] as readonly CloudSettingsSetOp[]
+    expect(ops).toHaveLength(1)
+    expect(ops[0]?.path).toEqual(['providers', 'lcoder-cloud', 'models'])
+  })
+
   it('同一清单二次调用不重复写入', async () => {
     logger.warn.mockClear()
     const fake = fakeSettings(CURRENT)

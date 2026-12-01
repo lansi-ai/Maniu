@@ -846,7 +846,13 @@ export function App(): JSX.Element {
   const selectModel = useCallback(async (provider: string, model: string): Promise<boolean> => {
     const sessionId = activeRef.current ?? await createAndSelect()
     if (sessionId === null) return false
-    const answer = await window.lcoder.call('session', 'selectModel', { request: { sessionId, provider, model } })
+    const request = { sessionId, provider, model }
+    let answer = await window.lcoder.call('session', 'selectModel', { request })
+    // 云路由的模型目录由 `/v1/models` 同步进宿主；目录还没热时先刷一次再重试一次。
+    if (!answer.ok && provider.startsWith('lcoder-cloud') && answer.error.code === 'session/model-unavailable') {
+      await window.lcoder.call('lcoderCloud', 'models', {}).catch(() => null)
+      answer = await window.lcoder.call('session', 'selectModel', { request })
+    }
     if (!answer.ok) {
       setNotice(`${answer.error.code}: ${answer.error.message}`)
       return false
