@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 /** 原型规划工作台：算页、模板覆盖、主题色、卡片墙与蓝图回填。 */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -299,5 +302,17 @@ describe('规划工作台', () => {
     expect(container.querySelector('[data-testid="prototype-planner"]')?.getAttribute('data-blueprint-backed')).toBe('false')
     await press(container.querySelector('[data-testid="planner-start"]'))
     expect(onStart.mock.calls[1]?.[1]).toEqual({ blueprintBacked: false })
+  })
+})
+
+describe('全屏工作台与标题栏拖拽', () => {
+  it('全屏工作台退出标题栏拖拽命中，顶栏按钮可点', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/lcoder/client/src/pages/workbench.css'), 'utf8')
+    const planner = /#root \.prototype-planner \{[^}]*\}/u.exec(css)?.[0] ?? ''
+    const top = /#root \.planner-top \{[^}]*\}/u.exec(css)?.[0] ?? ''
+    const button = /#root \.planner-top button \{[^}]*\}/u.exec(css)?.[0] ?? ''
+    expect(planner).toContain('-webkit-app-region: no-drag')
+    expect(top).toContain('-webkit-app-region: drag')
+    expect(button).toContain('-webkit-app-region: no-drag')
   })
 })

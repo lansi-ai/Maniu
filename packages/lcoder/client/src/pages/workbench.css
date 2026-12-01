@@ -6194,6 +6194,8 @@ button.task-assignee-pill:disabled {
   overflow: hidden;
   background: var(--planner-bg);
   color: var(--planner-text);
+  /* 全屏层盖住标题栏拖拽带：先整层退出拖拽命中，否则顶栏左侧按钮点了会被窗口拖拽吞掉。 */
+  -webkit-app-region: no-drag;
 }
 #root .prototype-planner[data-theme='dark'] {
   --planner-bg: #09090b;
@@ -6215,7 +6217,9 @@ button.task-assignee-pill:disabled {
   padding: 10px 18px;
   border-bottom: 1px solid var(--planner-border);
   background: var(--planner-surface);
+  -webkit-app-region: drag;   /* 顶栏空白仍可拖窗口 */
 }
+#root .planner-top button { -webkit-app-region: no-drag; }
 #root .planner-back {
   display: inline-flex;
   align-items: center;
