@@ -4130,6 +4130,18 @@ tracks:
       inferred: false
       note: "A 级 client 工单，来源用户 2026-12-01 工单。改了什么：SHARED_SPECIMEN_BASE_CSS 补下拉/多选/日历、滑块/单复选/步进器、Tabs/面包屑/步骤条/分页、弹窗/抽屉/Toast/确认气泡/四态告警、上传/头像组/评分/角标、KPI/时间轴/手风琴/树形等 28 组 specimen 语义类（全令牌化、明暗自适应、窄屏单列回落），复用上一单骨架屏与空状态；SPECIMEN_BODY 重排为 9 块组件卡片，表格与浮层两块跨列；buildSpecimenPreviewHtml 增可选 accentOverride（仅接受 #rrggbb），尾插覆写 :root 与暗色的 --accent 及 color-mix 14% 的 --accent-soft；素材页新增主题色条（6 预设色点、取色器、重置、按当前配色复制并预填 tokensCss），切换素材自动清空临时主色。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 定向 0（6 用例），追加 library 30 与 library-page 6 用例全绿，git diff check 0；主检出合入后三份素材 spec 42 用例通过，rebuild client 0，应用已重启。未验项：真机窗口内实际换色与视觉验收未做。未 push。"
 
+    - id: T-368
+      title: 仅对启用 titleBarOverlay 的窗口同步标题栏配色
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-361]
+      inferred: false
+      note: "热修工单，来源主题切换时 Studio 窗口抛 Titlebar overlay is not enabled。改了什么：syncWindowThemeBackground 增可选 hasTitleBarOverlay，仅在该值为 true 且 setTitleBarOverlay 为函数时同步覆盖层，setBackgroundColor 不变；主窗传 true，Studio 窗口保持无参；补一条未开覆盖层窗口不调用 setTitleBarOverlay 的单测。实际命令与结果：实现线 fast-check desktop exit 0（18 文件 137 用例，rebuild auto 正常），git diff check 0；主检出合入后 rebuild lcoder-desktop 完成并重启应用。未验项：真机切主题未人工复测。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
