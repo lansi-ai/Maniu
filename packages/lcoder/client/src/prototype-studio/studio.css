@@ -3,10 +3,21 @@
  * 这里不放 -webkit-app-region: drag，也不加 backdrop-filter，避免影响宿主拖拽命中层。
  */
 
+/* Prototype Studio 只在自己的窗口里锁死整页滚动；主窗没有 .studio-app 时不受影响。 */
+html:has(.studio-app),
+body:has(.studio-app),
+body:has(.studio-app) #root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
 .studio-app {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
   padding: 12px;
   box-sizing: border-box;
   gap: 10px;
@@ -17,8 +28,9 @@
 
 /* 分屏右侧栏占满整窗高度：内部只有对话流滚动，输入区沉底，页面本身不滚动。 */
 .studio-app:not(.studio-app-pinned) {
-  height: 100vh;
-  max-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
   overflow: hidden;
 }
 
@@ -58,6 +70,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 顶栏、页面条、主题工具条、暂存条、输入区与保存栏都不参与收缩：只有对话流滚动。 */
+.studio-head,
+.studio-page-bar,
+.studio-theme-bar,
+.studio-staged-bar,
+.studio-composer,
+.studio-template-save {
   flex-shrink: 0;
 }
 
@@ -341,6 +363,134 @@
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* 模板主题工具条：亮暗、素材、主色与预览态四行紧凑排布，全部可折行，不出现横向滚动。 */
+.studio-theme-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 12px;
+  background: var(--glass-inset-soft);
+}
+
+.studio-theme-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-theme-label {
+  flex: 0 0 auto;
+  min-width: 44px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-foreground, var(--foreground));
+}
+
+.studio-theme-segments {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--glass-slot);
+}
+
+.studio-theme-segment {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.studio-theme-segment-on {
+  background: var(--glass-slot-active-bg);
+  color: var(--glass-slot-active-fg);
+  box-shadow: var(--glass-slot-active-shadow);
+}
+
+.studio-theme-pills {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.studio-theme-pill {
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 999px;
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.studio-theme-pill:hover {
+  background: var(--glass-nav-hover);
+}
+
+.studio-theme-pill-on {
+  border-color: transparent;
+  background: var(--glass-slot-active-bg);
+  color: var(--glass-slot-active-fg);
+  box-shadow: var(--glass-slot-active-shadow);
+}
+
+.studio-theme-accents {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-theme-accent {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--glass-outline);
+  cursor: pointer;
+}
+
+.studio-theme-accent-on {
+  border-color: var(--glass-surface-elevated);
+  box-shadow: 0 0 0 2px var(--glass-slot-active-bg, var(--foreground));
+}
+
+.studio-theme-accent-reset {
+  padding: 2px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 999px;
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.studio-theme-accent-reset:hover {
+  background: var(--glass-nav-hover);
 }
 
 /* 模板保存栏：固定在输入区下方，左侧状态、右侧动作。 */

@@ -299,6 +299,34 @@ describe('createPrototypeStudioWindow', () => {
     expect(viewAt(0).setBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 1440, height: 900 })
   })
 
+  it('最大化/还原/进入全屏/show 都按真实客户区重排，最大化后下一帧再补一次', async () => {
+    const studio = createPrototypeStudioWindow(REQUEST)
+    const window = onlyWindow()
+    const after = viewAt(0)
+    const ui = viewAt(1)
+    window.resizeFrameTo([1460, 920], [1440, 900])
+    window.emit('maximize')
+    expect(after.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 979, height: 900 })
+    expect(ui.setBounds).toHaveBeenLastCalledWith({ x: 979, y: 0, width: 461, height: 900 })
+    const immediateCalls = after.setBounds.mock.calls.length
+    await new Promise<void>((resolve) => { setImmediate(resolve) })
+    expect(after.setBounds.mock.calls.length).toBe(immediateCalls + 1)
+
+    window.resizeTo(1000, 800)
+    window.emit('unmaximize')
+    expect(after.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 660, height: 800 })
+    window.emit('enter-full-screen')
+    window.emit('leave-full-screen')
+    window.emit('show')
+    expect(after.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 660, height: 800 })
+
+    studio.dispose()
+    const disposedCalls = after.setBounds.mock.calls.length
+    window.emit('maximize')
+    await new Promise<void>((resolve) => { setImmediate(resolve) })
+    expect(after.setBounds.mock.calls.length).toBe(disposedCalls)
+  })
+
   it('浮窗矩形回执给出解析后的坐标，供渲染端定位拖拽起点', () => {
     const studio = createPrototypeStudioWindow(REQUEST)
     expect(studio.floatingRect()).toBeUndefined()

@@ -23,6 +23,7 @@ import {
   extractTemplateStudioPages,
   loadTemplateStudioContext,
   rebuildTemplateStudioHtml,
+  setTemplateStudioPreviewState,
   switchTemplateStudioActivePage,
   writeTemplateStudioContext,
   type TemplateStudioContext,
@@ -79,6 +80,12 @@ const FLOATING_EXPANDED = { width: 380, height: 520 } as const
 const FLOATING_COLLAPSED = { width: 260, height: 48 } as const
 /** 贴边默认间距，与桌面端 STUDIO_FLOATING_MARGIN 一致。 */
 const FLOATING_MARGIN = 24
+
+/** 主题工具条可选主色：与素材库编辑器保持同一组色板。 */
+const STUDIO_ACCENT_CHOICES: readonly string[] = ['#006FEE', '#7C3AED', '#E1251B', '#059669', '#D97706', '#18181B']
+
+/** 画布预览态：正常交互或加载骨架屏。 */
+type CanvasPreviewState = 'normal' | 'loading'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -279,6 +286,10 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [activePageId, setActivePageId] = useState<string | null>(() => loadedTemplateContext?.activePageId ?? null)
   const activePageIdRef = useRef(activePageId)
   activePageIdRef.current = activePageId
+  /** 画布预览态：正常态与 Loading 骨架屏；切换后随每次载入重新写入 body。 */
+  const [canvasPreviewState, setCanvasPreviewState] = useState<CanvasPreviewState>('normal')
+  const canvasPreviewStateRef = useRef<CanvasPreviewState>(canvasPreviewState)
+  canvasPreviewStateRef.current = canvasPreviewState
   const activePage = templateContext?.pages.find(page => page.pageId === activePageId) ?? templateContext?.pages[0]
   const [pagePortalTab, setPagePortalTab] = useState<'mobile' | 'desktop'>(activePage?.portal ?? 'mobile')
   /** 新增页面面板；打开时原地展开在页面条下方。 */
@@ -346,10 +357,16 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     if (html === null) return
     // 多页模板：无论载入暂存还是正式版，都保持当前激活页，不因重载跳回第一页。
     const pageId = templateModeRef.current ? activePageIdRef.current : null
-    const next = pageId === null ? html : switchTemplateStudioActivePage(html, pageId)
+    const next = setTemplateStudioPreviewState(
+      pageId === null ? html : switchTemplateStudioActivePage(html, pageId),
+      canvasPreviewStateRef.current,
+    )
     const previous = beforeHtml === null
       ? null
-      : pageId === null ? beforeHtml : switchTemplateStudioActivePage(beforeHtml, pageId)
+      : setTemplateStudioPreviewState(
+        pageId === null ? beforeHtml : switchTemplateStudioActivePage(beforeHtml, pageId),
+        canvasPreviewStateRef.current,
+      )
     void bridge?.loadPrototypeStudioHtml?.({
       html: next,
       ...(previous === null ? {} : { beforeHtml: previous }),
@@ -561,6 +578,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const html = rebuildTemplateStudioHtml({
       context: nextContext,
       library: templateLibrary,
+      t,
       activePageId: page.pageId,
       currentPages: currentTemplatePages,
     })
@@ -587,6 +605,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const html = rebuildTemplateStudioHtml({
       context: nextContext,
       library: templateLibrary,
+      t,
       activePageId: adjacent.pageId,
       currentPages: currentTemplatePages.filter(page => page.pageId !== pageId),
     })
@@ -595,6 +614,49 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setDroppedPageId(pageId)
     applyTemplatePages(nextContext, adjacent.pageId, html)
     setNotice(t('studio.pageDeleteDone', { name: target.pageName }))
+  }
+
+  /**
+   * 应用主题工具条的一次外观调整：同步上下文、写回存储并重建画布。
+   *
+   * 只改主题、素材库、主色或预览态；页集合与已精调正文沿用当前画布，
+   * 因此切换时不会丢失激活页、暂存与跨页批注。
+   * @param patch - 主题、素材库 id、主色（null 表示重置）或预览态。
+   */
+  const applyTemplateAppearance = (patch: {
+    readonly theme?: 'light' | 'dark'
+    readonly libraryId?: string
+    readonly accentOverride?: string | null
+    readonly previewState?: CanvasPreviewState
+  }): void => {
+    const context = templateContext
+    if (context === null) return
+    const rest = { ...context }
+    delete rest.accentOverride
+    const nextContext: TemplateStudioContext = {
+      ...rest,
+      ...(patch.theme === undefined ? {} : { theme: patch.theme }),
+      ...(patch.libraryId === undefined ? {} : { libraryId: patch.libraryId }),
+      ...(patch.accentOverride === undefined || patch.accentOverride === null
+        ? {}
+        : { accentOverride: patch.accentOverride }),
+      updatedAt: new Date().toISOString(),
+    }
+    if (patch.previewState !== undefined) {
+      canvasPreviewStateRef.current = patch.previewState
+      setCanvasPreviewState(patch.previewState)
+    }
+    const library = resolvePrototypeLibrary(nextContext.libraryId, libraryState)
+    const html = rebuildTemplateStudioHtml({
+      context: nextContext,
+      library,
+      t,
+      activePageId: activePageIdRef.current ?? nextContext.activePageId,
+      currentPages: currentTemplatePages,
+    })
+    setEditedTemplateContext(nextContext)
+    writeTemplateStudioContext(nextContext)
+    loadHtml(html, html)
   }
 
   /** 仅保存本机：自建模板原地更新，内置或云端模板另存一份本地副本。 */
@@ -1394,6 +1456,105 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {templateContext !== null && (
+          <div className="studio-theme-bar" data-testid="studio-theme-bar" role="group" aria-label={t('studio.themeBarLabel')}>
+            <div className="studio-theme-row" data-testid="studio-theme-mode">
+              <span className="studio-theme-label">{t('studio.themeModeLabel')}</span>
+              <div className="studio-theme-segments">
+                <button
+                  type="button"
+                  className={templateContext.theme === 'light' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-theme-light"
+                  aria-pressed={templateContext.theme === 'light'}
+                  onClick={() => { applyTemplateAppearance({ theme: 'light' }) }}
+                >
+                  {t('studio.themeLight')}
+                </button>
+                <button
+                  type="button"
+                  className={templateContext.theme === 'dark' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-theme-dark"
+                  aria-pressed={templateContext.theme === 'dark'}
+                  onClick={() => { applyTemplateAppearance({ theme: 'dark' }) }}
+                >
+                  {t('studio.themeDark')}
+                </button>
+              </div>
+            </div>
+            <div className="studio-theme-row" data-testid="studio-theme-libraries">
+              <span className="studio-theme-label">{t('studio.themeLibraryLabel')}</span>
+              <div className="studio-theme-pills">
+                {libraryState.libraries.map(library => (
+                  <button
+                    key={library.id}
+                    type="button"
+                    className={library.id === templateContext.libraryId
+                      ? 'studio-theme-pill studio-theme-pill-on'
+                      : 'studio-theme-pill'}
+                    data-testid="studio-theme-library"
+                    data-library-id={library.id}
+                    aria-pressed={library.id === templateContext.libraryId}
+                    onClick={() => { applyTemplateAppearance({ libraryId: library.id }) }}
+                  >
+                    {library.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="studio-theme-row" data-testid="studio-theme-accents">
+              <span className="studio-theme-label">{t('studio.themeAccentLabel')}</span>
+              <div className="studio-theme-accents">
+                {STUDIO_ACCENT_CHOICES.map(color => (
+                  <button
+                    key={color}
+                    type="button"
+                    className={templateContext.accentOverride === color
+                      ? 'studio-theme-accent studio-theme-accent-on'
+                      : 'studio-theme-accent'}
+                    style={{ background: color }}
+                    data-testid="studio-theme-accent"
+                    data-accent={color}
+                    aria-label={color}
+                    aria-pressed={templateContext.accentOverride === color}
+                    onClick={() => { applyTemplateAppearance({ accentOverride: color }) }}
+                  />
+                ))}
+                <button
+                  type="button"
+                  className="studio-theme-accent-reset"
+                  data-testid="studio-theme-accent-reset"
+                  onClick={() => { applyTemplateAppearance({ accentOverride: null }) }}
+                >
+                  {t('studio.themeAccentReset')}
+                </button>
+              </div>
+            </div>
+            <div className="studio-theme-row" data-testid="studio-preview-state">
+              <span className="studio-theme-label">{t('studio.previewStateLabel')}</span>
+              <div className="studio-theme-segments">
+                <button
+                  type="button"
+                  className={canvasPreviewState === 'normal' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-preview-normal"
+                  aria-pressed={canvasPreviewState === 'normal'}
+                  onClick={() => { applyTemplateAppearance({ previewState: 'normal' }) }}
+                >
+                  {t('studio.previewNormal')}
+                </button>
+                <button
+                  type="button"
+                  className={canvasPreviewState === 'loading' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-preview-loading"
+                  aria-pressed={canvasPreviewState === 'loading'}
+                  onClick={() => { applyTemplateAppearance({ previewState: 'loading' }) }}
+                >
+                  {t('studio.previewLoading')}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

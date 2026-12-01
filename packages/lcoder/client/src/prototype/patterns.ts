@@ -363,17 +363,58 @@ function patternCopy(t: Translate): PatternCopy {
   }
 }
 
+/** 预览内联线性图标路径；只用 currentColor，随主题与主色变化。 */
+const PREVIEW_ICON_PATHS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6M9 12h6"/>',
+  user: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>',
+  bag: '<path d="M5.5 8h13l1 12h-15Z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
+  file: '<path d="M7 3h7l4 4v14H7Z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
+  chart: '<path d="M4 20V4M4 20h16"/><rect x="7" y="12" width="3" height="5"/><rect x="12" y="8" width="3" height="9"/><rect x="17" y="5" width="3" height="12"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.5a3 3 0 0 1 0 5.6"/><path d="M17 14a5 5 0 0 1 3.5 5"/>',
+  pin: '<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.2 2.4c-.7.3-.7 1-.7 1.6"/><circle cx="12" cy="17" r=".8"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h4a4 4 0 0 0 4-4c0-3.3-3.6-6-8-6Z"/><circle cx="8" cy="9" r="1"/><circle cx="12" cy="6.5" r="1"/><circle cx="16" cy="8" r="1"/>',
+  table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9 9.5v10"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>',
+} as const
+
+/** 图标标识。 */
+type PreviewIconName = keyof typeof PREVIEW_ICON_PATHS
+
+/** 宫格入口图标顺序：订单、记录、报表、团队、地址、账号、安全、支持。 */
+const ENTRY_ICONS: readonly PreviewIconName[] = ['bag', 'file', 'chart', 'users', 'pin', 'user', 'shield', 'help']
+
+/** 底部导航图标顺序：首页、分类、记录、我的。 */
+const TAB_ICONS: readonly PreviewIconName[] = ['home', 'grid', 'receipt', 'user']
+
+/** 桌面侧栏导航图标顺序：工作台、数据表、主从详情、设置。 */
+const DESKTOP_NAV_ICONS: readonly PreviewIconName[] = ['chart', 'table', 'layers', 'settings']
+
+/**
+ * 渲染一枚 16px 内联线性图标；不引外链，颜色跟随当前文字。
+ * @param name - 图标标识。
+ * @returns 可嵌入预览骨架的 SVG。
+ */
+function previewIcon(name: PreviewIconName): string {
+  return `<svg class="ui-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PREVIEW_ICON_PATHS[name]}</svg>`
+}
+
 /** 手机端底部导航。 */
 function mobileTabBar(copy: PatternCopy, active: number): string {
   return `<nav class="preview-tabbar">${copy.nav.map((label, index) => (
-    `<button class="preview-tab${index === active ? ' is-active' : ''}" type="button"><span class="preview-tab-dot"></span><span>${label}</span></button>`
+    `<button class="preview-tab${index === active ? ' is-active' : ''}" type="button"><span class="preview-tab-dot">${previewIcon(TAB_ICONS[index] ?? 'home')}</span><span>${label}</span></button>`
   )).join('')}</nav>`
 }
 
 /** 通用四列图标宫格。 */
 function iconGrid(copy: PatternCopy, count: number): string {
-  return `<div class="ui-icon-grid">${copy.entries.slice(0, count).map(label => (
-    `<button class="ui-icon-tile" type="button"><span class="ui-icon-badge"></span><span class="ui-icon-label">${label}</span></button>`
+  return `<div class="ui-icon-grid">${copy.entries.slice(0, count).map((label, index) => (
+    `<button class="ui-icon-tile" type="button"><span class="ui-icon-badge">${previewIcon(ENTRY_ICONS[index] ?? 'grid')}</span><span class="ui-icon-label">${label}</span></button>`
   )).join('')}</div>`
 }
 
@@ -439,8 +480,8 @@ function mobilePatternBody(patternId: string, copy: PatternCopy): string {
     </section>
     <section class="ui-card">
       <div class="ui-setting-list">
-        <button class="ui-setting-row" type="button"><span class="ui-setting-left"><span class="ui-icon-badge"></span><span>${copy.settings[0]}</span></span><span class="ui-setting-value">›</span></button>
-        <button class="ui-setting-row" type="button"><span class="ui-setting-left"><span class="ui-icon-badge"></span><span>${copy.settings[1]}</span></span><span class="ui-setting-value">›</span></button>
+        <button class="ui-setting-row" type="button"><span class="ui-setting-left"><span class="ui-icon-badge">${previewIcon('bell')}</span><span>${copy.settings[0]}</span></span><span class="ui-setting-value">›</span></button>
+        <button class="ui-setting-row" type="button"><span class="ui-setting-left"><span class="ui-icon-badge">${previewIcon('palette')}</span><span>${copy.settings[1]}</span></span><span class="ui-setting-value">›</span></button>
       </div>
     </section>`
   }
@@ -579,8 +620,167 @@ function desktopNav(copy: PatternCopy, active: string): string {
   ]
   return `<aside class="preview-side">
       <div class="preview-brand">${copy.app}</div>
-      ${items.map(item => `<div class="preview-nav${item.id === active ? ' is-active' : ''}">${item.label}</div>`).join('')}
+      ${items.map((item, index) => `<div class="preview-nav${item.id === active ? ' is-active' : ''}">${previewIcon(DESKTOP_NAV_ICONS[index] ?? 'grid')}<span>${item.label}</span></div>`).join('')}
     </aside>`
+}
+
+/** 画布浮层文案与内容；多页 Studio 与单页预览共用。 */
+export interface PatternOverlayOptions {
+  readonly title: string
+  readonly subtitle: string
+  readonly bodyHtml: string
+  readonly primaryLabel: string
+  readonly secondaryLabel: string
+  readonly closeLabel: string
+  readonly toastLabel: string
+}
+
+/**
+ * 生成一份可直接传给画布浮层的演示内容；全部文案来自词典。
+ * @param t - 取词函数。
+ * @returns 抽屉与弹窗共用的浮层选项。
+ */
+export function patternOverlayOptions(t: Translate): PatternOverlayOptions {
+  const copy = patternCopy(t)
+  return {
+    title: copy.sheetTitle,
+    subtitle: copy.sheetSubtitle,
+    bodyHtml: `<div class="ui-form-group"><label class="ui-form-label">${copy.formLabel}</label><input class="ui-input" name="demo-field" /><span class="ui-form-hint">${copy.formHint}</span></div>`,
+    primaryLabel: copy.sheetPrimary,
+    secondaryLabel: copy.sheetSecondary,
+    closeLabel: t('protoLib.modalClose'),
+    toastLabel: t('protoPattern.sheet.done'),
+  }
+}
+
+/**
+ * 画布浮层运行时：抽屉/弹窗、提交 Loading 与成功 Toast。
+ *
+ * 只注册全局打开函数与 Esc 关闭，不绑定业务点击；调用方（单页预览或多页 Studio）
+ * 自己决定在什么条件下委托 `[data-open-sheet]` / `[data-open-modal]`。
+ * 挂了 `data-active-page` 的多页画布会把浮层挂进当前手机框或宽屏画框，不越出设备边界。
+ * @returns 可内联进画布文档的脚本源码。
+ */
+export function buildPatternOverlayScript(): string {
+  return `(function () {
+  var overlay = null
+  var toast = null
+  var toastTimer = null
+  function closeOverlay() {
+    if (overlay !== null && overlay.parentNode !== null) overlay.parentNode.removeChild(overlay)
+    overlay = null
+  }
+  function frameFor(kind) {
+    var active = document.body.getAttribute('data-active-page')
+    if (active === null || active === '') return null
+    var section = document.querySelector('.lcoder-tpl-page[data-tpl-page-id="' + active + '"]')
+    if (section === null) return null
+    return section.querySelector(kind === 'sheet' ? '.lcoder-phone' : '.lcoder-desktop')
+  }
+  function mountFor(kind) {
+    var frame = frameFor(kind)
+    return frame === null ? document.body : frame
+  }
+  function showToast(label) {
+    if (toast !== null && toast.parentNode !== null) toast.parentNode.removeChild(toast)
+    if (toastTimer !== null) window.clearTimeout(toastTimer)
+    toast = document.createElement('div')
+    toast.className = 'specimen-toast lcoder-overlay-toast'
+    var icon = document.createElement('span')
+    icon.className = 'specimen-toast-icon'
+    icon.textContent = '✓'
+    var text = document.createElement('span')
+    text.textContent = label || ''
+    toast.appendChild(icon)
+    toast.appendChild(text)
+    mountFor('sheet').appendChild(toast)
+    toastTimer = window.setTimeout(function () {
+      if (toast !== null && toast.parentNode !== null) toast.parentNode.removeChild(toast)
+      toast = null
+      toastTimer = null
+    }, 1800)
+  }
+  function button(label, variant, onClick) {
+    var node = document.createElement('button')
+    node.type = 'button'
+    node.className = 'ui-btn ui-btn-' + variant
+    node.textContent = label
+    node.addEventListener('click', onClick)
+    return node
+  }
+  function submit(primary, settings) {
+    if (primary.getAttribute('data-loading') === 'true') return
+    primary.setAttribute('data-loading', 'true')
+    primary.disabled = true
+    var spinner = document.createElement('span')
+    spinner.className = 'spinner'
+    primary.insertBefore(spinner, primary.firstChild)
+    window.setTimeout(function () {
+      closeOverlay()
+      showToast(settings.toastLabel || '')
+    }, 500)
+  }
+  function openOverlay(kind, options) {
+    closeOverlay()
+    var settings = options || {}
+    var host = mountFor(kind)
+    var backdrop = document.createElement('div')
+    backdrop.className = 'lcoder-overlay-backdrop'
+    backdrop.setAttribute('data-kind', kind)
+    backdrop.setAttribute('data-scope', host === document.body ? 'viewport' : 'frame')
+    backdrop.addEventListener('click', function (event) {
+      if (event.target === backdrop) closeOverlay()
+    })
+    var panel = document.createElement('div')
+    panel.className = 'lcoder-overlay-panel'
+    panel.setAttribute('data-kind', kind)
+    var head = document.createElement('div')
+    head.className = 'lcoder-overlay-head'
+    var titles = document.createElement('div')
+    var title = document.createElement('div')
+    title.className = 'lcoder-overlay-title'
+    title.textContent = settings.title || ''
+    titles.appendChild(title)
+    if (settings.subtitle) {
+      var subtitle = document.createElement('div')
+      subtitle.className = 'lcoder-overlay-subtitle'
+      subtitle.textContent = settings.subtitle
+      titles.appendChild(subtitle)
+    }
+    var close = document.createElement('button')
+    close.type = 'button'
+    close.className = 'lcoder-overlay-close'
+    close.setAttribute('aria-label', settings.closeLabel || settings.title || '')
+    close.textContent = '×'
+    close.addEventListener('click', closeOverlay)
+    head.appendChild(titles)
+    head.appendChild(close)
+    var body = document.createElement('div')
+    body.className = 'lcoder-overlay-body'
+    body.innerHTML = settings.bodyHtml || ''
+    var foot = document.createElement('div')
+    foot.className = 'lcoder-overlay-foot'
+    if (settings.secondaryLabel) foot.appendChild(button(settings.secondaryLabel, 'secondary', closeOverlay))
+    if (settings.primaryLabel) {
+      var primary = button(settings.primaryLabel, 'primary', function () {})
+      primary.addEventListener('click', function () { submit(primary, settings) })
+      foot.appendChild(primary)
+    }
+    panel.appendChild(head)
+    panel.appendChild(body)
+    if (foot.children.length > 0) panel.appendChild(foot)
+    backdrop.appendChild(panel)
+    host.appendChild(backdrop)
+    overlay = backdrop
+  }
+  window.__lcoderOpenSheet = function (options) { openOverlay('sheet', options) }
+  window.__lcoderOpenModal = function (options) { openOverlay('modal', options) }
+  window.__lcoderCloseOverlay = closeOverlay
+  window.__lcoderShowToast = showToast
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && overlay !== null) closeOverlay()
+  })
+})()`
 }
 
 /** 预览专属布局与宿主弹窗样式；颜色全部引用设计令牌。 */
@@ -597,8 +797,8 @@ export const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: va
   color: var(--fg-muted); font: inherit; font-size: 10.5px; cursor: pointer;
 }
 .preview-tab.is-active { color: var(--accent); font-weight: 600; }
-.preview-tab-dot { width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--bg-subtle); }
-.preview-tab.is-active .preview-tab-dot { background: var(--accent-soft); }
+.preview-tab-dot { display: grid; place-items: center; width: 18px; height: 18px; color: var(--fg-muted); background: transparent; }
+.preview-tab.is-active .preview-tab-dot { color: inherit; }
 .preview-desktop { display: flex; min-height: 100vh; background: var(--bg-canvas); }
 .preview-side {
   display: flex; flex-direction: column; gap: 4px; flex: 0 0 200px;
@@ -606,7 +806,8 @@ export const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: va
   border-right: var(--border-width, 1px) solid var(--border);
 }
 .preview-brand { padding: 4px 10px 14px; color: var(--fg); font-size: 14px; font-weight: 700; }
-.preview-nav { padding: 9px 10px; border-radius: var(--radius-control); color: var(--fg-secondary); font-size: 12.5px; }
+.preview-nav { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: var(--radius-control); color: var(--fg-secondary); font-size: 12.5px; }
+.preview-nav .ui-icon-svg { flex: 0 0 auto; }
 .preview-nav.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .preview-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .preview-top {
@@ -644,7 +845,12 @@ export const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: va
 }
 .lcoder-overlay-body { overflow-y: auto; padding: 12px 18px 4px; }
 .lcoder-overlay-foot { display: flex; gap: 10px; padding: 12px 18px 18px; }
-.lcoder-overlay-foot .ui-btn { flex: 1 1 0; }`
+.lcoder-overlay-foot .ui-btn { flex: 1 1 0; }
+.lcoder-overlay-backdrop[data-scope="frame"] { position: absolute; }
+.lcoder-overlay-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 40; }
+.lcoder-phone .lcoder-overlay-toast, .lcoder-desktop .lcoder-overlay-toast { position: absolute; }
+.ui-setting-row .ui-icon-badge { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 8px; }
+.ui-icon-svg { display: block; }`
 
 /**
  * 把一页已精调的页面 HTML 包进当前设计系统的完整预览文档。
@@ -714,14 +920,7 @@ export function buildPatternPreviewHtml(
         <header class="preview-top"><span class="preview-top-title">${title}</span><span class="preview-top-role">${copy.adminRole}</span></header>
         <div class="preview-content">${skeleton === '' ? desktopPatternBody(resolvedId, copy) : skeleton}</div>
       </div></div>`
-  const sheetOptions = JSON.stringify({
-    title: copy.sheetTitle,
-    subtitle: copy.sheetSubtitle,
-    bodyHtml: `<div class="ui-form-group"><label class="ui-form-label">${copy.formLabel}</label><input class="ui-input" name="demo-field" /><span class="ui-form-hint">${copy.formHint}</span></div>`,
-    primaryLabel: copy.sheetPrimary,
-    secondaryLabel: copy.sheetSecondary,
-    closeLabel: t('protoLib.modalClose'),
-  })
+  const demoOptions = JSON.stringify(patternOverlayOptions(t))
   return `<!doctype html>
 <html lang="zh-CN" data-theme="${theme}">
 <head>
@@ -738,76 +937,9 @@ ${PATTERN_PREVIEW_CSS}
 <body>
 ${body}
 <script>
+${buildPatternOverlayScript()};
 (function () {
-  var overlay = null
-  function closeOverlay() {
-    if (overlay !== null && overlay.parentNode !== null) overlay.parentNode.removeChild(overlay)
-    overlay = null
-  }
-  function button(label, variant, onClick) {
-    var node = document.createElement('button')
-    node.type = 'button'
-    node.className = 'ui-btn ui-btn-' + variant
-    node.textContent = label
-    node.addEventListener('click', onClick)
-    return node
-  }
-  function openOverlay(kind, options) {
-    closeOverlay()
-    var settings = options || {}
-    var backdrop = document.createElement('div')
-    backdrop.className = 'lcoder-overlay-backdrop'
-    backdrop.setAttribute('data-kind', kind)
-    backdrop.addEventListener('click', function (event) {
-      if (event.target === backdrop) closeOverlay()
-    })
-    var panel = document.createElement('div')
-    panel.className = 'lcoder-overlay-panel'
-    panel.setAttribute('data-kind', kind)
-    var head = document.createElement('div')
-    head.className = 'lcoder-overlay-head'
-    var titles = document.createElement('div')
-    var title = document.createElement('div')
-    title.className = 'lcoder-overlay-title'
-    title.textContent = settings.title || ''
-    titles.appendChild(title)
-    if (settings.subtitle) {
-      var subtitle = document.createElement('div')
-      subtitle.className = 'lcoder-overlay-subtitle'
-      subtitle.textContent = settings.subtitle
-      titles.appendChild(subtitle)
-    }
-    var close = document.createElement('button')
-    close.type = 'button'
-    close.className = 'lcoder-overlay-close'
-    close.setAttribute('aria-label', settings.closeLabel || settings.title || '')
-    close.textContent = '×'
-    close.addEventListener('click', closeOverlay)
-    head.appendChild(titles)
-    head.appendChild(close)
-    var body = document.createElement('div')
-    body.className = 'lcoder-overlay-body'
-    body.innerHTML = settings.bodyHtml || ''
-    var foot = document.createElement('div')
-    foot.className = 'lcoder-overlay-foot'
-    if (settings.secondaryLabel) foot.appendChild(button(settings.secondaryLabel, 'secondary', closeOverlay))
-    if (settings.primaryLabel) {
-      foot.appendChild(button(settings.primaryLabel, 'primary', function () {
-        var keepOpen = typeof settings.onPrimary === 'function' ? settings.onPrimary() : true
-        if (keepOpen !== false) closeOverlay()
-      }))
-    }
-    panel.appendChild(head)
-    panel.appendChild(body)
-    if (foot.children.length > 0) panel.appendChild(foot)
-    backdrop.appendChild(panel)
-    document.body.appendChild(backdrop)
-    overlay = backdrop
-  }
-  window.__lcoderOpenSheet = function (options) { openOverlay('sheet', options) }
-  window.__lcoderOpenModal = function (options) { openOverlay('modal', options) }
-  window.__lcoderCloseOverlay = closeOverlay
-  var demoOptions = ${sheetOptions}
+  var demoOptions = ${demoOptions}
   document.addEventListener('click', function (event) {
     var target = event.target
     if (target === null || typeof target.closest !== 'function') return
@@ -821,9 +953,6 @@ ${body}
     var data = event && event.data
     if (!data || typeof data !== 'object' || data.type !== 'lcoder-demo-overlay') return
     window.__lcoderOpenSheet(demoOptions)
-  })
-  document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && overlay !== null) closeOverlay()
   })
 })()
 </script>
