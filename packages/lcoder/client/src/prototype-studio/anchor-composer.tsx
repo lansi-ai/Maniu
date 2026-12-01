@@ -3,7 +3,7 @@
  * 只经宿主桥接读写画布状态，不直接操作任何文件。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button } from '@heroui/react'
 import type { Translate } from '../locale.ts'
@@ -12,6 +12,16 @@ import type { StudioBridge, StudioSelectionInfo } from './bridge.ts'
 /** 点选锚点与该元素的专属修改要求；note 为空表示没为这一项单独指定。 */
 export interface StudioAnchorDraft extends StudioSelectionInfo {
   readonly note?: string
+  /** 元素所属模板页；多页模板联合精调时绑定画布当前页。 */
+  readonly pageId?: string
+  /** 元素所属模板页名称；批注卡片上显示并可点回该页。 */
+  readonly pageName?: string
+}
+
+/** 画布当前激活页；单页模板缺省。 */
+export interface AnchorComposerPage {
+  readonly id: string
+  readonly name: string
 }
 
 /** 输入区属性。 */
@@ -22,6 +32,12 @@ export interface AnchorComposerProps {
   readonly running: boolean
   /** 发送一轮修改意见；返回 true 表示已被会话接受，此时清空全局意见、锚点与各自的要求。 */
   readonly onSend: (instruction: string, anchors: readonly StudioAnchorDraft[]) => Promise<boolean>
+  /** 多页模板当前页；新点选的锚点自动绑定到它。 */
+  readonly page?: AnchorComposerPage | undefined
+  /** 点批注卡片上的页面胶囊切回对应页。 */
+  readonly onJumpToPage?: ((pageId: string) => void) | undefined
+  /** 锚点列表变化时通知画布，用于页面胶囊的待发批注计数。 */
+  readonly onAnchorsChange?: ((anchors: readonly StudioAnchorDraft[]) => void) | undefined
 }
 
 /**
@@ -32,7 +48,7 @@ export interface AnchorComposerProps {
  */
 export function appendAnchor(
   current: readonly StudioAnchorDraft[],
-  incoming: StudioSelectionInfo,
+  incoming: StudioAnchorDraft,
 ): readonly StudioAnchorDraft[] {
   if (current.some(anchor => anchor.domPath === incoming.domPath)) return current
   return [...current, incoming]
@@ -48,13 +64,23 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   const [anchors, setAnchors] = useState<readonly StudioAnchorDraft[]>([])
   const [instruction, setInstruction] = useState('')
   const [sending, setSending] = useState(false)
+  const pageRef = useRef(props.page)
+  pageRef.current = props.page
+  const notifyAnchors = props.onAnchorsChange
 
   useEffect(() => {
     const unsubscribe = bridge?.onPrototypeSelection?.((info) => {
-      setAnchors(current => appendAnchor(current, info))
+      const page = pageRef.current
+      setAnchors(current => appendAnchor(current, page === undefined
+        ? info
+        : { ...info, pageId: page.id, pageName: page.name }))
     })
     return () => { unsubscribe?.() }
   }, [bridge])
+
+  useEffect(() => {
+    notifyAnchors?.(anchors)
+  }, [anchors, notifyAnchors])
 
   /** 只改一个锚点的专属要求；其它锚点的输入保持原样。 */
   const setAnchorNote = (domPath: string, note: string): void => {
@@ -97,8 +123,26 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
       <div className="studio-anchor-list" data-testid="studio-anchor-list">
         {anchors.map((anchor, index) => {
           const label = anchor.label === undefined || anchor.label === '' ? anchor.domPath : anchor.label
+          const pageName = anchor.pageName ?? ''
+          const pageId = anchor.pageId ?? ''
           return (
-            <div key={anchor.domPath} className="studio-anchor-item" data-dom-path={anchor.domPath}>
+            <div
+              key={anchor.domPath}
+              className={pageName === '' ? 'studio-anchor-item' : 'studio-anchor-item has-page'}
+              data-dom-path={anchor.domPath}
+            >
+              {pageName === '' ? null : (
+                <button
+                  type="button"
+                  className="studio-anchor-page"
+                  data-testid="studio-anchor-page"
+                  data-page-id={pageId}
+                  title={t('studio.anchorPageChip', { name: pageName })}
+                  onClick={() => { if (pageId !== '') props.onJumpToPage?.(pageId) }}
+                >
+                  {pageName}
+                </button>
+              )}
               <span className="studio-anchor-chip" data-testid="studio-anchor-chip" data-dom-path={anchor.domPath} title={label}>
                 <span className="studio-anchor-index">{`#${String(index + 1)}`}</span>
                 <span className="studio-anchor-name">{label}</span>

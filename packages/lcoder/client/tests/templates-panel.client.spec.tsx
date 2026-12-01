@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate, type Translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
 import type { StudioOpenRequest } from '../src/prototype-studio/bridge.ts'
+import { createUserTemplate } from '../src/prototype/templates.ts'
 
 const zh: Translate = (key, params) => translate('zh', key, params)
 
@@ -453,7 +454,43 @@ describe('行业与我的模板面板', () => {
     expect(request?.requirementId).toBe('__template__')
     expect(request?.sessionId).toBe('scope-1')
     expect(request?.html).toContain('preview-mobile')
+    expect(request?.html).toContain('data-active-page="tpl-page-1"')
+    expect((request?.html?.match(/<section class="lcoder-tpl-page"/gu) ?? [])).toHaveLength(6)
+    expect(request?.html).toContain('lcoder-phone')
     expect(request?.html).toBe(request?.beforeHtml)
+  })
+
+  it('页面 customHtml 优先渲染，缺失时回退母版预览', async () => {
+    const created = createUserTemplate({
+      name: '精调零售模板',
+      category: 'retail',
+      portal: 'mobile',
+      libraryId: 'soft-card',
+      summary: '已精调首页的自建模板',
+      pages: [
+        {
+          name: '精调首页',
+          pattern: 'mobile.home',
+          portal: 'single',
+          customHtml: '<div class="refined-page">精调后的页面</div>',
+        },
+        { name: '商品分类', pattern: 'mobile.card-grid', portal: 'single' },
+      ],
+      designGuide: '保留精调后的首页卡片层级。',
+    })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector(`[data-testid="proto-tpl-card-${created.created.id}"]`))
+    const custom = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(custom).toContain('class="refined-page"')
+    expect(custom).toContain('精调后的页面')
+
+    await press(container.querySelector('[data-testid="proto-tpl-page-1"]'))
+    const fallback = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(fallback).toContain('class="preview-mobile"')
   })
 
   it('没有打开工作区时按钮仍可点，只给引导提示', async () => {

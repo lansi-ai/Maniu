@@ -173,6 +173,27 @@ describe('模板包导入导出', () => {
     expect(again.created.designGuide).toBe(created.created.designGuide)
   })
 
+  it('页面 customHtml 随模板包与本地存储往返；缺失字段向后兼容', () => {
+    const pageHtml = '<div class="preview-mobile"><div class="preview-mobile-body">精调后的库存页</div></div>'
+    const created = createUserTemplate(draft({
+      pages: [
+        { name: '库存总览', pattern: 'desktop.dashboard', portal: 'single', customHtml: pageHtml },
+        { name: '设备台账', pattern: 'desktop.crud-table', portal: 'single' },
+      ],
+    }))
+    expect(created.created.pages[0]?.customHtml).toBe(pageHtml)
+    expect(created.created.pages[1]?.customHtml).toBeUndefined()
+
+    const raw = serializeTemplatePack(created.created)
+    expect(raw).toContain('"customHtml"')
+    const parsed = parseTemplatePackJson(raw)
+    expect(parsed.pages[0]?.customHtml).toBe(pageHtml)
+    expect(parsed.pages[1]?.customHtml).toBeUndefined()
+
+    const loaded = loadPrototypeTemplates()
+    expect(loaded.userTemplates[0]?.pages[0]?.customHtml).toBe(pageHtml)
+  })
+
   it('非法 JSON、格式与版本不符被明确拒绝', () => {
     expect(() => parseTemplatePackJson('{ bad')).toThrow(/不是合法的 JSON/)
     expect(() => parseTemplatePackJson(JSON.stringify({ format: 'other', version: 1, template: draft() })))

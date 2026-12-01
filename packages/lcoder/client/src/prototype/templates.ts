@@ -45,6 +45,8 @@ export interface TemplatePageMapping {
   readonly portal: 'user' | 'admin' | 'single'
   /** 自由排版页的布局说明；随模板进入提示词，旧数据没有该字段。 */
   readonly layoutNote?: string
+  /** Studio 精调后的页面 HTML；缺省时按母版生成预览，旧数据没有该字段。 */
+  readonly customHtml?: string
 }
 
 /** 一套可复用的原型模板。 */
@@ -455,11 +457,13 @@ function normalizeTemplateDraft(value: unknown, storage?: LibraryStorage): Proto
       throw new Error(`页面「${pageName}」的端归属必须是 user、admin 或 single`)
     }
     const layoutNote = typeof item.layoutNote === 'string' ? item.layoutNote.trim() : ''
+    const customHtml = typeof item.customHtml === 'string' ? item.customHtml : ''
     return {
       name: pageName,
       pattern,
       portal: pagePortal,
       ...(layoutNote === '' ? {} : { layoutNote }),
+      ...(customHtml.trim() === '' ? {} : { customHtml }),
     }
   })
   validateTemplatePages(portal, pages)
@@ -718,6 +722,7 @@ export function serializeTemplatePack(template: PrototypeTemplate, t?: Translate
     pattern: page.pattern,
     portal: page.portal,
     ...(page.layoutNote === undefined ? {} : { layoutNote: page.layoutNote }),
+    ...(page.customHtml === undefined ? {} : { customHtml: page.customHtml }),
   }))
   return JSON.stringify({
     format: TEMPLATE_PACK_FORMAT,

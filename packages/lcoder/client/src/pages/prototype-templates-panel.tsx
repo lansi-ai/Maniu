@@ -24,8 +24,8 @@ import { PatternPreviewPane } from './pattern-preview-pane.tsx'
 import { ScaledPatternFrame } from './scaled-pattern-frame.tsx'
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
-import { buildPatternPreviewHtml, PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
-import { openPatternInStudio } from '../prototype/studio-entry.ts'
+import { buildCustomPagePreviewHtml, buildPatternPreviewHtml, PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
+import { openTemplateInStudio } from '../prototype/studio-entry.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -166,9 +166,14 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     : activePage.pattern.startsWith('desktop.') || (activePage.pattern === 'custom' && selected?.portal === 'desktop')
       ? 'desktop'
       : 'mobile'
-  const activePageHtml = activePage === undefined || activePage.pattern === 'custom'
+  const activePageCustomHtml = activePage?.customHtml?.trim() ?? ''
+  const activePageHtml = activePage === undefined
     ? ''
-    : buildPatternPreviewHtml(activeLibrary, activePage.pattern, previewTheme, t, patterns)
+    : activePageCustomHtml !== ''
+      ? buildCustomPagePreviewHtml(activeLibrary, activePageCustomHtml, previewTheme)
+      : activePage.pattern === 'custom'
+        ? ''
+        : buildPatternPreviewHtml(activeLibrary, activePage.pattern, previewTheme, t, patterns)
   const zoomOverlay = useOverlayState({ isOpen: zoomOpen, onOpenChange: setZoomOpen })
 
   useEffect(() => {
@@ -219,14 +224,15 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
   const openStudioForActivePage = async (): Promise<void> => {
     setNotice(null)
-    if (activePage === undefined || activePage.pattern === 'custom') {
+    if (selected === undefined || activePage === undefined) {
       setNotice(t('protoTpl.studioNeedsPage'))
       return
     }
-    const result = await openPatternInStudio({
+    const result = await openTemplateInStudio({
       scopeSessionId: props.scopeSessionId,
+      template: selected,
+      activePageIndex: pageIndex,
       library: activeLibrary,
-      pattern: activePage.pattern,
       theme: previewTheme,
       t,
       patterns,
@@ -529,7 +535,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                           <div className="proto-tpl-preview-stage" data-theme={previewTheme}>
                             {activePage === undefined ? (
                               <p className="empty">{t('protoTpl.empty')}</p>
-                            ) : activePage.pattern === 'custom' ? (
+                            ) : activePageHtml === '' ? (
                               <div className="proto-tpl-custom-placeholder" data-testid="proto-tpl-custom-placeholder">
                                 <strong>{t('protoTpl.customPattern')}</strong>
                                 <span>{t('protoTpl.customPatternHint')}</span>
@@ -685,7 +691,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                   <div className="proto-tpl-zoom-canvas">
                     {activePage === undefined ? (
                       <p className="empty">{t('protoTpl.empty')}</p>
-                    ) : activePage.pattern === 'custom' ? (
+                    ) : activePageHtml === '' ? (
                       <div className="proto-tpl-custom-placeholder">
                         <strong>{t('protoTpl.customPattern')}</strong>
                         <span>{t('protoTpl.customPatternHint')}</span>

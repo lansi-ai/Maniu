@@ -584,7 +584,7 @@ function desktopNav(copy: PatternCopy, active: string): string {
 }
 
 /** 预览专属布局与宿主弹窗样式；颜色全部引用设计令牌。 */
-const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: var(--bg-canvas); }
+export const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: var(--bg-canvas); }
 .preview-mobile { display: flex; flex-direction: column; min-height: 100vh; background: var(--bg-canvas); }
 .preview-mobile-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 18px; overflow-y: auto; }
 .preview-tabbar {
@@ -645,6 +645,40 @@ const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: var(--bg-
 .lcoder-overlay-body { overflow-y: auto; padding: 12px 18px 4px; }
 .lcoder-overlay-foot { display: flex; gap: 10px; padding: 12px 18px 18px; }
 .lcoder-overlay-foot .ui-btn { flex: 1 1 0; }`
+
+/**
+ * 把一页已精调的页面 HTML 包进当前设计系统的完整预览文档。
+ *
+ * 精调页只保存页面正文，令牌、基础层与母版预览样式仍由当前素材库提供；
+ * 旧模板没有精调页时不会走到这里，继续按母版生成预览。
+ * @param library - 提供 `tokensCss` 与 `baseCss` 的设计系统。
+ * @param pageHtml - Studio 保存或模板包导入的页面正文。
+ * @param theme - 预览主题。
+ * @returns 可直接写进 iframe `srcDoc` 的单文件 HTML。
+ */
+export function buildCustomPagePreviewHtml(
+  library: DesignSystemThemeSource,
+  pageHtml: string,
+  theme: 'light' | 'dark',
+): string {
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="${theme}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<style>
+${library.tokensCss}
+${SHARED_SPECIMEN_BASE_CSS}
+${library.baseCss}
+${PATTERN_PREVIEW_CSS}
+</style>
+</head>
+<body>
+${pageHtml}
+</body>
+</html>`
+}
 
 /**
  * 生成一套母版的实时换肤预览。

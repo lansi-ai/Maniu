@@ -620,11 +620,13 @@ function pagesOf(summary: CloudResourceSummary): readonly TemplatePageMapping[] 
       : 'single'
     if (name === '' || pattern === '') continue
     const layoutNote = typeof item['layoutNote'] === 'string' ? item['layoutNote'].trim() : ''
+    const customHtml = typeof item['customHtml'] === 'string' ? item['customHtml'] : ''
     pages.push({
       name,
       pattern,
       portal,
       ...(layoutNote === '' ? {} : { layoutNote }),
+      ...(customHtml.trim() === '' ? {} : { customHtml }),
     })
   }
   return pages

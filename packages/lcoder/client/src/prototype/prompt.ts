@@ -1046,6 +1046,14 @@ export interface StudioCoDesignInput {
   readonly instruction: string
   /** 每个锚点带自己的修改要求；note 为空表示这一项见整体修改意见。 */
   readonly anchors: readonly StudioAnchorDraft[]
+  /** 多页模板的全部页面；单页模板或项目原型不传。 */
+  readonly templatePages?: readonly {
+    readonly pageId: string
+    readonly pageName: string
+    readonly portal: 'mobile' | 'desktop'
+  }[] | undefined
+  /** 当前激活页 id；多页模板下用于说明本轮从哪一页发起。 */
+  readonly activePageId?: string | undefined
 }
 
 /**
@@ -1058,10 +1066,15 @@ export interface StudioCoDesignInput {
  */
 export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const isTemplate = input.requirementId === TEMPLATE_SCOPE_ID
+  const templatePageList = input.templatePages ?? []
+  const multiPage = isTemplate && templatePageList.length > 1
   const anchorLines = input.anchors.length === 0
     ? '（没有点选锚点，按修改意见自行定位 DOM 区域）'
     : input.anchors.map((anchor, index) => [
-      `${index + 1}. DOM 路径：${anchor.domPath}`,
+      `${index + 1}. ${anchor.pageName === undefined ? '' : `【${anchor.pageName}】`}DOM 路径：${anchor.domPath}`,
+      ...(anchor.pageId === undefined || anchor.pageId === ''
+        ? []
+        : [`   所属页面：${anchor.pageName ?? ''}（data-tpl-page-id：${anchor.pageId}）`]),
       `   标签名：${anchor.label ?? '未命名'}`,
       `   用户对该元素的修改指令：${anchor.note?.trim() || '（未单独指定，见下方整体修改意见）'}`,
       `   元素 HTML：${anchor.html}`,
@@ -1075,12 +1088,14 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     : input.anchors
       .map((anchor, index) => ({ anchor, note: (anchor.note ?? '').trim(), index }))
       .filter(item => item.note !== '')
-      .map(item => `#${String(item.index + 1)} ${item.anchor.label ?? item.anchor.domPath}：${item.note}`)
+      .map(item => `#${String(item.index + 1)} ${item.anchor.pageName === undefined ? '' : `【${item.anchor.pageName}】`}${item.anchor.label ?? item.anchor.domPath}：${item.note}`)
       .join('\n')
   const instructionBlock = collected === '' ? '（未填写整体修改意见，按点选锚点与各自要求处理）' : collected
 
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。'
-  const wholePageRule = '只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
+  const wholePageRule = multiPage
+    ? '多数页面都要改、或跨页结构需要调整时，才把完整多页 HTML 传给 prototype_stage；单页内的局部修改仍优先用 patches。'
+    : '只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
   const summaryRule = isTemplate
     ? '暂存条目 requirementId 固定填 "__template__"；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。'
     : `暂存条目 requirementId 填 ${input.requirementId}；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。`
@@ -1096,8 +1111,26 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ? [
       '',
       '【模板精调作用域】',
-      '- 本次只打磨这一页官方单页模板的界面表现：严禁读取或改写 `.spec/requirements/` 下的业务需求正文，也不要读写 `.spec/prototypes/__project__/` 里的项目级正式原型。',
+      multiPage
+        ? '- 本次联合打磨整套官方模板的多页界面表现：严禁读取或改写 `.spec/requirements/` 下的业务需求正文，也不要读写 `.spec/prototypes/__project__/` 里的项目级正式原型。'
+        : '- 本次只打磨这一页官方单页模板的界面表现：严禁读取或改写 `.spec/requirements/` 下的业务需求正文，也不要读写 `.spec/prototypes/__project__/` 里的项目级正式原型。',
       '- 每次调用 prototype_stage 都必须传 requirementId: "__template__"，不要传 portal，也不要传 requirementProposedContent。',
+    ]
+    : []
+  const templatePagesBlock = multiPage
+    ? [
+      '',
+      '【模板多页结构】',
+      '本次精调的是同一份多页模板 HTML：每页是一个带 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 的 section，body[data-active-page] 只显示当前页。',
+      ...(input.activePageId === undefined
+        ? []
+        : [`本轮从页面 ${templatePageList.find(page => page.pageId === input.activePageId)?.pageName ?? input.activePageId} 发起。`]),
+      '涉及页面清单：',
+      ...templatePageList.map(page => `- 【${page.pageName}】data-tpl-page-id=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`),
+      '- 每条批注都标注了所属页面；必须在同一份多页 HTML 内同步更新所有涉及的页面 section。',
+      '- 保留其余未涉及页面的内容以及 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变。',
+      '- 保留每页外层设备画框壳（移动端 390px 手机框、PC 端宽屏居中）与页面切换脚本不变。',
+      '- 需要大范围修改时把完整多页 HTML 传给 prototype_stage，不要拆成多个单页文件或只提交当前页。',
     ]
     : []
 
@@ -1130,9 +1163,12 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
 
   return [
     isTemplate
-      ? '请打磨当前官方单页模板的这一轮界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。'
+      ? (multiPage
+        ? '请联合打磨当前官方模板的多页界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。'
+        : '请打磨当前官方单页模板的这一轮界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。')
       : `请回应需求 ${input.requirementId}「${input.requirementTitle}」的这一轮原型意见：可能只是闲聊或询问现状，也可能是具体修改要求。`,
     ...templateScopeBlock,
+    ...templatePagesBlock,
     '',
     '【当前基准】',
     input.baselineNote.trim(),

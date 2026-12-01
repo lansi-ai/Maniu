@@ -15,6 +15,23 @@ import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
 import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
 import { usePrototypeLibraryState } from '../prototype/libraries.ts'
 import type { PrototypePagePattern } from '../prototype/patterns.ts'
+import {
+  extractTemplateStudioPages,
+  loadTemplateStudioContext,
+  switchTemplateStudioActivePage,
+  type TemplateStudioContext,
+} from '../prototype/studio-entry.ts'
+import {
+  createUserTemplate,
+  updateUserTemplate,
+  type PrototypeTemplateDraft,
+} from '../prototype/templates.ts'
+import {
+  cloudWriteFailure,
+  overrideFailureText,
+  saveCloudOverride,
+  uploadCloudOverride,
+} from '../cloud/resources.ts'
 import { PatternEditorModal } from '../pages/pattern-editor-modal.tsx'
 import type {
   PrototypeCommitResult,
@@ -243,6 +260,20 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   /** 预填好骨架的单页模板编辑器；null 表示未打开。 */
   const [officialPatternHtml, setOfficialPatternHtml] = useState<string | null>(null)
   const libraryState = usePrototypeLibraryState()
+  /** 多页模板上下文：由模板库打开 Studio 前按作用域会话号写入，单选一页模板没有。 */
+  const templateContext = useMemo<TemplateStudioContext | null>(
+    () => (isTemplateMode ? loadTemplateStudioContext(scopeSessionId) : null),
+    [isTemplateMode, scopeSessionId],
+  )
+  const [activePageId, setActivePageId] = useState<string | null>(() => templateContext?.activePageId ?? null)
+  const activePageIdRef = useRef(activePageId)
+  activePageIdRef.current = activePageId
+  const activePage = templateContext?.pages.find(page => page.pageId === activePageId) ?? templateContext?.pages[0]
+  const [pagePortalTab, setPagePortalTab] = useState<'mobile' | 'desktop'>(activePage?.portal ?? 'mobile')
+  /** 当前待发锚点；由输入区回传，页面胶囊用它显示待发批注数。 */
+  const [anchors, setAnchors] = useState<readonly StudioAnchorDraft[]>([])
+  const [cloudConflict, setCloudConflict] = useState(false)
+  const [saveBusy, setSaveBusy] = useState(false)
   /** 最近一次写给宿主的浮窗矩形；拖拽与折叠都以它为起点。 */
   const floatingRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
   /** 一次指针拖拽的起点与目标；rAF 合并同一帧内的多次移动。 */
@@ -273,11 +304,17 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
   const loadHtml = useCallback((html: string | null, beforeHtml: string | null): void => {
     if (html === null) return
+    // 多页模板：无论载入暂存还是正式版，都保持当前激活页，不因重载跳回第一页。
+    const pageId = templateContext === null ? null : activePageIdRef.current
+    const next = pageId === null ? html : switchTemplateStudioActivePage(html, pageId)
+    const previous = beforeHtml === null
+      ? null
+      : pageId === null ? beforeHtml : switchTemplateStudioActivePage(beforeHtml, pageId)
     void bridge?.loadPrototypeStudioHtml?.({
-      html,
-      ...(beforeHtml === null ? {} : { beforeHtml }),
+      html: next,
+      ...(previous === null ? {} : { beforeHtml: previous }),
     })
-  }, [bridge])
+  }, [bridge, templateContext])
 
   const refreshStaged = useCallback(async (): Promise<PrototypeStagedView> => {
     const view = await withRemoteSession(sessionId => getStagedPrototype(sessionId, requirementId, invoke))
@@ -295,6 +332,164 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     void bridge?.highlightPrototypeStudioPaths?.(next === null ? [] : next.changedDomPaths)
     loadHtml(next === null ? view.committedHtml : next.html, view.committedHtml)
   }, [bridge, loadHtml])
+
+  const templatePages = templateContext?.pages ?? []
+  const hasMobilePages = templatePages.some(page => page.portal === 'mobile')
+  const hasDesktopPages = templatePages.some(page => page.portal === 'desktop')
+  const bothPortals = hasMobilePages && hasDesktopPages
+  const visiblePagePills = bothPortals ? templatePages.filter(page => page.portal === pagePortalTab) : templatePages
+
+  /** 暂存 HTML 里的每页正文；用它和打开时的上下文比对哪些页面已被精调。 */
+  const currentTemplatePages = useMemo(
+    () => (staged?.html === undefined ? [] : extractTemplateStudioPages(staged.html)),
+    [staged?.html],
+  )
+  const originalPageHtml = useMemo(
+    () => new Map(templatePages.map(page => [page.pageId, page.html] as const)),
+    [templatePages],
+  )
+  const refinedPageIds = useMemo(() => new Set(
+    currentTemplatePages
+      .filter((page) => {
+        const original = originalPageHtml.get(page.pageId)
+        return original !== undefined && original !== page.html
+      })
+      .map(page => page.pageId),
+  ), [currentTemplatePages, originalPageHtml])
+  const refinedCount = templateContext === null ? (staged === null ? 0 : 1) : refinedPageIds.size
+  const pendingByPage = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const anchor of anchors) {
+      if (anchor.pageId === undefined || anchor.pageId === '') continue
+      counts.set(anchor.pageId, (counts.get(anchor.pageId) ?? 0) + 1)
+    }
+    return counts
+  }, [anchors])
+
+  /**
+   * 切到目标页：更新胶囊状态并把当前画布 HTML 的激活页改掉。
+   * 对比态下修改前/后两份都会同步切页，避免左右两侧停在不同的页面。
+   * @param targetPageId - 目标页 id。
+   */
+  const switchPage = (targetPageId: string): void => {
+    const page = templatePages.find(item => item.pageId === targetPageId)
+    if (page === undefined) return
+    activePageIdRef.current = targetPageId
+    setActivePageId(targetPageId)
+    setPagePortalTab(page.portal)
+    loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
+  }
+
+  /** 选中某一端的第一个页面；只在双端模板里出现。 */
+  const selectPortal = (portal: 'mobile' | 'desktop'): void => {
+    const first = templatePages.find(page => page.portal === portal)
+    setPagePortalTab(portal)
+    if (first !== undefined) switchPage(first.pageId)
+  }
+
+  /** 把当前各页正文合并回一套可保存的模板草稿。 */
+  const templateDraftOfContext = (): PrototypeTemplateDraft | null => {
+    if (templateContext === null) return null
+    const currentById = new Map(currentTemplatePages.map(page => [page.pageId, page] as const))
+    return {
+      name: templateContext.templateName,
+      category: templateContext.category,
+      ...(templateContext.customCategoryLabel === undefined
+        ? {}
+        : { customCategoryLabel: templateContext.customCategoryLabel }),
+      portal: templateContext.portal,
+      libraryId: templateContext.libraryId,
+      summary: templateContext.summary,
+      pages: templateContext.pages.map((page) => {
+        const current = currentById.get(page.pageId)
+        const html = current?.html ?? page.html
+        return {
+          name: page.pageName,
+          pattern: page.pattern,
+          portal: page.portalKind,
+          ...(html === '' ? {} : { customHtml: html }),
+        }
+      }),
+      ...(templateContext.requirementOutline.length === 0
+        ? {}
+        : { requirementOutline: templateContext.requirementOutline }),
+      designGuide: templateContext.designGuide,
+    }
+  }
+
+  /** 仅保存本机：自建模板原地更新，内置或云端模板另存一份本地副本。 */
+  const saveTemplateLocally = (): void => {
+    const draft = templateDraftOfContext()
+    if (draft === null || saveBusy) return
+    setSaveBusy(true)
+    try {
+      const saved = templateContext !== null && !templateContext.builtin && templateContext.cloudId === undefined
+        ? updateUserTemplate(templateContext.templateId, draft).updated
+        : createUserTemplate(draft).created
+      setCloudConflict(false)
+      setNotice(t('studio.templateSavedLocal', { name: saved.name }))
+    } catch (cause: unknown) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSaveBusy(false)
+    }
+  }
+
+  /**
+   * 上传覆盖云端：先写本机覆盖，再走云端更新。
+   * @param forceOverwrite - 409 冲突后用户确认覆盖云端最新版本。
+   */
+  const uploadTemplateToCloud = async (forceOverwrite = false): Promise<void> => {
+    const context = templateContext
+    if (context === null || context.cloudId === undefined || !maintenance || saveBusy) return
+    const draft = templateDraftOfContext()
+    if (draft === null) return
+    setSaveBusy(true)
+    setNotice(undefined)
+    try {
+      const saved = saveCloudOverride({
+        id: context.cloudId,
+        kind: 'prototype-template',
+        revision: context.cloudRevision ?? 1,
+        name: draft.name,
+        summary: draft.summary,
+        manifest: {
+          libraryId: draft.libraryId,
+          pages: draft.pages.map(page => ({
+            name: page.name,
+            pattern: page.pattern,
+            portal: page.portal,
+            ...(page.customHtml === undefined ? {} : { customHtml: page.customHtml }),
+          })),
+          designGuide: draft.designGuide,
+        },
+        payload: {},
+      })
+      if (!saved.ok) {
+        setNotice(overrideFailureText(t, saved))
+        return
+      }
+      const result = await uploadCloudOverride(
+        context.cloudId,
+        forceOverwrite ? { forceOverwrite: true } : {},
+        invoke,
+      )
+      if (!result.ok) {
+        const conflict = result.error.code === 'conflict' || result.error.code === 'idempotency_conflict'
+        setCloudConflict(conflict)
+        setNotice(conflict
+          ? t('studio.templateCloudConflict')
+          : cloudWriteFailure(t, result.error, context.cloudRevision ?? 1).text)
+        return
+      }
+      setCloudConflict(false)
+      setNotice(t('studio.templateCloudSaved', { name: draft.name }))
+    } catch (cause: unknown) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSaveBusy(false)
+    }
+  }
 
   // 首帧读取放在 openFollowStream 定义之后：冷会话要先激活，否则会被当成「没有工作区」。
 
@@ -694,6 +889,16 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       baselineNote: staged === null ? t('studio.baselineCommitted') : t('studio.baselineStaged'),
       instruction,
       anchors,
+      ...(templateContext === null
+        ? {}
+        : {
+          templatePages: templateContext.pages.map(page => ({
+            pageId: page.pageId,
+            pageName: page.pageName,
+            portal: page.portal,
+          })),
+          activePageId: activePageId ?? undefined,
+        }),
     })
     // 顺序固定：先拿到会话号，再确保跟随流已打开，再回显本轮，最后才发消息。
     // 反过来的话宿主会在流打开前就报 running=true，界面收不到那次回执，永远等不到结束。
@@ -780,16 +985,18 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           onPointerCancel={endFloatingDrag}
         >
           <span className="studio-title" data-testid="studio-title">
-            {t(isTemplateMode ? 'studio.templateTitle' : 'studio.title', { id: requirementId })}
+            {templateContext === null
+              ? t(isTemplateMode ? 'studio.templateTitle' : 'studio.title', { id: requirementId })
+              : templateContext.templateName}
           </span>
-          {isTemplateMode && (
-            <span className="studio-mode-badge" data-testid="studio-template-mode">{t('studio.templateMode')}</span>
+          {templateContext !== null && activePage !== undefined && (
+            <span className="studio-current-page" data-testid="studio-current-page">{activePage.pageName}</span>
           )}
           <div className="studio-head-actions" data-testid="studio-head-actions">
-            {maintenance && (
+            {templateContext === null && maintenance && !isTemplateMode && (
               <Button
                 size="sm"
-                variant={isTemplateMode ? 'primary' : 'secondary'}
+                variant="secondary"
                 className="studio-official-pattern"
                 data-testid="studio-save-official-pattern"
                 isDisabled={staged === null && committedHtml === null}
@@ -843,6 +1050,70 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
             </Button>
           </div>
         </header>
+
+        {templateContext !== null && templatePages.length > 1 && (
+          <div className="studio-page-bar" data-testid="studio-page-bar">
+            <div className="studio-page-bar-head">
+              <span className="studio-page-label" data-testid="studio-page-label">
+                {t('studio.templatePagesLabel')}
+              </span>
+              {bothPortals && (
+                <div className="studio-page-segments" role="group" aria-label={t('studio.templatePagesLabel')}>
+                  <button
+                    type="button"
+                    className={pagePortalTab === 'mobile' ? 'studio-page-segment studio-page-segment-on' : 'studio-page-segment'}
+                    data-testid="studio-page-portal-mobile"
+                    aria-pressed={pagePortalTab === 'mobile'}
+                    onClick={() => { selectPortal('mobile') }}
+                  >
+                    {t('studio.pagePortalMobile', { count: templatePages.filter(page => page.portal === 'mobile').length })}
+                  </button>
+                  <button
+                    type="button"
+                    className={pagePortalTab === 'desktop' ? 'studio-page-segment studio-page-segment-on' : 'studio-page-segment'}
+                    data-testid="studio-page-portal-desktop"
+                    aria-pressed={pagePortalTab === 'desktop'}
+                    onClick={() => { selectPortal('desktop') }}
+                  >
+                    {t('studio.pagePortalDesktop', { count: templatePages.filter(page => page.portal === 'desktop').length })}
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="studio-page-pills" data-testid="studio-page-pills">
+              {visiblePagePills.map((page) => {
+                const pending = pendingByPage.get(page.pageId) ?? 0
+                const active = page.pageId === activePage?.pageId
+                return (
+                  <button
+                    key={page.pageId}
+                    type="button"
+                    className={active ? 'studio-page-pill studio-page-pill-on' : 'studio-page-pill'}
+                    data-testid="studio-page-pill"
+                    data-page-id={page.pageId}
+                    data-active={active ? 'true' : 'false'}
+                    aria-pressed={active}
+                    onClick={() => { switchPage(page.pageId) }}
+                  >
+                    {refinedPageIds.has(page.pageId) && (
+                      <span className="studio-page-dot" data-testid="studio-page-refined" aria-label={t('studio.pageRefined')} />
+                    )}
+                    <span>{page.pageName}</span>
+                    {pending > 0 && (
+                      <span
+                        className="studio-page-count"
+                        data-testid="studio-page-notes"
+                        title={t('studio.pagePendingNotes', { count: pending })}
+                      >
+                        {pending}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         {staged !== null && (
           <div className="studio-staged-bar" data-testid="studio-staged-bar" data-staged="true">
@@ -920,7 +1191,74 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               />
             )}
         />
-        <AnchorComposer t={t} bridge={bridge} running={turnRunning || busy} onSend={sendCoDesign} />
+        <AnchorComposer
+          t={t}
+          bridge={bridge}
+          running={turnRunning || busy}
+          onSend={sendCoDesign}
+          {...(activePage === undefined ? {} : { page: { id: activePage.pageId, name: activePage.pageName } })}
+          onJumpToPage={switchPage}
+          onAnchorsChange={setAnchors}
+        />
+
+        {isTemplateMode && (
+          <div className="studio-template-save" data-testid="studio-template-save">
+            <span className="studio-template-save-info" data-testid="studio-template-save-info">
+              {refinedCount === 0
+                ? t('studio.saveBarUntouched')
+                : t('studio.saveBarRefined', { count: refinedCount })}
+            </span>
+            <div className="studio-template-save-actions">
+              {templateContext === null ? (
+                maintenance && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    data-testid="studio-save-official-pattern"
+                    isDisabled={staged === null && committedHtml === null}
+                    onPress={openOfficialPatternEditor}
+                  >
+                    {t('studio.saveOfficialPattern')}
+                  </Button>
+                )
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid="studio-template-save-local"
+                    isDisabled={refinedCount === 0 || saveBusy || busy}
+                    onPress={saveTemplateLocally}
+                  >
+                    {t('studio.saveLocal')}
+                  </Button>
+                  {maintenance && templateContext.cloudId !== undefined && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      data-testid="studio-template-upload-cloud"
+                      isDisabled={refinedCount === 0 || saveBusy || busy}
+                      onPress={() => { void uploadTemplateToCloud(false) }}
+                    >
+                      {t('studio.uploadCloud')}
+                    </Button>
+                  )}
+                  {maintenance && templateContext.cloudId !== undefined && cloudConflict && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      data-testid="studio-template-force-cloud"
+                      isDisabled={saveBusy || busy}
+                      onPress={() => { void uploadTemplateToCloud(true) }}
+                    >
+                      {t('studio.forceOverwrite')}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         {notice !== undefined && <p className="studio-notice" data-testid="studio-notice">{notice}</p>}
       </div>

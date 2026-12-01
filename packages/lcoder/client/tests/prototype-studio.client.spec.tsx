@@ -9,6 +9,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostEvent, RemoteResult, StreamFrame } from '@maniu/desktop/contract'
 import { translate, type Translate } from '../src/locale.ts'
 import type { StagedPrototype } from '../src/prototype/remote.ts'
+import type { PrototypeTemplate } from '../src/prototype/templates.ts'
+import {
+  BUILTIN_PROTOTYPE_TEMPLATES,
+  loadPrototypeTemplates,
+} from '../src/prototype/templates.ts'
+import { resolvePrototypeLibrary } from '../src/prototype/libraries.ts'
+import {
+  buildTemplateStudioContext,
+  buildTemplateStudioHtml,
+  extractTemplateStudioPages,
+  loadTemplateStudioContext,
+  saveTemplateStudioContext,
+  type TemplateStudioContext,
+} from '../src/prototype/studio-entry.ts'
 import type {
   StudioBridge,
   StudioFloatingBounds,
@@ -81,6 +95,8 @@ let interactionCalls: string[]
 let selectionListeners: Array<(info: StudioSelectionInfo) => void>
 let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
 let eventListeners: Array<(event: HostEvent) => void>
+/** 云端更新是否返回 409，用于验证强制覆盖入口。 */
+let cloudUpdateConflict: boolean
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -121,6 +137,11 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
   }
   if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'chat-1' } }
   if (namespace === 'session' && method === 'prompt') return { ok: true, value: {} }
+  if (namespace === 'lcoderCloud' && method === 'updateResource') {
+    return cloudUpdateConflict
+      ? { ok: false, error: { code: 'conflict', message: '云端已有更新版本' } }
+      : { ok: true, value: {} }
+  }
   return { ok: true, value: {} }
 }
 
@@ -167,6 +188,7 @@ beforeEach(() => {
   selectionListeners = []
   frameListeners = []
   eventListeners = []
+  cloudUpdateConflict = false
   localStorage.clear()
   container = document.createElement('div')
   document.body.append(container)
@@ -221,6 +243,34 @@ function renderApp(bridge: StudioBridge, initialSessionId = 'session-1'): Promis
   )
 }
 
+/** 以 `__template__` 作用域打开 Studio；官方维护者才看得到云端保存动作。 */
+function renderTemplateStudioApp(
+  bridge: StudioBridge,
+  canManageOfficialResources = true,
+): Promise<void> {
+  renderSeq += 1
+  return render(
+    <PrototypeStudioApp
+      key={renderSeq}
+      requirementId="__template__"
+      initialSessionId="scope-template"
+      t={t}
+      bridge={bridge}
+      call={fakeCall}
+      canManageOfficialResources={canManageOfficialResources}
+    />,
+  )
+}
+
+/** 把一次画布点选送给当前挂载的订阅者。 */
+function emitSelection(domPath: string, label: string): void {
+  act(() => {
+    for (const listener of [...selectionListeners]) {
+      listener({ domPath, html: '<button />', css: 'color: #333', label })
+    }
+  })
+}
+
 describe('锚点输入区', () => {
   it('点选挂多锚点、按 DOM 路径去重、单项移除与清空，输入区不再切换画布交互模式', async () => {
     const bridge = makeBridge()
@@ -233,16 +283,9 @@ describe('锚点输入区', () => {
     expect(element('studio-interaction-interact')).toBeNull()
     expect(element('studio-interaction-select')).toBeNull()
 
-    const emit = (domPath: string, label: string): void => {
-      act(() => {
-        for (const listener of [...selectionListeners]) {
-          listener({ domPath, html: '<button />', css: 'color: #333', label })
-        }
-      })
-    }
-    emit('body > button', '登录')
-    emit('body > button', '重复点选')
-    emit('form > input', '邮箱')
+    emitSelection('body > button', '登录')
+    emitSelection('body > button', '重复点选')
+    emitSelection('form > input', '邮箱')
     expect(elements('studio-anchor-chip')).toHaveLength(2)
     expect(elements('studio-anchor-chip').map(node => node.textContent).join(' ')).toContain('登录')
     // 名称胶囊给出全称，超宽时靠 CSS 省略。
@@ -278,15 +321,8 @@ describe('锚点输入区', () => {
     const onSend = vi.fn(async (_instruction: string, _anchors: readonly StudioAnchorDraft[]): Promise<boolean> => true)
     await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
 
-    const emit = (domPath: string, label: string): void => {
-      act(() => {
-        for (const listener of [...selectionListeners]) {
-          listener({ domPath, html: '<div />', css: 'color: #333', label })
-        }
-      })
-    }
-    emit('body > div.mini:nth-child(1)', '本月已提交报销总额')
-    emit('body > section.card:nth-child(2)', '待审批列表')
+    emitSelection('body > div.mini:nth-child(1)', '本月已提交报销总额')
+    emitSelection('body > section.card:nth-child(2)', '待审批列表')
 
     const notes = elements('studio-anchor-note') as HTMLInputElement[]
     expect(notes).toHaveLength(2)
@@ -636,34 +672,21 @@ describe('暂存会话作用域', () => {
 })
 
 describe('模板精调模式', () => {
-  /** 以 `__template__` 作用域打开 Studio；官方维护者才看得到「存为官方单页」。 */
-  function renderTemplateApp(bridge: StudioBridge): Promise<void> {
-    renderSeq += 1
-    return render(
-      <PrototypeStudioApp
-        key={renderSeq}
-        requirementId="__template__"
-        initialSessionId="scope-template"
-        t={t}
-        bridge={bridge}
-        call={fakeCall}
-        canManageOfficialResources
-      />,
-    )
-  }
-
   it('按 __template__ 读取播种页，隐藏提交与需求同步，只保留存为官方单页和撤销暂存', async () => {
     state.committedHtml = '<html><body>模板页</body></html>'
     state.staged = {
       ...BUSINESS,
       requirementId: '__template__',
     }
-    await renderTemplateApp(makeBridge())
+    await renderTemplateStudioApp(makeBridge())
 
     expect(lastPrototypeInput('getStaged')?.requirementId).toBe('__template__')
     expect(element('studio-title')?.textContent).toContain('模板精调模式')
-    expect(element('studio-template-mode')).not.toBeNull()
+    expect(element('studio-template-mode')).toBeNull()
+    // 顶栏不再放大按钮；单选一页模板的保存入口下沉到输入区下方。
+    expect(element('studio-head-actions')?.querySelector('[data-testid="studio-save-official-pattern"]')).toBeNull()
     expect(element('studio-save-official-pattern')).not.toBeNull()
+    expect(element('studio-template-save-info')).not.toBeNull()
 
     // 模板作用域没有正式版与需求正文：提交正式版入口不出现，只留下撤销暂存。
     expect(element('studio-commit-staged')).toBeNull()
@@ -674,12 +697,183 @@ describe('模板精调模式', () => {
   it('撤销暂存走 __template__，画布回到最初选中的模板页', async () => {
     state.committedHtml = '<html><body>模板页</body></html>'
     state.staged = { ...VISUAL, requirementId: '__template__' }
-    await renderTemplateApp(makeBridge())
+    await renderTemplateStudioApp(makeBridge())
 
     await click('studio-discard-staged')
     expect(lastPrototypeInput('discardStaged')?.requirementId).toBe('__template__')
     expect(loadCalls.at(-1)).toMatchObject({ html: state.committedHtml })
     expect(element('studio-notice')?.textContent).toContain('最初选中的模板页')
+  })
+})
+
+describe('多页模板联合精调', () => {
+  /** 以零售双端模板打开 Studio，激活第 3 页（移动端）。 */
+  function multiPageFixture(templateOverride?: PrototypeTemplate): {
+    readonly template: PrototypeTemplate
+    readonly context: TemplateStudioContext
+    readonly html: string
+  } {
+    const template = templateOverride ?? BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (template === undefined) throw new Error('缺少内置零售模板')
+    const library = resolvePrototypeLibrary(template.libraryId)
+    const input = {
+      template,
+      activePageIndex: 2,
+      library,
+      theme: 'light' as const,
+      t,
+      scopeSessionId: 'scope-template',
+    }
+    const context = buildTemplateStudioContext(input)
+    saveTemplateStudioContext(context)
+    return { template, context, html: buildTemplateStudioHtml(input) }
+  }
+
+  function renderMultiTemplate(bridge: StudioBridge): Promise<void> {
+    return renderTemplateStudioApp(bridge)
+  }
+
+  async function typeNote(value: string): Promise<void> {
+    const note = element('studio-anchor-note') as HTMLInputElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(note, value)
+      note.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  it('整套模板组装成多页 HTML，全部页面都带 data-tpl-page-id，移动端页包手机框', async () => {
+    const { context, html } = multiPageFixture()
+    expect(loadTemplateStudioContext('scope-template')?.templateId).toBe(context.templateId)
+    expect(html).toContain(`data-active-page="${context.activePageId}"`)
+    for (const page of context.pages) {
+      expect(html).toContain(`data-tpl-page-id="${page.pageId}"`)
+      expect(html).toContain(`data-tpl-page-name="${page.pageName}"`)
+    }
+    expect((html.match(/<section class="lcoder-tpl-page"/gu) ?? [])).toHaveLength(context.pages.length)
+    expect(html).toContain('data-tpl-portal="mobile"')
+    expect(html).toContain('data-tpl-portal="desktop"')
+    // 移动端画布固定手机框，桌面端宽屏居中，不随窗口拉伸。
+    expect(html).toContain('lcoder-phone')
+    expect(html).toContain('width: 390px')
+    expect(html).toContain('border: 8px solid #18181b')
+    expect(html).toContain('max-width: 1280px')
+    expect(html).toContain('#eef0f4')
+
+    const extracted = extractTemplateStudioPages(html)
+    expect(extracted.map(page => page.pageId)).toEqual(context.pages.map(page => page.pageId))
+    expect(extracted.some(page => page.html.includes('preview-mobile'))).toBe(true)
+    expect(extracted.some(page => page.html.includes('preview-desktop'))).toBe(true)
+  })
+
+  it('页面胶囊切换激活页并保留跨页批注计数与卡片', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    expect(element('studio-page-bar')).not.toBeNull()
+    expect(element('studio-current-page')?.textContent).toBe(context.pages[2]?.pageName)
+    // 双端模板先分段：默认移动端 4 页，切到 PC 端只剩 2 页。
+    expect(element('studio-page-portal-mobile')?.getAttribute('aria-pressed')).toBe('true')
+    expect(elements('studio-page-pill')).toHaveLength(4)
+
+    emitSelection('body > div.hero', '核心数值卡')
+    expect(element('studio-page-notes')?.textContent).toBe('1')
+    expect(element('studio-anchor-page')?.textContent).toBe(context.pages[2]?.pageName)
+
+    await click('studio-page-portal-desktop')
+    expect(element('studio-page-portal-desktop')?.getAttribute('aria-pressed')).toBe('true')
+    expect(elements('studio-page-pill')).toHaveLength(2)
+    expect(loadCalls.at(-1)?.html).toContain('data-active-page="tpl-page-5"')
+    // 跨页批注不因切页丢失。
+    expect(elements('studio-anchor-chip')).toHaveLength(1)
+    expect(element('studio-anchor-page')?.textContent).toBe(context.pages[2]?.pageName)
+
+    await click('studio-page-portal-mobile')
+    expect(element('studio-page-notes')?.textContent).toBe('1')
+  })
+
+  it('批注绑定 [页面名]，发送提示词带涉及页面清单与 data-tpl-page-id', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeStreamBridge())
+
+    emitSelection('body > div.hero', '核心数值卡')
+    await click('studio-page-portal-desktop')
+    // 卡片头部页面胶囊点回批注所属页。
+    await click('studio-anchor-page')
+    expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${context.pages[2]?.pageId}"`)
+
+    await typeNote('改成深灰高级感卡片')
+    await click('studio-send-instruction')
+    const promptCall = calls.find(call => call.namespace === 'session' && call.method === 'prompt')
+    const request = isRecord(promptCall?.args.request) ? promptCall?.args.request : undefined
+    const content = Array.isArray(request?.content) ? request.content : []
+    const text = isRecord(content[0]) && typeof content[0].text === 'string' ? content[0].text : ''
+    expect(text).toContain('【模板多页结构】')
+    expect(text).toContain(`【${context.pages[2]?.pageName}】`)
+    expect(text).toContain(`data-tpl-page-id=${context.pages[2]?.pageId}`)
+    expect(text).toContain('保留其余未涉及页面')
+    expect(text).toContain('用户对该元素的修改指令：改成深灰高级感卡片')
+  })
+
+  it('顶栏无截断大按钮，底部保存栏可仅保存本机', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = {
+      ...VISUAL,
+      requirementId: '__template__',
+      html: html.replace('class="preview-mobile-body"', 'class="preview-mobile-body refined"'),
+    }
+    await renderMultiTemplate(makeBridge())
+
+    expect(element('studio-head-actions')?.querySelector('[data-testid="studio-save-official-pattern"]')).toBeNull()
+    expect(element('studio-template-save')).not.toBeNull()
+    expect(element('studio-template-save-info')?.textContent).toContain('已精调 1 个页面')
+    expect(element('studio-page-refined')).not.toBeNull()
+    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
+    // 内置模板没有云端 id：只提供本机保存。
+    expect(element('studio-template-upload-cloud')).toBeNull()
+
+    await click('studio-template-save-local')
+    const stored = loadPrototypeTemplates().userTemplates
+    expect(stored).toHaveLength(1)
+    expect(stored[0]?.pages.some(page => page.customHtml !== undefined)).toBe(true)
+    expect(element('studio-notice')?.textContent).toContain('已保存到本机模板')
+  })
+
+  it('云端模板可上传覆盖；409 冲突后出现强制覆盖入口', async () => {
+    const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (base === undefined) throw new Error('缺少内置零售模板')
+    const cloudTemplate: PrototypeTemplate = {
+      ...base,
+      cloudId: 'res_tpl',
+      cloudRevision: 2,
+      cloudStatus: 'published',
+    }
+    const { html } = multiPageFixture(cloudTemplate)
+    state.committedHtml = html
+    state.staged = {
+      ...VISUAL,
+      requirementId: '__template__',
+      html: html.replace('class="preview-mobile-body"', 'class="preview-mobile-body refined"'),
+    }
+    cloudUpdateConflict = true
+    await renderMultiTemplate(makeBridge())
+
+    expect(element('studio-template-upload-cloud')).not.toBeNull()
+    await click('studio-template-upload-cloud')
+    expect(element('studio-template-force-cloud')).not.toBeNull()
+    expect(element('studio-notice')?.textContent).toContain('强制覆盖')
+
+    cloudUpdateConflict = false
+    await click('studio-template-force-cloud')
+    const updated = calls.filter(call => call.namespace === 'lcoderCloud' && call.method === 'updateResource').at(-1)
+    expect(isRecord(updated?.args.input) && updated?.args.input.forceOverwrite).toBe(true)
+    expect(element('studio-notice')?.textContent).toContain('已上传覆盖云端模板')
   })
 })
 
