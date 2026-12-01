@@ -198,6 +198,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const pagePatterns = useCloudPagePatterns({ enabled: section === 'templates' })
   const [selectedId, setSelectedId] = useState<string>(state.defaultLibraryId)
   const [previewTheme, setPreviewTheme] = useState<PreviewTheme>('light')
+  /** 预览主色临时覆写；只影响右侧展板，切换素材时清空。 */
+  const [previewAccent, setPreviewAccent] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [contractOpen, setContractOpen] = useState(false)
   const [projectRefresh, setProjectRefresh] = useState(0)
@@ -225,7 +227,9 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
 
   const selected = resolvePrototypeLibrary(selectedId, libraryStateView)
   const selectedCopy = resolveLibraryCopy(selected, t)
-  const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme)
+  /** 当前素材库的主色回退值；取色器未临时改色时以它为初始值。 */
+  const baseAccent = selected.palette[0] ?? ACCENT_CHOICES[0] ?? '#006FEE'
+  const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme, previewAccent ?? undefined)
   const sections = designSpecSections(selected.designSpec)
   /** 当前设计风格对应的云端资源 id；本机自建与内置为 undefined。 */
   const selectedCloudId = selected.cloudId
@@ -249,6 +253,11 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
       setSelectedId(state.defaultLibraryId || DEFAULT_PROTOTYPE_LIBRARY_ID)
     }
   }, [libraries, selectedId, state.defaultLibraryId])
+
+  // 切换左侧素材时清空临时主色，避免把上一份配色带进新展板。
+  useEffect(() => {
+    setPreviewAccent(null)
+  }, [selectedId])
 
   const overlayState = useOverlayState({
     isOpen: modal.kind !== 'closed',
@@ -285,13 +294,18 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     setModal({ kind: 'create' })
   }
 
-  const openDuplicate = (source: PrototypeLibrary): void => {
+  const openDuplicate = (source: PrototypeLibrary, accentOverride?: string | null): void => {
+    const radius = tokenValue(source.tokensCss, '--radius-card', '12px')
+    const controlHeight = tokenValue(source.tokensCss, '--control-h', '36px')
+    const accent = accentOverride ?? source.palette[0] ?? ACCENT_CHOICES[0] ?? '#006FEE'
     setForm({
       name: `${resolveLibraryCopy(source, t).name}${t('protoLib.copySuffix')}`,
-      accent: source.palette[0] ?? ACCENT_CHOICES[0] ?? '#006FEE',
-      radius: tokenValue(source.tokensCss, '--radius-card', '12px'),
-      controlHeight: tokenValue(source.tokensCss, '--control-h', '36px'),
-      tokensCss: source.tokensCss,
+      accent,
+      radius,
+      controlHeight,
+      tokensCss: accentOverride == null
+        ? source.tokensCss
+        : generateQuickTokensCss(source, { accent, radius, controlHeight }),
       designSpec: source.designSpec,
     })
     setAdvanced(false)
@@ -1139,6 +1153,59 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                         </button>
                       ))}
                     </div>
+                  </div>
+                  <div
+                    className="proto-lib-accent-bar"
+                    data-testid="proto-lib-accent-bar"
+                    role="group"
+                    aria-label={t('protoLib.accentBarLabel')}
+                  >
+                    {ACCENT_CHOICES.map((color) => {
+                      const active = previewAccent !== null && previewAccent.toLowerCase() === color.toLowerCase()
+                      return (
+                        <button
+                          key={color}
+                          type="button"
+                          className={active ? 'proto-lib-accent-swatch is-active' : 'proto-lib-accent-swatch'}
+                          style={{ backgroundColor: color }}
+                          aria-label={t('protoLib.accentOption', { color })}
+                          aria-pressed={active}
+                          title={color}
+                          data-testid={`proto-lib-accent-swatch-${color.replace('#', '')}`}
+                          onClick={() => { setPreviewAccent(color) }}
+                        />
+                      )
+                    })}
+                    <label className="proto-lib-accent-picker" title={t('protoLib.accentPicker')}>
+                      <input
+                        type="color"
+                        className="proto-lib-accent-input"
+                        data-testid="proto-lib-accent-picker"
+                        aria-label={t('protoLib.accentPicker')}
+                        value={(previewAccent ?? baseAccent).toLowerCase()}
+                        onChange={(event) => { setPreviewAccent(event.target.value) }}
+                      />
+                    </label>
+                    {previewAccent !== null && (
+                      <>
+                        <button
+                          type="button"
+                          className="proto-lib-accent-reset"
+                          data-testid="proto-lib-accent-reset"
+                          onClick={() => { setPreviewAccent(null) }}
+                        >
+                          {t('protoLib.accentReset')}
+                        </button>
+                        <button
+                          type="button"
+                          className="proto-lib-accent-duplicate"
+                          data-testid="proto-lib-accent-duplicate"
+                          onClick={() => { openDuplicate(selected, previewAccent) }}
+                        >
+                          {t('protoLib.accentDuplicate')}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               )}

@@ -13,6 +13,9 @@ import { ZH } from '../locale-zh.ts'
 import { browserStorage } from '../prefs.ts'
 import type { PrototypeDevice } from './recommend.ts'
 
+/** 预览主色覆写只接受合法的 6 位十六进制色值。 */
+const ACCENT_HEX_PATTERN = /^#[0-9a-fA-F]{6}$/
+
 /** 素材库的适用与不适用场景；条目都是界面词典键。 */
 export interface LibrarySuitability {
   readonly bestFor: readonly MessageKey[]
@@ -614,15 +617,517 @@ body {
   font-size: 22px;
   line-height: 1;
 }
+/* ── 企业级组件矩阵：全 token 化，明暗主题自动跟随 ── */
+.specimen-select { display: flex; flex-direction: column; gap: 6px; }
+.specimen-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--control-h);
+  padding: 0 11px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.specimen-select-caret { color: var(--fg-muted); font-size: 11px; }
+.specimen-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.specimen-menu-item {
+  padding: 7px 9px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.specimen-menu-item:hover { background: var(--bg-subtle); color: var(--fg); }
+.specimen-menu-item.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.specimen-multiselect {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 5px 8px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+}
+.specimen-multi-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.specimen-multi-x {
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.specimen-multi-input {
+  flex: 1 1 80px;
+  min-width: 60px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.specimen-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-h);
+  padding: 0 11px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+  color: var(--fg);
+  font-size: 12.5px;
+}
+.specimen-date-icon { color: var(--accent); font-size: 12px; }
+.specimen-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.specimen-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.specimen-cal-nav { color: var(--fg-muted); letter-spacing: 4px; }
+.specimen-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.specimen-cal-dow { padding: 2px 0; color: var(--fg-muted); font-size: 10.5px; text-align: center; }
+.specimen-cal-day {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border-radius: calc(var(--radius-control) - 4px);
+  color: var(--fg-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.specimen-cal-day.is-muted { color: var(--fg-muted); opacity: 0.55; }
+.specimen-cal-day.is-range { background: var(--accent-soft); color: var(--accent); }
+.specimen-cal-day.is-today { border: 1px dashed var(--accent); }
+.specimen-cal-day.is-selected { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.specimen-slider {
+  position: relative;
+  height: 8px;
+  border: var(--border-width, 1px) solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+}
+.specimen-slider > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.specimen-slider > b {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  transform: translateY(-50%);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.specimen-check,
+.specimen-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--fg-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.specimen-check input,
+.specimen-radio input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.specimen-radio input { border-radius: var(--radius-pill); }
+.specimen-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-h);
+  overflow: hidden;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+}
+.specimen-stepper button {
+  width: 28px;
+  height: 100%;
+  border: 0;
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.specimen-stepper span {
+  min-width: 34px;
+  text-align: center;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.specimen-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+}
+.specimen-tab {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+}
+.specimen-tab.is-active {
+  background: var(--bg-surface);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+.specimen-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.specimen-breadcrumb i { font-style: normal; opacity: 0.6; }
+.specimen-breadcrumb b { color: var(--fg); font-weight: 600; }
+.specimen-steps { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.specimen-steps li { display: flex; align-items: center; gap: 6px; color: var(--fg-muted); font-size: 11.5px; }
+.specimen-steps li i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+.specimen-steps li.is-done i { background: var(--accent-soft); color: var(--accent); }
+.specimen-steps li.is-active { color: var(--fg); font-weight: 600; }
+.specimen-steps li.is-active i { background: var(--accent); color: var(--accent-fg); }
+.specimen-pagination { display: flex; align-items: center; gap: 4px; }
+.specimen-pagination button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: calc(var(--radius-control) - 4px);
+  background: var(--bg-surface);
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.specimen-pagination button.is-active {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 700;
+}
+.specimen-layer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.specimen-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.specimen-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.specimen-modal-head span { color: var(--fg-muted); font-weight: 400; }
+.specimen-modal-foot { display: flex; justify-content: flex-end; gap: 6px; padding-top: 2px; }
+.specimen-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.specimen-sheet-handle {
+  align-self: center;
+  width: 34px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+.specimen-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-card);
+  font-size: 12px;
+}
+.specimen-toast-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 10px;
+  font-weight: 700;
+}
+.specimen-popconfirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-card);
+  font-size: 12px;
+}
+.specimen-popconfirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.specimen-popconfirm button {
+  height: 24px;
+  padding: 0 9px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: calc(var(--radius-control) - 4px);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.specimen-popconfirm .specimen-popconfirm-ok { border-color: transparent; background: var(--danger); color: #fff; }
+.specimen-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: var(--border-width, 1px) solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--fg);
+  font-size: 12px;
+}
+.specimen-alert strong { font-weight: 700; }
+.specimen-alert.is-info { background: var(--accent-soft); border-color: var(--accent); }
+.specimen-alert.is-success { background: var(--success-soft); border-color: var(--success); }
+.specimen-alert.is-warning { background: var(--warning-soft); border-color: var(--warning); }
+.specimen-alert.is-danger { background: var(--danger-soft); border-color: var(--danger); }
+.specimen-upload {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font-size: 12px;
+}
+.specimen-upload-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 15px;
+}
+.specimen-upload b { display: block; color: var(--fg); font-size: 12.5px; font-weight: 600; }
+.specimen-avatars { display: inline-flex; align-items: center; }
+.specimen-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: -8px;
+  border: 2px solid var(--bg-surface);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.specimen-avatar:first-child { margin-left: 0; }
+.specimen-avatar.is-more { background: var(--bg-subtle); color: var(--fg-muted); }
+.specimen-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--warning);
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+.specimen-rating span { margin-left: 4px; color: var(--fg-muted); font-size: 11.5px; letter-spacing: 0; }
+.specimen-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.specimen-badge.is-accent { background: var(--accent); color: var(--accent-fg); }
+.specimen-badge.is-danger { background: var(--danger); color: #fff; }
+.specimen-kpi { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.specimen-kpi-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 11px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-subtle);
+}
+.specimen-kpi-value { font-size: 17px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.specimen-kpi-label { color: var(--fg-muted); font-size: 11px; }
+.specimen-kpi-delta { color: var(--fg-muted); font-size: 10.5px; font-weight: 600; }
+.specimen-kpi-delta.is-up { color: var(--success); }
+.specimen-kpi-delta.is-down { color: var(--danger); }
+.specimen-timeline { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0 0 0 2px; list-style: none; }
+.specimen-timeline li { position: relative; display: flex; align-items: flex-start; gap: 9px; padding-left: 12px; font-size: 12px; }
+.specimen-timeline li::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+.specimen-timeline li::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: -10px;
+  left: 3px;
+  width: 1px;
+  background: var(--border-subtle);
+}
+.specimen-timeline li:last-child::after { display: none; }
+.specimen-timeline li.is-done::before { background: var(--accent); }
+.specimen-timeline li.is-active::before { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.specimen-timeline div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.specimen-timeline b { color: var(--fg); font-weight: 600; }
+.specimen-accordion {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-control);
+}
+.specimen-accordion-item + .specimen-accordion-item { border-top: var(--border-width, 1px) solid var(--border-subtle); }
+.specimen-accordion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  background: var(--bg-subtle);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.specimen-accordion-head span { color: var(--fg-muted); font-weight: 400; }
+.specimen-accordion-body {
+  padding: 9px 11px;
+  border-top: var(--border-width, 1px) solid var(--border-subtle);
+  color: var(--fg-secondary);
+  font-size: 11.5px;
+}
+.specimen-tree { margin: 0; padding: 0; list-style: none; color: var(--fg-secondary); font-size: 12px; }
+.specimen-tree ul { margin: 0; padding-left: 16px; list-style: none; }
+.specimen-tree li { padding: 3px 0; }
+.specimen-tree li.is-active { color: var(--accent); font-weight: 600; }
+.specimen-tree em { margin-right: 5px; color: var(--fg-muted); font-style: normal; }
+.specimen-skeleton-row { display: flex; align-items: center; gap: 10px; }
+.specimen-skeleton-lines { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; }
+@media (max-width: 720px) {
+  .spec-grid { grid-template-columns: minmax(0, 1fr); }
+  .spec-full { grid-column: auto; }
+  .specimen-layer { grid-template-columns: minmax(0, 1fr); }
+}
 @media (prefers-reduced-motion: reduce) {
   .skeleton, .spinner { animation: none; }
 }
 `
 
-/** 统一组件展板的 DOM：7 套设计系统共用同一份结构，只换令牌与基础样式。 */
+/** 统一组件展板的 DOM：9 块企业级组件矩阵，7 套设计系统共用同一份结构。 */
 const SPECIMEN_BODY = `<div class="spec-grid">
   <section class="ui-card">
-    <h3 class="ui-card-title"><span>按钮与语义层级</span><span class="ui-muted">Primary / Secondary / Danger</span></h3>
+    <h3 class="ui-card-title"><span>① 按钮与语义标签</span><span class="ui-muted">Buttons &amp; Tags</span></h3>
     <div class="ui-row">
       <button type="button" class="ui-btn ui-btn-primary">主要操作</button>
       <button type="button" class="ui-btn ui-btn-secondary">次要操作</button>
@@ -637,13 +1142,62 @@ const SPECIMEN_BODY = `<div class="spec-grid">
       <span class="ui-chip ui-chip-danger">异常告警</span>
       <span class="ui-chip">默认标签</span>
     </div>
+    <div class="ui-row">
+      <button type="button" class="ui-btn ui-btn-secondary" style="height:28px;padding:0 11px;font-size:12px;"><span class="spinner"></span>加载中</button>
+      <span class="ui-muted">图标按钮、文字按钮与内联加载共用同一套语义色。</span>
+    </div>
   </section>
 
   <section class="ui-card">
-    <h3 class="ui-card-title"><span>输入、开关与进度</span><span class="ui-muted">Form &amp; Feedback</span></h3>
-    <div class="ui-row" style="flex-wrap:nowrap;">
-      <input class="ui-input" value="探索统一设计系统规范" aria-label="示例输入框" />
+    <h3 class="ui-card-title"><span>② 输入、下拉与日期</span><span class="ui-muted">Form &amp; Picker</span></h3>
+    <input class="ui-input" value="探索统一设计系统规范" aria-label="示例输入框" />
+    <div class="specimen-select">
+      <button type="button" class="specimen-select-trigger"><span>企业版 · 年付</span><span class="specimen-select-caret">▾</span></button>
+      <div class="specimen-menu">
+        <button type="button" class="specimen-menu-item">基础版</button>
+        <button type="button" class="specimen-menu-item is-active">企业版</button>
+        <button type="button" class="specimen-menu-item">旗舰版</button>
+      </div>
+    </div>
+    <div class="specimen-multiselect">
+      <span class="specimen-multi-tag">设计<button type="button" class="specimen-multi-x" aria-label="移除设计">×</button></span>
+      <span class="specimen-multi-tag">研发<button type="button" class="specimen-multi-x" aria-label="移除研发">×</button></span>
+      <input class="specimen-multi-input" value="" placeholder="搜索标签" aria-label="搜索标签" />
+    </div>
+    <div class="specimen-date"><span>2026-12-01</span><span class="specimen-date-icon">▦</span></div>
+    <div class="specimen-calendar">
+      <div class="specimen-cal-head"><span>2026 年 12 月</span><span class="specimen-cal-nav">‹ ›</span></div>
+      <div class="specimen-cal-grid">
+        <span class="specimen-cal-dow">一</span><span class="specimen-cal-dow">二</span><span class="specimen-cal-dow">三</span><span class="specimen-cal-dow">四</span><span class="specimen-cal-dow">五</span><span class="specimen-cal-dow">六</span><span class="specimen-cal-dow">日</span>
+        <span class="specimen-cal-day is-muted">30</span>
+        <span class="specimen-cal-day is-today is-range">1</span>
+        <span class="specimen-cal-day is-range">2</span>
+        <span class="specimen-cal-day is-selected">3</span>
+        <span class="specimen-cal-day">4</span>
+        <span class="specimen-cal-day">5</span>
+        <span class="specimen-cal-day">6</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>③ 开关、单复选与进度</span><span class="ui-muted">Selection &amp; Range</span></h3>
+    <div class="ui-row">
       <button type="button" class="ui-switch" aria-label="示例开关"></button>
+      <span class="ui-muted">自动续费</span>
+      <button type="button" class="ui-switch" style="background:var(--bg-subtle);border-color:var(--border);" aria-label="示例关闭开关"></button>
+      <span class="ui-muted">暂停推送</span>
+    </div>
+    <div class="ui-row">
+      <label class="specimen-check"><input type="checkbox" checked /><span>记住本次选择</span></label>
+      <label class="specimen-check"><input type="checkbox" /><span>同步到云端</span></label>
+      <label class="specimen-radio"><input type="radio" name="specimen-radio" checked /><span>标准模式</span></label>
+      <label class="specimen-radio"><input type="radio" name="specimen-radio" /><span>紧凑模式</span></label>
+    </div>
+    <div class="specimen-slider"><i style="width:62%;"></i><b style="left:62%;"></b></div>
+    <div class="ui-row">
+      <div class="specimen-stepper"><button type="button" aria-label="减少数量">−</button><span>3</span><button type="button" aria-label="增加数量">+</button></div>
+      <span class="ui-muted">单次最多 10 份</span>
     </div>
     <div>
       <div class="ui-row" style="justify-content:space-between;margin-bottom:6px;">
@@ -652,14 +1206,32 @@ const SPECIMEN_BODY = `<div class="spec-grid">
       </div>
       <div class="ui-progress"><i></i></div>
     </div>
-    <div class="ui-alert">
-      <span>当前展示的所有组件均直接由本素材库的 tokens.css + base.css 驱动。</span>
-      <button type="button" class="ui-btn ui-btn-primary" style="height:26px;padding:0 10px;font-size:11.5px;">知道了</button>
+  </section>
+
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>④ 导航、步骤与分页</span><span class="ui-muted">Navigation</span></h3>
+    <div class="specimen-tabs">
+      <span class="specimen-tab is-active">概览</span>
+      <span class="specimen-tab">成员</span>
+      <span class="specimen-tab">账单</span>
+    </div>
+    <div class="specimen-breadcrumb"><span>资源库</span><i>/</i><span>素材</span><i>/</i><b>企业版</b></div>
+    <ol class="specimen-steps">
+      <li class="is-done"><i>1</i><span>选风格</span></li>
+      <li class="is-active"><i>2</i><span>调令牌</span></li>
+      <li><i>3</i><span>发布</span></li>
+    </ol>
+    <div class="specimen-pagination">
+      <button type="button" aria-label="上一页">‹</button>
+      <button type="button" class="is-active">1</button>
+      <button type="button">2</button>
+      <button type="button">3</button>
+      <button type="button" aria-label="下一页">›</button>
     </div>
   </section>
 
   <section class="ui-card spec-full">
-    <h3 class="ui-card-title"><span>数据表格与列表密度</span><span class="ui-muted">Table &amp; Typography</span></h3>
+    <h3 class="ui-card-title"><span>⑤ 数据表格与列表密度</span><span class="ui-muted">Table &amp; Typography</span></h3>
     <table class="ui-table">
       <thead>
         <tr><th>编号</th><th>项目 / 条目名称</th><th>负责人</th><th>数值</th><th>状态</th></tr>
@@ -670,6 +1242,112 @@ const SPECIMEN_BODY = `<div class="spec-grid">
         <tr><td>#1026</td><td>历史样式硬编码清理</td><td>周安</td><td>14 项</td><td><span class="ui-chip ui-chip-warning">待复核</span></td></tr>
       </tbody>
     </table>
+  </section>
+
+  <section class="ui-card spec-full">
+    <h3 class="ui-card-title"><span>⑥ 弹窗、抽屉与四态告警</span><span class="ui-muted">Overlay &amp; Alert</span></h3>
+    <div class="specimen-layer">
+      <div class="specimen-modal">
+        <div class="specimen-modal-head"><span>发布素材库</span><span>×</span></div>
+        <span class="ui-muted">发布后团队所有成员可直接使用这份设计系统。</span>
+        <div class="specimen-modal-foot">
+          <button type="button" class="ui-btn ui-btn-secondary" style="height:26px;padding:0 10px;font-size:11.5px;">取消</button>
+          <button type="button" class="ui-btn ui-btn-primary" style="height:26px;padding:0 10px;font-size:11.5px;">发布</button>
+        </div>
+      </div>
+      <div class="specimen-sheet">
+        <div class="specimen-sheet-handle"></div>
+        <strong style="font-size:12.5px;">筛选条件</strong>
+        <span class="ui-muted">抽屉从右侧滑出，承载列表的二级任务。</span>
+        <div class="specimen-slider"><i style="width:40%;"></i><b style="left:40%;"></b></div>
+      </div>
+      <div class="specimen-toast"><span class="specimen-toast-icon">✓</span><span>已保存到本机</span></div>
+      <div class="specimen-popconfirm">
+        <span>确认删除这个素材库？</span>
+        <div class="specimen-popconfirm-actions">
+          <button type="button">取消</button>
+          <button type="button" class="specimen-popconfirm-ok">删除</button>
+        </div>
+      </div>
+    </div>
+    <div class="specimen-alert is-info"><strong>提示</strong><span>所有组件直接由本素材库的 tokens.css + base.css 驱动。</span></div>
+    <div class="specimen-alert is-success"><strong>成功</strong><span>令牌已同步到云端，双主题均通过校验。</span></div>
+    <div class="specimen-alert is-warning"><strong>注意</strong><span>有 3 处历史硬编码样式尚未收口。</span></div>
+    <div class="specimen-alert is-danger"><strong>错误</strong><span>主色缺少暗夜回退值，发布将被拦截。</span></div>
+    <div class="ui-alert">
+      <span>语义色不得充当品牌强调色，强调色只走 --accent。</span>
+    </div>
+  </section>
+
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>⑦ 上传、头像与角标</span><span class="ui-muted">Media &amp; Identity</span></h3>
+    <div class="specimen-upload">
+      <span class="specimen-upload-icon">↑</span>
+      <span><b>拖拽或点击上传</b><span class="ui-muted">支持 .zip / .json，单个文件不超过 20MB</span></span>
+    </div>
+    <div class="ui-row" style="justify-content:space-between;">
+      <span class="specimen-avatars">
+        <span class="specimen-avatar">林</span><span class="specimen-avatar">陈</span><span class="specimen-avatar">周</span><span class="specimen-avatar is-more">+5</span>
+      </span>
+      <span class="specimen-rating">★★★★<span>4.8 · 236 条评价</span></span>
+    </div>
+    <div class="ui-row">
+      <span class="specimen-badge">12</span>
+      <span class="specimen-badge is-accent">NEW</span>
+      <span class="specimen-badge is-danger">3</span>
+      <span class="ui-muted">角标与状态点复用语义色与胶囊圆角。</span>
+    </div>
+  </section>
+
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>⑧ KPI、时间轴、手风琴与树</span><span class="ui-muted">Data &amp; Structure</span></h3>
+    <div class="specimen-kpi">
+      <div class="specimen-kpi-item"><span class="specimen-kpi-value">98.5%</span><span class="specimen-kpi-label">令牌覆盖</span><span class="specimen-kpi-delta is-up">+2.4%</span></div>
+      <div class="specimen-kpi-item"><span class="specimen-kpi-value">14</span><span class="specimen-kpi-label">待复核</span><span class="specimen-kpi-delta is-down">-3</span></div>
+      <div class="specimen-kpi-item"><span class="specimen-kpi-value">7</span><span class="specimen-kpi-label">内置风格</span><span class="specimen-kpi-delta">0</span></div>
+    </div>
+    <ul class="specimen-timeline">
+      <li class="is-done"><div><b>提交评审</b><span class="ui-muted">12-01 10:20 · 林知行</span></div></li>
+      <li class="is-active"><div><b>令牌对齐</b><span class="ui-muted">12-01 14:05 · 陈默</span></div></li>
+      <li><div><b>发布上线</b><span class="ui-muted">待安排</span></div></li>
+    </ul>
+    <div class="specimen-accordion">
+      <div class="specimen-accordion-item">
+        <div class="specimen-accordion-head"><span>语义令牌</span><span>⌃</span></div>
+        <div class="specimen-accordion-body">主色、语义色与圆角全部来自 tokens.css，切换明暗不改结构。</div>
+      </div>
+      <div class="specimen-accordion-item">
+        <div class="specimen-accordion-head"><span>组件契约</span><span>⌄</span></div>
+      </div>
+    </div>
+    <ul class="specimen-tree">
+      <li><em>▾</em>设计系统
+        <ul>
+          <li class="is-active"><em>·</em>tokens.css</li>
+          <li><em>·</em>base.css</li>
+          <li><em>·</em>DESIGN.md</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <section class="ui-card">
+    <h3 class="ui-card-title"><span>⑨ 骨架屏、加载与空状态</span><span class="ui-muted">Async States</span></h3>
+    <div class="specimen-skeleton-row">
+      <span class="skeleton" style="width:40px;height:40px;border-radius:var(--radius-control);"></span>
+      <span class="specimen-skeleton-lines">
+        <span class="skeleton" style="width:72%;"></span>
+        <span class="skeleton" style="width:46%;"></span>
+      </span>
+    </div>
+    <div class="ui-row">
+      <button type="button" class="ui-btn ui-btn-secondary" style="height:28px;padding:0 11px;font-size:12px;"><span class="spinner"></span>正在加载</button>
+      <span class="ui-muted">骨架屏与 spinner 共享同一套令牌。</span>
+    </div>
+    <div class="empty-state">
+      <span class="empty-icon">◇</span>
+      <span>还没有素材，先导入一份规范包</span>
+    </div>
   </section>
 </div>`
 
@@ -1383,12 +2061,25 @@ const BUILTIN_DEFINITIONS: readonly BuiltinDefinition[] = [
  * 生成统一组件展板的完整 HTML；切库与切主题只替换内联样式。
  * @param library - 提供 `tokensCss` 与 `baseCss` 的设计系统。
  * @param theme - 展板主题。
+ * @param accentOverride - 可选预览主色；必须是 `#rrggbb`，非法值直接忽略。
  * @returns 可直接写入 iframe `srcDoc` 的单文件 HTML。
  */
 export function buildSpecimenPreviewHtml(
   library: DesignSystemThemeSource,
   theme: 'light' | 'dark',
+  accentOverride?: string,
 ): string {
+  const accent = accentOverride !== undefined && ACCENT_HEX_PATTERN.test(accentOverride)
+    ? accentOverride
+    : undefined
+  const accentCss = accent === undefined
+    ? ''
+    : `
+/* 预览调色：主色覆写（亮/暗两套同步） */
+:root, [data-theme="dark"] {
+  --accent: ${accent};
+  --accent-soft: color-mix(in srgb, ${accent} 14%, transparent);
+}`
   return `<!doctype html>
 <html lang="zh-CN" data-theme="${theme}">
 <head>
@@ -1397,7 +2088,7 @@ export function buildSpecimenPreviewHtml(
 <style>
 ${library.tokensCss}
 ${SHARED_SPECIMEN_BASE_CSS}
-${library.baseCss}
+${library.baseCss}${accentCss}
 </style>
 </head>
 <body>
