@@ -997,7 +997,7 @@ export const ZH = {
   'cloudResources.checkUpdates': '检查更新',
   'cloudResources.upgradeAll': '全部升级 / 获取 ({count})',
   'cloudResources.upgradeAllNone': '已比对慢牛云版本：当前全部为最新版。',
-  'cloudResources.upgradeAllDone': '已获取或升级 {count} 项云端素材到最新版。',
+  'cloudResources.upgradeAllDone': '已获取或升级 {count} 项云端资源到最新版。',
   'cloudResources.upgradeFailed': '{count} 项未能获取：{detail}',
   'cloudResources.upgradeOneDone': '「{name}」已更新到 v{version}。',
   'cloudResources.upgradeOneFailed': '「{name}」获取失败：{detail}',

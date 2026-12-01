@@ -361,7 +361,7 @@ export class CloudController extends TypertRemoteService {
    *
    * 缺省只读本机缓存，0 次网络请求；只有 `forceRefresh` 为 true（用户点「升级 / 获取」）
    * 才请求云端正文并覆盖本机已安装版本，`project-starter` 同时下载并校验归档。
-   * 下载失败时不改动本机已有版本。
+   * 下载失败时不改动本机已有版本；云端缺归档字段时按 `missing_package` 失败。
    * @param input - 资源 id 与是否联网下载。
    * @returns 详情与来源标记；本机没有副本时返回 `not_installed`。
    */
@@ -376,8 +376,15 @@ export class CloudController extends TypertRemoteService {
     }
     try {
       const detail = await this.deps.api.getResource(await this.resourceToken(), input.id)
-      if (detail.kind === 'project-starter' && detail.payloadUrl !== undefined
-        && detail.payloadSha256 !== undefined && detail.payloadBytes !== undefined) {
+      if (detail.kind === 'project-starter') {
+        if (detail.payloadUrl === undefined || detail.payloadSha256 === undefined
+          || detail.payloadBytes === undefined) {
+          // 云端建了模板却没传归档：不能静默当成功，否则本机只有正文没有包。
+          throw new CloudApiError({
+            code: 'missing_package',
+            message: '云端项目模板尚未上传归档包，无法下载安装。',
+          })
+        }
         // 先落归档再写正文：下载失败时 writeDetail 的清理不会波及本机已有版本。
         await this.deps.cache.downloadPackage(detail)
       }

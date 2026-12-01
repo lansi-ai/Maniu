@@ -999,7 +999,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'cloudResources.checkUpdates': 'Check for updates',
   'cloudResources.upgradeAll': 'Update all ({count})',
   'cloudResources.upgradeAllNone': 'Cloud catalog compared: everything is up to date.',
-  'cloudResources.upgradeAllDone': 'Updated {count} cloud asset(s) to the latest version.',
+  'cloudResources.upgradeAllDone': 'Fetched or upgraded {count} cloud resources to the latest version.',
   'cloudResources.upgradeFailed': '{count} item(s) could not be fetched: {detail}',
   'cloudResources.upgradeOneDone': '“{name}” is now v{version}.',
   'cloudResources.upgradeOneFailed': 'Could not fetch “{name}”: {detail}',
