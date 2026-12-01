@@ -655,6 +655,32 @@ export function App(): JSX.Element {
     return true
   }, [])
 
+  /**
+   * 续跑旧会话前对齐模型。
+   *
+   * 岗位绑定优先；没绑定或宿主拒收时按目录校正：目录默认已不在可选集合
+   * （例如残留的 `lcoder-cloud/deepseek-flash`）就切到第一条可用模型。
+   * 读取失败保持原样，不阻断续跑。
+   * @param sessionId - 要续跑的会话。
+   * @param agentPreset - 会话记录的角色 preset。
+   */
+  const alignRestoredSessionModel = useCallback(async (sessionId: string, agentPreset?: string): Promise<void> => {
+    const binding = resolveRoleModel(agentPreset)
+    if (binding !== null) {
+      const accepted = await window.lcoder.call('session', 'selectModel', {
+        request: { sessionId, provider: binding.provider, model: binding.model },
+      }).catch(() => null)
+      if (accepted?.ok === true) return
+    }
+    const answer = await window.lcoder.call('session', 'modelCatalog', {}).catch(() => null)
+    const view = modelCatalogOf(answer?.ok === true ? answer.value : catalog.value)
+    const target = reconcileChatModel(view.defaultChoice ?? null, view.options).select
+    if (target === null) return
+    await window.lcoder.call('session', 'selectModel', {
+      request: { sessionId, provider: target.provider, model: target.model },
+    }).catch(() => undefined)
+  }, [catalog.value])
+
   const createAndSelect = useCallback(async (): Promise<string | null> => {
     setNotice(null)
     const answer = await window.lcoder.call('session', 'create', {
@@ -1028,6 +1054,9 @@ export function App(): JSX.Element {
         // 重命名失败不影响会话主流程。
       })
     }
+    const existing = sessions.find(item => item.sessionId === sessionId)
+    // 恢复旧会话前先对齐模型：旧记录可能还指向已下线模型，岗位绑定也可能刚改过。
+    await alignRestoredSessionModel(sessionId, existing?.agentPreset)
     const sent = await window.lcoder.call('session', 'prompt', {
       request: {
         requestId: newRequestId(),
@@ -1038,7 +1067,6 @@ export function App(): JSX.Element {
     })
     if (!sent.ok) return { ok: false, message: `${sent.error.code}: ${sent.error.message}` }
     beginRunTurn(sessionId)
-    const existing = sessions.find(item => item.sessionId === sessionId)
     markSessionRunning(sessionId, existing?.agentPreset ?? WORKBENCH_PRESET, existing?.cwd ?? project?.path ?? '')
     if (openChat) {
       selectSession(sessionId)
@@ -1046,7 +1074,7 @@ export function App(): JSX.Element {
     }
     await loadSessions()
     return { ok: true, message: t('flow.startSent', { id: sessionId.slice(0, 8) }), sessionId }
-  }, [beginRunTurn, loadSessions, markSessionRunning, project?.path, selectSession, sessions, t])
+  }, [alignRestoredSessionModel, beginRunTurn, loadSessions, markSessionRunning, project?.path, selectSession, sessions, t])
 
   const openSession = useCallback((sessionId: string): void => {
     selectSession(sessionId)

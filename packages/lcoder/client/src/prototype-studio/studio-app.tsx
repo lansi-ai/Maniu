@@ -11,6 +11,7 @@ import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { usePreferences } from '../prefs.ts'
 import { cloudFace } from '../account/cloud.ts'
+import { modelCatalogOf, reconcileChatModel } from '../chat/composer.ts'
 import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
 import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
 import { resolvePrototypeLibrary, usePrototypeLibraryState } from '../prototype/libraries.ts'
@@ -200,6 +201,72 @@ function syncKey(status: RequirementSyncStatus): MessageKey {
 
 function requestId(): string {
   return `studio-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+/** 把一条会话切到指定模型；宿主回执没指回同一个选择就算失败。 */
+async function selectStudioSessionModel(
+  invoke: UnaryCall,
+  sid: string,
+  provider: string,
+  model: string,
+): Promise<boolean> {
+  try {
+    const answer = await invoke('session', 'selectModel', {
+      request: { sessionId: sid, provider, model },
+    })
+    if (!answer.ok) return false
+    const value: unknown = answer.value
+    const selected = isRecord(value) && isRecord(value.selected) ? value.selected : undefined
+    return selected !== undefined && selected.provider === provider && selected.model === model
+  } catch (error: unknown) {
+    void error
+    return false
+  }
+}
+
+/**
+ * 读一次模型目录；目录这次没读出来时先请云端刷新目录，再读一次。
+ * @param invoke - 一元调用。
+ * @returns `session/modelCatalog` 的原始返回值；两次都读不到时 undefined。
+ */
+async function readStudioModelCatalog(invoke: UnaryCall): Promise<unknown> {
+  try {
+    const answer = await invoke('session', 'modelCatalog', {})
+    if (answer.ok) return answer.value
+  } catch (error: unknown) {
+    void error
+  }
+  try {
+    await cloudFace.models()
+  } catch (error: unknown) {
+    void error
+  }
+  try {
+    const retried = await invoke('session', 'modelCatalog', {})
+    return retried.ok ? retried.value : undefined
+  } catch (error: unknown) {
+    void error
+    return undefined
+  }
+}
+
+/**
+ * 发送前把协作会话对齐到一个能跑的模型。
+ *
+ * 岗位绑定优先；未绑定或宿主拒收时按当前目录校正：目录默认已不在可选集合
+ * （例如残留 `lcoder-cloud/deepseek-flash`）就切到第一条可用模型。目录读不到
+ * 时保持原样，不阻断本轮发送。
+ * @param invoke - 一元调用。
+ * @param sid - 协作会话号。
+ */
+async function ensureSessionModel(invoke: UnaryCall, sid: string): Promise<void> {
+  const roleModel = resolveRoleModel('maniu-prototype')
+  if (roleModel !== null
+    && await selectStudioSessionModel(invoke, sid, roleModel.provider, roleModel.model)) return
+  const catalog = modelCatalogOf(await readStudioModelCatalog(invoke))
+  const target = reconcileChatModel(catalog.defaultChoice ?? null, catalog.options).select
+  if (target === null) return
+  await selectStudioSessionModel(invoke, sid, target.provider, target.model)
 }
 
 /**
@@ -995,17 +1062,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       return null
     }
     const sid = value.sessionId
-    // 人才库给原型岗位绑了专属模型就切过去；失败静默回退默认，不挡本轮发送。
-    const roleModel = resolveRoleModel('maniu-prototype')
-    if (roleModel !== null) {
-      try {
-        await invoke('session', 'selectModel', {
-          request: { sessionId: sid, provider: roleModel.provider, model: roleModel.model },
-        })
-      } catch (error: unknown) {
-        void error
-      }
-    }
     chatSessionIdRef.current = sid
     setChatSessionId(sid)
     try {
@@ -1171,10 +1227,12 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           activePageId: activePageId ?? undefined,
         }),
     })
-    // 顺序固定：先拿到会话号，再确保跟随流已打开，再发消息；回显等宿主接受后才记录。
+    // 顺序固定：先拿到会话号，再对齐模型，再确保跟随流已打开，再发消息；回显等宿主接受后才记录。
     // 反过来的话宿主会在流打开前就报 running=true，界面收不到那次回执，永远等不到结束。
     const sid = await ensureChatSession()
     if (sid === null) return false
+    // 复用旧会话时也要再对齐一次：上一轮之后岗位绑定可能刚改过，旧会话也可能还记着已下线模型。
+    await ensureSessionModel(invoke, sid)
     await openFollowStream(sid)
     setNotice(undefined)
     // 发出时刻取在发消息之前：此后的运行态回执与实时帧才属于本轮。

@@ -16,11 +16,13 @@
   disabled: true
 
 # 新客户端登录后走云端令牌：默认模型指回 lcoder-cloud，否则空钥匙安装包
-# 只能看到「模型不可用」。官方 provider 仍可在设置页切换。
+# 只能看到「模型不可用」。id 必须与 desktop-profile 的 lcoder-cloud.models
+# 保底条目一致，否则旧会话会一直记着已下线的 deepseek-flash。官方 provider
+# 仍可在设置页切换。
 - id: agent-default-model
   config:
     provider: lcoder-cloud
-    model: deepseek-flash
+    model: hy4-flash-free
 
 # 新客户端「新建会话」不带 preset（工作台作用域会话才显式要 maniu-workbench）；
 # 首个默认角色取上游 standard，普通对话才有 pwsh 与完整编码工具面。

@@ -12,11 +12,12 @@ import { CloudController } from './controller.ts'
 import { cloudDeviceFingerprint } from './fingerprint.ts'
 import { CloudGuestManager } from './guest.ts'
 import { syncCloudModelsToSettings } from './model-sync.ts'
-import type { CloudModelRouteSync } from './model-sync.ts'
+import type { CloudModelRouteSync, CloudSyncLogger } from './model-sync.ts'
 import { CloudResourceCache } from './resources-cache.ts'
 import { CloudTokenManager, cloudErrorInfo } from './tokens.ts'
 import type { CloudSecretStore } from './tokens.ts'
 import { CLOUD_GUEST_ROUTE, CLOUD_USER_ROUTE } from './types.ts'
+import type { CloudModels } from './types.ts'
 
 /** 插件配置；部署可覆盖默认地址与刷新余量。 */
 export interface CloudPluginConfig {
@@ -40,6 +41,42 @@ export const inject = ['credentials']
 
 /** 开发默认地址；生产由 profile 的 `!!js` 或环境变量覆盖。 */
 const DEFAULT_BASE_URL = 'http://127.0.0.1:5091/v1'
+
+/** 启动期模型同步只需要令牌面的三个方法；`CloudTokenManager` 结构上满足。 */
+export interface CloudStartupTokens {
+  /** 从凭据存储装载一次；重复调用共享同一个装载。 */
+  hydrate(): Promise<void>
+  /** 本地是否存着登录凭据（刷新令牌）。 */
+  hasRefreshToken(): boolean
+  /** 用已登录的访问令牌发一次请求；401 时刷新并只重试一次。 */
+  authenticated<T>(operation: (accessToken: string) => Promise<T>): Promise<T>
+}
+
+/**
+ * 启动时静默补一次云端模型目录。
+ *
+ * 只在本地存着登录凭据时执行：`authenticated` 负责换新鲜访问令牌，拿到非空
+ * 清单才写回宿主目录。未登录、网络失败或写入失败都只记一条 warn，不阻塞启动。
+ * @param tokens - 令牌生命周期。
+ * @param modelsOf - 按访问令牌读云端模型清单。
+ * @param sync - 把清单写进宿主 `llm-pi-ai` 目录。
+ * @param logger - 失败时记 warn。
+ */
+export async function hydrateAndSyncModels(
+  tokens: CloudStartupTokens,
+  modelsOf: (accessToken: string) => Promise<CloudModels>,
+  sync: CloudModelRouteSync,
+  logger: CloudSyncLogger,
+): Promise<void> {
+  await tokens.hydrate()
+  if (!tokens.hasRefreshToken()) return
+  try {
+    const value = await tokens.authenticated(modelsOf)
+    if (value.models.length > 0) await sync.sync(value.models)
+  } catch (error: unknown) {
+    logger.warn('lcoder-cloud: 启动时同步云端模型目录失败（%s）', cloudErrorInfo(error).message)
+  }
+}
 
 /** 把宿主凭据面收成 token 模块要的最小读写形状。 */
 function secretStore(credentials: Context['credentials']): CloudSecretStore {
@@ -86,7 +123,9 @@ export function apply(ctx: Context, config: CloudPluginConfig = {}): void {
     ),
   }
   new CloudController(ctx, { api, tokens, guest, fingerprint, cache, syncModels })
-  void tokens.hydrate()
+  // 已登录的安装包启动即补齐模型目录：登录前同步只会在设置页打开后才发生，
+  // 期间旧会话仍可能选中已下线的模型。失败只 warn，不挡启动。
+  void hydrateAndSyncModels(tokens, token => api.models(token), syncModels, ctx.logger)
 
   /** 每次重试只对同一 step 放行一次。 */
   const retried = new Map<string, number>()

@@ -103,6 +103,8 @@ let eventListeners: Array<(event: HostEvent) => void>
 let cloudUpdateConflict: boolean
 /** 岗位绑定后的 selectModel 是否失败，用于验证失败不阻断发送。 */
 let selectModelFails: boolean
+/** `session/modelCatalog` 的返回值；默认读不到任何可选模型。 */
+let modelCatalogValue: unknown
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -142,10 +144,11 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
     return { ok: true, value: { restoredAt: '2026-11-23T02:00:00.000Z', html: state.committedHtml } }
   }
   if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'chat-1' } }
+  if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: modelCatalogValue }
   if (namespace === 'session' && method === 'selectModel') {
-    return selectModelFails
-      ? { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
-      : { ok: true, value: {} }
+    if (selectModelFails) return { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
+    const request = isRecord(args) && isRecord(args.request) ? args.request : {}
+    return { ok: true, value: { selected: { provider: request.provider, model: request.model } } }
   }
   if (namespace === 'session' && method === 'prompt') return { ok: true, value: {} }
   if (namespace === 'lcoderCloud' && method === 'updateResource') {
@@ -209,6 +212,7 @@ beforeEach(() => {
   eventListeners = []
   cloudUpdateConflict = false
   selectModelFails = false
+  modelCatalogValue = {}
   localStorage.clear()
   container = document.createElement('div')
   document.body.append(container)
@@ -1344,6 +1348,48 @@ describe('原型岗位专属模型', () => {
     expect(calls.some(call => call.namespace === 'session' && call.method === 'prompt')).toBe(true)
     expect(element('studio-user-turn')).not.toBeNull()
   })
+
+  it('复用旧会话且目录默认已下线时，发送前先对齐模型再发提示词', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    modelCatalogValue = {
+      default: { provider: 'lcoder-cloud', model: 'deepseek-flash' },
+      routableProviders: ['lcoder-cloud'],
+      groups: [{ id: 'lcoder-cloud', name: '慢牛云', models: [{ id: 'hy4-flash-free', name: 'HY4-Flash-Free' }] }],
+      failures: [],
+    }
+    await renderApp(makeBridge(), 'scope-url')
+    await sendAnchorNote('改成主色')
+
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'create')).toBe(false)
+    const methods = calls.filter(call => call.namespace === 'session').map(call => call.method)
+    expect(methods.indexOf('selectModel')).toBeGreaterThan(-1)
+    expect(methods.indexOf('prompt')).toBeGreaterThan(methods.indexOf('selectModel'))
+    const selected = calls.find(call => call.namespace === 'session' && call.method === 'selectModel')
+    expect(selected?.args.request).toEqual({ sessionId: 'chat-old', provider: 'lcoder-cloud', model: 'hy4-flash-free' })
+    const promptCall = calls.find(call => call.namespace === 'session' && call.method === 'prompt')
+    expect(isRecord(promptCall?.args.request) && promptCall?.args.request.sessionId).toBe('chat-old')
+  })
+
+  it('复用旧会话时，人才库新绑的岗位模型下一轮发送前先生效', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
+      'maniu-prototype': { provider: 'provider-a', model: 'model-a' },
+    }))
+    modelCatalogValue = {
+      default: { provider: 'lcoder-cloud', model: 'hy4-flash-free' },
+      routableProviders: ['lcoder-cloud'],
+      groups: [{ id: 'lcoder-cloud', name: '慢牛云', models: [{ id: 'hy4-flash-free', name: 'HY4-Flash-Free' }] }],
+      failures: [],
+    }
+    await renderApp(makeBridge(), 'scope-url')
+    await sendAnchorNote('改成主色')
+
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'create')).toBe(false)
+    const methods = calls.filter(call => call.namespace === 'session').map(call => call.method)
+    expect(methods.indexOf('prompt')).toBeGreaterThan(methods.indexOf('selectModel'))
+    const selected = calls.find(call => call.namespace === 'session' && call.method === 'selectModel')
+    expect(selected?.args.request).toEqual({ sessionId: 'chat-old', provider: 'provider-a', model: 'model-a' })
+  })
 })
 
 /** 带跟随流的宿主替身：开流顺序进 order，帧与事件交给测试触发。 */
@@ -1405,8 +1451,8 @@ describe('发送时序', () => {
     })
     await click('studio-send-instruction')
 
-    // 会话与跟随流都先于 prompt 就绪，宿主那次 running=true 才不会被漏掉。
-    expect(order).toEqual(['session/create', 'openStream', 'session/prompt'])
+    // 会话、模型对齐与跟随流都先于 prompt 就绪，宿主那次 running=true 才不会被漏掉。
+    expect(order).toEqual(['session/create', 'session/modelCatalog', 'openStream', 'session/prompt'])
     expect(element('studio-turn-running')).not.toBeNull()
   })
 })
