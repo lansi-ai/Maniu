@@ -4096,6 +4096,40 @@ tracks:
       inferred: false
       note: "A 级 client 工单，来源用户 2026-12-01 工单。改了什么：studio-entry 新增 createTemplateStudioPage（唯一 pageId、自定义空白页占位正文、母版页抽中性正文）、rebuildTemplateStudioHtml（用当前已精调各页正文重组多页 HTML 并定激活页）、writeTemplateStudioContext；studio-app 页面条放宽到 templateContext 非空，新增虚线胶囊与内联新增面板（名称、端跟随分段、母版胶囊按端过滤云端已装母版加内置母版加 custom）、确认后持久化上下文并重建播种切页、激活胶囊 × 删除并清该页批注切相邻页、保存草稿按增删后的完整 pages；studio.css 新增虚线胶囊/删除角标/母版胶囊样式并补底栏防裁切（studio-body overflow hidden、各栏 flex-shrink 0、studio-thread flex 1 1 0）；anchor-composer 增 droppedPageId 清理批注；中英词典补齐。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 定向 0（39 用例），git diff check 0；主检出合入后 vitest 同一 spec 39 用例通过，rebuild client 0，start-desktop -Fast 重启成功。已知取舍：单选一页母版入口无持久化上下文故不显示页面条与新增按钮；增删页重新播种会丢弃旧暂存但已把正文折叠进新基线。未验项：真机 Studio 点击与 AI 多页回写未人工验证。未 push。"
 
+    - id: T-365
+      title: Studio 画布点击跳页并与右侧页胶囊双向同步
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-364]
+      inferred: false
+      note: "A 级 client 加 desktop 工单，来源用户 2026-12-01 工单。改了什么：studio-entry 的模板画布脚本加点击委托，支持 data-go-page/data-nav-page/data-page 与 #tpl-page 锚点，TabBar 与侧栏导航按文本或序号兜底跳页并回顶，Alt 点击与选择模式放行；desktop 新增 prototypeStudioPageChanged 通道，预览 preload 用 MutationObserver 只监听 body 的 data-active-page 并去重上行，主进程只转发 after 画布到协作界面，preload 暴露 onPrototypeStudioPageChanged；client bridge 与 studio-app 订阅后只更新 activePageId/pagePortalTab 与本地上下文，不重载画布；prompt 补 data-go-page 约定。实际命令与结果：实现线 fast-check desktop 与 client 的 typecheck oxlint vitest 全绿（desktop 136、client spec 43）但末尾 rebuild auto 因缺 cordis.yml 退出 1；主检出合入后 vitest client spec 43 通过、desktop 两份 host spec 40 通过，rebuild lcoder-desktop 与 client 完成，应用已重启。未验项：真机窗口内实际点击与 MutationObserver 上行仅由 jsdom/host 替身验证。未 push。"
+    - id: T-366
+      title: 零售商城模板扩至 14 页并补 Loading 与空状态底座
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-364]
+      inferred: false
+      note: "A 级 client 工单，来源用户 2026-12-01 工单。改了什么：retail-dual 扩为 14 页（用户端 8 页含详情/购物车/结算/券会员，管理端 6 页含经营看板/商品库存/订单发货/会员/营销/设置），母版全部落在既有允许集合；designGuide 约定 SKU 与选券走底部抽屉、发布与发货走居中弹窗、异步带 spinner 与 Toast、列表带 skeleton 与 empty-state；SHARED_SPECIMEN_BASE_CSS 增 .skeleton 微光、.spinner 旋转、.empty-state 与 .empty-icon 并尊重 reduced-motion；中英词典补 8 个页名并改写 summary/outline/guide。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 定向 0（11 用例）加五个相关 spec 127 用例通过，git diff check 0；主检出合入后 templates/library/panel 55 用例与 blueprint/planner 23 用例通过，rebuild client 0。已知取舍：仓库无 --muted 令牌，空状态文字用既有 --fg-muted。未验项：真机肉眼验收未做。未 push。"
+    - id: T-367
+      title: 素材展板升级 9 大组件矩阵并支持实时调主题色
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-366]
+      inferred: false
+      note: "A 级 client 工单，来源用户 2026-12-01 工单。改了什么：SHARED_SPECIMEN_BASE_CSS 补下拉/多选/日历、滑块/单复选/步进器、Tabs/面包屑/步骤条/分页、弹窗/抽屉/Toast/确认气泡/四态告警、上传/头像组/评分/角标、KPI/时间轴/手风琴/树形等 28 组 specimen 语义类（全令牌化、明暗自适应、窄屏单列回落），复用上一单骨架屏与空状态；SPECIMEN_BODY 重排为 9 块组件卡片，表格与浮层两块跨列；buildSpecimenPreviewHtml 增可选 accentOverride（仅接受 #rrggbb），尾插覆写 :root 与暗色的 --accent 及 color-mix 14% 的 --accent-soft；素材页新增主题色条（6 预设色点、取色器、重置、按当前配色复制并预填 tokensCss），切换素材自动清空临时主色。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0，fast-check client 定向 0（6 用例），追加 library 30 与 library-page 6 用例全绿，git diff check 0；主检出合入后三份素材 spec 42 用例通过，rebuild client 0，应用已重启。未验项：真机窗口内实际换色与视觉验收未做。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
