@@ -4223,6 +4223,29 @@ tracks:
       inferred: false
       note: "配置工单，来源会话最顶部注入 You are an AI agent powered by DeepSeek Harness. 改了什么：lcoder/host-workbench.patch.yml 增加 system-prompt 覆盖块，includeHarnessIdentity 置 false 并把 personaPrefix 改为「你是慢牛 Maniu（LCoder）AI 软件工程助手，当前运行模型为 {{model}}。」；因 vendor patch 按 id 命中后整块替换 config，块内重述 web-app 层原有的 personaPrefix；已核对上游 core/system-prompt 的 includeHarnessIdentity 与 personaPrefix 为真实配置键，并用 applyEntryPatches 组合核对合成结果。实际命令与结果：pnpm run verify-cordis-config exit 1，但 6 条报错均为既有问题（acp 测试 profile 非数组根、lcoder/cordis.patch.yml 5 条 @maniu paths 缺映射），stash 对照改动前后一致；该门禁 glob 只扫 **/*cordis*.yml，不覆盖 host-workbench.patch.yml，因此另做组合语义校验；git diff check 0。主检出合入后 rebuild desktop 完成，启动脚本重启，实测 .dsh-home/profiles/lcoder/cordis.patch.yml 第 992 行起已含 includeHarnessIdentity: false 与慢牛 persona。未验项：未真机查看实际发送的系统提示词全文。未 push。"
 
+    - id: T-376
+      title: 资源库左纯预览右控制台与手机尺寸调节
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-375]
+      inferred: false
+      note: "A 级 client 加 desktop 工单，来源用户 2026-12-01 工单与原型 resource-library-wide-preview。改了什么：主窗最小尺寸 1100×660、Studio 1100×680、预览窗保持 640×480；ScaledPatternFrame 增 mobileSize 与 fitMode（fit 按宽高取小值缩放并下限 0.5、actual 1:1 滚动），新增 PhoneSizeControls（375/390/430 预设、320–480 滑块、W×H 读数、适配一屏/1:1）；studio-entry 增 framed 选项（去外层灰底与手机描边/桌面外框）与跨窗 postMessage lcoder-template-page-changed，导出 buildTemplateStudioDocument 返回 html 与页列表；行业模板改为左 1fr 纯画布加右 276px 控制台，控制台含名称/亮暗/动作/云同步/手机尺寸与「行业(N)|页面(M)」双 Tab，左侧悬浮胶囊显示页名与页码，切页走 postMessage 零重载且双向高亮；素材与单页模板同样改左画布右 256px 控制台；项目 starter 右栏 minmax(260px,300px)；workbench.css 固定 1fr 加窄栏并只收窄不折叠，新增悬浮条/双 Tab/手机尺寸样式；中英词典各 22 条；templates-panel 重写 18 例并新增 framed 4 例。实际命令与结果：实现线 i18n 1318 文件 0、fast-check desktop 0（139 例）、templates-panel 0（18 例）、prototype-library-tabs 0（6 例）、附跑 library-page/cloud-resources/prototype-studio/patterns/framed 全 0；主检出合入后三份 spec 28 例通过；pnpm run typecheck 5/5 通过。已知取舍：右栏改为固定 276px，删除原拖拽调宽手柄及其用例。未验项：真机 1280×800 与 1100×660 视觉走查未做。未 push。"
+    - id: T-377
+      title: 修正启动同步夹具的泛型类型
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-01'
+      date: '2026-12-01'
+      dep: [T-373]
+      inferred: false
+      note: "全量 typecheck 暴露的旧单遗留：cloud-startup-sync.spec.ts 用 vi.fn 包泛型 authenticated 导致 Mock 类型不满足 CloudStartupTokens 签名。改了什么：tokensStub 的 authenticated 改为普通泛型函数并用 authenticatedCalls 计数，三处断言改读计数器（已登录 1、未登录 0、失败或空清单 1），未用 as unknown。实际命令与结果：tsc -b tsconfig.host.json 0，cloud-startup-sync.spec 3 例通过，git diff check 0；主检出合入后 pnpm run typecheck 5/5 通过。未验项：无。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
