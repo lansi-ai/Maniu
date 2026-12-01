@@ -18,12 +18,11 @@ export interface CloudMaintenanceBarProps {
   readonly maintenance: boolean
   readonly draftsVisible: boolean
   readonly onDraftsChange: (value: boolean) => void
-  readonly error: string | null
 }
 
 /**
- * 维护模式 Chip、草稿开关与刷新错误提示。
- * @param props - 权限、草稿状态与错误。
+ * 维护模式 Chip 与草稿开关；与页面操作按钮同排。
+ * @param props - 维护权限与草稿状态。
  * @returns 普通用户为空；管理员显示完整控制。
  */
 export function CloudMaintenanceBar(props: CloudMaintenanceBarProps): JSX.Element | null {
@@ -33,20 +32,18 @@ export function CloudMaintenanceBar(props: CloudMaintenanceBarProps): JSX.Elemen
       <Chip size="sm" variant="soft" color="accent" data-testid="cloud-maintenance-badge">
         {props.t('cloudResources.maintenanceMode')}
       </Chip>
-      <label className="cloud-maintenance-switch">
-        <Switch
-          size="sm"
-          isSelected={props.draftsVisible}
-          data-testid="cloud-drafts-switch"
-          onChange={props.onDraftsChange}
-        >
+      <Switch
+        className="cloud-maintenance-switch"
+        size="sm"
+        isSelected={props.draftsVisible}
+        data-testid="cloud-drafts-switch"
+        onChange={props.onDraftsChange}
+      >
+        <Switch.Content>
           <Switch.Control><Switch.Thumb /></Switch.Control>
-          <Switch.Content>{props.t('cloudResources.showDrafts')}</Switch.Content>
-        </Switch>
-      </label>
-      {props.error !== null && (
-        <span className="cloud-maintenance-note" role="status" data-testid="cloud-refresh-error">{props.error}</span>
-      )}
+          <span>{props.t('cloudResources.showDrafts')}</span>
+        </Switch.Content>
+      </Switch>
     </div>
   )
 }

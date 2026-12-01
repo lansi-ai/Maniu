@@ -89,6 +89,25 @@ describe('资源库页面', () => {
     expect(dark).not.toBe(light)
   })
 
+  it('资源库顶栏只有一行：分区、维护开关与操作按钮同排', async () => {
+    await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
+
+    const head = container.querySelector('header[data-testid="proto-lib-head"]')
+    expect(head).not.toBeNull()
+    expect(head?.querySelector('.proto-lib-head-switches .proto-lib-section-switch')).not.toBeNull()
+    const actions = head?.querySelector('.proto-lib-actions')
+    expect(actions?.querySelector('[data-testid="proto-lib-cloud-refresh"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="proto-lib-create"]')).not.toBeNull()
+    expect(container.querySelectorAll('.page-actions')).toHaveLength(1)
+    // 维护模式与草稿开关不再单独占一行。
+    expect(container.querySelector('[data-testid="cloud-maintenance"]')).toBeNull()
+
+    const css = readFileSync('packages/lcoder/client/src/pages/workbench.css', 'utf8')
+    expect(css).toContain('max-height: 48px;')
+    expect(css).toContain('transform-origin: top center;')
+    expect(css).toContain('.cloud-maintenance .cloud-maintenance-switch {')
+  })
+
   it('三栏与项目分类的选中态使用高对比样式', () => {
     const css = readFileSync('packages/lcoder/client/src/pages/workbench.css', 'utf8')
     expect(css).toContain("#root .proto-lib-section-switch .tabs__tab[data-selected='true']")

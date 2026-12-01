@@ -35,6 +35,7 @@ import {
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
 import { ResourceProjectsPanel } from './resource-projects-panel.tsx'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
+import type { StudioRequirement } from '../prototype/studio-entry.ts'
 import { CloudMaintenanceBar, CloudResourceActions } from '../cloud/resource-actions.tsx'
 import {
   createCloudResource,
@@ -116,6 +117,8 @@ export interface PrototypeLibraryPageProps {
   readonly initialSection?: LibrarySection | undefined
   /** 当前打开的项目；项目栏有值时显示「将当前项目存为模板」。 */
   readonly project?: ResourceProjectContext | null | undefined
+  /** 当前项目的需求清单；模板「在 Studio 中精调」取第一条作为需求上下文。 */
+  readonly requirements?: readonly StudioRequirement[] | undefined
   /** 项目栏创建成功后的打开流程；与项目页共用同一个 App 回调。 */
   readonly onProjectCreated?: ((created: TemplateCreatedProject) => Promise<TemplateCreatedResult>) | undefined
   /** 打开「将当前项目存为模板」弹窗。 */
@@ -188,6 +191,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [contractOpen, setContractOpen] = useState(false)
   const [projectRefresh, setProjectRefresh] = useState(0)
+  const [templateGroup, setTemplateGroup] = useState<'industry' | 'patterns'>('industry')
+  const [templateCreateOpen, setTemplateCreateOpen] = useState(false)
   const [modal, setModal] = useState<ModalMode>({ kind: 'closed' })
   const [form, setForm] = useState<FormState>({
     name: '',
@@ -208,6 +213,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const selectedCopy = resolveLibraryCopy(selected, t)
   const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme)
   const sections = designSpecSections(selected.designSpec)
+  // 没有打开项目时 requirements 可能是上一次项目残留，这里按项目上下文再收口一次。
+  const studioRequirements = props.project == null ? undefined : props.requirements
 
   useEffect(() => {
     if (!libraries.some(lib => lib.id === selectedId)) {
@@ -571,35 +578,73 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
 
   return (
     <section className="page proto-lib-page" data-testid="page-prototype-library">
-      <header className="page-head page-toolbar proto-lib-head">
-        <Tabs
-          className="proto-lib-section-switch"
-          selectedKey={section}
-          onSelectionChange={(key) => {
-            if (key === 'styles' || key === 'templates' || key === 'projects') {
-              setSection(key)
-              setNotice(null)
-            }
-          }}
-          aria-label={t('protoLib.title')}
-        >
-          <Tabs.ListContainer>
-            <Tabs.List aria-label={t('protoLib.title')}>
-              {(['styles', 'templates', 'projects'] as const).map(key => (
-                <Tabs.Tab
-                  key={key}
-                  id={key}
-                  data-testid={`proto-lib-section-${key}`}
-                  className="relative z-10 whitespace-nowrap"
-                >
-                  <Tabs.Indicator />
-                  {t(key === 'styles' ? 'protoLib.tabStyles' : key === 'templates' ? 'protoLib.tabTemplates' : 'protoLib.tabProjects')}
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
-          </Tabs.ListContainer>
-        </Tabs>
-        <div className="page-actions">
+      <header className="page-head page-toolbar proto-lib-head" data-testid="proto-lib-head">
+        <div className="proto-lib-head-switches">
+          <Tabs
+            className="proto-lib-section-switch"
+            selectedKey={section}
+            onSelectionChange={(key) => {
+              if (key === 'styles' || key === 'templates' || key === 'projects') {
+                setSection(key)
+                setNotice(null)
+                if (key !== 'templates') setTemplateCreateOpen(false)
+              }
+            }}
+            aria-label={t('protoLib.title')}
+          >
+            <Tabs.ListContainer>
+              <Tabs.List aria-label={t('protoLib.title')}>
+                {(['styles', 'templates', 'projects'] as const).map(key => (
+                  <Tabs.Tab
+                    key={key}
+                    id={key}
+                    data-testid={`proto-lib-section-${key}`}
+                    className="relative z-10 whitespace-nowrap"
+                  >
+                    <Tabs.Indicator />
+                    {t(key === 'styles' ? 'protoLib.tabStyles' : key === 'templates' ? 'protoLib.tabTemplates' : 'protoLib.tabProjects')}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
+          {section === 'templates' && (
+            <>
+              <span className="proto-lib-head-divider" data-testid="proto-lib-head-divider" aria-hidden="true" />
+              <Tabs
+                className="proto-tpl-group-tabs"
+                selectedKey={templateGroup}
+                onSelectionChange={(key) => {
+                  if (key === 'industry' || key === 'patterns') setTemplateGroup(key)
+                }}
+                aria-label={t('protoTpl.groupAria')}
+              >
+                <Tabs.ListContainer>
+                  <Tabs.List aria-label={t('protoTpl.groupAria')}>
+                    {(['industry', 'patterns'] as const).map(item => (
+                      <Tabs.Tab
+                        key={item}
+                        id={item}
+                        data-testid={`proto-tpl-group-${item}`}
+                        className="relative z-10 whitespace-nowrap"
+                      >
+                        <Tabs.Indicator />
+                        {t(item === 'industry' ? 'protoTpl.groupIndustry' : 'protoTpl.groupPatterns')}
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                </Tabs.ListContainer>
+              </Tabs>
+            </>
+          )}
+        </div>
+        <div className="page-actions proto-lib-actions">
+          <CloudMaintenanceBar
+            t={t}
+            maintenance={cloud.maintenance}
+            draftsVisible={cloud.draftsVisible}
+            onDraftsChange={cloud.setDraftsVisible}
+          />
           {section !== 'projects' && (
             <Button
               variant="secondary"
@@ -635,15 +680,27 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
             </>
           )}
           {section === 'templates' && (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="proto-lib-template-import"
-              onPress={() => { templateImportInputRef.current?.click() }}
-            >
-              <Upload size={14} aria-hidden="true" />
-              {t('protoTpl.import')}
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="proto-lib-template-import"
+                onPress={() => { templateImportInputRef.current?.click() }}
+              >
+                <Upload size={14} aria-hidden="true" />
+                {t('protoTpl.import')}
+              </Button>
+              {templateGroup === 'industry' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-testid="proto-tpl-new-template"
+                  onPress={() => { setTemplateCreateOpen(true) }}
+                >
+                  {t('protoTpl.newTemplate')}
+                </Button>
+              )}
+            </>
           )}
           {section === 'projects' && (
             <>
@@ -675,15 +732,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
         </div>
       </header>
 
-      <CloudMaintenanceBar
-        t={t}
-        maintenance={cloud.maintenance}
-        draftsVisible={cloud.draftsVisible}
-        onDraftsChange={cloud.setDraftsVisible}
-        error={cloud.error}
-      />
-      {!cloud.maintenance && cloud.error !== null && (
-        <p className="proto-lib-notice" role="status" data-testid="cloud-refresh-error">{cloud.error}</p>
+      {cloud.error !== null && (
+        <p className="problem proto-lib-notice" role="status" data-testid="cloud-refresh-error">{cloud.error}</p>
       )}
 
       <input
@@ -727,6 +777,11 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
       {section === 'templates' && (
         <PrototypeTemplatesPanel
           t={t}
+          group={templateGroup}
+          onGroupChange={setTemplateGroup}
+          createOpen={templateCreateOpen}
+          onCreateOpenChange={setTemplateCreateOpen}
+          requirements={studioRequirements}
           cloudTemplates={cloud.templates.filter(template => template.cloudId !== undefined)}
           maintenance={cloud.maintenance}
           pagePatterns={pagePatterns.patterns}

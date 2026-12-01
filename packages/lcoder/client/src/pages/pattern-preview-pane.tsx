@@ -14,6 +14,7 @@ import {
   resolveLibraryCopy,
   type PrototypeLibrary,
 } from '../prototype/libraries.ts'
+import { ScaledPatternFrame } from './scaled-pattern-frame.tsx'
 import {
   buildPatternPreviewHtml,
   MOBILE_PAGE_PATTERNS,
@@ -203,17 +204,14 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
           ))}
         </nav>
         <div className="proto-pattern-canvas">
-          <div className={device === 'mobile' ? 'proto-pattern-phone-frame' : 'proto-pattern-desktop-frame'}>
-            <iframe
-              ref={frameRef}
-              title={active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
-              className={device === 'mobile' ? 'proto-pattern-phone-iframe' : 'proto-pattern-desktop-iframe'}
-              data-testid={`${prefix}-iframe`}
-              data-theme={theme}
-              sandbox="allow-scripts"
-              srcDoc={srcDoc}
-            />
-          </div>
+          <ScaledPatternFrame
+            device={device}
+            title={active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
+            html={srcDoc}
+            theme={theme}
+            testId={`${prefix}-iframe`}
+            iframeRef={frameRef}
+          />
         </div>
       </div>
     </section>

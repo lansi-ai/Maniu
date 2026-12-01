@@ -4,20 +4,24 @@
  * 模板是生成原型的布局起点：这里只负责浏览、导入导出、删除自建模板与维护官方草稿，
  * 不编辑页面母版本身。页面与母版映射是可点击的高亮行，右栏按当前页实时渲染母版；
  * 放大弹窗内可切换素材与亮暗，右栏宽度可拖拽调整。
+ *
+ * 二级分组（行业模板 / 单页模板）由资源库顶栏与一级分区并排持有，面板只按 `group` 渲染内容。
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Chip, Dropdown, Modal, Tabs, useOverlayState } from '@heroui/react'
-import { ChevronDown, Maximize2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Button, Chip, Dropdown, Modal, useOverlayState } from '@heroui/react'
+import { ChevronDown, Maximize2, Pencil, Trash2, Wand2 } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import { CloudResourceActions } from '../cloud/resource-actions.tsx'
 import type { CloudResourceStatus } from '../cloud/resources.ts'
 import { PatternPreviewPane } from './pattern-preview-pane.tsx'
+import { ScaledPatternFrame } from './scaled-pattern-frame.tsx'
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
 import { buildPatternPreviewHtml, PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
+import { openPatternInStudio, type StudioRequirement } from '../prototype/studio-entry.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -44,9 +48,20 @@ type CategoryFilter = 'all' | 'mine' | TemplateIndustryCategory
 /** 端形态筛选。 */
 type PortalFilter = 'all' | TemplatePortalKind
 
+/** 模板库二级分组：行业模板或单页模板。 */
+export type TemplatePanelGroup = 'industry' | 'patterns'
+
 /** 模板库面板属性。 */
 export interface PrototypeTemplatesPanelProps {
   readonly t: Translate
+  /** 二级分组；由资源库顶栏的紧凑胶囊持有。 */
+  readonly group: TemplatePanelGroup
+  readonly onGroupChange: (group: TemplatePanelGroup) => void
+  /** 资源库顶栏「新建模板」按钮打开的编辑器；缺省由面板自己管理。 */
+  readonly createOpen?: boolean | undefined
+  readonly onCreateOpenChange?: ((open: boolean) => void) | undefined
+  /** 当前项目的需求上下文；「在 Studio 中精调」取第一条。 */
+  readonly requirements?: readonly StudioRequirement[] | undefined
   /** 云端官方模板；同 id 覆盖内置模板。 */
   readonly cloudTemplates?: readonly PrototypeTemplate[] | undefined
   readonly maintenance?: boolean | undefined
@@ -95,7 +110,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [previewLibraryId, setPreviewLibraryId] = useState<string | null>(null)
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const [group, setGroup] = useState<'industry' | 'patterns'>('industry')
   const [inspectorWidth, setInspectorWidth] = useState(420)
   const [dragging, setDragging] = useState(false)
   const [zoomOpen, setZoomOpen] = useState(false)
@@ -195,6 +209,25 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   }
 
   const isOfficial = selected !== undefined && (selected.builtin || selected.cloudId !== undefined)
+  const createEditorOpen = props.createOpen === true
+  const activeEditor = createEditorOpen ? { mode: 'create' as const } : editor
+
+  const openStudioForActivePage = async (): Promise<void> => {
+    setNotice(null)
+    if (activePage === undefined || activePage.pattern === 'custom') {
+      setNotice(t('protoTpl.studioNeedsPage'))
+      return
+    }
+    const result = await openPatternInStudio({
+      requirements: props.requirements,
+      library: activeLibrary,
+      pattern: activePage.pattern,
+      theme: previewTheme,
+      t,
+      patterns,
+    })
+    if (!result.ok) setNotice(result.reason)
+  }
 
   const renderCard = (template: PrototypeTemplate): JSX.Element => {
     const isSelected = selected?.id === template.id
@@ -288,50 +321,11 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
   return (
     <section className="proto-tpl-panel" data-testid="proto-tpl-panel">
-      <div className="proto-tpl-group-row">
-        <Tabs
-          className="proto-tpl-group-tabs"
-          selectedKey={group}
-          onSelectionChange={(key) => {
-            if (key === 'industry' || key === 'patterns') setGroup(key)
-          }}
-          aria-label={t('protoTpl.groupAria')}
-        >
-          <Tabs.ListContainer>
-            <Tabs.List aria-label={t('protoTpl.groupAria')}>
-              {(['industry', 'patterns'] as const).map(item => (
-                <Tabs.Tab
-                  key={item}
-                  id={item}
-                  data-testid={`proto-tpl-group-${item}`}
-                  className="relative z-10 whitespace-nowrap"
-                >
-                  <Tabs.Indicator />
-                  {t(item === 'industry' ? 'protoTpl.groupIndustry' : 'protoTpl.groupPatterns')}
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
-          </Tabs.ListContainer>
-        </Tabs>
-        {group === 'industry' && (
-          <Button
-            size="sm"
-            variant="primary"
-            className="proto-tpl-new-template"
-            data-testid="proto-tpl-new-template"
-            onPress={() => { openEditor('create') }}
-          >
-            <Plus size={13} aria-hidden="true" />
-            {t('protoTpl.newTemplate')}
-          </Button>
-        )}
-      </div>
-
       {notice !== null && (
         <p className="detail-note proto-tpl-notice" role="status" data-testid="proto-tpl-notice">{notice}</p>
       )}
 
-      {group === 'patterns' ? (
+      {props.group === 'patterns' ? (
         <PatternPreviewPane
           t={t}
           libraries={libraryState.libraries}
@@ -469,6 +463,17 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                                 {t('protoTpl.editOfficial')}
                               </Button>
                             )}
+                            {isOfficial && props.maintenance === true && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                data-testid="proto-tpl-open-studio"
+                                onPress={() => { void openStudioForActivePage() }}
+                              >
+                                <Wand2 size={12} aria-hidden="true" />
+                                {t('protoTpl.openInStudio')}
+                              </Button>
+                            )}
                             {isOfficial && (
                               <Button
                                 size="sm"
@@ -536,17 +541,14 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                                 <span>{t('protoTpl.customPatternHint')}</span>
                               </div>
                             ) : (
-                              <div className={activeDevice === 'mobile' ? 'proto-pattern-phone-frame' : 'proto-pattern-desktop-frame'}>
-                                <iframe
-                                  title={templatePageName(activePage, selected, t)}
-                                  className={activeDevice === 'mobile' ? 'proto-pattern-phone-iframe' : 'proto-pattern-desktop-iframe'}
-                                  data-testid="proto-tpl-preview-iframe"
-                                  data-theme={previewTheme}
-                                  sandbox="allow-scripts"
-                                  srcDoc={activePageHtml}
-                                  style={dragging ? { pointerEvents: 'none' } : undefined}
-                                />
-                              </div>
+                              <ScaledPatternFrame
+                                device={activeDevice}
+                                title={templatePageName(activePage, selected, t)}
+                                html={activePageHtml}
+                                theme={previewTheme}
+                                testId="proto-tpl-preview-iframe"
+                                iframeStyle={dragging ? { pointerEvents: 'none' } : undefined}
+                              />
                             )}
                           </div>
                         </section>
@@ -683,16 +685,14 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         <span>{t('protoTpl.customPatternHint')}</span>
                       </div>
                     ) : (
-                      <div className={activeDevice === 'mobile' ? 'proto-pattern-phone-frame' : 'proto-pattern-desktop-frame'}>
-                        <iframe
-                          title={templatePageName(activePage, selected, t)}
-                          className={activeDevice === 'mobile' ? 'proto-pattern-phone-iframe' : 'proto-pattern-desktop-iframe'}
-                          data-testid="proto-tpl-zoom-iframe"
-                          data-theme={previewTheme}
-                          sandbox="allow-scripts"
-                          srcDoc={activePageHtml}
-                        />
-                      </div>
+                      <ScaledPatternFrame
+                        device={activeDevice}
+                        title={templatePageName(activePage, selected, t)}
+                        html={activePageHtml}
+                        theme={previewTheme}
+                        testId="proto-tpl-zoom-iframe"
+                        fixed
+                      />
                     )}
                   </div>
                 </Modal.Body>
@@ -703,13 +703,18 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       )}
       <TemplateEditorModal
         t={t}
-        isOpen={editor !== null}
-        onOpenChange={(open) => { if (!open) setEditor(null) }}
-        mode={editor?.mode ?? 'create'}
-        {...(editor?.source === undefined ? {} : { source: editor.source })}
+        isOpen={activeEditor !== null}
+        onOpenChange={(open) => {
+          if (open) return
+          if (createEditorOpen) props.onCreateOpenChange?.(false)
+          setEditor(null)
+        }}
+        mode={activeEditor?.mode ?? 'create'}
+        {...(activeEditor?.source === undefined ? {} : { source: activeEditor.source })}
         libraries={libraryState.libraries}
         defaultLibraryId={libraryState.defaultLibraryId}
         pagePatterns={patterns}
+        {...(props.requirements === undefined ? {} : { requirements: props.requirements })}
         onSaved={(saved) => {
           setSelectedId(saved.id)
           setNotice(t('cloudEditor.savedMine', { name: saved.name }))

@@ -1424,6 +1424,14 @@ export function App(): JSX.Element {
     () => projection.projection.requirements.map(row => row.id).reverse(),
     [projection.projection.requirements],
   )
+  // 资源库模板「在 Studio 中精调」同样要需求上下文；这里取当前项目清单的第一条。
+  const studioRequirements = useMemo(
+    () => projection.projection.requirements.map((row) => {
+      const title = row.title?.trim() ?? ''
+      return { id: row.id, title: title === '' ? row.id : title }
+    }),
+    [projection.projection.requirements],
+  )
 
   const gateKind: 'booting' | 'cloud-error' | 'signed-out' | 'ready' =
     host.kind !== 'ready'
@@ -1860,6 +1868,7 @@ export function App(): JSX.Element {
                   t={t}
                   initialSection={librarySection}
                   project={project === null ? null : { path: project.path, title: project.title }}
+                  requirements={studioRequirements}
                   onProjectCreated={openCreatedProject}
                   onSaveCurrentProjectTemplate={() => { setSaveTemplateOpen(true) }}
                 />

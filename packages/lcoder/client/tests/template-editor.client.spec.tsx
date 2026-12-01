@@ -28,6 +28,7 @@ import {
 import { PrototypePlannerView } from '../src/pages/prototype-planner-view.tsx'
 import { SaveProjectTemplateModal } from '../src/pages/save-project-template-modal.tsx'
 import { TemplateEditorModal } from '../src/pages/template-editor-modal.tsx'
+import type { StudioOpenRequest } from '../src/prototype-studio/bridge.ts'
 
 const zh: Translate = (key, params) => translate('zh', key, params)
 
@@ -329,6 +330,54 @@ describe('行业模板编辑器', () => {
     expect(text('template-editor-error')).toContain('v3')
     expect(document.body.querySelector('[data-testid="template-editor-export-backup"]')).not.toBeNull()
     expect(document.body.querySelector('[data-testid="template-editor-modal"]')).not.toBeNull()
+  })
+
+  it('「在 Studio 中精调」带需求上下文提交当前页预览，缺上下文时只给引导', async () => {
+    const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
+    const call = installCloud()
+    Object.defineProperty(window, 'lcoder', {
+      configurable: true,
+      value: { call, pickDirectory: async () => null, openPrototypeStudio: openStudio },
+    })
+    await act(async () => {
+      root.render(
+        <TemplateEditorModal
+          t={zh}
+          isOpen
+          onOpenChange={() => undefined}
+          mode="edit-official"
+          source={cloudTemplate()}
+          libraries={LIBS}
+          requirements={[{ id: 'REQ-002', title: '资产台账' }]}
+        />,
+      )
+    })
+    await flush()
+
+    const button = document.body.querySelector('[data-testid="template-editor-open-studio"]')
+    expect(button).not.toBeNull()
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+    await press(button)
+    expect(openStudio).toHaveBeenCalledTimes(1)
+    const request = openStudio.mock.calls[0]?.[0]
+    expect(request?.requirementId).toBe('REQ-002')
+    expect(request?.html).toContain('data-theme="light"')
+
+    await act(async () => {
+      root.render(
+        <TemplateEditorModal
+          t={zh}
+          isOpen
+          onOpenChange={() => undefined}
+          mode="edit-official"
+          source={cloudTemplate()}
+          libraries={LIBS}
+        />,
+      )
+    })
+    await flush()
+    await press(document.body.querySelector('[data-testid="template-editor-open-studio"]'))
+    expect(text('template-editor-studio-notice')).toContain('请先打开任意项目工作区')
   })
 })
 

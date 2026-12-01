@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Dropdown, Modal, useOverlayState } from '@heroui/react'
-import { ArrowUp, ChevronDown, Plus, Trash2 } from 'lucide-react'
+import { ArrowUp, ChevronDown, Plus, Trash2, Wand2 } from 'lucide-react'
 
 import type { Translate } from '../locale.ts'
 import {
@@ -20,6 +20,7 @@ import {
   type CloudResourcesCall,
 } from '../cloud/resources.ts'
 import { librarySwatches, resolveLibraryCopy, type PrototypeLibrary } from '../prototype/libraries.ts'
+import { openPatternInStudio, type StudioRequirement } from '../prototype/studio-entry.ts'
 import {
   buildPatternPreviewHtml,
   pagePatternName,
@@ -81,6 +82,8 @@ export interface TemplateEditorModalProps {
   readonly pagePatterns?: readonly PrototypePagePattern[] | undefined
   /** 云端调用注入点；缺省走宿主 preload。 */
   readonly call?: CloudResourcesCall | undefined
+  /** 当前项目的需求上下文；「在 Studio 中精调」取第一条。 */
+  readonly requirements?: readonly StudioRequirement[] | undefined
   /** 本机保存成功后的回调。 */
   readonly onSaved?: ((template: PrototypeTemplate) => void) | undefined
   /** 云端发布成功后的回调。 */
@@ -196,6 +199,7 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
   const [activeKey, setActiveKey] = useState<string>('')
   const [issues, setIssues] = useState<EditorIssues>(EMPTY_ISSUES)
   const [failure, setFailure] = useState<SubmitFailure | null>(null)
+  const [studioNotice, setStudioNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [patternEditorOpen, setPatternEditorOpen] = useState(false)
   const pageKeySeed = useRef(0)
@@ -208,6 +212,7 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
     setActiveKey(next.pages[0]?.key ?? '')
     setIssues(EMPTY_ISSUES)
     setFailure(null)
+    setStudioNotice(null)
     setBusy(false)
     setPatternEditorOpen(false)
   }, [props.isOpen, props.mode, props.source])
@@ -233,6 +238,23 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
       : props.mode === 'edit-local'
         ? t('cloudEditor.titleEditMine')
         : t('cloudEditor.titleCreate')
+
+  const openInStudio = async (): Promise<void> => {
+    setStudioNotice(null)
+    if (activeLibrary === undefined || activePage === undefined || activePage.pattern === 'custom') {
+      setStudioNotice(t('protoTpl.studioNeedsPage'))
+      return
+    }
+    const result = await openPatternInStudio({
+      requirements: props.requirements,
+      library: activeLibrary,
+      pattern: activePage.pattern,
+      theme: 'light',
+      t,
+      patterns,
+    })
+    if (!result.ok) setStudioNotice(result.reason)
+  }
 
   const patch = (next: Partial<EditorForm>): void => {
     setForm(current => ({ ...current, ...next }))
@@ -746,7 +768,26 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
                           : pagePatternName(activePattern ?? FALLBACK_PATTERN, t)}
                       </Chip>
                     )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="template-editor-studio"
+                      data-testid="template-editor-open-studio"
+                      onPress={() => { void openInStudio() }}
+                    >
+                      <Wand2 size={12} aria-hidden="true" />
+                      {t('protoTpl.openInStudio')}
+                    </Button>
                   </div>
+                  {studioNotice !== null && (
+                    <p
+                      className="template-editor-studio-note"
+                      role="status"
+                      data-testid="template-editor-studio-notice"
+                    >
+                      {studioNotice}
+                    </p>
+                  )}
                   <div className="template-editor-stage">
                     {activePage === undefined ? (
                       <p className="empty">{t('cloudEditor.previewEmpty')}</p>

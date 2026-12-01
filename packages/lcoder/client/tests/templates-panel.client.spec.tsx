@@ -1,16 +1,82 @@
 // @vitest-environment jsdom
-/** 素材库「行业与我的模板」：一级切换、分类筛选、搜索与使用回调。 */
+/**
+ * 素材库「行业与我的模板」：一级切换、分类筛选、搜索、顶栏合并、等比画框与 Studio 入口。
+ */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { translate, type Translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
+import type { StudioOpenRequest } from '../src/prototype-studio/bridge.ts'
 
 const zh: Translate = (key, params) => translate('zh', key, params)
 
 let container: HTMLDivElement
 let root: Root
+const observers: TestResizeObserver[] = []
+
+class TestResizeObserver implements ResizeObserver {
+  readonly callback: ResizeObserverCallback
+
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback
+    observers.push(this)
+  }
+
+  observe(): void {}
+
+  unobserve(): void {}
+
+  disconnect(): void {}
+}
+
+function cloudOk(value: unknown): unknown {
+  return { ok: true, value: { ok: true, value } }
+}
+
+/**
+ * 安装宿主窄面：维护模式决定 Studio 入口是否出现，云端调用只为资源库初始化。
+ * @param options - 管理员状态与 Studio 开窗替身。
+ */
+function installHost(options: {
+  readonly canManage?: boolean
+  readonly openStudio?: ((request: StudioOpenRequest) => Promise<void>) | undefined
+} = {}): void {
+  const call = vi.fn(async (namespace: string, method: string) => {
+    if (namespace === 'projectTemplates' && method === 'list') {
+      return { ok: true, value: { templates: [] } }
+    }
+    if (namespace === 'lcoderCloud' && method === 'state') {
+      return cloudOk({
+        signedIn: true,
+        needsLogin: false,
+        user: {
+          id: 'u1',
+          displayName: '管理员',
+          phoneMasked: null,
+          status: 'active',
+          canManageOfficialResources: options.canManage === true,
+        },
+        quota: null,
+        estimate: null,
+        lastError: null,
+      })
+    }
+    if (namespace === 'lcoderCloud' && method === 'resources') {
+      return cloudOk({ items: [], fromCache: false, etag: null })
+    }
+    return cloudOk({})
+  })
+  Object.defineProperty(window, 'lcoder', {
+    configurable: true,
+    value: {
+      call,
+      pickDirectory: async () => null,
+      ...(options.openStudio === undefined ? {} : { openPrototypeStudio: options.openStudio }),
+    },
+  })
+}
 
 async function flush(): Promise<void> {
   for (let index = 0; index < 5; index += 1) {
@@ -39,22 +105,43 @@ async function type(node: HTMLInputElement | null, value: string): Promise<void>
   await flush()
 }
 
+/**
+ * 模拟容器宽度变化：改写画框宿主宽度并触发已登记的 ResizeObserver。
+ * @param testId - 画框的 iframe 测试标识。
+ * @param width - 宿主容器的实际宽度。
+ */
+async function resizeFrame(testId: string, width: number): Promise<void> {
+  const host = container.querySelector(`[data-testid="${testId}-frame"]`)
+  expect(host).not.toBeNull()
+  Object.defineProperty(host, 'clientWidth', { configurable: true, value: width })
+  await act(async () => {
+    for (const observer of observers) observer.callback([], observer)
+  })
+}
+
+/**
+ * 取 iframe 的固定宽度与缩放比例。
+ * @param testId - iframe 的测试标识。
+ * @returns 内联宽度、高度与 transform 文本。
+ */
+function frameStyle(testId: string): { readonly width: string; readonly height: string; readonly transform: string } {
+  const iframe = container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+  expect(iframe).not.toBeNull()
+  return {
+    width: iframe?.style.width ?? '',
+    height: iframe?.style.height ?? '',
+    transform: iframe?.style.transform ?? '',
+  }
+}
+
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   Object.defineProperty(globalThis, 'CSS', {
     configurable: true,
     value: { escape: (value: string) => value.replace(/[^\w-]/g, '\\$&') },
   })
-  if (typeof globalThis.ResizeObserver === 'undefined') {
-    Object.defineProperty(globalThis, 'ResizeObserver', {
-      configurable: true,
-      value: class {
-        observe(): void {}
-        unobserve(): void {}
-        disconnect(): void {}
-      },
-    })
-  }
+  Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: TestResizeObserver })
+  observers.length = 0
   localStorage.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -64,6 +151,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  Reflect.deleteProperty(window, 'lcoder')
   localStorage.clear()
 })
 
@@ -146,7 +234,9 @@ describe('行业与我的模板面板', () => {
 
     await press(container.querySelector('[data-testid="proto-pattern-device-desktop"]'))
     expect(container.querySelectorAll('[data-testid^="proto-pattern-item-desktop."]')).toHaveLength(4)
-    expect(container.querySelector('.proto-pattern-desktop-frame')).not.toBeNull()
+    expect(container.querySelector('.proto-frame-desktop')).not.toBeNull()
+    // 单页模板画框与行业模板共用同一套固定像素画框。
+    expect(container.querySelector<HTMLElement>('[data-testid="proto-pattern-iframe"]')?.style.width).toBe('1280px')
   })
 
   it('点击页面映射行即时切换真实母版预览，且不再有裸色点', async () => {
@@ -229,5 +319,149 @@ describe('行业与我的模板面板', () => {
     await press(document.body.querySelector('[data-testid="proto-tpl-material-trigger"]'))
     await press(document.body.querySelector('[data-testid="proto-tpl-material-minimal-linear"]'))
     expect(zoomSrc()).not.toBe(second)
+  })
+
+  it('顶栏合成一行：二级胶囊、维护开关与操作按钮同一 header', async () => {
+    installHost({ canManage: true })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const head = container.querySelector('[data-testid="proto-lib-head"]')
+    expect(head).not.toBeNull()
+    const switches = head?.querySelector('.proto-lib-head-switches')
+    expect(switches?.querySelector('.proto-lib-section-switch')).not.toBeNull()
+    expect(switches?.querySelector('.proto-tpl-group-tabs')).not.toBeNull()
+    expect(switches?.querySelector('.proto-lib-head-divider')).not.toBeNull()
+
+    const actions = head?.querySelector('.proto-lib-actions')
+    expect(actions).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="cloud-maintenance"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="cloud-drafts-switch"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="proto-lib-cloud-refresh"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="proto-lib-template-import"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="proto-tpl-new-template"]')).not.toBeNull()
+
+    // 二级胶囊与「新建模板」都从面板里搬走，面板内不再有自己的一行。
+    expect(container.querySelectorAll('.page-actions')).toHaveLength(1)
+    expect(container.querySelector('.proto-tpl-group-row')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-panel"] .proto-tpl-group-tabs')).toBeNull()
+  })
+
+  it('顶栏「新建模板」直接打开行业模板编辑器，单页模板下隐藏', async () => {
+    installHost({ canManage: true })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector('[data-testid="proto-tpl-new-template"]'))
+    expect(document.body.querySelector('[data-testid="template-editor-modal"]')).not.toBeNull()
+
+    await press(container.querySelector('[data-testid="proto-tpl-group-patterns"]'))
+    expect(container.querySelector('[data-testid="proto-pattern-pane"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-new-template"]')).toBeNull()
+  })
+
+  it('手机画框固定 390×700 并按容器宽度等比缩放', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const initial = frameStyle('proto-tpl-preview-iframe')
+    expect(initial.width).toBe('390px')
+    expect(initial.height).toBe('700px')
+    expect(initial.transform).toContain('scale(1)')
+
+    await resizeFrame('proto-tpl-preview-iframe', 195)
+    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(0.5)')
+    const frame = container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe-frame"]')
+    expect(frame?.dataset['scale']).toBe('0.5000')
+    expect(frame?.querySelector<HTMLElement>('.proto-frame-canvas')?.style.width).toBe('195px')
+    expect(frame?.querySelector<HTMLElement>('.proto-frame-canvas')?.style.height).toBe('350px')
+
+    await resizeFrame('proto-tpl-preview-iframe', 780)
+    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(1)')
+  })
+
+  it('桌面画框固定 1280×800，窄栏不低于 0.5', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-page-4"]'))
+
+    const initial = frameStyle('proto-tpl-preview-iframe')
+    expect(initial.width).toBe('1280px')
+    expect(initial.height).toBe('800px')
+
+    await resizeFrame('proto-tpl-preview-iframe', 640)
+    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(0.5)')
+
+    await resizeFrame('proto-tpl-preview-iframe', 256)
+    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(0.5)')
+
+    await resizeFrame('proto-tpl-preview-iframe', 1280)
+    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(1)')
+  })
+
+  it('放大预览弹窗保持 1:1，不跟随容器缩放', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-zoom-open"]'))
+    const zoom = document.body.querySelector<HTMLElement>('[data-testid="proto-tpl-zoom-iframe"]')
+    expect(zoom?.style.width).toBe('390px')
+    expect(zoom?.style.height).toBe('700px')
+    expect(zoom?.style.transform).toContain('scale(1)')
+  })
+
+  it('有需求上下文时「在 Studio 中精调」用当前页预览打开 Studio', async () => {
+    const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
+    installHost({ canManage: true, openStudio })
+    await act(async () => {
+      root.render(
+        <PrototypeLibraryPage
+          t={zh}
+          initialSection="templates"
+          project={{ path: 'E:\\demo', title: '会员商城' }}
+          requirements={[{ id: 'REQ-001', title: '会员商城' }]}
+        />,
+      )
+    })
+    await flush()
+
+    const button = container.querySelector('[data-testid="proto-tpl-open-studio"]')
+    expect(button).not.toBeNull()
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+    await press(button)
+
+    expect(openStudio).toHaveBeenCalledTimes(1)
+    const request = openStudio.mock.calls[0]?.[0]
+    expect(request?.requirementId).toBe('REQ-001')
+    expect(request?.html).toContain('preview-mobile')
+    expect(request?.html).toBe(request?.beforeHtml)
+  })
+
+  it('没有项目需求时按钮仍可点，只给引导提示', async () => {
+    installHost({ canManage: true })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const button = container.querySelector('[data-testid="proto-tpl-open-studio"]')
+    expect(button).not.toBeNull()
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+    await press(button)
+    expect(container.querySelector('[data-testid="proto-tpl-notice"]')?.textContent)
+      .toContain('请先打开任意项目工作区')
   })
 })
