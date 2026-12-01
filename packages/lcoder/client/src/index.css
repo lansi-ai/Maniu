@@ -6,11 +6,9 @@
 
 /*
  * Windows 无边框窗口拖拽区：静态命中层，禁止背景滤镜与实色底。
- * 三个覆盖层必须透明，否则会盖住标题栏文字和控件；只有 .titlebar 自身画实色。
+ * 门禁态拖拽带必须透明，否则会盖住标题栏文字和控件；只有 .titlebar 自身画实色。
  */
 @layer components {
-  .window-gutter,
-  .titlebar-pad,
   .gate-drag {
     -webkit-app-region: drag;
     backdrop-filter: none;
@@ -32,9 +30,7 @@
   }
 
   .titlebar-leading,
-  .titlebar-tools,
-  .titlebar-leading *,
-  .titlebar-tools * {
+  .titlebar-leading * {
     -webkit-app-region: no-drag;
   }
 }

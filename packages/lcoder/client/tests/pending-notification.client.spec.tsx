@@ -355,7 +355,7 @@ describe('样式红线', () => {
     expect(styles).toContain('background: rgba(0, 0, 0, 0.64);')
     expect(styles).toContain('.pending-dialog-answers .pending-card {')
     expect(styles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));')
-    expect(index).toContain('.window-gutter,\n  .titlebar-pad,\n  .gate-drag {')
+    expect(index).toContain('.gate-drag {')
     expect(index).toContain('backdrop-filter: none;')
   })
 })

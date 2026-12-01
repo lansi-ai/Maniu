@@ -1,6 +1,8 @@
-/** 主窗口：frameless、默认 1280×800、只加载本地渲染产物。 */
+/** 主窗口：原生标题栏覆盖层、默认 1280×800、只加载本地渲染产物。 */
 
-import { app, BrowserWindow, nativeTheme, WebContentsView, type WebContents } from 'electron'
+import {
+  app, BrowserWindow, nativeTheme, WebContentsView, type TitleBarOverlay, type WebContents,
+} from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC_CHANNELS } from './contract.ts'
@@ -36,10 +38,24 @@ function themeWindowBackgroundColor(): string {
   return nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BG : LIGHT_WINDOW_BG
 }
 
-/** 随系统/应用外观变化同步窗口原生背景与标题栏底色，关窗时注销监听。 */
+/**
+ * 原生标题栏覆盖层配色：底色全透明让页面自绘标题栏透出，符号色跟随原生外观。
+ * @returns 交给 BrowserWindow 的 `titleBarOverlay` 选项。
+ */
+export function titleBarOverlayOptions(): TitleBarOverlay {
+  return {
+    color: '#00000000',
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#e4e4e7' : '#3f3f46',
+    height: 52,
+  }
+}
+
+/** 随系统/应用外观变化同步窗口原生背景、标题栏底色与覆盖层符号色，关窗时注销监听。 */
 function syncWindowThemeBackground(window: BrowserWindow): void {
   const onThemeUpdated = (): void => {
-    if (!window.isDestroyed()) window.setBackgroundColor(themeWindowBackgroundColor())
+    if (window.isDestroyed()) return
+    window.setBackgroundColor(themeWindowBackgroundColor())
+    if (typeof window.setTitleBarOverlay === 'function') window.setTitleBarOverlay(titleBarOverlayOptions())
   }
   nativeTheme.on('updated', onThemeUpdated)
   window.once('closed', () => {
@@ -60,7 +76,9 @@ export function createMainWindow(): BrowserWindow {
     minWidth: 900,
     minHeight: 640,
     resizable: true,
-    frame: false,
+    // 隐藏默认标题栏但保留系统窗口按钮：overlay 只画右上的最小化/最大化/关闭。
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBarOverlayOptions(),
     show: false,
     autoHideMenuBar: true,
     backgroundColor: themeWindowBackgroundColor(),

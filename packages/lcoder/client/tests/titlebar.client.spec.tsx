@@ -1,22 +1,23 @@
 // @vitest-environment jsdom
-/** 标题栏：页面标题与左侧控件之外只有贴边窗口按钮，账号入口已移到设置页。 */
+/** 标题栏：页面标题与左侧控件之外不再自绘窗口按钮，右上角交给原生覆盖层。 */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Titlebar } from '../src/shell/titlebar.tsx'
-import { translate, type Translate } from '../src/locale.ts'
-
-const t: Translate = (key, params) => translate('zh', key, params)
 
 let container: HTMLDivElement
 let root: Root
+const windowCall = vi.fn(async () => {})
 
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   Object.defineProperty(window, 'lcoder', {
     configurable: true,
-    value: { window: async () => {} },
+    value: { window: windowCall },
   })
+  windowCall.mockClear()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -36,7 +37,6 @@ function render(maximized: boolean, pageTitle = '设置'): void {
   act(() => {
     root.render(
       <Titlebar
-        t={t}
         windowState={{ maximized, fullscreen: false }}
         pageTitle={pageTitle}
       />,
@@ -55,31 +55,74 @@ describe('Titlebar', () => {
     expect(container.textContent).not.toContain('个人中心')
   })
 
-  it('窗口按钮仍齐全，最小化、最大化与关闭各有无障碍名', () => {
+  it('不再自绘窗口按钮，避免与原生覆盖层重复', () => {
     render(false)
-    const buttons = [...container.querySelectorAll<HTMLButtonElement>('.window-buttons button')]
-    expect(buttons).toHaveLength(3)
-    expect(buttons.map(button => button.dataset.action)).toEqual(['minimize', 'maximize', 'close'])
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['最小化', '最大化', '关闭'])
-    expect(query('window-minimize')).not.toBeNull()
-    expect(query('window-maximize')?.getAttribute('data-maximized')).toBe('false')
-    expect(query('window-close')).not.toBeNull()
+    expect(container.querySelector('.window-buttons')).toBeNull()
+    expect(container.querySelector('.titlebar-tools')).toBeNull()
+    expect(query('window-minimize')).toBeNull()
+    expect(query('window-maximize')).toBeNull()
+    expect(query('window-close')).toBeNull()
+    expect(container.querySelectorAll('button')).toHaveLength(0)
   })
 
-  it('最大化时按钮切到还原语义并标出窗口状态', () => {
+  it('最大化态仍标在标题栏上，供样式与状态判断使用', () => {
     render(true)
     expect(query('titlebar')?.getAttribute('data-maximized')).toBe('true')
-    expect(query('window-maximize')?.getAttribute('aria-label')).toBe('还原')
-    expect(query('window-maximize')?.getAttribute('data-maximized')).toBe('true')
+  })
+
+  it('中段拖拽区双击切换最大化，且不与固定 IPC 通道脱钩', () => {
+    render(false)
+    const drag = container.querySelector<HTMLElement>('.titlebar-drag')
+    expect(drag).not.toBeNull()
+    act(() => { drag?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
+    expect(windowCall).toHaveBeenCalledWith('toggle-maximize')
   })
 
   it('左侧控件按需渲染在独立区域里', () => {
     act(() => {
       root.render(
-        <Titlebar t={t} windowState={{ maximized: false, fullscreen: false }} leading={<button type="button">返回</button>} />,
+        <Titlebar windowState={{ maximized: false, fullscreen: false }} leading={<button type="button">返回</button>} />,
       )
     })
     expect(container.querySelector('.titlebar-leading')?.textContent).toBe('返回')
     expect(query('titlebar-page-title')).toBeNull()
+  })
+})
+
+describe('原生标题栏净空与拖拽区样式', () => {
+  const styles = readFileSync(resolve(import.meta.dirname, '../src/styles.css'), 'utf8')
+  const index = readFileSync(resolve(import.meta.dirname, '../src/index.css'), 'utf8')
+  const workbench = readFileSync(resolve(import.meta.dirname, '../src/pages/workbench.css'), 'utf8')
+
+  function block(source: string, selector: string): string {
+    const start = source.indexOf(`${selector} {`)
+    return start < 0 ? '' : source.slice(start, source.indexOf('}', start))
+  }
+
+  it('标题栏右侧给原生窗口按钮留 138px，自绘按钮与拖拽补丁样式已删除', () => {
+    expect(styles).toContain('padding: 0 138px 0 18px;')
+    for (const dead of ['.window-buttons', '.gate-window-buttons', '.window-gutter', '.titlebar-pad', '.titlebar-tools']) {
+      expect(styles).not.toContain(dead)
+    }
+    expect(index).not.toContain('.window-gutter')
+    expect(index).not.toContain('.titlebar-pad')
+  })
+
+  it('拖拽区不加背景滤镜，门禁拖拽带右侧同样留出 138px', () => {
+    expect(index).toContain('.gate-drag {')
+    expect(styles).toContain('  right: 138px;\n  z-index: 30;')
+    expect(index).not.toContain('backdrop-filter: blur')
+    for (const [source, selector] of [[styles, '.titlebar-drag'], [styles, '.gate-drag'], [workbench, '.nav-header']] as const) {
+      const body = block(source, selector)
+      expect(body, selector).not.toBe('')
+      expect(body, selector).toContain('-webkit-app-region: drag;')
+      expect(body, selector).not.toContain('backdrop-filter: blur')
+    }
+  })
+
+  it('左侧控件区显式 no-drag，拖拽只看中段空白', () => {
+    expect(styles).toContain('.titlebar-leading {')
+    expect(styles).toContain('  flex: 0 0 auto;\n  -webkit-app-region: no-drag;\n}')
+    expect(index).toContain('.titlebar-leading,\n  .titlebar-leading * {\n    -webkit-app-region: no-drag;\n  }')
   })
 })

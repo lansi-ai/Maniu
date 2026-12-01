@@ -83,87 +83,22 @@ html body {
   background-image: var(--ambient-bg-image);
 }
 
-/* 窗口透明边的拖拽条：只占最外一条窄带，不覆盖标题栏控件。
-   最外 0–4px 留给缩放边，顶部补到标题栏上缘（12px），右端停在三枚 46px 窗口按钮左侧。
-   门禁态窗口按钮 z-index 40 更高；标题栏控件都在窄带之外。 */
-.window-gutter {
-  position: fixed;
-  z-index: 25;
-  -webkit-app-region: drag;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  background-color: transparent;
-}
-
-.window-gutter[data-edge='top'] { top: 5px; left: 0; right: 138px; height: 4px; }
-.window-gutter[data-edge='left'] { top: 12px; left: 5px; width: 7px; height: 46px; }
-
-/* 最大化态没有可用的顶部缩放边：顶部轨道铺到窗口最外缘，右端仍停在窗口按钮左缘。 */
-.window-gutter.is-maximized[data-edge='top'] { top: 0; height: 8px; right: 138px; }
-.window-gutter.is-maximized[data-edge='left'] { left: 0; width: 12px; }
-
-/* 标题栏拖拽垫：原生拖拽区在标题栏中段被裁断，用固定层补命中；
-   右边界停在工具区左缘前 2px，pointer-events 关闭，不抢窗口按钮。 */
-.titlebar-pad {
-  position: fixed;
-  z-index: 2;
-  -webkit-app-region: drag;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  background-color: transparent;
-  pointer-events: none;
-}
-
-/* 门禁态窗口控制：顶部透明拖拽区加右上角贴边按钮，不画底条、不占布局。 */
+/* 门禁态窗口控制：顶部透明拖拽区，不画底条、不占布局；右侧 138px 留给原生窗口按钮。 */
 .gate-drag {
   position: absolute;
   top: 0;
   left: 0;
   right: 138px;
   z-index: 30;
-  height: 40px;
+  height: 52px;
   -webkit-app-region: drag;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background-color: transparent;
 }
 
-.gate-window-buttons {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 40;
-  display: flex;
-  align-items: stretch;
-  height: 40px;
-  gap: 0;
-  -webkit-app-region: no-drag;
-}
-
-.gate-window-buttons button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-.gate-window-buttons button:hover,
-.gate-window-buttons button:focus-visible { background: var(--surface-hover); color: var(--foreground); }
-
-.gate-window-buttons button svg { width: 15px; height: 15px; stroke-width: 1.75; }
-#root .gate-window-buttons button[data-action='close']:hover,
-#root .gate-window-buttons button[data-action='close']:focus-visible { background: #e81123; color: #ffffff; }
-#root .gate-window-buttons button[data-action='close']:active { background: #c50f1f; color: #ffffff; }
-
 /* 右侧顶栏拖拽面：整条可拖，控件区 no-drag；不画背景滤镜，玻璃底由 .shell-main 提供。
-   窗口按钮贴右上角整列铺开，标题栏右侧不留内边距。 */
+   右侧 138px 内边距是 Electron 原生窗口按钮的净空，自绘控件不进该区域。 */
 .titlebar {
   position: relative;
   z-index: 30;
@@ -172,7 +107,7 @@ html body {
   justify-content: space-between;
   height: 52px;
   flex: 0 0 auto;
-  padding: 0 0 0 18px;
+  padding: 0 138px 0 18px;
   border-bottom: 1px solid var(--glass-divider);
   border-radius: 0;
   background-color: transparent;
@@ -193,8 +128,7 @@ html body {
   -webkit-app-region: no-drag;
 }
 
-.titlebar-leading *,
-.titlebar-tools * {
+.titlebar-leading * {
   -webkit-app-region: no-drag;
 }
 
@@ -237,40 +171,6 @@ html body {
 
 .host { font-size: 12px; color: var(--muted); }
 .host[data-host-state='fatal'] { color: var(--danger); }
-
-.titlebar-tools {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  height: 100%;
-  gap: 0;
-  -webkit-app-region: no-drag;
-}
-
-.window-buttons { display: flex; align-items: stretch; height: 100%; gap: 0; -webkit-app-region: no-drag; }
-
-.window-buttons button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.window-buttons button svg { width: 15px; height: 15px; stroke-width: 1.75; }
-.window-buttons button:hover,
-.window-buttons button:focus-visible { background: var(--surface-hover); color: var(--foreground); }
-#root .window-buttons button[data-action='close']:hover,
-#root .window-buttons button[data-action='close']:focus-visible { background: #e81123; color: #ffffff; }
-#root .window-buttons button[data-action='close']:active { background: #c50f1f; color: #ffffff; }
 
 /* 登录门禁、加载与云端错误：官方表面卡，明暗主题共用同一套 token。 */
 .center {

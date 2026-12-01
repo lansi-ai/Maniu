@@ -42,7 +42,6 @@ import { GateChrome } from './shell/gate-chrome.tsx'
 import { GateView } from './shell/gate-view.tsx'
 import { QuitConfirm } from './shell/quit-confirm.tsx'
 import { Titlebar } from './shell/titlebar.tsx'
-import { WindowGutter } from './shell/window-gutter.tsx'
 import { useWindowState } from './shell/use-window-state.ts'
 import { ensureScopeSession, openWorkspace, useWorkspaceList, type ProjectScope, type WorkspaceRow } from './workspace/use-workspaces.ts'
 import { useProjection } from './workspace/use-projection.ts'
@@ -1498,11 +1497,7 @@ export function App(): JSX.Element {
       {...(gateKind === 'booting' ? {} : { 'data-lcoder-state': gateKind })}
       data-running={busy ? 'true' : 'false'}
     >
-      <WindowGutter maximized={windowState.maximized} titlebar={gateKind === 'ready'} leading={page === 'chat'} />
-
-      {gateKind !== 'ready' && (
-        <GateChrome t={t} windowState={windowState} />
-      )}
+      {gateKind !== 'ready' && <GateChrome />}
 
       {gateKind !== 'ready' && (
         <GateView
@@ -1572,7 +1567,6 @@ export function App(): JSX.Element {
 
           <div className="shell-main">
             <Titlebar
-              t={t}
               windowState={windowState}
               pageTitle={pageTitle}
               leading={page === 'chat' && !chatSidebarOpen ? (
