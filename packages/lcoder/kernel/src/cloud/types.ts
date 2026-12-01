@@ -113,6 +113,13 @@ export interface CloudResourceSummary {
   readonly revision: number
   readonly minClientVersion?: string
   readonly updatedAt: string
+  /**
+   * 本机已安装（已下载并校验落盘）的 revision，不是云端字段。
+   *
+   * `null` 与缺省都表示本机尚未获取该资源；`revision` 仍是云端版本。
+   * 由内核在列表返回前补齐，客户端不要写回云端。
+   */
+  readonly installedRevision?: number | null
 }
 
 /** 单条完整资源；大资源附短期下载地址与完整性字段。 */
@@ -154,6 +161,12 @@ export interface CloudResourceUpdateInput {
   readonly payloadSha256?: string
   readonly payloadBytes?: number
   readonly status?: CloudResourceStatus
+  /**
+   * 仅内核使用，不发给云端：遇 `conflict` 时取云端最新 revision，其余字段不变地重试一次。
+   *
+   * 只在管理员明确选择「覆盖」时为 true；缺省保持 409 原样失败。
+   */
+  readonly forceOverwrite?: boolean | undefined
 }
 
 /** 大资源直传申请；服务端签发短期单对象 PUT。 */
@@ -191,9 +204,15 @@ export interface CloudResourceListValue {
 /** 单条资源查询。 */
 export interface CloudResourceDetailInput {
   readonly id: string
+  /**
+   * 缺省只读本机已安装副本，不发任何请求。
+   *
+   * 用户点「升级 / 获取」时为 true：请求云端正文，`project-starter` 还会下载并校验归档。
+   */
+  readonly forceRefresh?: boolean | undefined
 }
 
-/** 单条资源结果；离线时回退缓存。 */
+/** 单条资源结果；`fromCache` 为 true 表示详情来自本机已安装副本。 */
 export interface CloudResourceDetailValue {
   readonly detail: CloudResourceDetail
   readonly fromCache: boolean
@@ -234,6 +253,12 @@ export interface CloudPublishProjectStarterInput {
   readonly expectedRevision?: number
   /** 上传完成后的状态；缺省 published。 */
   readonly status?: CloudResourceStatus
+  /**
+   * 仅内核使用，不发给云端：带 id 的更新遇 `conflict` 时取最新 revision 重试一次。
+   *
+   * 新建（无 id）没有版本冲突可覆盖，该字段不生效。
+   */
+  readonly forceOverwrite?: boolean | undefined
 }
 
 /** 发布完成后的资源摘要与最终状态。 */

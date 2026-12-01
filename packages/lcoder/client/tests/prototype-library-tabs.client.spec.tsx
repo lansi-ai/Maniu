@@ -59,7 +59,7 @@ describe('资源库页面', () => {
     await press(container.querySelector('[data-testid="proto-lib-section-templates"]'))
     expect(container.querySelector('[data-testid="proto-tpl-panel"]')).not.toBeNull()
     await press(container.querySelector('[data-testid="proto-lib-section-projects"]'))
-    expect(container.querySelector('[data-testid="proto-lib-projects-refresh"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-lib-cloud-refresh"]')).not.toBeNull()
     await press(container.querySelector('[data-testid="proto-lib-section-styles"]'))
     expect(container.querySelector('.proto-lib-workspace')).not.toBeNull()
 
@@ -89,7 +89,7 @@ describe('资源库页面', () => {
     expect(dark).not.toBe(light)
   })
 
-  it('资源库顶栏只有一行：分区、维护开关与操作按钮同排', async () => {
+  it('资源库顶栏只有一行：分区与操作按钮同排，没有维护开关', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
 
     const head = container.querySelector('header[data-testid="proto-lib-head"]')
@@ -97,15 +97,17 @@ describe('资源库页面', () => {
     expect(head?.querySelector('.proto-lib-head-switches .proto-lib-section-switch')).not.toBeNull()
     const actions = head?.querySelector('.proto-lib-actions')
     expect(actions?.querySelector('[data-testid="proto-lib-cloud-refresh"]')).not.toBeNull()
-    expect(actions?.querySelector('[data-testid="proto-lib-create"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="proto-lib-import"]')).not.toBeNull()
     expect(container.querySelectorAll('.page-actions')).toHaveLength(1)
-    // 维护模式与草稿开关不再单独占一行。
+    // 维护徽章与草稿开关整体移除，普通用户与管理员共用同一行。
     expect(container.querySelector('[data-testid="cloud-maintenance"]')).toBeNull()
+    expect(container.querySelector('[data-testid="cloud-drafts-switch"]')).toBeNull()
 
     const css = readFileSync('packages/lcoder/client/src/pages/workbench.css', 'utf8')
     expect(css).toContain('max-height: 48px;')
     expect(css).toContain('transform-origin: top center;')
-    expect(css).toContain('.cloud-maintenance .cloud-maintenance-switch {')
+    expect(css).toContain('.cloud-sync-box {')
+    expect(css).toContain('.cloud-admin-actions {')
   })
 
   it('三栏与项目分类的选中态使用高对比样式', () => {

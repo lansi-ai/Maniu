@@ -6505,36 +6505,65 @@ button.task-assignee-pill:disabled {
   #root .planner-config { flex-wrap: wrap; }
   #root .planner-config-side.is-end { margin-left: 0; }
 }
-/* ── 慢牛云官方资源维护 ───────────────────────────────────────── */
-.cloud-maintenance {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0;
+/* ── 慢牛云官方资源的版本同步 ─────────────────────────────────── */
+/* 已编辑待上传用紫色，与「可升级」的琥珀、「待获取」的品牌蓝区分开。 */
+#root .cloud-sync-chip-edited {
+  background: color-mix(in oklab, #7828C8 14%, transparent);
+  color: #7828C8;
+  font-weight: 600;
 }
-/* Switch 根节点默认纵排控件与说明；这里改成同一行居中，控件与文字不再上下错位。 */
-.cloud-maintenance .cloud-maintenance-switch {
-  display: inline-flex;
-  flex-direction: row;
+.cloud-sync-box {
+  display: flex;
   align-items: center;
-  height: 32px;
-}
-.cloud-maintenance-switch [data-slot='switch-content'] {
-  align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
   font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
+  font-weight: 600;
 }
-.cloud-resource-actions {
+.cloud-sync-box-pending { background: var(--accent-soft); color: var(--accent-soft-foreground); }
+.cloud-sync-box-upgrade { background: color-mix(in oklab, var(--warning) 16%, var(--surface)); color: var(--warning); }
+.cloud-sync-box-edited {
+  background: color-mix(in oklab, #7828C8 14%, transparent);
+  color: #7828C8;
+}
+.cloud-sync-box-fresh { background: var(--field-background); color: var(--muted); }
+.cloud-sync-text { min-width: 0; }
+.cloud-admin-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin-top: 2px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.cloud-admin-actions-left { display: flex; align-items: center; gap: 8px; }
+.proto-lib-sync-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+.proto-lib-sync-row .cloud-sync-box { flex: 1; }
+.proto-lib-detail-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+  text-align: center;
+}
+.proto-pattern-pending {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 32px 24px;
+  color: var(--muted);
+  text-align: center;
 }
 .cloud-target-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .cloud-target-option {

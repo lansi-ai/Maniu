@@ -10,7 +10,7 @@ import { CloudApiError } from './api.ts'
 import type { CloudAuthApi, CloudAuthSession, CloudModelApi, CloudResourceApi, CloudTalentApi } from './api.ts'
 import type { CloudGuestManager } from './guest.ts'
 import { cloudErrorInfo, type CloudTokenManager } from './tokens.ts'
-import { packWorkspaceForCloudStarter } from './resources-cache.ts'
+import { cloudCatalogScopeKey, packWorkspaceForCloudStarter } from './resources-cache.ts'
 import type { CloudResourceCache } from './resources-cache.ts'
 import { releaseCloudProjectStarter } from '../project-templates/store.ts'
 import type { CreateProjectFromTemplateValue } from '../project-templates/types.ts'
@@ -93,21 +93,15 @@ function canFallbackToCache(code: string): boolean {
     || code === 'guest_expired'
 }
 
+/** 只有服务端判定的版本冲突（409 `conflict`）允许强制覆盖重试。 */
+function isVersionConflict(error: unknown): boolean {
+  return error instanceof CloudApiError && error.info.code === 'conflict'
+}
+
 /** 从名称生成稳定 slug；全中文名回退时间戳。 */
 function starterSlug(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
   return slug === '' ? `starter-${Date.now().toString(36)}` : slug
-}
-
-/** 离线回退时按当前查询过滤缓存，避免把草稿或其它 kind 混进列表。 */
-function cachedItemsFor(
-  items: readonly CloudResourceSummary[],
-  input: CloudResourceListInput,
-): readonly CloudResourceSummary[] {
-  return items.filter(item => (
-    (input.kind === undefined || item.kind === input.kind)
-    && (input.includeDrafts === true || item.status !== 'draft')
-  ))
 }
 
 /** 云端 Remote 服务。 */
@@ -294,13 +288,17 @@ export class CloudController extends TypertRemoteService {
   }
 
   /**
-   * 拉取官方资源目录；304 与离线都回退本地缓存。
+   * 拉取官方资源目录；只比对轻量目录版本，不下载正文。
+   *
+   * 304 与离线都回退同口径的缓存桶。返回前给每条资源补本机已安装版本
+   * `installedRevision`，云端 `revision` 原样保留。
    * @param input - kind、草稿开关与强制刷新。
    * @returns 资源列表与来源标记。
    */
   @Remote
   async resources(input: CloudResourceListInput): Promise<CloudResult<CloudResourceListValue>> {
-    const cached = this.deps.cache.readCatalog()
+    const scopeKey = cloudCatalogScopeKey(input)
+    const cached = this.deps.cache.readCatalog(scopeKey)
     try {
       const token = await this.resourceToken()
       const etag = input.forceRefresh === true ? undefined : cached?.etag ?? undefined
@@ -311,7 +309,7 @@ export class CloudController extends TypertRemoteService {
           return {
             ok: true,
             value: {
-              items: cachedItemsFor(cached.items, input),
+              items: this.withInstalledRevision(cached.items),
               fromCache: true,
               etag: response.etag ?? cached.etag,
               updatedAt: cached.updatedAt,
@@ -319,11 +317,11 @@ export class CloudController extends TypertRemoteService {
           }
         }
       }
-      const next = this.deps.cache.writeCatalog(response.etag, response.items)
+      const next = this.deps.cache.writeCatalog(scopeKey, response.etag, response.items)
       return {
         ok: true,
         value: {
-          items: response.items,
+          items: this.withInstalledRevision(response.items),
           fromCache: false,
           etag: response.etag,
           updatedAt: next.updatedAt,
@@ -335,7 +333,7 @@ export class CloudController extends TypertRemoteService {
         return {
           ok: true,
           value: {
-            items: cachedItemsFor(cached.items, input),
+            items: this.withInstalledRevision(cached.items),
             fromCache: true,
             etag: cached.etag,
             updatedAt: cached.updatedAt,
@@ -347,21 +345,45 @@ export class CloudController extends TypertRemoteService {
   }
 
   /**
-   * 读单条资源详情；离线时回退缓存。
-   * @param input - 资源 id。
-   * @returns 详情与来源标记。
+   * 给列表项补本机已安装版本；云端 revision 不变。
+   * @param items - 云端或缓存的资源摘要。
+   * @returns 带 `installedRevision` 的新数组。
+   */
+  private withInstalledRevision(items: readonly CloudResourceSummary[]): readonly CloudResourceSummary[] {
+    return items.map(item => ({
+      ...item,
+      installedRevision: this.deps.cache.installedRevisionOf(item.id, item.kind),
+    }))
+  }
+
+  /**
+   * 读单条资源详情。
+   *
+   * 缺省只读本机缓存，0 次网络请求；只有 `forceRefresh` 为 true（用户点「升级 / 获取」）
+   * 才请求云端正文并覆盖本机已安装版本，`project-starter` 同时下载并校验归档。
+   * 下载失败时不改动本机已有版本。
+   * @param input - 资源 id 与是否联网下载。
+   * @returns 详情与来源标记；本机没有副本时返回 `not_installed`。
    */
   @Remote
   async resourceDetail(input: CloudResourceDetailInput): Promise<CloudResult<CloudResourceDetailValue>> {
+    if (input.forceRefresh !== true) {
+      const cached = this.deps.cache.readDetail(input.id)
+      if (cached === null) {
+        return failureOf(new CloudApiError({ code: 'not_installed', message: '本机尚未下载此云端资源' }))
+      }
+      return { ok: true, value: { detail: cached, fromCache: true } }
+    }
     try {
       const detail = await this.deps.api.getResource(await this.resourceToken(), input.id)
+      if (detail.kind === 'project-starter' && detail.payloadUrl !== undefined
+        && detail.payloadSha256 !== undefined && detail.payloadBytes !== undefined) {
+        // 先落归档再写正文：下载失败时 writeDetail 的清理不会波及本机已有版本。
+        await this.deps.cache.downloadPackage(detail)
+      }
       this.deps.cache.writeDetail(detail)
       return { ok: true, value: { detail, fromCache: false } }
     } catch (error: unknown) {
-      const cached = this.deps.cache.readDetail(input.id)
-      if (cached !== null && canFallbackToCache(cloudErrorInfo(error).code)) {
-        return { ok: true, value: { detail: cached, fromCache: true } }
-      }
       return failureOf(error)
     }
   }
@@ -384,6 +406,9 @@ export class CloudController extends TypertRemoteService {
 
   /**
    * 更新官方资源；`expectedRevision` 不一致时返回 conflict。
+   *
+   * `forceOverwrite` 为 true 时，仅对版本冲突取云端最新 revision 重试一次，
+   * 其余字段保持不变；其它失败原样返回。
    * @param input - 资源 id、期望版本与要改的字段。
    * @returns 更新后的详情。
    */
@@ -394,7 +419,17 @@ export class CloudController extends TypertRemoteService {
       this.remember(detail)
       return { ok: true, value: detail }
     } catch (error: unknown) {
-      return failureOf(error)
+      if (input.forceOverwrite !== true || !isVersionConflict(error)) return failureOf(error)
+      try {
+        const detail = await this.deps.tokens.authenticated(async (token) => {
+          const latest = await this.deps.api.getResource(token, input.id)
+          return this.deps.api.updateResource(token, { ...input, expectedRevision: latest.revision })
+        })
+        this.remember(detail)
+        return { ok: true, value: detail }
+      } catch (retryError: unknown) {
+        return failureOf(retryError)
+      }
     }
   }
 
@@ -464,6 +499,9 @@ export class CloudController extends TypertRemoteService {
    *
    * 未提供 id 时先建草稿；拿到 id 后申请直传地址、PUT 归档，再按
    * `expectedRevision` 绑定 `objectKey`、SHA-256 与字节数，并把状态切到目标状态。
+   *
+   * 带 id 且 `forceOverwrite` 为 true 时，更新遇版本冲突会取最新 revision 重试一次；
+   * 上传地址只按 id、长度与摘要签发，不绑定 revision，因此不需要重新申请或重传。
    * @param input - 工作区、展示元数据与可选已有资源 id。
    * @returns 资源摘要与最终状态。
    */
@@ -502,14 +540,22 @@ export class CloudController extends TypertRemoteService {
       })
       await (this.deps.putObject ?? putObject)(upload.uploadUrl, packageValue.bytes, 'application/gzip')
       const targetStatus = input.status ?? 'published'
-      const updated = await this.deps.api.updateResource(token, {
+      const update: CloudResourceUpdateInput = {
         id: detail.id,
         expectedRevision: input.expectedRevision ?? detail.revision,
         payloadObjectKey: upload.objectKey,
         payloadSha256: packageValue.sha256,
         payloadBytes: packageValue.byteLength,
         status: targetStatus,
-      })
+      }
+      let updated: CloudResourceDetail
+      try {
+        updated = await this.deps.api.updateResource(token, update)
+      } catch (error: unknown) {
+        if (input.id === undefined || input.forceOverwrite !== true || !isVersionConflict(error)) throw error
+        const latest = await this.deps.api.getResource(token, detail.id)
+        updated = await this.deps.api.updateResource(token, { ...update, expectedRevision: latest.revision })
+      }
       this.remember(updated)
       return { ok: true, value: { resource: updated, status: updated.status } }
     } catch (error: unknown) {
@@ -529,7 +575,7 @@ export class CloudController extends TypertRemoteService {
     return this.deps.guest.currentToken()
   }
 
-  /** 写详情与列表缓存。 */
+  /** 写详情，并更新所有已存在且收得下它的列表桶。 */
   private remember(detail: CloudResourceDetail): void {
     this.deps.cache.writeDetail(detail)
     this.deps.cache.upsertCatalogItem(detail)

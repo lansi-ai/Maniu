@@ -37,12 +37,14 @@ function cloudOk(value: unknown): unknown {
 
 /**
  * 安装宿主窄面：维护模式决定 Studio 入口是否出现，云端调用只为资源库初始化。
- * @param options - 管理员状态与 Studio 开窗替身。
+ * @param options - 管理员状态、目录条目与 Studio 开窗替身。
  */
 function installHost(options: {
   readonly canManage?: boolean
+  readonly items?: readonly Record<string, unknown>[]
   readonly openStudio?: ((request: StudioOpenRequest) => Promise<void>) | undefined
 } = {}): ReturnType<typeof vi.fn> {
+  const items = options.items ?? []
   const call = vi.fn(async (namespace: string, method: string) => {
     if (namespace === 'projectTemplates' && method === 'list') {
       return { ok: true, value: { templates: [] } }
@@ -64,7 +66,7 @@ function installHost(options: {
       })
     }
     if (namespace === 'lcoderCloud' && method === 'resources') {
-      return cloudOk({ items: [], fromCache: false, etag: null })
+      return cloudOk({ items, fromCache: false, etag: null })
     }
     return cloudOk({})
   })
@@ -322,7 +324,7 @@ describe('行业与我的模板面板', () => {
     expect(zoomSrc()).not.toBe(second)
   })
 
-  it('顶栏合成一行：二级胶囊、维护开关与操作按钮同一 header', async () => {
+  it('顶栏合成一行：二级胶囊与操作按钮同一 header，没有任何维护开关', async () => {
     installHost({ canManage: true })
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
@@ -338,8 +340,8 @@ describe('行业与我的模板面板', () => {
 
     const actions = head?.querySelector('.proto-lib-actions')
     expect(actions).not.toBeNull()
-    expect(actions?.querySelector('[data-testid="cloud-maintenance"]')).not.toBeNull()
-    expect(actions?.querySelector('[data-testid="cloud-drafts-switch"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="cloud-maintenance"]')).toBeNull()
+    expect(actions?.querySelector('[data-testid="cloud-drafts-switch"]')).toBeNull()
     expect(actions?.querySelector('[data-testid="proto-lib-cloud-refresh"]')).not.toBeNull()
     expect(actions?.querySelector('[data-testid="proto-lib-template-import"]')).not.toBeNull()
     expect(actions?.querySelector('[data-testid="proto-tpl-new-template"]')).not.toBeNull()
@@ -467,5 +469,76 @@ describe('行业与我的模板面板', () => {
     await press(button)
     expect(container.querySelector('[data-testid="proto-tpl-notice"]')?.textContent)
       .toContain('请先打开任意项目工作区')
+  })
+
+  it('行业模板卡片零按钮，管理员的编辑与下架搬进详情栏底部', async () => {
+    installHost({
+      canManage: true,
+      items: [{
+        id: 'res_tpl',
+        slug: 'cloud-retail',
+        kind: 'prototype-template',
+        scope: 'official',
+        status: 'published',
+        name: '云端零售模板',
+        category: 'retail',
+        summary: '云端模板',
+        portal: 'dual',
+        manifest: { libraryId: 'soft-card', pages: [], designGuide: '规范' },
+        revision: 1,
+        installedRevision: 1,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }],
+    })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const card = container.querySelector('[data-testid="proto-tpl-card"][data-template-id="cloud-retail"]')
+    expect(card).not.toBeNull()
+    expect(card?.querySelectorAll('button[data-testid^="cloud-resource-"]')).toHaveLength(0)
+    expect(card?.querySelector('[data-testid="proto-tpl-draft-cloud-retail"]')).toBeNull()
+    expect(card?.querySelector('[data-testid="proto-tpl-sync-cloud-retail"]')?.textContent).toBe('已同步')
+
+    await press(card?.querySelector('[data-testid="proto-tpl-card-cloud-retail"]') ?? null)
+    expect(container.querySelector('[data-testid="proto-tpl-detail-sync"]')?.getAttribute('data-state'))
+      .toBe('up_to_date')
+    const admin = container.querySelector('[data-testid="proto-tpl-detail-admin"]')
+    expect(admin).not.toBeNull()
+    expect(admin?.querySelector('[data-testid="proto-tpl-detail-edit"]')).not.toBeNull()
+    expect(admin?.querySelector('[data-testid="proto-tpl-detail-archive"]')).not.toBeNull()
+  })
+
+  it('普通用户看不到详情栏底部动作与同步上传入口', async () => {
+    installHost({
+      canManage: false,
+      items: [{
+        id: 'res_tpl',
+        slug: 'cloud-retail',
+        kind: 'prototype-template',
+        scope: 'official',
+        status: 'published',
+        name: '云端零售模板',
+        category: 'retail',
+        summary: '云端模板',
+        portal: 'dual',
+        manifest: { libraryId: 'soft-card', pages: [], designGuide: '规范' },
+        revision: 2,
+        installedRevision: 1,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }],
+    })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector('[data-testid="proto-tpl-card-cloud-retail"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-detail-admin"]')).toBeNull()
+    const banner = container.querySelector('[data-testid="proto-tpl-detail-sync"]')
+    expect(banner?.getAttribute('data-state')).toBe('upgradable')
+    expect(banner?.textContent).toContain('当前使用 v1，云端已更新至 v2')
+    expect(banner?.querySelector('[data-testid="proto-tpl-detail-sync-upload"]')).toBeNull()
   })
 })

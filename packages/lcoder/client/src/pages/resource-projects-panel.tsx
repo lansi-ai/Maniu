@@ -8,7 +8,7 @@ import type { JSX } from 'react'
 
 import type { Translate } from '../locale.ts'
 import type { ProjectTemplateMeta } from '../project-templates/remote.ts'
-import type { CloudResourceStatus } from '../cloud/resources.ts'
+import type { CloudBinding } from '../cloud/resource-actions.tsx'
 import { ProjectTemplatePicker } from './project-template-picker.tsx'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
 
@@ -16,16 +16,15 @@ import type { TemplateCreatedProject, TemplateCreatedResult } from './project-te
 export interface ResourceProjectsPanelProps {
   readonly t: Translate
   readonly cloudProjects: readonly ProjectTemplateMeta[]
-  readonly maintenance: boolean
+  /** 云端同步状态与管理员动作。 */
+  readonly cloud: CloudBinding
   readonly refreshKey: number
   readonly onCreated: (created: TemplateCreatedProject) => Promise<TemplateCreatedResult>
-  readonly onCloudStatus: (template: ProjectTemplateMeta, status: CloudResourceStatus) => void
-  readonly onCloudDelete: (template: ProjectTemplateMeta) => void
 }
 
 /**
  * 资源库项目栏。
- * @param props - 云端项目、权限与创建回调。
+ * @param props - 云端项目、同步上下文与创建回调。
  * @returns 共用项目模板选择器。
  */
 export function ResourceProjectsPanel(props: ResourceProjectsPanelProps): JSX.Element {
@@ -36,9 +35,7 @@ export function ResourceProjectsPanel(props: ResourceProjectsPanelProps): JSX.El
       testIdPrefix="resource-project"
       mode="manage"
       cloudProjects={props.cloudProjects}
-      maintenance={props.maintenance}
-      onCloudStatus={props.onCloudStatus}
-      onCloudDelete={props.onCloudDelete}
+      cloud={props.cloud}
       onCreated={props.onCreated}
       className="resource-project-picker"
     />

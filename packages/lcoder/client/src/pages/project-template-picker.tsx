@@ -14,8 +14,13 @@ import {
 } from 'lucide-react'
 
 import type { Translate } from '../locale.ts'
-import { CloudResourceActions } from '../cloud/resource-actions.tsx'
-import { releaseCloudProjectStarter, type CloudResourceStatus } from '../cloud/resources.ts'
+import {
+  CloudAdminActions,
+  CloudSyncBanner,
+  CloudSyncChip,
+  type CloudBinding,
+} from '../cloud/resource-actions.tsx'
+import { releaseCloudProjectStarter } from '../cloud/resources.ts'
 import { ProjectInfoEditorModal } from './project-info-editor-modal.tsx'
 import {
   createProjectFromTemplate,
@@ -59,9 +64,8 @@ export interface ProjectTemplatePickerProps {
   readonly className?: string
   /** 云端全栈项目；同 id 覆盖本地同名卡片。 */
   readonly cloudProjects?: readonly ProjectTemplateMeta[] | undefined
-  readonly maintenance?: boolean | undefined
-  readonly onCloudStatus?: ((template: ProjectTemplateMeta, status: CloudResourceStatus) => void) | undefined
-  readonly onCloudDelete?: ((template: ProjectTemplateMeta) => void) | undefined
+  /** 云端同步状态与管理员动作；缺省按没有云端维护能力处理。 */
+  readonly cloud?: CloudBinding | undefined
   /** `create` 保留完整创建表单；`manage` 只读预览与维护。 */
   readonly mode?: 'manage' | 'create' | undefined
 }
@@ -122,6 +126,21 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
   const t = props.t
   const prefix = props.testIdPrefix ?? 'starter'
   const mode = props.mode ?? 'create'
+  /**
+   * 云端同步上下文；没有注入时按「本机模板库」处理：没有维护能力，所有云端条目视为已同步。
+   * 项目启动向导复用同一个选择器，但它的目标是创建新项目，不参与云端维护。
+   */
+  const cloud: CloudBinding = props.cloud ?? {
+    t,
+    maintenance: false,
+    statusOf: () => 'up_to_date',
+    revisionOf: () => 0,
+    installedRevisionOf: () => null,
+    isDirty: () => false,
+    upgrade: () => undefined,
+    upload: () => undefined,
+    archive: () => undefined,
+  }
   const libraryState = usePrototypeLibraryState()
   const [templates, setTemplates] = useState<readonly ProjectTemplateMeta[]>([])
   const [loading, setLoading] = useState(false)
@@ -194,6 +213,10 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
     const name = projectName.trim()
     if (name === '') {
       setError(t('starter.nameRequired'))
+      return
+    }
+    if (selected.cloudId !== undefined && cloud.installedRevisionOf(selected.cloudId) === null) {
+      setError(t('cloudResources.needInstall'))
       return
     }
     if (targetDir.trim() === '') {
@@ -270,10 +293,14 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
             <span className="starter-card-icon" aria-hidden="true"><Icon size={21} /></span>
             <span className="starter-card-badges">
               <Chip size="sm" variant="soft" color="default">{t(categoryKey(template.category))}</Chip>
-              {template.cloudStatus === 'draft' && (
-                <Chip size="sm" variant="soft" color="warning" data-testid={`${prefix}-draft-${template.id}`}>
-                  {t('cloudResources.statusDraft')}
-                </Chip>
+              {template.cloudId !== undefined && (
+                <CloudSyncChip
+                  t={t}
+                  status={cloud.statusOf(template.cloudId)}
+                  dirty={cloud.isDirty(template.cloudId)}
+                  revision={cloud.revisionOf(template.cloudId)}
+                  testId={`${prefix}-sync-${template.id}`}
+                />
               )}
             </span>
           </span>
@@ -284,14 +311,6 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
             <Chip size="sm" variant="soft" color="success">{t('easy.badgeReady')}</Chip>
           </span>
         </button>
-        {template.cloudId !== undefined && props.maintenance === true && (
-          <CloudResourceActions
-            t={t}
-            resource={{ id: template.cloudId, status: template.cloudStatus ?? 'published' }}
-            onStatus={(status) => { props.onCloudStatus?.(template, status) }}
-            onDelete={() => { props.onCloudDelete?.(template) }}
-          />
-        )}
         {!template.builtin && (
           <div className="starter-card-foot" onClick={(event) => { event.stopPropagation() }}>
             {confirming ? (
@@ -377,7 +396,7 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
                 <strong>{selected.name}</strong>
                 <span>{selected.summary}</span>
               </div>
-              {mode === 'manage' && props.maintenance === true && selected.cloudId !== undefined && (
+              {mode === 'manage' && cloud.maintenance && selected.cloudId !== undefined && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -390,6 +409,19 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
                 </Button>
               )}
             </div>
+
+            {selected.cloudId !== undefined && (
+              <CloudSyncBanner
+                t={t}
+                status={cloud.statusOf(selected.cloudId)}
+                revision={cloud.revisionOf(selected.cloudId)}
+                installedRevision={cloud.installedRevisionOf(selected.cloudId)}
+                dirty={cloud.isDirty(selected.cloudId)}
+                onUpgrade={() => { cloud.upgrade(selected.cloudId ?? '') }}
+                onUpload={cloud.maintenance ? () => { cloud.upload(selected.cloudId ?? '') } : undefined}
+                testId={`${prefix}-sync-banner`}
+              />
+            )}
 
             {notice !== null && (
               <p className="detail-note" role="status" data-testid={`${prefix}-notice`}>{notice}</p>
@@ -498,6 +530,18 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
               </>
             )}
           </>
+        )}
+        {mode === 'manage' && cloud.maintenance && selected?.cloudId !== undefined && (
+          <CloudAdminActions
+            t={t}
+            status={selected.cloudStatus ?? 'published'}
+            canEdit
+            canUpload={cloud.isDirty(selected.cloudId)}
+            onEdit={() => { setInfoEditing(true) }}
+            onArchive={() => { cloud.archive(selected.cloudId ?? '') }}
+            onUpload={() => { cloud.upload(selected.cloudId ?? '') }}
+            testId={prefix}
+          />
         )}
         {error !== null && (
           <p className="problem starter-error" data-testid={`${prefix}-error`}>{error}</p>

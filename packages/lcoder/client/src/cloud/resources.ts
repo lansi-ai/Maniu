@@ -2,7 +2,11 @@
  * 云端官方资源：客户端调用、合并规则与维护动作。
  *
  * 资源库只消费这里的结果：云端同 slug 覆盖内置保底；接口未实现、断网或未登录时
- * 静默回退本地与内置，不把技术错误推到界面。管理员才拿到草稿与维护动作。
+ * 静默回退本地与内置，不把技术错误推到界面。管理员才拿到维护动作。
+ *
+ * 版本比较与下载是两件事：目录只比对 ETag 并补 `installedRevision`；只有用户点
+ * 「获取 / 升级」才会带 `forceRefresh: true` 下载正文。管理员的编辑先落本机覆盖层，
+ * 再显式上传覆盖云端，中间不经过任何草稿状态。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -63,9 +67,16 @@ export interface CloudResourceSummary {
   readonly summary: string
   readonly portal?: 'dual' | 'mobile' | 'desktop'
   readonly manifest: Readonly<Record<string, CloudJson>>
+  /** 云端版本；与 {@link installedRevision} 比较得出同步状态。 */
   readonly revision: number
   readonly minClientVersion?: string
   readonly updatedAt: string
+  /**
+   * 本机已安装的 revision，由内核在列表返回前补齐；`null` 与缺省都表示尚未获取。
+   *
+   * 客户端只读不写：判断同步状态用 {@link cloudSyncStatusOf}。
+   */
+  readonly installedRevision?: number | null
 }
 
 /** 云端资源详情。 */
@@ -108,6 +119,12 @@ export interface CloudResourceUpdateInput {
   readonly manifest?: Readonly<Record<string, CloudJson>>
   readonly payload?: Readonly<Record<string, CloudJson>>
   readonly status?: CloudResourceStatus
+  /**
+   * 只在内核生效：遇 409 `conflict` 时取云端最新 revision 重试一次。
+   *
+   * 只有管理员点「强制覆盖云端」时才置 true；缺省把冲突原样交回界面。
+   */
+  readonly forceOverwrite?: boolean
 }
 
 /** 发布全栈项目的入参。 */
@@ -124,6 +141,12 @@ export interface PublishProjectStarterInput {
   readonly id?: string
   readonly expectedRevision?: number
   readonly status?: CloudResourceStatus
+  /**
+   * 只在内核生效：带 `id` 的更新遇 409 `conflict` 时取最新 revision 重试一次。
+   *
+   * 新建（无 `id`）没有版本可冲突，该字段不生效。
+   */
+  readonly forceOverwrite?: boolean
 }
 
 /** 发布结果。 */
@@ -144,6 +167,96 @@ export interface ReleaseProjectStarterValue {
 /** 资源库维护动作后通知所有已挂载的云端资源 hook 重拉。 */
 export const CLOUD_RESOURCES_CHANGED_EVENT = 'lcoder:cloud-resources-changed'
 
+/** 本机覆盖写入或清除后通知所有已挂载的云端资源 hook 重读覆盖层。 */
+export const CLOUD_OVERRIDES_CHANGED_EVENT = 'lcoder:cloud-overrides-changed'
+
+/** 本机待上传覆盖的存储键；内容损坏、类型不符或超配额时按「没有覆盖」降级。 */
+export const CLOUD_OVERRIDES_STORAGE_KEY = 'lcoder.cloud.overrides.v1'
+
+/** 一条云端资源相对本机的同步状态。 */
+export type CloudSyncStatus = 'not_installed' | 'upgradable' | 'up_to_date'
+
+/**
+ * 判定一条云端资源相对本机的同步状态。
+ *
+ * 本机没有已安装版本（`installedRevision` 为 `null` 或未提供）时是未获取；
+ * 本机版本低于云端版本时可升级；相等或本机更高（云端回滚过）都按已同步处理。
+ * @param item - 目录里的资源摘要。
+ * @returns 卡片与详情栏共用的同步状态。
+ */
+export function cloudSyncStatusOf(item: CloudResourceSummary): CloudSyncStatus {
+  const installed = item.installedRevision ?? null
+  if (installed === null) return 'not_installed'
+  return installed < item.revision ? 'upgradable' : 'up_to_date'
+}
+
+/**
+ * 挑出待获取与可升级的条目；顺序沿用目录顺序。
+ * @param items - 目录里的资源摘要。
+ * @returns 同步状态不是 `up_to_date` 的条目。
+ */
+export function pendingCloudResources(
+  items: readonly CloudResourceSummary[],
+): readonly CloudResourceSummary[] {
+  return items.filter(item => cloudSyncStatusOf(item) !== 'up_to_date')
+}
+
+/** 批量升级里单条失败的原因。 */
+export interface CloudUpgradeFailure {
+  readonly id: string
+  readonly name: string
+  readonly message: string
+}
+
+/** 批量升级结果；单条失败不中断其余条目。 */
+export interface CloudUpgradeReport {
+  /** 成功获取或升级的条目：id → 新版本详情。 */
+  readonly upgraded: Readonly<Record<string, CloudResourceDetail>>
+  /** 失败条目；空数组表示全部成功。 */
+  readonly failed: readonly CloudUpgradeFailure[]
+}
+
+/**
+ * 本机编辑结果：先落本机，管理员确认后再上传覆盖云端。
+ *
+ * `revision` 是编辑所基于的云端版本；上传时用作 `expectedRevision`，
+ * 冲突说明云端在此期间发过新版，界面必须保留改动并让用户决定是否强制覆盖。
+ */
+export interface CloudLocalOverride {
+  readonly id: string
+  readonly kind: CloudResourceKind
+  readonly revision: number
+  readonly name: string
+  readonly summary: string
+  readonly manifest: Readonly<Record<string, CloudJson>>
+  readonly payload: Readonly<Record<string, CloudJson>>
+  readonly updatedAt: string
+}
+
+/** 写入本机覆盖的入参；`updatedAt` 由存储层补。 */
+export interface CloudLocalOverrideInput {
+  readonly id: string
+  readonly kind: CloudResourceKind
+  readonly revision: number
+  readonly name: string
+  readonly summary: string
+  readonly manifest: Readonly<Record<string, CloudJson>>
+  readonly payload: Readonly<Record<string, CloudJson>>
+}
+
+/** 本机覆盖写不进去的原因；界面按这个分支给可读提示。 */
+export type CloudOverrideWriteFailure =
+  /** 非管理员或没有可用的本机存储。 */
+  | 'forbidden'
+  | 'unavailable'
+  /** 配额已满；需要先清除其它覆盖。 */
+  | 'quota'
+
+/** 本机覆盖写入结果。 */
+export type CloudOverrideWriteResult =
+  | { readonly ok: true; readonly override: CloudLocalOverride }
+  | { readonly ok: false; readonly reason: CloudOverrideWriteFailure }
+
 /** 客户端可注入的一元调用。 */
 export type CloudResourcesCall = UnaryCall
 
@@ -154,6 +267,37 @@ const zhText: Translate = (key, params) => translate('zh', key, params)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * 判定任意值是可 JSON round trip 的值。
+ * @param value - 解析出的 JSON 片段。
+ * @returns 属于 {@link CloudJson} 时为 true。
+ */
+function isCloudJson(value: unknown): value is CloudJson {
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return true
+  }
+  if (Array.isArray(value)) return value.every(isCloudJson)
+  return isRecord(value) && Object.values(value).every(isCloudJson)
+}
+
+/**
+ * 判定任意值是一层资源正文或清单。
+ * @param value - 解析出的 JSON 片段。
+ * @returns 每个值都是 {@link CloudJson} 时为 true。
+ */
+function isCloudRecord(value: unknown): value is Readonly<Record<string, CloudJson>> {
+  return isRecord(value) && Object.values(value).every(isCloudJson)
+}
+
+function isResourceKind(value: unknown): value is CloudResourceKind {
+  return value === 'design-system' || value === 'page-pattern'
+    || value === 'prototype-template' || value === 'project-starter'
+}
+
+function isRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
 }
 
 function isMessageKey(value: string): value is MessageKey {
@@ -201,7 +345,7 @@ async function call<T>(
   return { ok: true, value: value.value as T }
 }
 
-/** 拉取官方资源目录。 */
+/** 拉取官方资源目录；`forceRefresh` 只跳过 ETag 比对，不下载正文。 */
 export function listCloudResources(
   input: { readonly kind?: CloudResourceKind; readonly includeDrafts?: boolean; readonly forceRefresh?: boolean },
   callImpl?: CloudResourcesCall,
@@ -209,13 +353,87 @@ export function listCloudResources(
   return call<CloudResourceListValue>('resources', { input }, callImpl)
 }
 
-/** 读单条资源详情。 */
-export function getCloudResource(id: string, callImpl?: CloudResourcesCall): Promise<CloudResult<CloudResourceDetail>> {
+/** 读单条资源详情的选项。 */
+export interface GetCloudResourceOptions {
+  /**
+   * 缺省只读本机已安装副本，0 网络；本机没有副本时失败于 `not_installed`。
+   *
+   * 只有用户点「获取 / 升级」才置 true：请求云端正文并落本机缓存。
+   */
+  readonly forceRefresh?: boolean
+}
+
+/**
+ * 读单条资源详情。
+ * @param id - 云端资源 id。
+ * @param options - 是否联网下载。
+ * @param callImpl - 可选一元调用。
+ * @returns 详情；未安装且没有 `forceRefresh` 时失败于 `not_installed`。
+ */
+export function getCloudResource(
+  id: string,
+  options: GetCloudResourceOptions = {},
+  callImpl?: CloudResourcesCall,
+): Promise<CloudResult<CloudResourceDetail>> {
   return call<{ readonly detail: CloudResourceDetail; readonly fromCache: boolean }>(
     'resourceDetail',
-    { input: { id } },
+    { input: { id, ...(options.forceRefresh === true ? { forceRefresh: true } : {}) } },
     callImpl,
   ).then(result => result.ok ? { ok: true, value: result.value.detail } : result)
+}
+
+/**
+ * 获取或升级一条云端资源到云端最新版本。
+ *
+ * 只有用户显式触发才调用：下载成功后派发 {@link CLOUD_RESOURCES_CHANGED_EVENT}，
+ * 让所有已挂载的资源库重新比对目录。失败时本机已有版本保持不变。
+ * @param resource - 目录里的资源摘要。
+ * @param callImpl - 可选一元调用。
+ * @returns 新落本机的详情。
+ */
+export async function upgradeCloudResource(
+  resource: CloudResourceSummary,
+  callImpl?: CloudResourcesCall,
+): Promise<CloudResult<CloudResourceDetail>> {
+  const result = await getCloudResource(resource.id, { forceRefresh: true }, callImpl)
+  if (result.ok) dispatchCloudResourcesChanged()
+  return result
+}
+
+/**
+ * 批量获取与升级；逐条串行，单条失败不中断其余条目。
+ *
+ * 只在至少一条成功时派发 {@link CLOUD_RESOURCES_CHANGED_EVENT}，避免空转刷新。
+ * @param resources - 要升级的条目；调用方负责只传待获取与可升级的条目。
+ * @param callImpl - 可选一元调用。
+ * @returns 成功条目与新版本详情，以及逐条失败原因。
+ */
+export async function upgradeCloudResources(
+  resources: readonly CloudResourceSummary[],
+  callImpl?: CloudResourcesCall,
+): Promise<CloudUpgradeReport> {
+  const upgraded: Record<string, CloudResourceDetail> = {}
+  const failed: CloudUpgradeFailure[] = []
+  for (const resource of resources) {
+    const result = await getCloudResource(resource.id, { forceRefresh: true }, callImpl)
+    if (result.ok) {
+      upgraded[resource.id] = result.value
+      continue
+    }
+    failed.push({ id: resource.id, name: resource.name, message: result.error.message })
+  }
+  if (Object.keys(upgraded).length > 0) dispatchCloudResourcesChanged()
+  return { upgraded, failed }
+}
+
+/** 派发目录变更事件；服务端写入是本机 hook 重拉的唯一触发点。 */
+function dispatchCloudResourcesChanged(): void {
+  window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
+}
+
+/** 派发本机覆盖变更事件。 */
+function dispatchCloudOverridesChanged(): void {
+  window.dispatchEvent(new Event(CLOUD_OVERRIDES_CHANGED_EVENT))
 }
 
 /** 新建官方资源。 */
@@ -370,6 +588,7 @@ export function libraryOfCloudResource(
     cloudId: summary.id,
     cloudStatus: summary.status,
     cloudRevision: summary.revision,
+    cloudInstalledRevision: summary.installedRevision ?? null,
   }
 }
 
@@ -437,6 +656,7 @@ export function pagePatternOfCloudResource(
     cloudId: summary.id,
     cloudStatus: summary.status,
     cloudRevision: summary.revision,
+    cloudInstalledRevision: summary.installedRevision ?? null,
   }
 }
 
@@ -465,6 +685,7 @@ export function templateOfCloudResource(summary: CloudResourceSummary): Prototyp
     cloudId: summary.id,
     cloudStatus: summary.status,
     cloudRevision: summary.revision,
+    cloudInstalledRevision: summary.installedRevision ?? null,
   }
 }
 
@@ -488,23 +709,95 @@ export function projectOfCloudResource(summary: CloudResourceSummary): ProjectTe
     cloudId: summary.id,
     cloudStatus: summary.status,
     cloudRevision: summary.revision,
+    cloudInstalledRevision: summary.installedRevision ?? null,
   }
+}
+
+/** 合并后的可渲染资源：本机已安装正文或本机覆盖优先于云端摘要。 */
+interface EffectiveCloudResource {
+  readonly summary: CloudResourceSummary
+  readonly detail?: CloudResourceDetail
+}
+
+/**
+ * 把目录摘要、本机已安装详情与本机覆盖合成一份可渲染资源。
+ *
+ * 内容取本机已安装副本（没有则退回摘要），`revision` 保留云端版本，卡片与详情栏
+ * 才能同时表达「当前用 vM、云端 vN」；管理员的本机覆盖再覆盖名称、简介、清单与正文。
+ * @param item - 目录里的摘要。
+ * @param detail - 本机已安装详情；未安装时为 undefined。
+ * @param override - 本机待上传覆盖。
+ * @returns 可渲染的摘要与正文；未安装的条目不产出正文。
+ */
+function effectiveCloudResource(
+  item: CloudResourceSummary,
+  detail: CloudResourceDetail | undefined,
+  override: CloudLocalOverride | undefined,
+): EffectiveCloudResource {
+  const base: CloudResourceSummary = detail === undefined
+    ? item
+    : {
+      ...detail,
+      revision: item.revision,
+      status: item.status,
+      installedRevision: item.installedRevision ?? detail.revision,
+    }
+  if (override === undefined) {
+    return detail === undefined ? { summary: base } : { summary: base, detail }
+  }
+  const edited: CloudResourceSummary = {
+    ...base,
+    name: override.name,
+    summary: override.summary,
+    manifest: override.manifest,
+  }
+  return detail === undefined
+    ? { summary: edited }
+    : { summary: edited, detail: { ...detail, payload: override.payload } }
 }
 
 /** 云端资源 hook 的返回。 */
 export interface CloudResourcesView {
-  /** 设计风格：内置保底 + 云端覆盖。 */
+  /**
+   * 设计风格卡片目录：内置保底 + 全部云端（含尚未获取的条目）。
+   *
+   * 未获取的条目只用于显示卡片与「获取」入口，选中时不得套用其令牌。
+   */
   readonly builtin: readonly PrototypeLibrary[]
-  /** 行业原型模板：内置保底 + 云端覆盖。 */
+  /** 行业原型模板卡片目录：内置保底 + 全部云端。 */
   readonly templates: readonly PrototypeTemplate[]
-  /** 全栈项目模板：只含云端。 */
+  /** 全栈项目模板卡片目录：只含云端；释放前需确认已获取。 */
   readonly projects: readonly ProjectTemplateMeta[]
-  /** 原始云端列表，维护动作与草稿判断使用。 */
+  /** 原始云端列表；同步状态、版本与维护动作都从这里读。 */
   readonly resources: readonly CloudResourceSummary[]
+  /** 管理员才能编辑、上传与下架；普通用户只看到同一套干净界面。 */
   readonly maintenance: boolean
-  readonly draftsVisible: boolean
-  readonly setDraftsVisible: (value: boolean) => void
+  /** 每条资源的同步状态；未列出的 id 由调用方按 `up_to_date` 处理。 */
+  readonly syncStatusById: Readonly<Record<string, CloudSyncStatus>>
+  /** 待获取与可升级的条目，顺序同目录。 */
+  readonly pending: readonly CloudResourceSummary[]
+  readonly pendingCount: number
+  /** 本机已编辑待上传的资源 id。 */
+  readonly dirtyIds: readonly string[]
+  /** 读某条资源的本机覆盖；没有编辑时为 undefined。 */
+  readonly dirtyOf: (id: string) => CloudLocalOverride | undefined
+  /**
+   * 重拉目录；`manual` 为 true 时跳过 ETag 比对（「检查更新」），仍然不下载正文。
+   */
   readonly refresh: (manual?: boolean) => Promise<void>
+  /** 获取或升级单条资源；成功后立即切换到新版本，无需整页刷新。 */
+  readonly upgradeOne: (id: string) => Promise<CloudResult<CloudResourceDetail>>
+  /** 批量获取与升级；单条失败不中断其余条目。 */
+  readonly upgradeAll: () => Promise<CloudUpgradeReport>
+  /** 管理员保存本机覆盖；普通用户调用返回 `forbidden`。 */
+  readonly saveLocalOverride: (input: CloudLocalOverrideInput) => CloudOverrideWriteResult
+  /** 清除本机覆盖；普通用户调用不生效。 */
+  readonly clearLocalOverride: (id: string) => void
+  /** 把本机覆盖上传覆盖云端并直接上线；成功即清除覆盖。 */
+  readonly uploadLocalOverride: (
+    id: string,
+    options?: { readonly forceOverwrite?: boolean },
+  ) => Promise<CloudResult<CloudResourceDetail>>
   readonly loading: boolean
   readonly error: string | null
 }
@@ -521,15 +814,19 @@ export interface UseCloudResourcesOptions {
 
 /**
  * 加载并合并云端官方资源。
+ *
+ * 目录请求固定 `includeDrafts: false`；拿到摘要后只对**本机已安装**的设计风格与
+ * 单页模板读一次本机正文（0 网络）。任何返回路径都不会顺便下载新版本。
  * @param options - 取词、传输注入与管理员状态。
- * @returns 资源库可直接消费的合并结果。
+ * @returns 资源库可直接消费的合并结果与同步动作。
  */
 export function useCloudResources(options: UseCloudResourcesOptions = {}): CloudResourcesView {
   const t = options.t ?? zhText
+  const callImpl = options.call
   const [items, setItems] = useState<readonly CloudResourceSummary[]>([])
   const [details, setDetails] = useState<Readonly<Record<string, CloudResourceDetail>>>({})
+  const [overrides, setOverrides] = useState<readonly CloudLocalOverride[]>(() => readCloudOverrides())
   const [maintenance, setMaintenance] = useState(options.canManage === true)
-  const [draftsVisible, setDraftsVisibleState] = useState(false)
   const [loading, setLoading] = useState(options.auto !== false)
   const [error, setError] = useState<string | null>(null)
 
@@ -550,12 +847,41 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
     return () => { active = false }
   }, [options.canManage])
 
+  useEffect(() => {
+    const changed = (): void => { setOverrides(readCloudOverrides()) }
+    window.addEventListener(CLOUD_OVERRIDES_CHANGED_EVENT, changed)
+    return () => { window.removeEventListener(CLOUD_OVERRIDES_CHANGED_EVENT, changed) }
+  }, [])
+
+  /**
+   * 读本机已安装正文；未安装的条目直接跳过，因此本函数不会产生网络请求。
+   * @param list - 本次目录结果。
+   * @returns 以资源 id 为键的本机详情。
+   */
+  const readLocalDetails = useCallback(async (
+    list: readonly CloudResourceSummary[],
+  ): Promise<Readonly<Record<string, CloudResourceDetail>>> => {
+    const wanted = list.filter(item => (
+      (item.kind === 'design-system' || item.kind === 'page-pattern')
+      && (item.installedRevision ?? null) !== null
+    ))
+    const fetched = await Promise.all(wanted.map(async (item) => {
+      const detail = await getCloudResource(item.id, {}, callImpl)
+      return detail.ok ? [item.id, detail.value] as const : null
+    }))
+    const next: Record<string, CloudResourceDetail> = {}
+    for (const entry of fetched) {
+      if (entry !== null) next[entry[0]] = entry[1]
+    }
+    return next
+  }, [callImpl])
+
   const refresh = useCallback(async (manual = false): Promise<void> => {
     if (manual) setLoading(true)
     setError(null)
     const listed = await listCloudResources(
-      { includeDrafts: maintenance && draftsVisible },
-      options.call,
+      { includeDrafts: false, ...(manual ? { forceRefresh: true } : {}) },
+      callImpl,
     )
     if (!listed.ok || !isRecord(listed.value) || !Array.isArray(listed.value.items)) {
       if (manual) {
@@ -570,18 +896,9 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
       isRecord(item) && typeof item.id === 'string' && typeof item.kind === 'string'
     ))
     setItems(listedItems)
-    const designSystems = listedItems.filter(item => item.kind === 'design-system')
-    const fetched = await Promise.all(designSystems.map(async (item) => {
-      const detail = await getCloudResource(item.id, options.call)
-      return detail.ok && isRecord(detail.value) ? [item.id, detail.value] as const : null
-    }))
-    const nextDetails: Record<string, CloudResourceDetail> = {}
-    for (const entry of fetched) {
-      if (entry !== null) nextDetails[entry[0]] = entry[1]
-    }
-    setDetails(nextDetails)
+    setDetails(await readLocalDetails(listedItems))
     setLoading(false)
-  }, [draftsVisible, maintenance, options.call, t])
+  }, [callImpl, readLocalDetails, t])
 
   useEffect(() => {
     if (options.auto === false) return
@@ -594,34 +911,126 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
     return () => { window.removeEventListener(CLOUD_RESOURCES_CHANGED_EVENT, changed) }
   }, [refresh])
 
-  const setDraftsVisible = useCallback((value: boolean): void => {
-    if (!maintenance) return
-    setDraftsVisibleState(value)
-  }, [maintenance])
+  /**
+   * 把刚落盘的版本写回本地状态：更新 `installedRevision` 与正文，不触发整页刷新。
+   * @param upgraded - 成功获取或升级的条目：id → 详情。
+   */
+  const applyUpgraded = useCallback((upgraded: Readonly<Record<string, CloudResourceDetail>>): void => {
+    const ids = Object.keys(upgraded)
+    if (ids.length === 0) return
+    setItems(current => current.map((item) => {
+      const detail = upgraded[item.id]
+      return detail === undefined ? item : { ...item, installedRevision: detail.revision }
+    }))
+    setDetails((current) => {
+      const next: Record<string, CloudResourceDetail> = { ...current }
+      for (const id of ids) {
+        const detail = upgraded[id]
+        if (detail !== undefined) next[id] = detail
+      }
+      return next
+    })
+  }, [])
+
+  const pending = useMemo(() => pendingCloudResources(items), [items])
+
+  const syncStatusById = useMemo(() => {
+    const map: Record<string, CloudSyncStatus> = {}
+    for (const item of items) map[item.id] = cloudSyncStatusOf(item)
+    return map
+  }, [items])
+
+  const overrideById = useMemo(
+    () => new Map(overrides.map(override => [override.id, override] as const)),
+    [overrides],
+  )
+
+  const effective = useMemo(() => {
+    const map = new Map<string, EffectiveCloudResource>()
+    for (const item of items) {
+      map.set(item.id, effectiveCloudResource(item, details[item.id], overrideById.get(item.id)))
+    }
+    return map
+  }, [details, items, overrideById])
 
   const libraries = useMemo(() => {
     const merged = new Map(BUILTIN_PROTOTYPE_LIBRARIES.map(library => [library.id, library] as const))
     for (const item of items) {
       if (item.kind !== 'design-system') continue
-      const library = libraryOfCloudResource(item, details[item.id])
+      const entry = effective.get(item.id)
+      if (entry === undefined) continue
+      const library = libraryOfCloudResource(entry.summary, entry.detail)
       merged.set(library.id, library)
     }
     return [...merged.values()]
-  }, [details, items])
+  }, [effective, items])
 
   const templates = useMemo(() => {
     const merged = new Map(BUILTIN_PROTOTYPE_TEMPLATES.map(template => [template.id, template] as const))
     for (const item of items) {
       if (item.kind !== 'prototype-template') continue
-      const template = templateOfCloudResource(item)
+      const entry = effective.get(item.id)
+      if (entry === undefined) continue
+      const template = templateOfCloudResource(entry.summary)
       merged.set(template.id, template)
     }
     return [...merged.values()]
-  }, [items])
+  }, [effective, items])
 
   const projects = useMemo(
-    () => items.filter(item => item.kind === 'project-starter').map(projectOfCloudResource),
-    [items],
+    () => items
+      .filter(item => item.kind === 'project-starter')
+      .flatMap((item) => {
+        const entry = effective.get(item.id)
+        return entry === undefined ? [] : [projectOfCloudResource(entry.summary)]
+      }),
+    [effective, items],
+  )
+
+  const upgradeOne = useCallback(async (id: string): Promise<CloudResult<CloudResourceDetail>> => {
+    const item = items.find(entry => entry.id === id)
+    if (item === undefined) {
+      return { ok: false, error: { code: 'not_found', message: '目录里没有这项云端资源' } }
+    }
+    const result = await upgradeCloudResource(item, callImpl)
+    if (result.ok) applyUpgraded({ [id]: result.value })
+    return result
+  }, [applyUpgraded, callImpl, items])
+
+  const upgradeAll = useCallback(async (): Promise<CloudUpgradeReport> => {
+    if (pending.length === 0) return { upgraded: {}, failed: [] }
+    setLoading(true)
+    const report = await upgradeCloudResources(pending, callImpl)
+    applyUpgraded(report.upgraded)
+    setLoading(false)
+    return report
+  }, [applyUpgraded, callImpl, pending])
+
+  const saveLocalOverride = useCallback((input: CloudLocalOverrideInput): CloudOverrideWriteResult => {
+    if (!maintenance) return { ok: false, reason: 'forbidden' }
+    return saveCloudOverride(input)
+  }, [maintenance])
+
+  const clearLocalOverride = useCallback((id: string): void => {
+    if (!maintenance) return
+    clearCloudOverride(id)
+  }, [maintenance])
+
+  const uploadLocalOverride = useCallback(async (
+    id: string,
+    uploadOptions: { readonly forceOverwrite?: boolean } = {},
+  ): Promise<CloudResult<CloudResourceDetail>> => {
+    if (!maintenance) {
+      return { ok: false, error: { code: 'forbidden', message: '只有官方管理员能上传覆盖云端' } }
+    }
+    const result = await uploadCloudOverride(id, uploadOptions, callImpl)
+    if (result.ok) applyUpgraded({ [id]: result.value })
+    return result
+  }, [applyUpgraded, callImpl, maintenance])
+
+  const dirtyOf = useCallback(
+    (id: string): CloudLocalOverride | undefined => overrideById.get(id),
+    [overrideById],
   )
 
   return {
@@ -630,9 +1039,17 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
     projects,
     resources: items,
     maintenance,
-    draftsVisible,
-    setDraftsVisible,
+    syncStatusById,
+    pending,
+    pendingCount: pending.length,
+    dirtyIds: overrides.map(override => override.id),
+    dirtyOf,
     refresh,
+    upgradeOne,
+    upgradeAll,
+    saveLocalOverride,
+    clearLocalOverride,
+    uploadLocalOverride,
     loading,
     error,
   }
@@ -683,11 +1100,182 @@ export function cloudWriteFailure(
   return { text: t('cloudEditor.errorGeneric', { detail: error.message }), backup: true }
 }
 
-/** 单类云端资源列表的 hook 选项。 */export interface UseCloudResourceListOptions {
+/**
+ * 把本机覆盖写入失败折成一句可执行提示。
+ *
+ * 三种原因都指向用户能做的下一步：换账号、清空间或换存储环境。
+ * @param t - 取词函数。
+ * @param result - 覆盖写入结果。
+ * @returns 面向用户的提示；写入成功时为空串。
+ */
+export function overrideFailureText(t: Translate, result: CloudOverrideWriteResult): string {
+  if (result.ok) return ''
+  if (result.reason === 'forbidden') return t('cloudResources.overrideForbidden')
+  if (result.reason === 'quota') return t('cloudResources.overrideQuota')
+  return t('cloudResources.overrideUnavailable')
+}
+
+/**
+ * 取本机存储；浏览器禁用或没有 `localStorage` 时返回 undefined。
+ * @returns 可用的 `Storage`，或 undefined。
+ */
+function overrideStorage(): Storage | undefined {
+  try {
+    return globalThis.localStorage
+  } catch {
+    // 隐私模式或宿主禁用了 localStorage 时，本机覆盖层整体不可用。
+    return undefined
+  }
+}
+
+/**
+ * 解析一条已存储的覆盖；缺字段或类型不符时返回 undefined。
+ * @param value - 存储里的一项。
+ * @returns 可用的覆盖。
+ */
+function parseCloudOverride(value: unknown): CloudLocalOverride | undefined {
+  if (!isRecord(value)) return undefined
+  const { id, kind, revision, name, summary, manifest, payload, updatedAt } = value
+  if (typeof id !== 'string' || id === '') return undefined
+  if (!isResourceKind(kind) || !isRevision(revision)) return undefined
+  if (typeof name !== 'string' || typeof summary !== 'string' || typeof updatedAt !== 'string') return undefined
+  if (!isCloudRecord(manifest) || !isCloudRecord(payload)) return undefined
+  return { id, kind, revision, name, summary, manifest, payload, updatedAt }
+}
+
+/**
+ * 读本机待上传覆盖。
+ *
+ * 存储缺失、JSON 损坏或某条缺字段时只保留可识别的条目，不把错误抛给界面。
+ * @returns 覆盖列表；没有可用条目时为空数组。
+ */
+export function readCloudOverrides(): readonly CloudLocalOverride[] {
+  const storage = overrideStorage()
+  if (storage === undefined) return []
+  let raw: string | null
+  try {
+    raw = storage.getItem(CLOUD_OVERRIDES_STORAGE_KEY)
+  } catch {
+    // 读取被宿主拒绝时按没有覆盖处理，界面退回云端已安装正文。
+    return []
+  }
+  if (raw === null || raw === '') return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    // 手工改坏或旧格式残留：丢弃整份覆盖，不让它拖垮资源库。
+    return []
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed['items'])) return []
+  const result: CloudLocalOverride[] = []
+  for (const entry of parsed['items']) {
+    const override = parseCloudOverride(entry)
+    if (override !== undefined) result.push(override)
+  }
+  return result
+}
+
+/**
+ * 读一条本机覆盖。
+ * @param id - 云端资源 id。
+ * @returns 覆盖；没有或不可读时为 undefined。
+ */
+export function cloudOverrideOf(id: string): CloudLocalOverride | undefined {
+  return readCloudOverrides().find(override => override.id === id)
+}
+
+/**
+ * 写一份本机覆盖；同一 id 的旧覆盖被整体替换。
+ *
+ * 存储不可用或超出配额时返回失败原因，调用方据此提示「改动还没落盘」，
+ * 绝不把编辑内容当作已保存。
+ * @param input - 编辑结果。
+ * @returns 写入后的覆盖，或失败原因。
+ */
+export function saveCloudOverride(input: CloudLocalOverrideInput): CloudOverrideWriteResult {
+  const storage = overrideStorage()
+  if (storage === undefined) return { ok: false, reason: 'unavailable' }
+  const override: CloudLocalOverride = {
+    id: input.id,
+    kind: input.kind,
+    revision: input.revision,
+    name: input.name,
+    summary: input.summary,
+    manifest: input.manifest,
+    payload: input.payload,
+    updatedAt: new Date().toISOString(),
+  }
+  const next = readCloudOverrides().filter(entry => entry.id !== input.id)
+  next.push(override)
+  try {
+    storage.setItem(CLOUD_OVERRIDES_STORAGE_KEY, JSON.stringify({ version: 1, items: next }))
+  } catch {
+    return { ok: false, reason: 'quota' }
+  }
+  dispatchCloudOverridesChanged()
+  return { ok: true, override }
+}
+
+/**
+ * 清除一条本机覆盖。
+ * @param id - 云端资源 id。
+ * @returns 确实清掉时为 true；本来没有覆盖时为 false。
+ */
+export function clearCloudOverride(id: string): boolean {
+  const storage = overrideStorage()
+  if (storage === undefined) return false
+  const current = readCloudOverrides()
+  const next = current.filter(entry => entry.id !== id)
+  if (next.length === current.length) return false
+  try {
+    storage.setItem(CLOUD_OVERRIDES_STORAGE_KEY, JSON.stringify({ version: 1, items: next }))
+  } catch {
+    return false
+  }
+  dispatchCloudOverridesChanged()
+  return true
+}
+
+/**
+ * 把本机覆盖上传覆盖云端，并直接上线为 `published`。
+ *
+ * 成功时清除本机覆盖并派发目录与覆盖两个变更事件；409 冲突按 `forceOverwrite`
+ * 决定是否重试，不带该选项时原样把冲突交回界面，本机覆盖保持不动。
+ * @param id - 云端资源 id。
+ * @param options - 是否强制覆盖云端最新版本。
+ * @param callImpl - 可选一元调用。
+ * @returns 上传后的云端详情。
+ */
+export async function uploadCloudOverride(
+  id: string,
+  options: { readonly forceOverwrite?: boolean } = {},
+  callImpl?: CloudResourcesCall,
+): Promise<CloudResult<CloudResourceDetail>> {
+  const override = cloudOverrideOf(id)
+  if (override === undefined) {
+    return { ok: false, error: { code: 'missing_override', message: '本机没有这项编辑' } }
+  }
+  const result = await updateCloudResource({
+    id: override.id,
+    expectedRevision: override.revision,
+    name: override.name,
+    summary: override.summary,
+    manifest: override.manifest,
+    payload: override.payload,
+    status: 'published',
+    ...(options.forceOverwrite === true ? { forceOverwrite: true } : {}),
+  }, callImpl)
+  if (!result.ok) return result
+  clearCloudOverride(id)
+  dispatchCloudResourcesChanged()
+  return result
+}
+
+/** 单类云端资源列表的 hook 选项。 */
+export interface UseCloudResourceListOptions {
   /** 只取某一类资源；缺省取全部。 */
   readonly kind?: CloudResourceKind | undefined
-  /** 管理员是否连草稿一起列出。 */
-  readonly includeDrafts?: boolean | undefined
   /** 是否立即拉取；编辑器按需打开时可先置 false。 */
   readonly enabled?: boolean | undefined
   readonly call?: CloudResourcesCall | undefined
@@ -702,9 +1290,10 @@ export interface CloudResourceListView {
 /**
  * 拉取某一类云端资源摘要，供编辑器选覆盖目标。
  *
+ * 请求固定 `includeDrafts: false`：草稿不再是产品概念，目录里只有已上线与已下架。
  * 接口未实现、断网或未登录时返回空列表，界面按「没有可覆盖目标」降级。
  * 维护动作发布成功后 `CLOUD_RESOURCES_CHANGED_EVENT` 会触发重新拉取。
- * @param options - 资源类型、草稿开关与传输注入。
+ * @param options - 资源类型、启用条件与传输注入。
  * @returns 资源摘要列表与加载状态。
  */
 export function useCloudResourceList(options: UseCloudResourceListOptions = {}): CloudResourceListView {
@@ -715,7 +1304,7 @@ export function useCloudResourceList(options: UseCloudResourceListOptions = {}):
   const refresh = useCallback(async (): Promise<void> => {
     const listed = await listCloudResources({
       ...(options.kind === undefined ? {} : { kind: options.kind }),
-      includeDrafts: options.includeDrafts === true,
+      includeDrafts: false,
     }, options.call)
     if (!listed.ok || !isRecord(listed.value) || !Array.isArray(listed.value.items)) {
       setItems([])
@@ -726,7 +1315,7 @@ export function useCloudResourceList(options: UseCloudResourceListOptions = {}):
       isRecord(item) && typeof item.id === 'string' && typeof item.kind === 'string'
     )))
     setLoading(false)
-  }, [options.call, options.includeDrafts, options.kind])
+  }, [options.call, options.kind])
 
   useEffect(() => {
     if (!enabled) {
@@ -749,8 +1338,6 @@ export function useCloudResourceList(options: UseCloudResourceListOptions = {}):
 
 /** 官方单页模板 hook 选项。 */
 export interface UseCloudPagePatternsOptions {
-  /** 管理员是否连草稿一起列出。 */
-  readonly includeDrafts?: boolean | undefined
   /** 是否立即拉取；面板未打开时可先置 false。 */
   readonly enabled?: boolean | undefined
   readonly call?: CloudResourcesCall | undefined
@@ -758,23 +1345,32 @@ export interface UseCloudPagePatternsOptions {
 
 /** 官方单页模板 hook 返回。 */
 export interface CloudPagePatternsView {
-  /** 内置 10 套在前，云端同 id 覆盖、新 id 追加。 */
+  /**
+   * 可选用母版池：内置 10 套 + **已安装**的云端单页模板。
+   *
+   * 规划工作台与模板编辑器只认这一份，未获取的云端母版不会静默进入候选。
+   */
   readonly patterns: readonly PrototypePagePattern[]
+  /**
+   * 资源库列表用母版：内置 + 全部云端单页模板。
+   *
+   * 未获取的条目带 `cloudInstalledRevision: null`，界面按「待获取」渲染并引导获取。
+   */
+  readonly libraryPatterns: readonly PrototypePagePattern[]
   readonly loading: boolean
 }
 
 /**
  * 加载官方单页模板并与内置母版合并。
  *
- * 合并结果同时供资源库「单页模板」与规划工作台的母版图选面板使用：
  * 同 id 覆盖内置母版，新 id 追加到末尾；骨架取自资源 `payload.html`。
- * @param options - 草稿开关、启用条件与传输注入。
- * @returns 合并后的母版清单与加载状态。
+ * 未安装的条目不发下载请求，只带摘要进入 `libraryPatterns`。
+ * @param options - 启用条件与传输注入。
+ * @returns 可选用母版池、资源库列表母版与加载状态。
  */
 export function useCloudPagePatterns(options: UseCloudPagePatternsOptions = {}): CloudPagePatternsView {
   const listed = useCloudResourceList({
     kind: 'page-pattern',
-    includeDrafts: options.includeDrafts === true,
     ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
     ...(options.call === undefined ? {} : { call: options.call }),
   })
@@ -790,8 +1386,9 @@ export function useCloudPagePatterns(options: UseCloudPagePatternsOptions = {}):
     let active = true
     setDetailsLoading(true)
     void Promise.all(cloudItems.map(async (item) => {
-      const detail = await getCloudResource(item.id, options.call)
-      return pagePatternOfCloudResource(item, detail.ok ? detail.value : undefined)
+      const installed = (item.installedRevision ?? null) !== null
+      const detail = installed ? await getCloudResource(item.id, {}, options.call) : null
+      return pagePatternOfCloudResource(item, detail !== null && detail.ok ? detail.value : undefined)
     })).then((patterns) => {
       if (!active) return
       setCloudPatterns(patterns)
@@ -804,9 +1401,17 @@ export function useCloudPagePatterns(options: UseCloudPagePatternsOptions = {}):
     return () => { active = false }
   }, [cloudItems, options.call])
 
+  const installed = useMemo(
+    () => cloudPatterns.filter(pattern => (pattern.cloudInstalledRevision ?? null) !== null),
+    [cloudPatterns],
+  )
   const patterns = useMemo(
+    () => mergePagePatterns(PROTOTYPE_PAGE_PATTERNS, installed),
+    [installed],
+  )
+  const libraryPatterns = useMemo(
     () => mergePagePatterns(PROTOTYPE_PAGE_PATTERNS, cloudPatterns),
     [cloudPatterns],
   )
-  return { patterns, loading: listed.loading || detailsLoading }
+  return { patterns, libraryPatterns, loading: listed.loading || detailsLoading }
 }

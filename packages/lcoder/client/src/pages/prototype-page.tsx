@@ -891,8 +891,9 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   const [saveTemplatePages, setSaveTemplatePages] = useState<readonly TemplatePageMapping[]>([])
   const [saveTemplateFallback, setSaveTemplateFallback] = useState(false)
   const [saveTemplateForm, setSaveTemplateForm] = useState<SaveTemplateForm>(EMPTY_SAVE_TEMPLATE_FORM)
-  const [saveTarget, setSaveTarget] = useState<'local' | 'draft' | 'published'>('local')
+  const [saveTarget, setSaveTarget] = useState<'local' | 'published'>('local')
   const [saveTargetMode, setSaveTargetMode] = useState<'create' | 'overwrite'>('create')
+  const [saveTemplateConflict, setSaveTemplateConflict] = useState(false)
   const [saveOverwriteId, setSaveOverwriteId] = useState('')
   const [savedTemplateNotice, setSavedTemplateNotice] = useState<PrototypeTemplate | null>(null)
   const consumedTemplateRef = useRef<string | null>(null)
@@ -914,7 +915,6 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
   /** 覆盖更新入口的官方模板候选；只在管理员打开存为模板弹窗时拉取。 */
   const officialTemplates = useCloudResourceList({
     kind: 'prototype-template',
-    includeDrafts: true,
     enabled: props.canManageOfficialResources === true && saveTemplateOpen,
   })
   const overwriteTarget = officialTemplates.items.find(item => item.id === saveOverwriteId)
@@ -2478,12 +2478,13 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     setSaveTemplateError(null)
     setSaveTarget('local')
     setSaveTargetMode('create')
+    setSaveTemplateConflict(false)
     setSaveOverwriteId('')
     setSaveTemplateOpen(true)
   }
 
-  /** 保存当前原型为自建模板。 */
-  const saveCurrentPrototype = async (): Promise<void> => {
+  /** 保存当前原型为自建模板，或发布覆盖到慢牛云。 */
+  const saveCurrentPrototype = async (forceOverwrite = false): Promise<void> => {
     const name = saveTemplateForm.name.trim()
     if (name === '') {
       setSaveTemplateError(t('protoTpl.saveNameRequired'))
@@ -2522,7 +2523,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
           setSaveTemplateError(t(invalid.key, { ...invalid.params, portal }))
           return
         }
-        const status: CloudResourceStatus = saveTarget === 'published' ? 'published' : 'draft'
+        const status: CloudResourceStatus = 'published'
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
           || `template-${Date.now().toString(36)}`
         const manifest = {
@@ -2551,13 +2552,21 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
             manifest,
             payload: {},
             status,
+            ...(forceOverwrite ? { forceOverwrite: true } : {}),
           })
           if (!overwritten.ok) {
+            if (!forceOverwrite
+              && (overwritten.error.code === 'conflict' || overwritten.error.code === 'idempotency_conflict')) {
+              setSaveTemplateConflict(true)
+              setSaveTemplateError(t('cloudResources.conflictRetained'))
+              return
+            }
             setSaveTemplateError(t('cloudResources.publishFailed', {
               detail: `${overwritten.error.code}: ${overwritten.error.message}`,
             }))
             return
           }
+          setSaveTemplateConflict(false)
           setSaveTemplateOpen(false)
           setWarningNotice(t('cloudEditor.savedCloud', { name }))
           window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
@@ -3619,7 +3628,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                     <div className="proto-lib-field" data-testid="prototype-save-template-target">
                       <span>{t('cloudResources.saveTarget')}</span>
                       <div className="cloud-target-options">
-                        {(['local', 'draft', 'published'] as const).map(target => (
+                        {(['local', 'published'] as const).map(target => (
                           <button
                             key={target}
                             type="button"
@@ -3630,9 +3639,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                           >
                             {t(target === 'local'
                               ? 'cloudResources.saveTargetLocal'
-                              : target === 'draft'
-                                ? 'cloudResources.saveTargetDraft'
-                                : 'cloudResources.saveTargetPublished')}
+                              : 'cloudResources.saveTargetPublished')}
                           </button>
                         ))}
                       </div>
@@ -3763,6 +3770,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                   {saveTemplateError !== null && (
                     <p className="problem" data-testid="prototype-save-template-error">{saveTemplateError}</p>
                   )}
+                  {saveTemplateConflict && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      data-testid="prototype-save-template-force-overwrite"
+                      isDisabled={saveTemplateBusy}
+                      onPress={() => { void saveCurrentPrototype(true) }}
+                    >
+                      {t('cloudResources.forceOverwrite')}
+                    </Button>
+                  )}
                   <div className="proto-lib-modal-actions">
                     <Button
                       size="sm"
@@ -3777,7 +3795,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
                       variant="primary"
                       data-testid="prototype-save-template-submit"
                       isDisabled={saveTemplateBusy}
-                      onPress={() => { void saveCurrentPrototype() }}
+                      onPress={() => { void saveCurrentPrototype(false) }}
                     >
                       {t('protoTpl.saveSubmit')}
                     </Button>

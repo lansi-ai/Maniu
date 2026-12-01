@@ -14,7 +14,11 @@ import type { MessageKey, Translate } from '../locale.ts'
 import {
   CLOUD_RESOURCES_CHANGED_EVENT,
   createCloudResource,
-  updateCloudResource,
+  overrideFailureText,
+  saveCloudOverride,
+  uploadCloudOverride,
+  type CloudJson,
+  type CloudLocalOverrideInput,
   type CloudResourcesCall,
 } from '../cloud/resources.ts'
 import { resolveLibraryCopy, type PrototypeLibrary } from '../prototype/libraries.ts'
@@ -73,6 +77,8 @@ export interface PatternEditorModalProps {
   readonly onOpenStudio?: OpenStudioHandler | undefined
   /** 发布成功回调。 */
   readonly onPublished?: ((pattern: PrototypePagePattern) => void) | undefined
+  /** 「仅保存本机」成功回调；参数是单页模板名称。 */
+  readonly onSavedLocal?: ((name: string) => void) | undefined
 }
 
 /**
@@ -112,6 +118,8 @@ export function PatternEditorModal(props: PatternEditorModalProps): JSX.Element 
   const [skeletonOpen, setSkeletonOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** 409 冲突：表单与骨架都保留，额外给出强制覆盖入口。 */
+  const [conflict, setConflict] = useState(false)
   const [hint, setHint] = useState<string | null>(null)
   const library = props.libraries.find(item => item.id === props.libraryId) ?? props.libraries[0]
 
@@ -125,6 +133,7 @@ export function PatternEditorModal(props: PatternEditorModalProps): JSX.Element 
     setSkeletonOpen(true)
     setBusy(false)
     setError(null)
+    setConflict(false)
     setHint(null)
   }, [props.isOpen, props.mode, props.source, props.defaultDevice])
 
@@ -143,65 +152,147 @@ export function PatternEditorModal(props: PatternEditorModalProps): JSX.Element 
     [draftPattern, html, library, t],
   )
 
-  const publish = async (status: 'draft' | 'published'): Promise<void> => {
-    if (busy) return
+  /**
+   * 校验表单并折出可提交的字段。
+   * @returns 名称、标识、清单与正文；校验不通过时为 null 并已写入错误提示。
+   */
+  const validateForm = (): {
+    readonly name: string
+    readonly id: string
+    readonly manifest: Readonly<Record<string, CloudJson>>
+    readonly payload: Readonly<Record<string, CloudJson>>
+  } | null => {
     if (props.canPublish === false) {
       setError(t('patEditor.errorOfficial'))
-      return
+      return null
     }
     const trimmedName = name.trim()
     const trimmedId = patternId.trim()
     if (trimmedName === '') {
       setError(t('patEditor.errorName'))
-      return
+      return null
     }
     const reusedByCloud = patterns.some(item => item.cloudId !== undefined
       && item.id === trimmedId
       && item.cloudId !== props.source?.cloudId)
     if (trimmedId === '' || (isPagePatternId(trimmedId) && trimmedId !== props.source?.id) || reusedByCloud) {
       setError(t('patEditor.errorId'))
-      return
+      return null
     }
     if (html.trim() === '') {
       setError(t('patEditor.errorSkeleton'))
+      return null
+    }
+    return {
+      name: trimmedName,
+      id: trimmedId,
+      manifest: { device, group, keywords: [trimmedName, trimmedId] },
+      payload: { html },
+    }
+  }
+
+  /** 官方单页模板的「仅保存本机」：骨架与元数据落覆盖层，卡片标记待上传。 */
+  const saveLocalOverride = (): void => {
+    if (busy) return
+    const input = overrideOfForm(validateForm())
+    if (input === null) return
+    const saved = saveCloudOverride(input)
+    if (!saved.ok) {
+      setError(overrideFailureText(t, saved))
       return
     }
+    setError(null)
+    props.onSavedLocal?.(input.name)
+    props.onOpenChange(false)
+  }
+
+  /**
+   * 把校验结果折成官方单页模板的本机覆盖。
+   * @param form - 已通过校验的字段。
+   * @returns 覆盖载荷；不是编辑既有云端单页模板时为 null。
+   */
+  const overrideOfForm = (
+    form: ReturnType<typeof validateForm>,
+  ): CloudLocalOverrideInput | null => {
+    const cloudId = props.source?.cloudId
+    if (form === null) return null
+    if (cloudId === undefined) {
+      setError(t('patEditor.errorOfficial'))
+      return null
+    }
+    return {
+      id: cloudId,
+      kind: 'page-pattern',
+      revision: props.source?.cloudRevision ?? 1,
+      name: form.name,
+      summary: props.source?.description ?? t('patEditor.titleEdit'),
+      manifest: {
+        device,
+        group,
+        keywords: [form.name, form.id],
+      },
+      payload: { html },
+    }
+  }
+
+  /**
+   * 保存并上传覆盖云端；不是编辑既有单页模板时改为新建官方单页模板。
+   * @param forceOverwrite - 409 冲突后用户确认覆盖云端最新版本。
+   */
+  const publish = async (forceOverwrite = false): Promise<void> => {
+    if (busy) return
+    const form = validateForm()
+    if (form === null) return
     setBusy(true)
     setError(null)
-    const manifest = {
-      device,
-      group,
-      keywords: [trimmedName, trimmedId],
+    setConflict(false)
+    const editingCloud = props.mode === 'edit' && props.source?.cloudId !== undefined
+    if (editingCloud) {
+      const input = overrideOfForm(form)
+      if (input === null) {
+        setBusy(false)
+        return
+      }
+      const saved = saveCloudOverride(input)
+      if (!saved.ok) {
+        setBusy(false)
+        setError(overrideFailureText(t, saved))
+        return
+      }
+      const result = await uploadCloudOverride(
+        input.id,
+        forceOverwrite ? { forceOverwrite: true } : {},
+        props.call,
+      )
+      setBusy(false)
+      if (!result.ok) {
+        setError(t('cloudEditor.errorGeneric', { detail: result.error.message }))
+        setConflict(!forceOverwrite
+          && (result.error.code === 'conflict' || result.error.code === 'idempotency_conflict'))
+        return
+      }
+      props.onPublished?.({ ...draftPattern, id: form.id })
+      props.onOpenChange(false)
+      return
     }
-    const payload = { html }
-    const result = props.mode === 'edit' && props.source?.cloudId !== undefined
-      ? await updateCloudResource({
-        id: props.source.cloudId,
-        expectedRevision: props.source.cloudRevision ?? 1,
-        name: trimmedName,
-        summary: t('patEditor.titleEdit'),
-        manifest,
-        payload,
-        status,
-      }, props.call)
-      : await createCloudResource({
-        slug: trimmedId,
-        kind: 'page-pattern',
-        status,
-        name: trimmedName,
-        category: group,
-        summary: '',
-        portal: device,
-        manifest,
-        payload,
-      }, props.call)
+    const result = await createCloudResource({
+      slug: form.id,
+      kind: 'page-pattern',
+      status: 'published',
+      name: form.name,
+      category: group,
+      summary: '',
+      portal: device,
+      manifest: form.manifest,
+      payload: form.payload,
+    }, props.call)
     setBusy(false)
     if (!result.ok) {
       setError(t('cloudEditor.errorGeneric', { detail: result.error.message }))
       return
     }
     window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
-    props.onPublished?.({ ...draftPattern, id: trimmedId })
+    props.onPublished?.({ ...draftPattern, id: form.id })
     props.onOpenChange(false)
   }
 
@@ -225,9 +316,6 @@ export function PatternEditorModal(props: PatternEditorModalProps): JSX.Element 
                 <Modal.Heading>
                   {props.mode === 'edit' ? t('patEditor.titleEdit') : t('patEditor.titleCreate')}
                 </Modal.Heading>
-                {props.source?.cloudStatus === 'draft' && (
-                  <Chip size="sm" variant="soft" color="warning">{t('cloudResources.statusDraft')}</Chip>
-                )}
               </div>
               <Modal.CloseTrigger data-testid="pattern-editor-close" aria-label={t('protoTpl.cancel')} />
             </Modal.Header>
@@ -400,29 +488,38 @@ export function PatternEditorModal(props: PatternEditorModalProps): JSX.Element 
                 <Button
                   size="sm"
                   variant="secondary"
-                  data-testid="pattern-editor-save-draft"
-                  isDisabled={busy}
-                  onPress={() => { void publish('draft') }}
+                  data-testid="pattern-editor-save-local"
+                  isDisabled={busy || props.mode !== 'edit'}
+                  onPress={saveLocalOverride}
                 >
-                  {t('patEditor.saveDraft')}
+                  {t('cloudResources.saveLocalOnly')}
                 </Button>
                 <Button
                   size="sm"
                   variant="primary"
                   data-testid="pattern-editor-publish"
                   isDisabled={busy}
-                  onPress={() => { void publish('published') }}
+                  onPress={() => { void publish(false) }}
                 >
-                  {busy
-                    ? t('patEditor.saving')
-                    : props.mode === 'edit' && props.source?.cloudRevision !== undefined
-                      ? t('patEditor.update', { version: props.source.cloudRevision + 1 })
-                      : t('patEditor.publish')}
+                  {busy ? t('patEditor.saving') : t('cloudResources.uploadOverwrite')}
                 </Button>
               </div>
             </Modal.Footer>
             {error !== null && (
               <p className="problem template-editor-inline-error" data-testid="pattern-editor-error">{error}</p>
+            )}
+            {conflict && (
+              <div className="template-editor-foot-actions">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  data-testid="pattern-editor-force-overwrite"
+                  isDisabled={busy}
+                  onPress={() => { void publish(true) }}
+                >
+                  {t('cloudResources.forceOverwrite')}
+                </Button>
+              </div>
             )}
           </Modal.Dialog>
         </Modal.Container>

@@ -6,9 +6,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Tabs } from '@heroui/react'
+import { Button, Chip, Tabs } from '@heroui/react'
 
 import type { Translate } from '../locale.ts'
+import type { CloudBinding } from '../cloud/resource-actions.tsx'
 import {
   librarySwatches,
   resolveLibraryCopy,
@@ -39,6 +40,8 @@ export interface PatternPreviewPaneProps {
   readonly onCreatePattern?: (() => void) | undefined
   /** 官方维护者：编辑当前云端单页模板入口。 */
   readonly onEditPattern?: ((pattern: PrototypePagePattern) => void) | undefined
+  /** 云端同步状态与获取入口；缺省把云端母版都当已安装。 */
+  readonly cloud?: CloudBinding | undefined
 }
 
 function patternsOf(device: PatternDevice, patterns: readonly PrototypePagePattern[]): readonly PrototypePagePattern[] {
@@ -63,16 +66,29 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
   const patternsForDevice = patternsOf(device, patterns)
   const active = patternsForDevice.find(pattern => pattern.id === patternId) ?? patternsForDevice[0]
   const library = props.libraries.find(item => item.id === skinId) ?? props.libraries[0]
+  /**
+   * 待获取母版的获取入口；没有云端上下文、或本机已有副本时为 null。
+   *
+   * 拿不到同步状态时按「可以预览」处理，与没有云端目录的纯内置场景一致。
+   */
+  const upgradeTarget = props.cloud !== undefined
+    && active !== undefined
+    && active.cloudId !== undefined
+    && props.cloud.installedRevisionOf(active.cloudId) === null
+    ? { cloud: props.cloud, cloudId: active.cloudId }
+    : null
+  /** 云端母版没下载时不套用骨架预览，只给获取入口。 */
+  const activeMissing = upgradeTarget !== null
 
   useEffect(() => {
     if (props.initialLibraryId !== undefined) setSkinId(props.initialLibraryId)
   }, [props.initialLibraryId])
 
   const srcDoc = useMemo(() => (
-    library === undefined || active === undefined
+    library === undefined || active === undefined || activeMissing
       ? ''
       : buildPatternPreviewHtml(library, active.id, theme, t, patterns)
-  ), [active, library, patterns, t, theme])
+  ), [active, activeMissing, library, patterns, t, theme])
 
   const switchDevice = (next: PatternDevice): void => {
     setDevice(next)
@@ -150,7 +166,7 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
                   size="sm"
                   variant="ghost"
                   data-testid={`${prefix}-edit`}
-                  isDisabled={active?.cloudId === undefined}
+                  isDisabled={active?.cloudId === undefined || activeMissing}
                   onPress={() => {
                     if (active !== undefined && props.onEditPattern !== undefined) props.onEditPattern(active)
                   }}
@@ -189,29 +205,53 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
 
       <div className="proto-pattern-body">
         <nav className="proto-pattern-rail" aria-label={t('protoPattern.stageLabel')}>
-          {patterns.map(pattern => (
-            <button
-              key={pattern.id}
-              type="button"
-              className={pattern.id === active?.id ? 'proto-pattern-rail-item active' : 'proto-pattern-rail-item'}
-              aria-pressed={pattern.id === active?.id}
-              data-testid={`${prefix}-item-${pattern.id}`}
-              title={pagePatternDescription(pattern, t)}
-              onClick={() => { setPatternId(pattern.id) }}
-            >
-              {pagePatternName(pattern, t)}
-            </button>
-          ))}
+          {patterns.map((pattern) => {
+            const pending = pattern.cloudId !== undefined
+              && props.cloud !== undefined
+              && props.cloud.installedRevisionOf(pattern.cloudId) === null
+            return (
+              <button
+                key={pattern.id}
+                type="button"
+                className={pattern.id === active?.id ? 'proto-pattern-rail-item active' : 'proto-pattern-rail-item'}
+                aria-pressed={pattern.id === active?.id}
+                data-testid={`${prefix}-item-${pattern.id}`}
+                title={pagePatternDescription(pattern, t)}
+                onClick={() => { setPatternId(pattern.id) }}
+              >
+                {pagePatternName(pattern, t)}
+                {pending && (
+                  <Chip size="sm" variant="soft" color="accent" data-testid={`${prefix}-pending-${pattern.id}`}>
+                    {t('cloudResources.badgePendingGet')}
+                  </Chip>
+                )}
+              </button>
+            )
+          })}
         </nav>
         <div className="proto-pattern-canvas">
-          <ScaledPatternFrame
-            device={device}
-            title={active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
-            html={srcDoc}
-            theme={theme}
-            testId={`${prefix}-iframe`}
-            iframeRef={frameRef}
-          />
+          {upgradeTarget !== null ? (
+            <div className="proto-pattern-pending" data-testid={`${prefix}-pending`}>
+              <p>{t('cloudResources.needInstall')}</p>
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid={`${prefix}-pending-upgrade`}
+                onPress={() => { upgradeTarget.cloud.upgrade(upgradeTarget.cloudId) }}
+              >
+                {t('cloudResources.fetchLocal')}
+              </Button>
+            </div>
+          ) : (
+            <ScaledPatternFrame
+              device={device}
+              title={active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
+              html={srcDoc}
+              theme={theme}
+              testId={`${prefix}-iframe`}
+              iframeRef={frameRef}
+            />
+          )}
         </div>
       </div>
     </section>

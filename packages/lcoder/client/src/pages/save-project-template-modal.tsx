@@ -64,19 +64,20 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
   const libraryState = usePrototypeLibraryState()
   const [name, setName] = useState(props.defaultName)
   const [category, setCategory] = useState<ProjectTemplateCategory>('custom')
-  const [target, setTarget] = useState<'local' | 'draft' | 'published'>('local')
+  const [target, setTarget] = useState<'local' | 'published'>('local')
   const [publishMode, setPublishMode] = useState<'create' | 'update'>('create')
   const [updateTargetId, setUpdateTargetId] = useState('')
   const [updateNote, setUpdateNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'packing'>('idle')
   const [error, setError] = useState<string | null>(null)
+  /** 云端已有新版本：保留打包现场，等用户确认强制覆盖。 */
+  const [conflict, setConflict] = useState(false)
   const [includeRequirements, setIncludeRequirements] = useState(true)
   const [includeDesignSystem, setIncludeDesignSystem] = useState(true)
   const [includeSeedData, setIncludeSeedData] = useState(true)
   const officialProjects = useCloudResourceList({
     kind: 'project-starter',
-    includeDrafts: true,
     enabled: props.isOpen && props.maintenance === true,
   })
   const updateTarget = officialProjects.items.find(item => item.id === updateTargetId)
@@ -94,9 +95,14 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
     setIncludeDesignSystem(true)
     setIncludeSeedData(true)
     setError(null)
+    setConflict(false)
   }, [props.defaultName, props.isOpen])
 
-  const save = async (): Promise<void> => {
+  /**
+   * 保存到本机，或打包发布到慢牛云并直接上线。
+   * @param force - 409 冲突后用户确认强制覆盖云端最新版本。
+   */
+  const save = async (force = false): Promise<void> => {
     const trimmed = name.trim()
     if (trimmed === '' || busy) {
       setError(t('saveTemplate.nameRequired'))
@@ -110,7 +116,6 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
     setError(null)
     if (target !== 'local') {
       setPhase('packing')
-      const status = target === 'published' ? 'published' as const : 'draft' as const
       const overwriting = publishMode === 'update' && updateTarget !== undefined
       const published = await publishCloudProjectStarter({
         workspacePath: props.workspacePath,
@@ -120,17 +125,24 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
         portal: 'dual',
         libraryId: libraryState.defaultLibraryId,
         modules: [],
-        status,
+        status: 'published',
         ...(overwriting
           ? { id: updateTarget.id, expectedRevision: updateTarget.revision }
           : {}),
+        ...(force ? { forceOverwrite: true } : {}),
       })
       setBusy(false)
       setPhase('idle')
       if (!published.ok) {
+        if (!force && (published.error.code === 'conflict' || published.error.code === 'idempotency_conflict')) {
+          setConflict(true)
+          setError(t('cloudResources.conflictRetained'))
+          return
+        }
         setError(t('cloudResources.publishFailed', { detail: published.error.message }))
         return
       }
+      setConflict(false)
       props.onOpenChange(false)
       props.onCloudPublished?.(trimmed)
       window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
@@ -214,7 +226,7 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
                   <div className="proto-lib-field" data-testid="save-template-target">
                     <span>{t('cloudResources.saveTarget')}</span>
                     <div className="cloud-target-options">
-                      {(['local', 'draft', 'published'] as const).map(option => (
+                      {(['local', 'published'] as const).map(option => (
                         <button
                           key={option}
                           type="button"
@@ -225,9 +237,7 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
                         >
                           {t(option === 'local'
                             ? 'cloudResources.saveTargetLocal'
-                            : option === 'draft'
-                              ? 'cloudResources.saveTargetDraft'
-                              : 'cloudResources.saveTargetPublished')}
+                            : 'cloudResources.saveTargetPublished')}
                         </button>
                       ))}
                     </div>
@@ -357,6 +367,17 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
                 {error !== null && (
                   <p className="problem" data-testid="save-template-error">{error}</p>
                 )}
+                {conflict && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    data-testid="save-template-force-overwrite"
+                    isDisabled={busy}
+                    onPress={() => { void save(true) }}
+                  >
+                    {t('cloudResources.forceOverwrite')}
+                  </Button>
+                )}
                 {phase === 'packing' && (
                   <p className="detail-note" role="status" data-testid="save-template-cloud-progress">
                     {t('cloudResources.packing')}
@@ -376,7 +397,7 @@ export function SaveProjectTemplateModal(props: SaveProjectTemplateModalProps): 
                     variant="primary"
                     data-testid="save-template-submit"
                     isDisabled={busy}
-                    onPress={() => { void save() }}
+                    onPress={() => { void save(false) }}
                   >
                     {busy ? t('saveTemplate.saving') : t('saveTemplate.save')}
                   </Button>

@@ -44,6 +44,7 @@ interface CloudMockOptions {
   readonly pagePatternHtml?: string
   readonly projectStarters?: readonly Record<string, unknown>[]
   readonly updateError?: { readonly code: string; readonly message: string }
+  readonly publishError?: { readonly code: string; readonly message: string }
 }
 
 function installCloud(options: CloudMockOptions = {}): ReturnType<typeof vi.fn> {
@@ -75,7 +76,8 @@ function installCloud(options: CloudMockOptions = {}): ReturnType<typeof vi.fn> 
       return cloudOk({ id: 'res_created', kind: 'prototype-template', revision: 1 })
     }
     if (namespace === 'lcoderCloud' && method === 'publishProjectStarter') {
-      return cloudOk({ resource: projectStarters[0] ?? {}, status: 'draft' })
+      if (options.publishError !== undefined) return { ok: false, error: options.publishError }
+      return cloudOk({ resource: projectStarters[0] ?? {}, status: 'published' })
     }
     return cloudOk({})
   })
@@ -437,6 +439,7 @@ describe('云端单页模板合并', () => {
     portal: 'mobile',
     manifest: { device: 'mobile', group: 'account', keywords: ['资产', '卡券'] },
     revision: 2,
+    installedRevision: 2,
     updatedAt: '2026-12-01T00:00:00.000Z',
   }
 
@@ -451,16 +454,33 @@ describe('云端单页模板合并', () => {
   /** 只暴露 hook 合并结果，验证云端 id 追加在内置 10 套之后。 */
   function PatternProbe(): JSX.Element {
     const view = useCloudPagePatterns()
-    return <span data-testid="pattern-ids">{view.patterns.map(pattern => pattern.id).join('|')}</span>
+    return (
+      <>
+        <span data-testid="pattern-ids">{view.patterns.map(pattern => pattern.id).join('|')}</span>
+        <span data-testid="library-pattern-ids">{view.libraryPatterns.map(pattern => pattern.id).join('|')}</span>
+      </>
+    )
   }
 
-  it('云端单页模板按 id 追加到内置 10 套之后', async () => {
+  it('已安装的云端单页模板按 id 追加到内置 10 套之后', async () => {
     installCloud({ pagePatterns: [summary], pagePatternHtml: '<section class="ui-card">资产</section>' })
     await act(async () => { root.render(<PatternProbe />) })
     await flush()
     const ids = text('pattern-ids').split('|')
     expect(ids.slice(0, PROTOTYPE_PAGE_PATTERNS.length)).toEqual(PROTOTYPE_PAGE_PATTERNS.map(pattern => pattern.id))
     expect(ids).toContain('mobile.wallet-center')
+    expect(text('library-pattern-ids')).toBe(ids.join('|'))
+  })
+
+  it('未安装的云端单页模板只进资源库列表，不进可用母版池', async () => {
+    installCloud({
+      pagePatterns: [{ ...summary, installedRevision: null }],
+      pagePatternHtml: '<section class="ui-card">资产</section>',
+    })
+    await act(async () => { root.render(<PatternProbe />) })
+    await flush()
+    expect(text('pattern-ids').split('|')).not.toContain('mobile.wallet-center')
+    expect(text('library-pattern-ids').split('|')).toContain('mobile.wallet-center')
   })
 
   it('规划工作台母版面板展示合并后的云端单页模板', async () => {
@@ -516,7 +536,7 @@ describe('覆盖更新已有官方项目', () => {
     })
     await flush()
 
-    await press(document.body.querySelector('[data-testid="save-template-target-draft"]'))
+    await press(document.body.querySelector('[data-testid="save-template-target-published"]'))
     await press(document.body.querySelector('[data-testid="save-template-mode-update"]'))
     await press(document.body.querySelector('[data-testid="save-template-update-trigger"]'))
     await press(document.body.querySelector('[data-testid="save-template-update-proj_retail"]'))
@@ -529,7 +549,58 @@ describe('覆盖更新已有官方项目', () => {
     const input = (publish?.[2] as { readonly input?: Record<string, unknown> }).input
     expect(input?.['id']).toBe('proj_retail')
     expect(input?.['expectedRevision']).toBe(2)
-    expect(input?.['status']).toBe('draft')
+    expect(input?.['status']).toBe('published')
+    expect(input?.['forceOverwrite']).toBeUndefined()
     expect(input?.['summary']).toBe('新增优惠券中心')
+  })
+
+  it('项目发布遇 409 时保留现场，强制覆盖后才重试', async () => {
+    const starter = {
+      id: 'proj_retail',
+      slug: 'retail-dual',
+      kind: 'project-starter' as const,
+      scope: 'official' as const,
+      status: 'published' as const,
+      name: '轻零售商城',
+      category: 'retail',
+      summary: '轻零售包',
+      portal: 'dual' as const,
+      manifest: { libraryId: 'soft-card', modules: [] },
+      revision: 2,
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    }
+    const call = installCloud({
+      projectStarters: [starter],
+      publishError: { code: 'conflict', message: 'revision mismatch' },
+    })
+    await act(async () => {
+      root.render(
+        <SaveProjectTemplateModal
+          t={zh}
+          isOpen
+          onOpenChange={() => undefined}
+          workspacePath="E:\\demo"
+          defaultName="轻零售商城"
+          maintenance
+          onSaved={() => undefined}
+        />,
+      )
+    })
+    await flush()
+
+    await press(document.body.querySelector('[data-testid="save-template-target-published"]'))
+    await press(document.body.querySelector('[data-testid="save-template-mode-update"]'))
+    await press(document.body.querySelector('[data-testid="save-template-update-trigger"]'))
+    await press(document.body.querySelector('[data-testid="save-template-update-proj_retail"]'))
+    await press(document.body.querySelector('[data-testid="save-template-submit"]'))
+
+    expect(text('save-template-error')).toContain('云端已有新版本')
+    const force = document.body.querySelector('[data-testid="save-template-force-overwrite"]')
+    expect(force).not.toBeNull()
+
+    await press(force)
+    const forced = call.mock.calls.filter(entry => entry[0] === 'lcoderCloud' && entry[1] === 'publishProjectStarter').at(-1)
+    const input = (forced?.[2] as { readonly input?: Record<string, unknown> }).input
+    expect(input?.['forceOverwrite']).toBe(true)
   })
 })

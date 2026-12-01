@@ -43,6 +43,8 @@ export interface ProjectTemplateMeta {
   readonly cloudId?: string
   readonly cloudStatus?: 'draft' | 'published' | 'archived'
   readonly cloudRevision?: number
+  /** 本机已安装的云端版本；`null` 表示尚未获取。本机项目模板为 undefined。 */
+  readonly cloudInstalledRevision?: number | null
 }
 
 /** 列表结果：按来源拆成内置与自建。 */

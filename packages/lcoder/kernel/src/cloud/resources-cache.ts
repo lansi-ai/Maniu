@@ -1,9 +1,14 @@
 /**
  * 官方资源的本地缓存与全栈 starter 打包。
  *
- * 缓存根默认 `~/.lcoder/cloud-resources-cache/`：`catalog.json` 保存列表与 ETag，
- * `items/<id>-r<revision>.json` 保存单条正文，`packages/<id>-r<revision>.tar.gz`
- * 保存已通过 SHA-256 与字节数校验的全栈项目包。测试可注入临时根目录。
+ * 缓存根默认 `~/.lcoder/cloud-resources-cache/`：
+ * - `catalog-<scope>.json` 按查询口径分桶保存列表与 ETag（`all`、`page-pattern`、
+ *   `page-pattern.drafts` 等），不同口径的列表不互相覆盖；旧版单文件 `catalog.json`
+ *   只作为全量桶的只读回退，下一次写入落到 `catalog-all.json`。
+ * - `items/<id>-r<revision>.json` 保存单条正文，`packages/<id>-r<revision>.tar.gz`
+ *   保存已通过 SHA-256 与字节数校验的全栈项目包；两者共同构成本机已安装版本的真相源。
+ *
+ * 测试可注入临时根目录。
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -15,7 +20,7 @@ import { dirname, join, resolve } from 'node:path'
 import { create } from 'tar'
 
 import { CloudApiError, parseCloudResourceDetail, parseCloudResourceSummary } from './api.js'
-import type { CloudResourceDetail, CloudResourceSummary } from './types.js'
+import type { CloudResourceDetail, CloudResourceKind, CloudResourceSummary } from './types.js'
 import {
   CLOUD_STARTER_MAX_FILE_BYTES,
   CLOUD_STARTER_MAX_FILES,
@@ -28,7 +33,28 @@ export const CLOUD_RESOURCES_CACHE_DIR = join(homedir(), '.lcoder', 'cloud-resou
 /** 全栈 starter 包上限 5 MiB。 */
 export const CLOUD_STARTER_MAX_BYTES = 5 * 1024 * 1024
 
-/** `catalog.json` 的形状；版本用于未来迁移。 */
+/** 全量列表桶的作用域键；不分 kind、不含草稿。 */
+export const CLOUD_CATALOG_SCOPE_ALL = 'all'
+
+/** 决定列表缓存桶的查询口径。 */
+export interface CloudCatalogScopeQuery {
+  /** 只缓存某一种 kind；缺省为全量。 */
+  readonly kind?: CloudResourceKind
+  /** 是否包含草稿；与 kind 一起决定桶。 */
+  readonly includeDrafts?: boolean
+}
+
+/**
+ * 由列表查询算出缓存桶键，保证不同口径的列表不互相覆盖。
+ * @param query - kind 与草稿口径。
+ * @returns `all`、kind 名，或 `<kind>.drafts` / `all.drafts`。
+ */
+export function cloudCatalogScopeKey(query: CloudCatalogScopeQuery): string {
+  const base = query.kind ?? CLOUD_CATALOG_SCOPE_ALL
+  return query.includeDrafts === true ? `${base}.drafts` : base
+}
+
+/** 一个列表缓存桶的文件内容；版本用于未来迁移。 */
 export interface CloudResourceCatalogCache {
   readonly version: 1
   readonly etag: string | null
@@ -86,6 +112,61 @@ function safeResourceKey(id: string): string {
   return key === '' ? 'resource' : key
 }
 
+/** 草稿口径的桶后缀；用点分隔，避免与 kind 名称里的连字符混淆。 */
+const DRAFTS_SCOPE_SUFFIX = '.drafts'
+
+/** 云端认可的 resource kind；桶键里的 kind 只认这几个值。 */
+const CATALOG_SCOPE_KINDS: ReadonlySet<string> = new Set<CloudResourceKind>([
+  'design-system', 'page-pattern', 'prototype-template', 'project-starter',
+])
+
+/**
+ * 桶键折成文件名片段；非法字符替换成下划线。
+ * @param scopeKey - {@link cloudCatalogScopeKey} 的结果。
+ * @returns 不含路径分隔符的文件名片段。
+ */
+function safeCatalogScope(scopeKey: string): string {
+  const key = scopeKey.replace(/[^a-zA-Z0-9._-]/gu, '_')
+  return key === '' ? CLOUD_CATALOG_SCOPE_ALL : key
+}
+
+/**
+ * 判断一条资源摘要是否属于某个桶。
+ * @param scopeKey - 桶键；不认识的键按全量桶处理。
+ * @param item - 资源摘要。
+ * @returns 该桶保存这条摘要时为 true。
+ */
+function catalogScopeAccepts(scopeKey: string, item: CloudResourceSummary): boolean {
+  const drafts = scopeKey.endsWith(DRAFTS_SCOPE_SUFFIX)
+  const base = drafts ? scopeKey.slice(0, -DRAFTS_SCOPE_SUFFIX.length) : scopeKey
+  if (base !== CLOUD_CATALOG_SCOPE_ALL && !CATALOG_SCOPE_KINDS.has(base)) return false
+  if (base !== CLOUD_CATALOG_SCOPE_ALL && item.kind !== base) return false
+  return drafts || item.status !== 'draft'
+}
+
+/**
+ * 复制一条资源摘要的云端字段；本机状态字段 `installedRevision` 不落盘。
+ * @param item - 资源摘要或详情。
+ * @returns 只含云端字段的摘要。
+ */
+function cloudFieldsOf(item: CloudResourceSummary): CloudResourceSummary {
+  return {
+    id: item.id,
+    slug: item.slug,
+    kind: item.kind,
+    scope: item.scope,
+    status: item.status,
+    name: item.name,
+    category: item.category,
+    summary: item.summary,
+    ...item.portal === undefined ? {} : { portal: item.portal },
+    manifest: item.manifest,
+    revision: item.revision,
+    ...item.minClientVersion === undefined ? {} : { minClientVersion: item.minClientVersion },
+    updatedAt: item.updatedAt,
+  }
+}
+
 /** 原子写文本：先写同目录临时文件，再 rename。 */
 function writeTextAtomic(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true })
@@ -140,7 +221,13 @@ export class CloudResourceCache {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch
   }
 
-  private get catalogPath(): string {
+  /** 某个桶的文件路径。 */
+  private catalogPathOf(scopeKey: string): string {
+    return join(this.root, `catalog-${safeCatalogScope(scopeKey)}.json`)
+  }
+
+  /** 旧版单文件列表缓存的路径；只读回退用。 */
+  private get legacyCatalogPath(): string {
     return join(this.root, 'catalog.json')
   }
 
@@ -153,11 +240,33 @@ export class CloudResourceCache {
   }
 
   /**
-   * 读列表缓存。
-   * @returns 目录缓存；不存在或损坏时为 null。
+   * 已落盘的桶键；旧 `catalog.json` 在全量桶尚未写出时按 `all` 计入。
+   * @returns 桶键，顺序不保证。
    */
-  readCatalog(): CloudResourceCatalogCache | null {
-    const raw = readJson(this.catalogPath)
+  private existingScopeKeys(): string[] {
+    if (!existsSync(this.root)) return []
+    const scopes = new Set<string>()
+    for (const name of readdirSync(this.root)) {
+      if (!name.startsWith('catalog-') || !name.endsWith('.json')) continue
+      scopes.add(name.slice('catalog-'.length, name.length - '.json'.length))
+    }
+    if (!scopes.has(CLOUD_CATALOG_SCOPE_ALL) && existsSync(this.legacyCatalogPath)) {
+      scopes.add(CLOUD_CATALOG_SCOPE_ALL)
+    }
+    return [...scopes]
+  }
+
+  /**
+   * 读一个列表缓存桶。
+   *
+   * 全量桶的新文件缺失时回退旧版 `catalog.json`，不改写也不删除它。
+   * @param scopeKey - {@link cloudCatalogScopeKey} 的结果。
+   * @returns 桶内容；不存在或损坏时为 null。
+   */
+  readCatalog(scopeKey: string): CloudResourceCatalogCache | null {
+    const path = this.catalogPathOf(scopeKey)
+    const raw = readJson(path)
+      ?? (scopeKey === CLOUD_CATALOG_SCOPE_ALL && !existsSync(path) ? readJson(this.legacyCatalogPath) : undefined)
     if (!isRecord(raw) || raw.version !== 1 || !Array.isArray(raw.items)) return null
     const items: CloudResourceSummary[] = []
     for (const item of raw.items) {
@@ -173,58 +282,58 @@ export class CloudResourceCache {
   }
 
   /**
-   * 写列表缓存。
+   * 写一个列表缓存桶；旧版 `catalog.json` 保持原样，写入落到新桶文件。
+   * @param scopeKey - {@link cloudCatalogScopeKey} 的结果。
    * @param etag - 云端 ETag。
    * @param items - 资源摘要。
-   * @returns 已落盘的缓存对象。
+   * @returns 已落盘的桶内容。
    */
-  writeCatalog(etag: string | null, items: readonly CloudResourceSummary[]): CloudResourceCatalogCache {
+  writeCatalog(
+    scopeKey: string,
+    etag: string | null,
+    items: readonly CloudResourceSummary[],
+  ): CloudResourceCatalogCache {
     const cache: CloudResourceCatalogCache = {
       version: 1,
       etag,
       updatedAt: new Date().toISOString(),
-      items,
+      items: items.map(cloudFieldsOf),
     }
-    writeTextAtomic(this.catalogPath, `${JSON.stringify(cache, null, 2)}\n`)
+    writeTextAtomic(this.catalogPathOf(scopeKey), `${JSON.stringify(cache, null, 2)}\n`)
     return cache
   }
 
   /**
-   * 用单条资源更新列表缓存；没有缓存时不凭空建目录。
+   * 用单条资源更新所有已存在且收得下它的桶；不凭空创建新桶。
    * @param detail - 最新资源。
    */
   upsertCatalogItem(detail: CloudResourceDetail): void {
-    const current = this.readCatalog()
-    if (current === null) return
-    const summary: CloudResourceSummary = {
-      id: detail.id,
-      slug: detail.slug,
-      kind: detail.kind,
-      scope: detail.scope,
-      status: detail.status,
-      name: detail.name,
-      category: detail.category,
-      summary: detail.summary,
-      ...(detail.portal === undefined ? {} : { portal: detail.portal }),
-      manifest: detail.manifest,
-      revision: detail.revision,
-      ...(detail.minClientVersion === undefined ? {} : { minClientVersion: detail.minClientVersion }),
-      updatedAt: detail.updatedAt,
+    const summary = cloudFieldsOf(detail)
+    for (const scopeKey of this.existingScopeKeys()) {
+      const current = this.readCatalog(scopeKey)
+      if (current === null) continue
+      const present = current.items.some(item => item.id === detail.id)
+      const accepts = catalogScopeAccepts(scopeKey, summary)
+      if (!present && !accepts) continue
+      const items = current.items.filter(item => item.id !== detail.id)
+      if (accepts) items.push(summary)
+      items.sort((left, right) => left.id.localeCompare(right.id))
+      this.writeCatalog(scopeKey, current.etag, items)
     }
-    const items = current.items.filter(item => item.id !== detail.id)
-    items.push(summary)
-    items.sort((left, right) => left.id.localeCompare(right.id))
-    this.writeCatalog(current.etag, items)
   }
 
   /**
-   * 从列表缓存移除一条资源。
+   * 从所有已存在的桶移除一条资源。
    * @param id - 资源 id。
    */
   removeCatalogItem(id: string): void {
-    const current = this.readCatalog()
-    if (current === null) return
-    this.writeCatalog(current.etag, current.items.filter(item => item.id !== id))
+    for (const scopeKey of this.existingScopeKeys()) {
+      const current = this.readCatalog(scopeKey)
+      if (current === null) continue
+      const items = current.items.filter(item => item.id !== id)
+      if (items.length === current.items.length) continue
+      this.writeCatalog(scopeKey, current.etag, items)
+    }
   }
 
   /**
@@ -240,14 +349,86 @@ export class CloudResourceCache {
   }
 
   /**
-   * 写单条资源正文。
+   * 写单条资源正文，并清理同一资源更低 revision 的正文与归档。
    * @param detail - 资源详情。
    * @returns 落盘路径。
    */
   writeDetail(detail: CloudResourceDetail): string {
-    const path = join(this.itemsDir, `${safeResourceKey(detail.id)}-r${String(detail.revision)}.json`)
+    const key = safeResourceKey(detail.id)
+    const path = join(this.itemsDir, `${key}-r${String(detail.revision)}.json`)
     writeTextAtomic(path, `${JSON.stringify(detail, null, 2)}\n`)
+    this.pruneLowerRevisions(key, detail.revision)
     return path
+  }
+
+  /**
+   * 删除同一资源低于 `revision` 的正文与归档；当前及更高版本保留。
+   * @param key - 资源 id 的文件名片段。
+   * @param revision - 刚写入的 revision。
+   */
+  private pruneLowerRevisions(key: string, revision: number): void {
+    const marker = `${key}-r`
+    for (const dir of [this.itemsDir, this.packagesDir]) {
+      if (!existsSync(dir)) continue
+      for (const name of readdirSync(dir)) {
+        if (!name.startsWith(marker)) continue
+        const match = /-r(\d+)\.(?:json|tar\.gz)$/u.exec(name)
+        if (match === null) continue
+        if (Number(match[1]) >= revision) continue
+        rmSync(join(dir, name), { force: true })
+      }
+    }
+  }
+
+  /**
+   * 读本机已安装版本的 revision。
+   *
+   * `project-starter` 还要求对应 revision 的归档存在且字节数与正文一致；归档的
+   * SHA-256 在释放归档时再校验，列表刷新只做便宜的字节数比对。
+   * @param id - 云端资源 id。
+   * @param kind - 资源种类；缺省只按正文文件判断。
+   * @returns 已安装的 revision；本机没有可用副本时为 null。
+   */
+  installedRevisionOf(id: string, kind?: CloudResourceKind): number | null {
+    const detail = this.readDetail(id)
+    if (detail === null) return null
+    if (kind === 'project-starter' && !this.starterArchivePresent(detail)) return null
+    return detail.revision
+  }
+
+  /**
+   * 列出本机所有已安装资源的最新正文。
+   * @returns 按 id 排序的详情；缺归档的 `project-starter` 不在其中。
+   */
+  listInstalledDetails(): readonly CloudResourceDetail[] {
+    if (!existsSync(this.itemsDir)) return []
+    const latest = new Map<string, CloudResourceDetail>()
+    for (const name of readdirSync(this.itemsDir)) {
+      if (!name.endsWith('.json')) continue
+      const detail = parseCloudResourceDetail(readJson(join(this.itemsDir, name)))
+      if (detail === undefined) continue
+      const current = latest.get(detail.id)
+      if (current === undefined || detail.revision > current.revision) latest.set(detail.id, detail)
+    }
+    return [...latest.values()]
+      .filter(detail => detail.kind !== 'project-starter' || this.starterArchivePresent(detail))
+      .sort((left, right) => left.id.localeCompare(right.id))
+  }
+
+  /**
+   * 归档是否存在且字节数与正文一致。
+   * @param detail - 资源正文。
+   * @returns 足以认为该 revision 已安装时为 true。
+   */
+  private starterArchivePresent(detail: CloudResourceDetail): boolean {
+    const path = join(this.packagesDir, `${safeResourceKey(detail.id)}-r${String(detail.revision)}.tar.gz`)
+    if (!existsSync(path)) return false
+    if (detail.payloadBytes === undefined) return true
+    try {
+      return statSync(path).size === detail.payloadBytes
+    } catch {
+      return false
+    }
   }
 
   /**
@@ -266,17 +447,33 @@ export class CloudResourceCache {
   }
 
   /**
-   * 读已缓存的全栈包。
+   * 读最新 revision 的已缓存全栈包。
    * @param id - 资源 id。
-   * @returns 包路径与摘要；不存在时为 null。
+   * @returns 包路径与摘要；不存在或校验失败时为 null。
    */
   readPackage(id: string): CachedCloudStarterPackage | null {
     const path = latestFile(this.packagesDir, safeResourceKey(id), '.tar.gz')
     if (path === undefined) return null
-    const detail = this.readDetail(id)
-    if (detail === null || detail.payloadSha256 === undefined || detail.payloadBytes === undefined) return null
     const match = /-r(\d+)\.tar\.gz$/u.exec(path)
-    const revision = match === null ? detail.revision : Number(match[1])
+    if (match === null) return null
+    return this.packageAt(id, Number(match[1]), this.readDetail(id))
+  }
+
+  /**
+   * 读指定 revision 的归档，并按正文校验字节数与 SHA-256。
+   * @param id - 资源 id。
+   * @param revision - 归档 revision。
+   * @param detail - 该资源正文；缺省或缺少完整性字段时无法校验。
+   * @returns 通过校验的归档；缺失或不匹配时为 null，不匹配的文件会被删除。
+   */
+  private packageAt(
+    id: string,
+    revision: number,
+    detail: CloudResourceDetail | null,
+  ): CachedCloudStarterPackage | null {
+    if (detail === null || detail.payloadSha256 === undefined || detail.payloadBytes === undefined) return null
+    const path = join(this.packagesDir, `${safeResourceKey(id)}-r${String(revision)}.tar.gz`)
+    if (!existsSync(path)) return null
     try {
       const bytes = readFileSync(path)
       const sha256 = sha256Hex(bytes)
@@ -284,12 +481,7 @@ export class CloudResourceCache {
         rmSync(path, { force: true })
         return null
       }
-      return {
-        path,
-        sha256,
-        bytes: bytes.length,
-        revision: Number.isFinite(revision) ? revision : detail.revision,
-      }
+      return { path, sha256, bytes: bytes.length, revision }
     } catch {
       return null
     }

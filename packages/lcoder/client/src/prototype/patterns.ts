@@ -41,6 +41,8 @@ export interface PrototypePagePattern {
   readonly cloudId?: string
   readonly cloudStatus?: 'draft' | 'published' | 'archived'
   readonly cloudRevision?: number
+  /** 本机已安装的云端版本；`null` 表示尚未获取。内置母版为 undefined。 */
+  readonly cloudInstalledRevision?: number | null
 }
 
 /** 手机端 6 套母版。 */

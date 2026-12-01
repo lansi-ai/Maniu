@@ -15,8 +15,11 @@ import {
   CLOUD_RESOURCES_CHANGED_EVENT,
   cloudWriteFailure,
   createCloudResource,
-  updateCloudResource,
+  overrideFailureText,
+  saveCloudOverride,
+  uploadCloudOverride,
   validatePrototypeTemplateForCloud,
+  type CloudLocalOverrideInput,
   type CloudResourcesCall,
 } from '../cloud/resources.ts'
 import { librarySwatches, resolveLibraryCopy, type PrototypeLibrary } from '../prototype/libraries.ts'
@@ -86,6 +89,8 @@ export interface TemplateEditorModalProps {
   readonly scopeSessionId?: string | null | undefined
   /** 本机保存成功后的回调。 */
   readonly onSaved?: ((template: PrototypeTemplate) => void) | undefined
+  /** 官方素材「仅保存本机」成功后的回调；参数是资源名称。 */
+  readonly onSavedLocal?: ((name: string) => void) | undefined
   /** 云端发布成功后的回调。 */
   readonly onPublished?: ((name: string) => void) | undefined
 }
@@ -199,6 +204,8 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
   const [activeKey, setActiveKey] = useState<string>('')
   const [issues, setIssues] = useState<EditorIssues>(EMPTY_ISSUES)
   const [failure, setFailure] = useState<SubmitFailure | null>(null)
+  /** 409 冲突：表单保持原样，额外给出强制覆盖入口。 */
+  const [conflict, setConflict] = useState(false)
   const [studioNotice, setStudioNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [patternEditorOpen, setPatternEditorOpen] = useState(false)
@@ -212,6 +219,7 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
     setActiveKey(next.pages[0]?.key ?? '')
     setIssues(EMPTY_ISSUES)
     setFailure(null)
+    setConflict(false)
     setStudioNotice(null)
     setBusy(false)
     setPatternEditorOpen(false)
@@ -383,13 +391,93 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
     }
   }
 
-  const submitCloud = async (status: 'draft' | 'published'): Promise<void> => {
+  /**
+   * 把当前表单折成官方模板的本机覆盖。
+   * @param candidate - 已通过质检的模板。
+   * @returns 覆盖载荷；源模板没有 cloudId 时为 null。
+   */
+  const overrideOfCandidate = (candidate: PrototypeTemplate): CloudLocalOverrideInput | null => {
+    const cloudId = props.source?.cloudId
+    if (cloudId === undefined) return null
+    return {
+      id: cloudId,
+      kind: 'prototype-template',
+      revision: props.source?.cloudRevision ?? 1,
+      name: candidate.name,
+      summary: candidate.summary,
+      manifest: {
+        libraryId: candidate.libraryId,
+        pages: candidate.pages.map(page => ({
+          name: page.name,
+          pattern: page.pattern,
+          portal: page.portal,
+          ...(page.layoutNote === undefined ? {} : { layoutNote: page.layoutNote }),
+        })),
+        designGuide: candidate.designGuide,
+      },
+      payload: {},
+    }
+  }
+
+  /** 官方模板的「仅保存本机」：改动落覆盖层，资源库卡片标记待上传。 */
+  const saveOfficialLocal = (): void => {
+    if (busy) return
+    const draft = confirmDraft()
+    if (draft === null) return
+    const input = overrideOfCandidate(templateOfForm(form))
+    if (input === null) return
+    const saved = saveCloudOverride(input)
+    if (!saved.ok) {
+      setFailure({ text: overrideFailureText(t, saved), backup: true })
+      return
+    }
+    setFailure(null)
+    props.onSavedLocal?.(input.name)
+    props.onOpenChange(false)
+  }
+
+  /**
+   * 官方模板的「保存并上传覆盖云端」：先落本机覆盖，再上传并直接上线。
+   * @param forceOverwrite - 409 冲突后用户确认覆盖云端最新版本。
+   */
+  const submitCloud = async (forceOverwrite = false): Promise<void> => {
     if (busy) return
     const draft = confirmDraft()
     if (draft === null) return
     setBusy(true)
     setFailure(null)
+    setConflict(false)
     const candidate = templateOfForm(form)
+    const editingCloud = props.mode === 'edit-official' && props.source?.cloudId !== undefined
+    const cloudRevision = props.source?.cloudRevision ?? 1
+    if (editingCloud) {
+      const input = overrideOfCandidate(candidate)
+      if (input === null) {
+        setBusy(false)
+        return
+      }
+      const saved = saveCloudOverride(input)
+      if (!saved.ok) {
+        setBusy(false)
+        setFailure({ text: overrideFailureText(t, saved), backup: true })
+        return
+      }
+      const result = await uploadCloudOverride(
+        input.id,
+        forceOverwrite ? { forceOverwrite: true } : {},
+        props.call,
+      )
+      setBusy(false)
+      if (!result.ok) {
+        setFailure(cloudWriteFailure(t, result.error, cloudRevision))
+        setConflict(!forceOverwrite
+          && (result.error.code === 'conflict' || result.error.code === 'idempotency_conflict'))
+        return
+      }
+      props.onPublished?.(candidate.name)
+      props.onOpenChange(false)
+      return
+    }
     const manifest = {
       libraryId: candidate.libraryId,
       pages: candidate.pages.map(page => ({
@@ -402,32 +490,17 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
     }
     const slug = candidate.name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
       || `template-${Date.now().toString(36)}`
-    const editingCloud = props.mode === 'edit-official' && props.source?.cloudId !== undefined
-    const cloudId = props.source?.cloudId
-    const cloudRevision = props.source?.cloudRevision ?? 1
-    const result = editingCloud && cloudId !== undefined
-      ? await updateCloudResource({
-        id: cloudId,
-        expectedRevision: cloudRevision,
-        name: candidate.name,
-        category: candidate.category,
-        summary: candidate.summary,
-        portal: candidate.portal,
-        manifest,
-        payload: {},
-        status,
-      }, props.call)
-      : await createCloudResource({
-        slug,
-        kind: 'prototype-template',
-        status,
-        name: candidate.name,
-        category: candidate.category,
-        summary: candidate.summary,
-        portal: candidate.portal,
-        manifest,
-        payload: {},
-      }, props.call)
+    const result = await createCloudResource({
+      slug,
+      kind: 'prototype-template',
+      status: 'published',
+      name: candidate.name,
+      category: candidate.category,
+      summary: candidate.summary,
+      portal: candidate.portal,
+      manifest,
+      payload: {},
+    }, props.call)
     setBusy(false)
     if (!result.ok) {
       setFailure(cloudWriteFailure(t, result.error, cloudRevision))
@@ -464,13 +537,11 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
                 <div className="template-editor-head-title">
                   <Modal.Heading>{modeTitle}</Modal.Heading>
                   {isOfficial && props.source?.cloudId !== undefined && (
-                    <Chip size="sm" variant="soft" color={props.source.cloudStatus === 'draft' ? 'warning' : 'success'}>
+                    <Chip size="sm" variant="soft" color={props.source.cloudStatus === 'archived' ? 'default' : 'success'}>
                       {t('cloudEditor.versionChip', {
-                        status: t(props.source.cloudStatus === 'draft'
-                          ? 'cloudResources.statusDraft'
-                          : props.source.cloudStatus === 'archived'
-                            ? 'cloudResources.statusArchived'
-                            : 'cloudResources.statusPublished'),
+                        status: t(props.source.cloudStatus === 'archived'
+                          ? 'cloudResources.statusArchived'
+                          : 'cloudResources.statusPublished'),
                         version: revision,
                       })}
                     </Chip>
@@ -830,24 +901,20 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
                       <Button
                         size="sm"
                         variant="secondary"
-                        data-testid="template-editor-save-draft"
+                        data-testid="template-editor-save-local"
                         isDisabled={busy}
-                        onPress={() => { void submitCloud('draft') }}
+                        onPress={saveOfficialLocal}
                       >
-                        {t('cloudEditor.saveDraft')}
+                        {t('cloudResources.saveLocalOnly')}
                       </Button>
                       <Button
                         size="sm"
                         variant="primary"
                         data-testid="template-editor-publish"
                         isDisabled={busy}
-                        onPress={() => { void submitCloud('published') }}
+                        onPress={() => { void submitCloud(false) }}
                       >
-                        {busy
-                          ? t('cloudEditor.saving')
-                          : revision === 0
-                            ? t('cloudEditor.publishCreate')
-                            : t('cloudEditor.publishUpdate', { version: revision + 1 })}
+                        {busy ? t('cloudEditor.saving') : t('cloudResources.uploadOverwrite')}
                       </Button>
                     </>
                   ) : (
@@ -867,6 +934,17 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
                 {failure !== null && (
                   <>
                     <p className="problem" data-testid="template-editor-error">{failure.text}</p>
+                    {conflict && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        data-testid="template-editor-force-overwrite"
+                        isDisabled={busy}
+                        onPress={() => { void submitCloud(true) }}
+                      >
+                        {t('cloudResources.forceOverwrite')}
+                      </Button>
+                    )}
                     {failure.backup && (
                       <Button
                         size="sm"

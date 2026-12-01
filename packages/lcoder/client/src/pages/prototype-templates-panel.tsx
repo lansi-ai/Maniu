@@ -14,8 +14,12 @@ import { Button, Chip, Dropdown, Modal, useOverlayState } from '@heroui/react'
 import { ChevronDown, Maximize2, Pencil, Trash2, Wand2 } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
-import { CloudResourceActions } from '../cloud/resource-actions.tsx'
-import type { CloudResourceStatus } from '../cloud/resources.ts'
+import {
+  CloudAdminActions,
+  CloudSyncBanner,
+  CloudSyncChip,
+  type CloudBinding,
+} from '../cloud/resource-actions.tsx'
 import { PatternPreviewPane } from './pattern-preview-pane.tsx'
 import { ScaledPatternFrame } from './scaled-pattern-frame.tsx'
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
@@ -64,11 +68,12 @@ export interface PrototypeTemplatesPanelProps {
   readonly scopeSessionId?: string | null | undefined
   /** 云端官方模板；同 id 覆盖内置模板。 */
   readonly cloudTemplates?: readonly PrototypeTemplate[] | undefined
-  readonly maintenance?: boolean | undefined
-  /** 内置 10 套 + 云端单页模板；供单页预览与母版选择。 */
+  /** 云端同步状态、管理员动作与取词；缺省按没有云端维护能力处理。 */
+  readonly cloud: CloudBinding
+  /** 可选用母版池：内置 10 套 + 已安装的云端单页模板。 */
   readonly pagePatterns?: readonly PrototypePagePattern[] | undefined
-  readonly onCloudStatus?: ((template: PrototypeTemplate, status: CloudResourceStatus) => void) | undefined
-  readonly onCloudDelete?: ((template: PrototypeTemplate) => void) | undefined
+  /** 资源库列表用母版：内置 + 全部云端单页模板，含未获取的条目。 */
+  readonly railPatterns?: readonly PrototypePagePattern[] | undefined
 }
 
 function categoryLabel(category: TemplateIndustryCategory, t: Translate): string {
@@ -252,12 +257,16 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
             <span className={template.builtin ? 'proto-tpl-badge official' : 'proto-tpl-badge mine'}>
               {template.builtin ? categoryLabel(template.category, t) : t('protoTpl.badgeMine')}
             </span>
-            {template.cloudStatus === 'draft' && (
-              <span className="proto-tpl-badge" data-testid={`proto-tpl-draft-${template.id}`}>
-                {t('cloudResources.statusDraft')}
-              </span>
-            )}
             <span className="proto-tpl-badge">{portalLabel(template.portal, t)}</span>
+            {template.cloudId !== undefined && (
+              <CloudSyncChip
+                t={t}
+                status={props.cloud.statusOf(template.cloudId)}
+                dirty={props.cloud.isDirty(template.cloudId)}
+                revision={props.cloud.revisionOf(template.cloudId)}
+                testId={`proto-tpl-sync-${template.id}`}
+              />
+            )}
           </span>
           <span className="proto-tpl-card-title">{templateName(template, t)}</span>
           <span className="proto-tpl-card-summary">{templateSummary(template, t)}</span>
@@ -306,14 +315,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
               )}
             </>
           )}
-          {template.cloudId !== undefined && props.maintenance === true && (
-            <CloudResourceActions
-              t={t}
-              resource={{ id: template.cloudId, status: template.cloudStatus ?? 'published' }}
-              onStatus={(status) => { props.onCloudStatus?.(template, status) }}
-              onDelete={() => { props.onCloudDelete?.(template) }}
-            />
-          )}
         </div>
       </article>
     )
@@ -329,9 +330,10 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
         <PatternPreviewPane
           t={t}
           libraries={libraryState.libraries}
-          patterns={patterns}
+          patterns={props.railPatterns ?? patterns}
           initialLibraryId={selected?.libraryId}
-          {...(props.maintenance === true
+          cloud={props.cloud}
+          {...(props.cloud.maintenance
             ? {
               onCreatePattern: () => { openPatternEditor('create') },
               onEditPattern: (pattern: PrototypePagePattern) => { openPatternEditor('edit', pattern) },
@@ -452,18 +454,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                                 {t('protoTpl.editMine')}
                               </Button>
                             )}
-                            {isOfficial && props.maintenance === true && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                data-testid="proto-tpl-edit-official"
-                                onPress={() => { openEditor('edit-official', selected) }}
-                              >
-                                <Pencil size={12} aria-hidden="true" />
-                                {t('protoTpl.editOfficial')}
-                              </Button>
-                            )}
-                            {isOfficial && props.maintenance === true && (
+                            {isOfficial && props.cloud.maintenance && (
                               <Button
                                 size="sm"
                                 variant="secondary"
@@ -484,20 +475,23 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                                 {t('protoTpl.copyOfficial')}
                               </Button>
                             )}
-                            {isOfficial && props.maintenance === true && selected.cloudId !== undefined && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                data-testid="proto-tpl-status-official"
-                                onPress={() => {
-                                  props.onCloudStatus?.(selected, selected.cloudStatus === 'draft' ? 'published' : 'archived')
-                                }}
-                              >
-                                {t(selected.cloudStatus === 'draft' ? 'cloudResources.publish' : 'protoTpl.archiveOfficial')}
-                              </Button>
-                            )}
                           </div>
                         </header>
+
+                        {selected.cloudId !== undefined && (
+                          <CloudSyncBanner
+                            t={t}
+                            status={props.cloud.statusOf(selected.cloudId)}
+                            revision={props.cloud.revisionOf(selected.cloudId)}
+                            installedRevision={props.cloud.installedRevisionOf(selected.cloudId)}
+                            dirty={props.cloud.isDirty(selected.cloudId)}
+                            onUpgrade={() => { props.cloud.upgrade(selected.cloudId ?? '') }}
+                            onUpload={props.cloud.maintenance
+                              ? () => { props.cloud.upload(selected.cloudId ?? '') }
+                              : undefined}
+                            testId="proto-tpl-detail-sync"
+                          />
+                        )}
 
                         <section className="proto-tpl-preview-box">
                           <div className="proto-tpl-preview-head">
@@ -582,6 +576,18 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                           </ul>
                         </section>
                       </div>
+                      {selected.cloudId !== undefined && props.cloud.maintenance && (
+                        <CloudAdminActions
+                          t={t}
+                          status={selected.cloudStatus ?? 'published'}
+                          canEdit
+                          canUpload={props.cloud.isDirty(selected.cloudId)}
+                          onEdit={() => { openEditor('edit-official', selected) }}
+                          onArchive={() => { props.cloud.archive(selected.cloudId ?? '') }}
+                          onUpload={() => { props.cloud.upload(selected.cloudId ?? '') }}
+                          testId="proto-tpl-detail"
+                        />
+                      )}
                     </>
                   )}
               </aside>
@@ -719,6 +725,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
           setSelectedId(saved.id)
           setNotice(t('cloudEditor.savedMine', { name: saved.name }))
         }}
+        onSavedLocal={() => { setNotice(t('cloudResources.savedLocal')) }}
         onPublished={(name) => { setNotice(t('cloudEditor.savedCloud', { name })) }}
       />
       <PatternEditorModal
@@ -730,6 +737,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
         libraries={libraryState.libraries}
         libraryId={selected?.libraryId}
         pagePatterns={patterns}
+        onSavedLocal={() => { setNotice(t('cloudResources.savedLocal')) }}
         onPublished={(pattern) => { setNotice(t('patEditor.saved', { name: pattern.name ?? pattern.id })) }}
       />
     </section>

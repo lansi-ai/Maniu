@@ -70,6 +70,8 @@ export interface PrototypeTemplate {
   readonly cloudId?: string
   readonly cloudStatus?: 'draft' | 'published' | 'archived'
   readonly cloudRevision?: number
+  /** 本机已安装的云端版本；`null` 表示尚未获取。本机模板为 undefined。 */
+  readonly cloudInstalledRevision?: number | null
 }
 
 /** 新建或导入模板时的输入载荷。 */

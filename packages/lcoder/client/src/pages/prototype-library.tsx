@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Modal, Tabs, useOverlayState } from '@heroui/react'
 import {
-  CloudUpload, Copy, Download, Pencil, Plus, RefreshCw, Sparkles, Star, Trash2, Upload,
+  Copy, Download, Pencil, Plus, Star, Trash2, Upload,
 } from 'lucide-react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
 import {
@@ -35,16 +35,21 @@ import {
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
 import { ResourceProjectsPanel } from './resource-projects-panel.tsx'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
-import { CloudMaintenanceBar, CloudResourceActions } from '../cloud/resource-actions.tsx'
+import {
+  CloudAdminActions,
+  CloudSyncBanner,
+  CloudSyncChip,
+  type CloudBinding,
+} from '../cloud/resource-actions.tsx'
 import {
   createCloudResource,
-  deleteCloudResource,
+  overrideFailureText,
   setCloudResourceStatus,
-  updateCloudResource,
   useCloudPagePatterns,
   useCloudResources,
   validateDesignLibraryForCloud,
-  type CloudResourceSummary,
+  type CloudLocalOverrideInput,
+  type CloudSyncStatus,
 } from '../cloud/resources.ts'
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
@@ -160,6 +165,15 @@ function designSpecSections(spec: string): readonly { readonly title: string; re
 }
 
 /**
+ * 判定云端写入失败是不是版本冲突。
+ * @param code - 云端错误码。
+ * @returns 需要用户确认覆盖时为 true。
+ */
+function isConflictCode(code: string): boolean {
+  return code === 'conflict' || code === 'idempotency_conflict'
+}
+
+/**
  * 素材库页面：左侧列表选择设计系统，右侧以三段视图展示展板、契约与令牌。
  * @param props - 本地化取词函数。
  * @returns 素材库主视图与编辑弹窗。
@@ -181,10 +195,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     [cloud.resources],
   )
   const [section, setSection] = useState<LibrarySection>(props.initialSection ?? 'styles')
-  const pagePatterns = useCloudPagePatterns({
-    enabled: section === 'templates',
-    includeDrafts: cloud.maintenance && cloud.draftsVisible,
-  })
+  const pagePatterns = useCloudPagePatterns({ enabled: section === 'templates' })
   const [selectedId, setSelectedId] = useState<string>(state.defaultLibraryId)
   const [previewTheme, setPreviewTheme] = useState<PreviewTheme>('light')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -204,6 +215,10 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const [advanced, setAdvanced] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [cloudPublishing, setCloudPublishing] = useState(false)
+  /** 正在获取或升级的云端资源 id；用于禁用对应按钮。 */
+  const [syncingId, setSyncingId] = useState<string | null>(null)
+  /** 上传覆盖被 409 拦下的资源 id；非空时详情栏与弹窗给出强制覆盖。 */
+  const [uploadConflictId, setUploadConflictId] = useState<string | null>(null)
   const [notice, setNotice] = useState<PageNotice | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
   const templateImportInputRef = useRef<HTMLInputElement>(null)
@@ -212,6 +227,20 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const selectedCopy = resolveLibraryCopy(selected, t)
   const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme)
   const sections = designSpecSections(selected.designSpec)
+  /** 当前设计风格对应的云端资源 id；本机自建与内置为 undefined。 */
+  const selectedCloudId = selected.cloudId
+  /** 当前风格的同步状态；没有云端来源时不参与渲染。 */
+  const selectedSync: CloudSyncStatus = selectedCloudId === undefined
+    ? 'up_to_date'
+    : cloud.syncStatusById[selectedCloudId] ?? 'up_to_date'
+  const selectedCloudRevision = selectedCloudId === undefined
+    ? 0
+    : cloudById.get(selectedCloudId)?.revision ?? 0
+  const selectedInstalledRevision = selectedCloudId === undefined
+    ? null
+    : cloudById.get(selectedCloudId)?.installedRevision ?? null
+  /** 未获取的云端风格不能套用令牌：详情栏只显示获取状态。 */
+  const selectedMissing = selectedSync === 'not_installed'
   // 没有打开项目时作用域会话号可能是上一次项目残留，这里按项目上下文再收口一次。
   const studioScopeSessionId = props.project == null ? null : (props.scopeSessionId ?? null)
 
@@ -344,6 +373,103 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     setModal({ kind: 'closed' })
   }
 
+  /**
+   * 校验并折出设计风格编辑结果。
+   *
+   * 「仅保存本机」只要求名称；「上传覆盖云端」额外要求双主题令牌，
+   * 因为云端正文会被所有账号直接使用。
+   * @param requireQuality - 是否执行发布前质检。
+   * @returns 覆盖载荷；校验不通过时为 null 并已写入错误提示。
+   */
+  const prepareDesignOverride = (requireQuality: boolean): CloudLocalOverrideInput | null => {
+    const cloudId = modalBase.cloudId
+    if (cloudId === undefined) return null
+    const name = form.name.trim()
+    if (name === '') {
+      setFormError(t('protoLib.errorNameRequired'))
+      return null
+    }
+    const density = DENSITY_CHOICES.find(choice => choice.value === form.controlHeight)
+    const palette = [form.accent, ...modalBase.palette.slice(1)].filter(
+      (color, index, all) => all.indexOf(color) === index,
+    )
+    const densityLabel = density?.density ?? modalBase.densityLabel
+    if (requireQuality) {
+      const invalid = validateDesignLibraryForCloud({
+        ...modalBase,
+        name,
+        palette,
+        tokensCss: form.tokensCss,
+        designSpec: form.designSpec,
+      })
+      if (invalid !== undefined) {
+        setFormError(t(invalid.key, invalid.params))
+        return null
+      }
+    }
+    return {
+      id: cloudId,
+      kind: 'design-system',
+      revision: modalBase.cloudRevision ?? 1,
+      name,
+      summary: modalBase.summary,
+      manifest: { palette: [...palette], densityLabel, tags: [...modalBase.tags] },
+      payload: { tokensCss: form.tokensCss, baseCss: modalBase.baseCss, designSpec: form.designSpec },
+    }
+  }
+
+  /** 官方设计风格的「仅保存本机」：改动落覆盖层，卡片标记待上传。 */
+  const saveDesignLocal = (): void => {
+    const input = prepareDesignOverride(true)
+    if (input === null) return
+    const saved = cloud.saveLocalOverride(input)
+    if (!saved.ok) {
+      setFormError(overrideFailureText(t, saved))
+      return
+    }
+    setFormError(null)
+    setModal({ kind: 'closed' })
+    setNotice({ kind: 'success', text: t('cloudResources.savedLocal') })
+  }
+
+  /**
+   * 官方设计风格的「上传覆盖云端」。
+   * @param force - 409 冲突后用户确认强制覆盖。
+   */
+  const uploadDesignOverride = async (force: boolean): Promise<void> => {
+    if (cloudPublishing) return
+    const input = prepareDesignOverride(true)
+    if (input === null) return
+    const saved = cloud.saveLocalOverride(input)
+    if (!saved.ok) {
+      setFormError(overrideFailureText(t, saved))
+      return
+    }
+    setCloudPublishing(true)
+    setFormError(null)
+    const result = await cloud.uploadLocalOverride(
+      input.id,
+      force ? { forceOverwrite: true } : {},
+    )
+    setCloudPublishing(false)
+    if (!result.ok) {
+      if (!force && isConflictCode(result.error.code)) {
+        setUploadConflictId(input.id)
+        setFormError(t('cloudResources.conflictRetained'))
+        return
+      }
+      setFormError(t('cloudResources.uploadFailed', { detail: result.error.message }))
+      return
+    }
+    setUploadConflictId(null)
+    setModal({ kind: 'closed' })
+    setNotice({
+      kind: 'success',
+      text: t('cloudResources.uploadDone', { version: result.value.revision }),
+    })
+  }
+
+  /** 新建或复制出的设计风格直接发布为官方素材。 */
   const publishDesignLibrary = async (): Promise<void> => {
     if (cloudPublishing) return
     const name = form.name.trim()
@@ -386,26 +512,16 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
       baseCss: modalBase.baseCss,
       designSpec: form.designSpec,
     }
-    const result = modal.kind === 'edit' && modalBase.cloudId !== undefined
-      ? await updateCloudResource({
-        id: modalBase.cloudId,
-        expectedRevision: modalBase.cloudRevision ?? 1,
-        name,
-        summary: modalBase.summary,
-        manifest,
-        payload,
-        status: 'published',
-      })
-      : await createCloudResource({
-        slug,
-        kind: 'design-system',
-        status: 'published',
-        name,
-        category: 'modern',
-        summary: modalBase.summary,
-        manifest,
-        payload,
-      })
+    const result = await createCloudResource({
+      slug,
+      kind: 'design-system',
+      status: 'published',
+      name,
+      category: 'modern',
+      summary: modalBase.summary,
+      manifest,
+      payload,
+    })
     setCloudPublishing(false)
     if (!result.ok) {
       setFormError(t('cloudResources.publishFailed', { detail: result.error.message }))
@@ -492,13 +608,22 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
       ? t('protoLib.modalDuplicateTitle', { name: resolveLibraryCopy(modal.source, t).name })
       : t('protoLib.modalCreateTitle')
 
+  /** 编辑既有官方素材：底部换成「仅保存本机 / 上传覆盖云端」，不再有草稿发布。 */
+  const editingOfficial = modal.kind === 'edit' && modalBase.cloudId !== undefined
+
   const designFiles = buildDesignSystemFiles(selected)
 
-  const changeCloudStatus = async (
-    resource: CloudResourceSummary,
-    status: 'published' | 'archived',
-  ): Promise<void> => {
+  /**
+   * 上线或下架一条云端资源。
+   * @param cloudId - 云端资源 id。
+   * @param status - 目标状态。
+   */
+  const changeCloudStatus = async (cloudId: string, status: 'published' | 'archived'): Promise<void> => {
+    const resource = cloudById.get(cloudId)
+    if (resource === undefined) return
+    setSyncingId(cloudId)
     const result = await setCloudResourceStatus(resource, status)
+    setSyncingId(null)
     if (!result.ok) {
       setNotice({ kind: 'error', text: t('cloudResources.actionFailed', { detail: result.error.message }) })
       return
@@ -506,20 +631,93 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     await cloud.refresh(false)
   }
 
-  const removeCloudDraft = async (resource: CloudResourceSummary): Promise<void> => {
-    const result = await deleteCloudResource(resource.id)
+  /**
+   * 获取或升级单条资源；成功后同步状态立即从本机状态读出，无需整页刷新。
+   * @param cloudId - 云端资源 id。
+   */
+  const upgradeResource = async (cloudId: string): Promise<void> => {
+    const resource = cloudById.get(cloudId)
+    if (resource === undefined) return
+    setSyncingId(cloudId)
+    const result = await cloud.upgradeOne(cloudId)
+    setSyncingId(null)
     if (!result.ok) {
-      setNotice({ kind: 'error', text: t('cloudResources.actionFailed', { detail: result.error.message }) })
+      setNotice({
+        kind: 'error',
+        text: t('cloudResources.upgradeOneFailed', { name: resource.name, detail: result.error.message }),
+      })
       return
     }
-    await cloud.refresh(false)
+    setNotice({
+      kind: 'success',
+      text: t('cloudResources.upgradeOneDone', { name: resource.name, version: result.value.revision }),
+    })
+  }
+
+  /**
+   * 上传本机编辑覆盖云端；409 先保留改动并给出强制覆盖入口。
+   * @param cloudId - 云端资源 id。
+   * @param force - 用户确认强制覆盖云端最新版本。
+   */
+  const uploadResource = async (cloudId: string, force: boolean): Promise<void> => {
+    setSyncingId(cloudId)
+    const result = await cloud.uploadLocalOverride(cloudId, force ? { forceOverwrite: true } : {})
+    setSyncingId(null)
+    if (!result.ok) {
+      if (!force && isConflictCode(result.error.code)) {
+        setUploadConflictId(cloudId)
+        setNotice({ kind: 'error', text: t('cloudResources.conflictRetained') })
+        return
+      }
+      setNotice({ kind: 'error', text: t('cloudResources.uploadFailed', { detail: result.error.message }) })
+      return
+    }
+    setUploadConflictId(null)
+    setNotice({
+      kind: 'success',
+      text: t('cloudResources.uploadDone', { version: result.value.revision }),
+    })
+  }
+
+  /** 批量获取与升级所有待获取、可升级条目。 */
+  const upgradeAll = async (): Promise<void> => {
+    const report = await cloud.upgradeAll()
+    const upgraded = Object.keys(report.upgraded).length
+    if (report.failed.length > 0) {
+      const first = report.failed[0]
+      setNotice({
+        kind: 'error',
+        text: t('cloudResources.upgradeFailed', {
+          count: report.failed.length,
+          detail: first === undefined ? '' : `${first.name}: ${first.message}`,
+        }),
+      })
+      return
+    }
+    if (upgraded === 0) {
+      setNotice({ kind: 'success', text: t('cloudResources.upgradeAllNone') })
+      return
+    }
+    setNotice({ kind: 'success', text: t('cloudResources.upgradeAllDone', { count: upgraded }) })
+  }
+
+  const cloudBinding: CloudBinding = {
+    t,
+    maintenance: cloud.maintenance,
+    statusOf: (cloudId: string): CloudSyncStatus => cloud.syncStatusById[cloudId] ?? 'up_to_date',
+    revisionOf: (cloudId: string): number => cloudById.get(cloudId)?.revision ?? 0,
+    installedRevisionOf: (cloudId: string): number | null => cloudById.get(cloudId)?.installedRevision ?? null,
+    isDirty: (cloudId: string): boolean => cloud.dirtyOf(cloudId) !== undefined,
+    upgrade: (cloudId: string): void => { void upgradeResource(cloudId) },
+    upload: (cloudId: string): void => { void uploadResource(cloudId, false) },
+    archive: (cloudId: string): void => { void changeCloudStatus(cloudId, 'archived') },
   }
 
   const renderCard = (library: PrototypeLibrary): JSX.Element => {
     const copy = resolveLibraryCopy(library, t)
     const isSelected = selected.id === library.id
     const isDefault = state.defaultLibraryId === library.id
-    const cloudResource = library.cloudId === undefined ? undefined : cloudById.get(library.cloudId)
+    const cloudId = library.cloudId
     return (
       <article
         key={library.id}
@@ -547,6 +745,15 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
               <Chip size="sm" variant="soft" color="default" data-testid="proto-lib-density-chip">
                 {t(library.densityLabel)}
               </Chip>
+              {cloudId !== undefined && (
+                <CloudSyncChip
+                  t={t}
+                  status={cloudBinding.statusOf(cloudId)}
+                  dirty={cloudBinding.isDirty(cloudId)}
+                  revision={cloudBinding.revisionOf(cloudId)}
+                  testId={`proto-lib-sync-${library.id}`}
+                />
+              )}
             </span>
           </span>
           <span className="proto-lib-palette" aria-label={t('protoLib.paletteTitle')}>
@@ -560,16 +767,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
             ))}
           </span>
         </button>
-        {cloud.maintenance && cloudResource !== undefined && (
-          <CloudResourceActions
-            t={t}
-            resource={cloudResource}
-            onStatus={(status) => {
-              if (status === 'published' || status === 'archived') void changeCloudStatus(cloudResource, status)
-            }}
-            onDelete={() => { void removeCloudDraft(cloudResource) }}
-          />
-        )}
       </article>
     )
   }
@@ -638,22 +835,28 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           )}
         </div>
         <div className="page-actions proto-lib-actions">
-          <CloudMaintenanceBar
-            t={t}
-            maintenance={cloud.maintenance}
-            draftsVisible={cloud.draftsVisible}
-            onDraftsChange={cloud.setDraftsVisible}
-          />
-          {section !== 'projects' && (
+          {cloud.pendingCount > 0 ? (
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="proto-lib-cloud-upgrade-all"
+              isDisabled={cloud.loading}
+              onPress={() => { void upgradeAll() }}
+            >
+              {t('cloudResources.upgradeAll', { count: cloud.pendingCount })}
+            </Button>
+          ) : (
             <Button
               variant="secondary"
               size="sm"
               data-testid="proto-lib-cloud-refresh"
               isDisabled={cloud.loading}
-              onPress={() => { void cloud.refresh(true) }}
+              onPress={() => {
+                void cloud.refresh(true)
+                setProjectRefresh(current => current + 1)
+              }}
             >
-              <RefreshCw size={14} aria-hidden="true" />
-              {cloud.loading ? t('cloudResources.refreshing') : t('cloudResources.refresh')}
+              {cloud.loading ? t('cloudResources.refreshing') : t('cloudResources.checkUpdates')}
             </Button>
           )}
           {section === 'styles' && (
@@ -701,32 +904,15 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
               )}
             </>
           )}
-          {section === 'projects' && (
-            <>
-              {props.project != null && props.onSaveCurrentProjectTemplate !== undefined && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid="proto-lib-save-project-template"
-                  onPress={props.onSaveCurrentProjectTemplate}
-                >
-                  {t('protoLib.saveCurrentTemplate')}
-                </Button>
-              )}
-              <Button
-                variant="secondary"
-                size="sm"
-                data-testid="proto-lib-projects-refresh"
-                isDisabled={cloud.loading}
-                onPress={() => {
-                  void cloud.refresh(true)
-                  setProjectRefresh(current => current + 1)
-                }}
-              >
-                <RefreshCw size={14} aria-hidden="true" />
-                {cloud.loading ? t('cloudResources.refreshing') : t('protoLib.refreshProjects')}
-              </Button>
-            </>
+          {section === 'projects' && props.project != null && props.onSaveCurrentProjectTemplate !== undefined && (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="proto-lib-save-project-template"
+              onPress={props.onSaveCurrentProjectTemplate}
+            >
+              {t('protoLib.saveCurrentTemplate')}
+            </Button>
           )}
         </div>
       </header>
@@ -782,18 +968,9 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           onCreateOpenChange={setTemplateCreateOpen}
           scopeSessionId={studioScopeSessionId}
           cloudTemplates={cloud.templates.filter(template => template.cloudId !== undefined)}
-          maintenance={cloud.maintenance}
+          cloud={cloudBinding}
           pagePatterns={pagePatterns.patterns}
-          onCloudStatus={(template, status) => {
-            const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
-            if (resource !== undefined && (status === 'published' || status === 'archived')) {
-              void changeCloudStatus(resource, status)
-            }
-          }}
-          onCloudDelete={(template) => {
-            const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
-            if (resource !== undefined) void removeCloudDraft(resource)
-          }}
+          railPatterns={pagePatterns.libraryPatterns}
         />
       )}
 
@@ -805,17 +982,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
               t={t}
               refreshKey={projectRefresh}
               cloudProjects={cloud.projects}
-              maintenance={cloud.maintenance}
-              onCloudStatus={(template, status) => {
-                const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
-                if (resource !== undefined && (status === 'published' || status === 'archived')) {
-                  void changeCloudStatus(resource, status)
-                }
-              }}
-              onCloudDelete={(template) => {
-                const resource = template.cloudId === undefined ? undefined : cloudById.get(template.cloudId)
-                if (resource !== undefined) void removeCloudDraft(resource)
-              }}
+              cloud={cloudBinding}
               onCreated={props.onProjectCreated}
             />
           )
@@ -840,7 +1007,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                     : ` · ${selectedCopy.nameEn}`}
                 </h3>
                 <div className="proto-lib-detail-actions">
-                  {state.defaultLibraryId !== selected.id && (
+                  {!selectedMissing && state.defaultLibraryId !== selected.id && (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -851,32 +1018,36 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                       {t('protoLib.setDefault')}
                     </Button>
                   )}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    data-testid="proto-lib-detail-duplicate"
-                    onPress={() => { openDuplicate(selected) }}
-                  >
-                    <Copy size={13} aria-hidden="true" />
-                    {t('protoLib.duplicate')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    data-testid="proto-lib-detail-export"
-                    onPress={() => { handleExport(selected) }}
-                  >
-                    <Download size={13} aria-hidden="true" />
-                    {t('protoLib.export')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    data-testid="proto-lib-contract-open"
-                    onPress={() => { setContractOpen(true) }}
-                  >
-                    {t('protoLib.contractAndTokens')}
-                  </Button>
+                  {!selectedMissing && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="proto-lib-detail-duplicate"
+                        onPress={() => { openDuplicate(selected) }}
+                      >
+                        <Copy size={13} aria-hidden="true" />
+                        {t('protoLib.duplicate')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="proto-lib-detail-export"
+                        onPress={() => { handleExport(selected) }}
+                      >
+                        <Download size={13} aria-hidden="true" />
+                        {t('protoLib.export')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="proto-lib-contract-open"
+                        onPress={() => { setContractOpen(true) }}
+                      >
+                        {t('protoLib.contractAndTokens')}
+                      </Button>
+                    </>
+                  )}
                   {!selected.builtin && (
                     confirmDelete
                       ? (
@@ -925,37 +1096,90 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                 </div>
               </header>
 
-              <div className="proto-lib-subbar">
-                <div className="proto-lib-preview-actions">
-                  <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
-                    {(['light', 'dark'] as const).map(theme => (
-                      <button
-                        key={theme}
-                        type="button"
-                        className={previewTheme === theme ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
-                        aria-pressed={previewTheme === theme}
-                        data-testid={`proto-lib-theme-${theme}`}
-                        onClick={() => { setPreviewTheme(theme) }}
-                      >
-                        {theme === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
-                      </button>
-                    ))}
+              {selectedCloudId !== undefined && (
+                <div className="proto-lib-sync-row">
+                  <CloudSyncBanner
+                    t={t}
+                    status={selectedSync}
+                    revision={selectedCloudRevision}
+                    installedRevision={selectedInstalledRevision}
+                    dirty={cloud.dirtyOf(selectedCloudId) !== undefined}
+                    busy={syncingId === selectedCloudId}
+                    onUpgrade={() => { void upgradeResource(selectedCloudId) }}
+                    onUpload={cloud.maintenance ? () => { void uploadResource(selectedCloudId, false) } : undefined}
+                    testId="proto-lib-detail-sync"
+                  />
+                  {uploadConflictId === selectedCloudId && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      data-testid="proto-lib-detail-force-overwrite"
+                      onPress={() => { void uploadResource(selectedCloudId, true) }}
+                    >
+                      {t('cloudResources.forceOverwrite')}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {!selectedMissing && (
+                <div className="proto-lib-subbar">
+                  <div className="proto-lib-preview-actions">
+                    <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>
+                      {(['light', 'dark'] as const).map(theme => (
+                        <button
+                          key={theme}
+                          type="button"
+                          className={previewTheme === theme ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
+                          aria-pressed={previewTheme === theme}
+                          data-testid={`proto-lib-theme-${theme}`}
+                          onClick={() => { setPreviewTheme(theme) }}
+                        >
+                          {theme === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               <div className="proto-lib-detail-body">
-                <div className="proto-lib-preview-pane" data-testid="proto-lib-panel-preview">
-                  <iframe
-                    title={t('protoLib.specimenLabel')}
-                    className="proto-lib-iframe"
-                    data-testid="proto-lib-preview-iframe"
-                    data-theme={previewTheme}
-                    sandbox=""
-                    srcDoc={specimenHtml}
-                  />
-                </div>
+                {selectedMissing ? (
+                  <p className="empty proto-lib-detail-pending" data-testid="proto-lib-detail-pending">
+                    {t('cloudResources.needInstall')}
+                  </p>
+                ) : (
+                  <div className="proto-lib-preview-pane" data-testid="proto-lib-panel-preview">
+                    <iframe
+                      title={t('protoLib.specimenLabel')}
+                      className="proto-lib-iframe"
+                      data-testid="proto-lib-preview-iframe"
+                      data-theme={previewTheme}
+                      sandbox=""
+                      srcDoc={specimenHtml}
+                    />
+                  </div>
+                )}
               </div>
+
+              {selectedCloudId !== undefined && cloud.maintenance && (
+                <CloudAdminActions
+                  t={t}
+                  status={selected.cloudStatus ?? 'published'}
+                  canEdit={!selectedMissing}
+                  canUpload={cloud.dirtyOf(selectedCloudId) !== undefined}
+                  busy={syncingId === selectedCloudId}
+                  onEdit={() => { openEdit(selected) }}
+                  onArchive={() => {
+                    void changeCloudStatus(
+                      selectedCloudId,
+                      selected.cloudStatus === 'archived' ? 'published' : 'archived',
+                    )
+                  }}
+                  onUpload={() => { void uploadResource(selectedCloudId, false) }}
+                  testId="proto-lib-detail"
+                />
+              )}
             </section>
           </div>
 
@@ -1159,7 +1383,42 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                       )}
 
                       <div className="proto-lib-modal-actions">
-                        {cloud.maintenance && (
+                        {editingOfficial && (
+                          <>
+                            {uploadConflictId === modalBase.cloudId && (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                data-testid="proto-lib-form-force-overwrite"
+                                isDisabled={cloudPublishing}
+                                onPress={() => { void uploadDesignOverride(true) }}
+                              >
+                                {t('cloudResources.forceOverwrite')}
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              data-testid="proto-lib-form-save-local"
+                              isDisabled={cloudPublishing}
+                              onPress={saveDesignLocal}
+                            >
+                              {t('cloudResources.saveLocalOnly')}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              data-testid="proto-lib-cloud-upload"
+                              isDisabled={cloudPublishing}
+                              onPress={() => { void uploadDesignOverride(false) }}
+                            >
+                              {cloudPublishing
+                                ? t('cloudResources.uploading')
+                                : t('cloudResources.uploadOverwrite')}
+                            </Button>
+                          </>
+                        )}
+                        {!editingOfficial && cloud.maintenance && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -1167,10 +1426,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                             isDisabled={cloudPublishing}
                             onPress={() => { void publishDesignLibrary() }}
                           >
-                            <CloudUpload size={13} aria-hidden="true" />
-                            {modal.kind === 'edit' && modalBase.cloudId !== undefined
-                              ? t('cloudResources.updateCloud')
-                              : t('cloudResources.publishAsOfficial')}
+                            {t('cloudResources.publishAsOfficial')}
                           </Button>
                         )}
                         <Button
@@ -1181,15 +1437,16 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                         >
                           {t('protoLib.cancel')}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          data-testid="proto-lib-form-submit"
-                          onPress={handleSave}
-                        >
-                          <Sparkles size={13} aria-hidden="true" />
-                          {t('protoLib.save')}
-                        </Button>
+                        {!editingOfficial && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            data-testid="proto-lib-form-submit"
+                            onPress={handleSave}
+                          >
+                            {t('protoLib.save')}
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </Modal.Body>

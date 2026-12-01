@@ -147,11 +147,11 @@ describe('资源库项目栏', () => {
     expect(methods).toContain('projectTemplates/deleteUserTemplate')
     expect(container.querySelector('[data-testid="resource-project-card-mine-asset"]')).toBeNull()
 
-    expect(container.querySelector('[data-testid="proto-lib-cloud-refresh"]')).toBeNull()
-    expect(container.querySelectorAll('[data-testid="proto-lib-projects-refresh"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-testid="proto-lib-cloud-refresh"]')).toHaveLength(1)
+    expect(container.querySelector('[data-testid="proto-lib-projects-refresh"]')).toBeNull()
     const listCalls = methods.filter(method => method === 'projectTemplates/list').length
     const cloudCalls = methods.filter(method => method === 'lcoderCloud/resources').length
-    await press(container.querySelector('[data-testid="proto-lib-projects-refresh"]'))
+    await press(container.querySelector('[data-testid="proto-lib-cloud-refresh"]'))
     expect(methods.filter(method => method === 'projectTemplates/list').length).toBeGreaterThan(listCalls)
     expect(methods.filter(method => method === 'lcoderCloud/resources').length).toBeGreaterThan(cloudCalls)
   })
