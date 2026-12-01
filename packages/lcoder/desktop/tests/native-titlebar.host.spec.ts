@@ -1,5 +1,6 @@
 /** 主窗口原生标题栏：hidden + overlay 配置与主题切换同步。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrowserWindow } from 'electron'
 
 interface FakeOverlay {
   readonly color?: string
@@ -64,7 +65,7 @@ vi.mock('electron', () => ({
   },
 }))
 
-const { createMainWindow, titleBarOverlayOptions } = await import('../src/window.ts')
+const { createMainWindow, syncWindowThemeBackground, titleBarOverlayOptions } = await import('../src/window.ts')
 
 beforeEach(() => {
   electron.windows.length = 0
@@ -113,5 +114,16 @@ describe('createMainWindow', () => {
 
     window.emit('closed')
     expect(electron.nativeTheme.listenerCount('updated')).toBe(0)
+  })
+})
+
+describe('syncWindowThemeBackground', () => {
+  it('未开启覆盖层的窗口只改背景色，不调用 setTitleBarOverlay', () => {
+    const fake = new electron.BrowserWindow({ backgroundColor: '#f3f6fc' })
+    syncWindowThemeBackground(fake as unknown as BrowserWindow)
+    electron.nativeTheme.shouldUseDarkColors = true
+    electron.nativeTheme.emit('updated')
+    expect(fake.setTitleBarOverlay).not.toHaveBeenCalled()
+    expect(fake.setBackgroundColor).toHaveBeenLastCalledWith('#111111')
   })
 })

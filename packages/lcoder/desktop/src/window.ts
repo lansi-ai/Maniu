@@ -50,12 +50,23 @@ export function titleBarOverlayOptions(): TitleBarOverlay {
   }
 }
 
-/** 随系统/应用外观变化同步窗口原生背景、标题栏底色与覆盖层符号色，关窗时注销监听。 */
-function syncWindowThemeBackground(window: BrowserWindow): void {
+/**
+ * 随系统/应用外观变化同步窗口原生背景与覆盖层符号色，关窗时注销监听。
+ * @param window - 目标窗口。
+ * @param options - `hasTitleBarOverlay` 为 true 时才同步覆盖层；未开启覆盖层的窗口调用
+ * `setTitleBarOverlay` 会抛 `Titlebar overlay is not enabled`。
+ */
+export function syncWindowThemeBackground(
+  window: BrowserWindow,
+  options?: { readonly hasTitleBarOverlay?: boolean },
+): void {
+  const hasTitleBarOverlay = options?.hasTitleBarOverlay === true
   const onThemeUpdated = (): void => {
     if (window.isDestroyed()) return
     window.setBackgroundColor(themeWindowBackgroundColor())
-    if (typeof window.setTitleBarOverlay === 'function') window.setTitleBarOverlay(titleBarOverlayOptions())
+    if (hasTitleBarOverlay && typeof window.setTitleBarOverlay === 'function') {
+      window.setTitleBarOverlay(titleBarOverlayOptions())
+    }
   }
   nativeTheme.on('updated', onThemeUpdated)
   window.once('closed', () => {
@@ -93,7 +104,7 @@ export function createMainWindow(): BrowserWindow {
       backgroundThrottling: false,
     },
   })
-  syncWindowThemeBackground(window)
+  syncWindowThemeBackground(window, { hasTitleBarOverlay: true })
   window.once('ready-to-show', () => { window.show() })
   void window.loadFile(index)
   return window
