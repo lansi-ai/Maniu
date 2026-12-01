@@ -83,9 +83,9 @@ html body {
   background-image: var(--ambient-bg-image);
 }
 
-/* 窗口透明边的拖拽条：只占最外一条 7px 窄带，不覆盖标题栏控件。
-   最外 0–4px 留给缩放边，顶部补到标题栏上缘（12px），左右只在标题栏高度带内。
-   门禁态窗口按钮 z-index 40 更高；标题栏控件与账号菜单都在窄带之外。 */
+/* 窗口透明边的拖拽条：只占最外一条窄带，不覆盖标题栏控件。
+   最外 0–4px 留给缩放边，顶部补到标题栏上缘（12px），右端停在三枚 46px 窗口按钮左侧。
+   门禁态窗口按钮 z-index 40 更高；标题栏控件都在窄带之外。 */
 .window-gutter {
   position: fixed;
   z-index: 25;
@@ -95,17 +95,15 @@ html body {
   background-color: transparent;
 }
 
-.window-gutter[data-edge='top'] { top: 5px; left: 0; right: 0; height: 4px; }
+.window-gutter[data-edge='top'] { top: 5px; left: 0; right: 138px; height: 4px; }
 .window-gutter[data-edge='left'] { top: 12px; left: 5px; width: 7px; height: 46px; }
-.window-gutter[data-edge='right'] { top: 12px; right: 5px; width: 7px; height: 46px; }
 
-/* 最大化态没有可用的顶部缩放边：顶部轨道铺到窗口最外缘，但仍停在标题栏控件上方。 */
-.window-gutter.is-maximized[data-edge='top'] { top: 0; height: 8px; }
+/* 最大化态没有可用的顶部缩放边：顶部轨道铺到窗口最外缘，右端仍停在窗口按钮左缘。 */
+.window-gutter.is-maximized[data-edge='top'] { top: 0; height: 8px; right: 138px; }
 .window-gutter.is-maximized[data-edge='left'] { left: 0; width: 12px; }
-.window-gutter.is-maximized[data-edge='right'] { right: 0; width: 12px; }
 
 /* 标题栏拖拽垫：原生拖拽区在标题栏中段被裁断，用固定层补命中；
-   右边界停在工具区左缘前 2px，pointer-events 关闭，不抢账号与窗口按钮。 */
+   右边界停在工具区左缘前 2px，pointer-events 关闭，不抢窗口按钮。 */
 .titlebar-pad {
   position: fixed;
   z-index: 2;
@@ -116,14 +114,14 @@ html body {
   pointer-events: none;
 }
 
-/* 门禁态窗口控制：顶部透明拖拽区加右上角幽灵按钮，不画底条、不占布局。 */
+/* 门禁态窗口控制：顶部透明拖拽区加右上角贴边按钮，不画底条、不占布局。 */
 .gate-drag {
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
+  right: 138px;
   z-index: 30;
-  height: 32px;
+  height: 40px;
   -webkit-app-region: drag;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -132,12 +130,13 @@ html body {
 
 .gate-window-buttons {
   position: absolute;
-  top: 6px;
-  right: 8px;
+  top: 0;
+  right: 0;
   z-index: 40;
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: stretch;
+  height: 40px;
+  gap: 0;
   -webkit-app-region: no-drag;
 }
 
@@ -145,28 +144,26 @@ html body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 46px;
+  height: 40px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-secondary);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 .gate-window-buttons button:hover,
 .gate-window-buttons button:focus-visible { background: var(--surface-hover); color: var(--foreground); }
 
-.gate-window-buttons button svg { width: 13px; height: 13px; }
-#root .gate-window-buttons button[data-action='close'] { color: var(--danger); }
-#root .gate-window-buttons button[data-action='close']:hover { color: var(--danger-foreground); background: var(--danger); }
-.gate-window-buttons button:hover,
-.gate-window-buttons button:focus-visible { filter: brightness(1.25); }
-.gate-window-buttons button:active { transform: scale(0.92); }
+.gate-window-buttons button svg { width: 15px; height: 15px; stroke-width: 1.75; }
+#root .gate-window-buttons button[data-action='close']:hover,
+#root .gate-window-buttons button[data-action='close']:focus-visible { background: #e81123; color: #ffffff; }
+#root .gate-window-buttons button[data-action='close']:active { background: #c50f1f; color: #ffffff; }
 
 /* 右侧顶栏拖拽面：整条可拖，控件区 no-drag；不画背景滤镜，玻璃底由 .shell-main 提供。
-   窗控按钮用 warning / success / danger 三色圆形图标。 */
+   窗口按钮贴右上角整列铺开，标题栏右侧不留内边距。 */
 .titlebar {
   position: relative;
   z-index: 30;
@@ -175,7 +172,7 @@ html body {
   justify-content: space-between;
   height: 52px;
   flex: 0 0 auto;
-  padding: 0 18px;
+  padding: 0 0 0 18px;
   border-bottom: 1px solid var(--glass-divider);
   border-radius: 0;
   background-color: transparent;
@@ -246,31 +243,34 @@ html body {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 6px;
+  height: 100%;
+  gap: 0;
   -webkit-app-region: no-drag;
 }
 
-.window-buttons { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+.window-buttons { display: flex; align-items: stretch; height: 100%; gap: 0; -webkit-app-region: no-drag; }
 
 .window-buttons button {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 46px;
+  height: 100%;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
-  transition: filter 160ms ease, transform 160ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.window-buttons button svg { width: 14px; height: 14px; }
-#root .window-buttons button[data-action='minimize'] { background: var(--warning); color: var(--warning-foreground); }
-#root .window-buttons button[data-action='maximize'] { background: var(--success); color: var(--success-foreground); }
-#root .window-buttons button[data-action='close'] { background: var(--danger); color: var(--danger-foreground); }
-.window-buttons button:hover { filter: brightness(1.08); }
-.window-buttons button:active { transform: scale(0.92); }
+.window-buttons button svg { width: 15px; height: 15px; stroke-width: 1.75; }
+.window-buttons button:hover,
+.window-buttons button:focus-visible { background: var(--surface-hover); color: var(--foreground); }
+#root .window-buttons button[data-action='close']:hover,
+#root .window-buttons button[data-action='close']:focus-visible { background: #e81123; color: #ffffff; }
+#root .window-buttons button[data-action='close']:active { background: #c50f1f; color: #ffffff; }
 
 /* 登录门禁、加载与云端错误：官方表面卡，明暗主题共用同一套 token。 */
 .center {

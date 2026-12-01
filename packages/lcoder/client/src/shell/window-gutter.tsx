@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import type { JSX } from 'react'
 
 /** 拖拽条覆盖的窗口边。 */
-type GutterEdge = 'top' | 'left' | 'right'
+type GutterEdge = 'top' | 'left'
 
 /** 窗口状态。 */
 export interface WindowGutterProps {
@@ -25,9 +25,9 @@ interface TitlebarPad {
   readonly height: number
 }
 
-const EDGES: readonly GutterEdge[] = ['top', 'left', 'right']
+const EDGES: readonly GutterEdge[] = ['top', 'left']
 
-/** 拖拽垫右边界与工具区左缘的间隙，账号与窗口按钮不落入拖拽区。 */
+/** 拖拽垫右边界与工具区左缘的间隙，窗口按钮不落入拖拽区。 */
 const TOOLS_GAP = 2
 
 function padOf(bar: DOMRect, leading: DOMRect | null, tools: DOMRect): TitlebarPad | null {
@@ -58,10 +58,10 @@ function measurePad(): TitlebarPad | null {
 }
 
 /**
- * 固定定位的三条空拖拽条与标题栏拖拽垫。
+ * 固定定位的两条空拖拽条与标题栏拖拽垫。
  *
- * 顶部从缩放边内侧铺到标题栏上缘，左右只在标题栏高度带内贴边各占一段；
- * 最大化态把顶部与左右都扩到窗口最外缘。标题栏垫在门禁态不渲染，右边界
+ * 顶部从缩放边内侧铺到标题栏上缘，并在窗口按钮左缘前止住，不再沿右侧贴边；
+ * 最大化态把顶部与左侧扩到窗口最外缘。标题栏垫在门禁态不渲染，右边界
  * 停在工具区左缘前 2px；标题栏、工具区尺寸变化与最大化切换时重算。
  * 垫子挂在 body 上：与应用根内的标题栏重叠时，原生拖拽区会被裁断。
  * @param props - 最大化、标题栏存在性与左侧控件存在性。

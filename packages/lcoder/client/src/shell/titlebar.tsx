@@ -1,34 +1,26 @@
-/** 自绘标题栏：品牌、项目、宿主状态、账号入口与窗口按钮。 */
+/** 自绘标题栏：页面标题、左侧控件与贴边的 Windows 窗口按钮。 */
 
 import type { JSX, ReactNode } from 'react'
 import { Minus, Square, X } from 'lucide-react'
-import type { HostState, WindowStateInfo } from '@maniu/desktop/contract'
+import type { WindowStateInfo } from '@maniu/desktop/contract'
 import type { Translate } from '../locale.ts'
-import type { CloudState } from '../account/cloud.ts'
-import { AccountMenu } from '../account/account-menu.tsx'
-import type { ProjectScope } from '../workspace/use-workspaces.ts'
 
 /** 标题栏属性。 */
 export interface TitlebarProps {
   readonly t: Translate
-  readonly host: HostState
-  readonly project: ProjectScope | null
   readonly windowState: WindowStateInfo
-  readonly cloud: CloudState | null
   readonly leading?: ReactNode | undefined
   /** 当前页面名；由 App 传入本地化标题，空串不渲染。 */
   readonly pageTitle?: string | undefined
-  readonly onPersonalCenter: () => void
-  readonly onCloudChanged: () => void | Promise<void>
 }
 
 /**
  * 标题栏。
- * @param props - 词典、宿主态、项目、窗口状态、页面名与账号回调。
- * @returns 官方背景色静态命中条；控件区显式 no-drag，窗口按钮带图标与配色。
+ * @param props - 词典、窗口状态、左侧控件与页面名。
+ * @returns 官方背景色静态命中条；控件区显式 no-drag，窗口按钮带图标与无障碍名。
  */
 export function Titlebar({
-  t, windowState, cloud, leading, pageTitle, onPersonalCenter, onCloudChanged,
+  t, windowState, leading, pageTitle,
 }: TitlebarProps): JSX.Element {
   const toggleMaximize = (): void => { void window.lcoder.window('toggle-maximize') }
   return (
@@ -47,9 +39,6 @@ export function Titlebar({
         )}
       </div>
       <div className="titlebar-tools window-no-drag">
-        {cloud?.signedIn === true
-          ? <AccountMenu state={cloud} t={t} onPersonalCenter={onPersonalCenter} onChanged={onCloudChanged} />
-          : null}
         <div className="window-buttons">
           <button
             type="button"

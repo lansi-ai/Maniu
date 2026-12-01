@@ -16,7 +16,15 @@ let writes: Record<string, unknown>[]
 
 function Harness(): JSX.Element {
   const prefs = usePreferences()
-  return <SettingsPage t={t} prefs={prefs} />
+  return (
+    <SettingsPage
+      t={t}
+      prefs={prefs}
+      cloud={null}
+      onPersonalCenter={() => {}}
+      onCloudChanged={() => {}}
+    />
+  )
 }
 
 beforeEach(() => {

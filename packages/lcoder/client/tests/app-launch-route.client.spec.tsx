@@ -196,6 +196,19 @@ function followOpens(): CallRecord[] {
   })
 }
 
+describe('侧栏品牌', () => {
+  it('只显示项目名，不再重复品牌副标题，标题栏也没有账号入口', async () => {
+    await renderApp()
+    const header = container.querySelector('.nav-header')
+    expect(header).not.toBeNull()
+    expect(header?.querySelector('.nav-brand')?.textContent).toBe('Repo')
+    expect(header?.querySelector('.nav-sub')).toBeNull()
+    expect(header?.textContent).not.toContain('慢牛 Maniu')
+    expect(element('account-button')).toBeNull()
+    expect(element('account-menu')).toBeNull()
+  })
+})
+
 describe('评审后台发起', () => {
   it('不抢占当前页面，切到对话页自动打开仍在运行的会话并显示运行中标记', async () => {
     await renderApp()

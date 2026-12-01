@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** 窗口拖拽层：三条 aria-hidden 空轨道加标题栏拖拽垫，只补命中区域，不包住也不需要页面控件。 */
+/** 窗口拖拽层：顶部与左侧两条 aria-hidden 空轨道加标题栏拖拽垫，只补命中区域。 */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { act } from 'react'
@@ -74,7 +74,7 @@ describe('WindowGutter', () => {
   it('renders one empty drag rail per window edge', () => {
     act(() => { root.render(<WindowGutter maximized={false} titlebar={false} leading={false} />) })
     const edges = rails().map(node => node.dataset.edge)
-    expect(edges).toEqual(['top', 'left', 'right'])
+    expect(edges).toEqual(['top', 'left'])
     for (const rail of rails()) {
       expect(rail.className).toBe('window-gutter')
       expect(rail.getAttribute('aria-hidden')).toBe('true')
@@ -178,5 +178,32 @@ describe('拖拽区滤镜红线', () => {
     expect(styles).toContain('.pending-dialog {')
     expect(styles).toContain('backdrop-filter: blur(4px);')
     expect(styles).not.toContain('.pending-layer')
+  })
+})
+
+describe('Windows 11 窗口按钮贴边', () => {
+  const styles = readFileSync(resolve(import.meta.dirname, '../src/styles.css'), 'utf8')
+
+  it('标题栏右侧不留内边距，工具区撑满高度且按钮之间没有间隙', () => {
+    expect(styles).toContain('padding: 0 0 0 18px;')
+    expect(styles).toContain('.window-buttons { display: flex; align-items: stretch; height: 100%; gap: 0; -webkit-app-region: no-drag; }')
+    expect(styles).toContain('align-items: center;\n  height: 100%;\n  gap: 0;\n  -webkit-app-region: no-drag;')
+  })
+
+  it('三枚 46px 全高热区按钮去掉圆形三色底，关闭键悬停红底白字', () => {
+    expect(styles).toContain('width: 46px;\n  height: 100%;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;')
+    expect(styles).not.toContain('--warning-foreground')
+    expect(styles).not.toContain('.window-buttons button:active { transform: scale(0.92); }')
+    expect(styles).toContain("data-action='close']:hover")
+    expect(styles).toContain('background: #e81123;')
+    expect(styles).toContain('background: #c50f1f;')
+  })
+
+  it('顶部拖拽条与门禁拖拽区都停在 138px 按钮列左侧，右侧贴边轨道已删除', () => {
+    expect(styles).not.toContain("[data-edge='right']")
+    expect(styles).toContain(".window-gutter[data-edge='top'] { top: 5px; left: 0; right: 138px; height: 4px; }")
+    expect(styles).toContain(".window-gutter.is-maximized[data-edge='top'] { top: 0; height: 8px; right: 138px; }")
+    expect(styles).toContain('  right: 138px;\n  z-index: 30;')
+    expect(styles).toContain('width: 46px;\n  height: 40px;')
   })
 })

@@ -1737,6 +1737,7 @@ export const ZH = {
   'settings.modelCount': '{count} 个模型',
   'settings.isDefault': '默认 {model}',
   'settings.accountNote': '由登录令牌托管，密钥不在这里配置。',
+  'settings.accountQuota': '账号与额度',
   'settings.configured': '已配置',
   'settings.notConfigured': '未配置',
   'settings.inactive': '未启用',

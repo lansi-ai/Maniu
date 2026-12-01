@@ -1739,6 +1739,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'settings.modelCount': '{count} models',
   'settings.isDefault': 'Default {model}',
   'settings.accountNote': 'Managed by the sign-in token; its key is not configured here.',
+  'settings.accountQuota': 'Account & quota',
   'settings.configured': 'Configured',
   'settings.notConfigured': 'Not configured',
   'settings.inactive': 'Inactive',

@@ -253,6 +253,36 @@
 .model-model-row:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .model-model-row .model-name { flex: 1; }
 
+/* 账号与额度卡：账号、额度与动作在标题行右侧排同行，窗口过窄时允许换行。 */
+.settings-account-identity { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-account-avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: 11px;
+  font-weight: 700;
+}
+.settings-account-name {
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#root .settings-account-refresh.button { min-width: 32px; min-height: 32px; width: 32px; padding: 0; border-radius: 999px; }
+.settings-account-refresh-icon.spinning { animation: settings-refresh-spin 900ms linear infinite; }
+@media (prefers-reduced-motion: reduce) { .settings-account-refresh-icon.spinning { animation: none; } }
+#root .settings-account-action.button { min-height: 32px; padding: 5px 12px; border-radius: 999px; font-size: 12px; }
+.settings-account-body { padding: 6px 20px 14px; }
+
 @media (max-width: 820px) {
   .settings-page { padding-inline: 4px; }
   .settings-row { align-items: flex-start; flex-direction: column; gap: 8px; }
