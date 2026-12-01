@@ -121,8 +121,6 @@ export interface PrototypeLibraryPageProps {
   readonly t?: Translate | undefined
   /** 初次进入时展示的分区；缺省打开「素材」。 */
   readonly initialSection?: LibrarySection | undefined
-  /** 模板库点「使用此模板生成原型」时交给原型页。 */
-  readonly onUseTemplate?: ((templateId: string) => void) | undefined
   /** 当前打开的项目；项目栏有值时显示「将当前项目存为模板」。 */
   readonly project?: ResourceProjectContext | null | undefined
   /** 项目栏创建成功后的打开流程；与项目页共用同一个 App 回调。 */
@@ -626,16 +624,18 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           </Tabs.ListContainer>
         </Tabs>
         <div className="page-actions">
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="proto-lib-cloud-refresh"
-            isDisabled={cloud.loading}
-            onPress={() => { void cloud.refresh(true) }}
-          >
-            <RefreshCw size={14} aria-hidden="true" />
-            {cloud.loading ? t('cloudResources.refreshing') : t('cloudResources.refresh')}
-          </Button>
+          {section !== 'projects' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="proto-lib-cloud-refresh"
+              isDisabled={cloud.loading}
+              onPress={() => { void cloud.refresh(true) }}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              {cloud.loading ? t('cloudResources.refreshing') : t('cloudResources.refresh')}
+            </Button>
+          )}
           {section === 'styles' && (
             <>
               <Button
@@ -685,10 +685,14 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                 variant="secondary"
                 size="sm"
                 data-testid="proto-lib-projects-refresh"
-                onPress={() => { setProjectRefresh(current => current + 1) }}
+                isDisabled={cloud.loading}
+                onPress={() => {
+                  void cloud.refresh(true)
+                  setProjectRefresh(current => current + 1)
+                }}
               >
                 <RefreshCw size={14} aria-hidden="true" />
-                {t('protoLib.refreshProjects')}
+                {cloud.loading ? t('cloudResources.refreshing') : t('protoLib.refreshProjects')}
               </Button>
             </>
           )}
@@ -747,7 +751,6 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
       {section === 'templates' && (
         <PrototypeTemplatesPanel
           t={t}
-          onUseTemplate={props.onUseTemplate}
           cloudTemplates={cloud.templates.filter(template => template.cloudId !== undefined)}
           maintenance={cloud.maintenance}
           onCloudStatus={(template, status) => {

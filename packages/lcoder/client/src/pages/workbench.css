@@ -5871,7 +5871,11 @@ button.task-assignee-pill:disabled {
   cursor: pointer;
 }
 .starter-cat:hover { color: var(--foreground); }
-.starter-cat.active { background: var(--foreground); color: var(--surface); }
+#root .starter-cat.active,
+#root .starter-cat.active:hover {
+  background: var(--accent, #006FEE);
+  color: #ffffff;
+}
 .starter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .starter-card {
   display: flex;
@@ -6165,9 +6169,10 @@ button.task-assignee-pill:disabled {
   font-weight: 600;
   white-space: nowrap;
 }
-.proto-lib-section-switch .tabs__tab[data-selected='true'] {
-  background: var(--foreground);
-  color: var(--surface);
+#root .proto-lib-section-switch .tabs__tab[data-selected='true'] {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 .proto-lib-preview-tabs .tabs__tab[data-selected='true'] {
   background: var(--surface);

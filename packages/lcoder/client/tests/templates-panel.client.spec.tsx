@@ -2,7 +2,7 @@
 /** 素材库「行业与我的模板」：一级切换、分类筛选、搜索与使用回调。 */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { translate, type Translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
@@ -85,10 +85,9 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-tpl-panel"]')).not.toBeNull()
   })
 
-  it('6 套官方模板按行业与搜索筛选，使用按钮回调模板 id', async () => {
-    const onUse = vi.fn()
+  it('6 套官方模板按行业与搜索筛选，卡片不再提供使用入口', async () => {
     await act(async () => {
-      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" onUseTemplate={onUse} />)
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
     await flush()
 
@@ -114,9 +113,8 @@ describe('行业与我的模板面板', () => {
     const searched = container.querySelectorAll('[data-testid="proto-tpl-card"]')
     expect(searched).toHaveLength(1)
     expect(searched[0]?.getAttribute('data-template-id')).toBe('crm-desktop')
-
-    await press(container.querySelector('[data-testid="proto-tpl-use-crm-desktop"]'))
-    expect(onUse).toHaveBeenCalledWith('crm-desktop')
+    expect(container.querySelector('[data-testid="proto-tpl-use-crm-desktop"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-use-current"]')).toBeNull()
 
     const detail = container.querySelector('[data-testid="proto-tpl-detail"]')
     expect(detail?.textContent).toContain('模板设计规范')

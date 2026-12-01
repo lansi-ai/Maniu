@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** T-323/T-353：素材库详情改为「组件预览 / 设计契约 / 样式令牌」三段视图。 */
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -48,6 +49,7 @@ describe('资源库页面', () => {
     expect(container.querySelector('.page-sub')).toBeNull()
     expect(container.querySelector('.page-head .proto-lib-section-switch')).not.toBeNull()
     expect(container.querySelector('[data-testid="proto-lib-section-styles"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(container.querySelector('[data-testid="proto-lib-section-styles"]')?.getAttribute('data-selected')).toBe('true')
     expect(container.querySelector('[data-testid="proto-lib-section-templates"]')?.getAttribute('aria-selected')).toBe('false')
     expect(container.querySelector('[data-testid="proto-lib-section-projects"]')?.getAttribute('aria-selected')).toBe('false')
     expect(container.querySelectorAll('[data-testid="proto-lib-card"]')).toHaveLength(7)
@@ -108,5 +110,16 @@ describe('资源库页面', () => {
     expect(container.querySelector('[data-testid="proto-lib-preview-iframe"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="proto-lib-pattern-iframe"]')).toBeNull()
     expect(container.querySelector('[data-testid="proto-lib-pattern-split"]')).toBeNull()
+  })
+
+  it('三栏与项目分类的选中态使用高对比样式', () => {
+    const css = readFileSync('packages/lcoder/client/src/pages/workbench.css', 'utf8')
+    expect(css).toContain("#root .proto-lib-section-switch .tabs__tab[data-selected='true']")
+    expect(css).toContain('background: var(--surface);')
+    expect(css).toContain('color: var(--foreground);')
+    expect(css).toContain('box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);')
+    expect(css).toContain('#root .starter-cat.active,')
+    expect(css).toContain('background: var(--accent, #006FEE);')
+    expect(css).toContain('color: #ffffff;')
   })
 })

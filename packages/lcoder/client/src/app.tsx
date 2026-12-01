@@ -1862,11 +1862,6 @@ export function App(): JSX.Element {
                   project={project === null ? null : { path: project.path, title: project.title }}
                   onProjectCreated={openCreatedProject}
                   onSaveCurrentProjectTemplate={() => { setSaveTemplateOpen(true) }}
-                  onUseTemplate={(templateId) => {
-                    setPrototypeContext(null)
-                    setPendingTemplateId(templateId)
-                    setPage('prototype')
-                  }}
                 />
               )}
             </div>

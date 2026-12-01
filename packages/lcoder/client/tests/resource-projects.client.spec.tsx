@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RemoteResult } from '../src/contract.ts'
 import { translate, type Translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
-import type { TemplateCreatedProject } from '../src/pages/project-template-picker.tsx'
 
 const zh: Translate = (key, params) => translate('zh', key, params)
 
@@ -58,19 +57,6 @@ async function press(node: Element | null): Promise<void> {
   await flush()
 }
 
-async function setInput(node: HTMLInputElement | HTMLTextAreaElement | null, value: string): Promise<void> {
-  expect(node).not.toBeNull()
-  await act(async () => {
-    const proto = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-    // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 必须通过 call 绑定当前表单元素。
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
-    setter?.call(node, value)
-    node?.dispatchEvent(new Event('input', { bubbles: true }))
-    await new Promise(resolve => setTimeout(resolve, 0))
-  })
-  await flush()
-}
-
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   Object.defineProperty(globalThis, 'CSS', {
@@ -101,29 +87,15 @@ afterEach(() => {
 })
 
 describe('资源库项目栏', () => {
-  it('筛选模板、按配置创建，并显示当前项目存为模板入口', async () => {
+  it('只读展示项目资产，保留当前项目存为模板入口', async () => {
     const calls: { readonly method: string; readonly args: unknown }[] = []
     const call = vi.fn(async (namespace: string, method: string, args: unknown): Promise<RemoteResult> => {
       if (namespace !== 'projectTemplates') return { ok: true, value: {} }
       calls.push({ method, args })
       if (method === 'list') return { ok: true, value: { templates: TEMPLATES } }
-      if (method === 'createProject') {
-        return {
-          ok: true,
-          value: {
-            templateId: 'booking',
-            targetDir: 'E:/resource-new',
-            requirementPath: '.spec/requirements/REQ-01.md',
-            designSystemDir: '.spec/design-system',
-            files: ['server.mjs'],
-          },
-        }
-      }
       return { ok: true, value: { id: 'mine-asset', deleted: true } }
     })
-    const pick = vi.fn(async (): Promise<string | null> => 'E:/resource-new')
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call, pickDirectory: pick } })
-    const created = vi.fn(async (_input: TemplateCreatedProject) => ({ ok: true as const }))
+    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call, pickDirectory: async () => null } })
     const saveCurrent = vi.fn()
 
     await act(async () => {
@@ -132,7 +104,7 @@ describe('资源库项目栏', () => {
           t={zh}
           initialSection="projects"
           project={{ path: 'E:/current', title: '现有项目' }}
-          onProjectCreated={created}
+          onProjectCreated={async () => ({ ok: true })}
           onSaveCurrentProjectTemplate={saveCurrent}
         />,
       )
@@ -140,37 +112,21 @@ describe('资源库项目栏', () => {
     await flush()
 
     expect(container.querySelectorAll('[data-testid^="resource-project-card-"]')).toHaveLength(6)
+    expect(container.querySelector('[data-testid="resource-project-project-name"]')).toBeNull()
+    expect(container.querySelector('[data-testid="resource-project-pick-dir"]')).toBeNull()
+    expect(container.querySelector('[data-testid="resource-project-create"]')).toBeNull()
+    expect(container.querySelector('[data-testid="resource-project-skin-preview"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="resource-project-spec"]')?.textContent).toContain('模块一')
+    expect(container.querySelector('.starter-cat.active')).not.toBeNull()
+
     await press(container.querySelector('[data-testid="proto-lib-save-project-template"]'))
     expect(saveCurrent).toHaveBeenCalledTimes(1)
 
     await press(container.querySelector('[data-testid="resource-project-cat-retail"]'))
     expect(container.querySelectorAll('[data-testid^="resource-project-card-"]')).toHaveLength(1)
-
-    await press(container.querySelector('[data-testid="resource-project-cat-all"]'))
-    await press(container.querySelector('[data-testid="resource-project-card-booking"]'))
-    await press(container.querySelector('[data-testid="resource-project-skin-soft-card"]'))
-    await press(container.querySelector('[data-testid="resource-project-pick-dir"]'))
-    await setInput(container.querySelector<HTMLInputElement>('[data-testid="resource-project-project-name"]'), '资源库新项目')
-    await setInput(container.querySelector<HTMLTextAreaElement>('[data-testid="resource-project-custom-note"]'), '保留核销码')
-    await press(container.querySelector('[data-testid="resource-project-create"]'))
-
-    const createCall = calls.find(entry => entry.method === 'createProject')
-    expect(createCall?.args).toEqual({
-      input: {
-        templateId: 'booking',
-        projectName: '资源库新项目',
-        targetDir: 'E:/resource-new',
-        customNote: '保留核销码',
-      },
-    })
-    expect(created).toHaveBeenCalledWith({
-      targetDir: 'E:/resource-new',
-      templateId: 'booking',
-      libraryId: 'soft-card',
-    })
   })
 
-  it('自建模板可二次确认删除，刷新会重拉列表', async () => {
+  it('自建模板可二次确认删除，一个刷新同时重拉云端与本机列表', async () => {
     const methods: string[] = []
     const call = vi.fn(async (namespace: string, method: string): Promise<RemoteResult> => {
       methods.push(`${namespace}/${method}`)
@@ -191,8 +147,12 @@ describe('资源库项目栏', () => {
     expect(methods).toContain('projectTemplates/deleteUserTemplate')
     expect(container.querySelector('[data-testid="resource-project-card-mine-asset"]')).toBeNull()
 
+    expect(container.querySelector('[data-testid="proto-lib-cloud-refresh"]')).toBeNull()
+    expect(container.querySelectorAll('[data-testid="proto-lib-projects-refresh"]')).toHaveLength(1)
     const listCalls = methods.filter(method => method === 'projectTemplates/list').length
+    const cloudCalls = methods.filter(method => method === 'lcoderCloud/resources').length
     await press(container.querySelector('[data-testid="proto-lib-projects-refresh"]'))
     expect(methods.filter(method => method === 'projectTemplates/list').length).toBeGreaterThan(listCalls)
+    expect(methods.filter(method => method === 'lcoderCloud/resources').length).toBeGreaterThan(cloudCalls)
   })
 })

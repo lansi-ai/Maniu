@@ -34,6 +34,7 @@ export function ResourceProjectsPanel(props: ResourceProjectsPanelProps): JSX.El
       t={props.t}
       refreshKey={props.refreshKey}
       testIdPrefix="resource-project"
+      mode="manage"
       cloudProjects={props.cloudProjects}
       maintenance={props.maintenance}
       onCloudStatus={props.onCloudStatus}

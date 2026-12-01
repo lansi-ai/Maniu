@@ -1,7 +1,7 @@
 /**
  * 素材库「行业与我的模板」：左分类栏 + 顶部筛选 + 卡片网格 + 右侧实时换肤详情。
  *
- * 模板是生成原型的布局起点：这里只负责浏览、导入导出、删除自建模板与选择使用，
+ * 模板是生成原型的布局起点：这里只负责浏览、导入导出、删除自建模板与维护官方草稿，
  * 不编辑页面母版本身。预览用设计系统色点切换素材库，跨项目保存在本机。
  */
 
@@ -43,8 +43,6 @@ type PortalFilter = 'all' | TemplatePortalKind
 /** 模板库面板属性。 */
 export interface PrototypeTemplatesPanelProps {
   readonly t: Translate
-  /** 点「使用此模板生成原型」时交给原型页。 */
-  readonly onUseTemplate?: ((templateId: string) => void) | undefined
   /** 云端官方模板；同 id 覆盖内置模板。 */
   readonly cloudTemplates?: readonly PrototypeTemplate[] | undefined
   readonly maintenance?: boolean | undefined
@@ -252,14 +250,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                   <Trash2 size={13} aria-hidden="true" />
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="primary"
-                data-testid={`proto-tpl-use-${template.id}`}
-                onPress={() => { props.onUseTemplate?.(template.id) }}
-              >
-                {t('protoTpl.use')}
-              </Button>
             </>
           )}
           {template.cloudId !== undefined && props.maintenance === true && (
@@ -436,17 +426,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         </ul>
                       </section>
                     </div>
-
-                    <footer className="proto-tpl-inspector-foot">
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        data-testid="proto-tpl-use-current"
-                        onPress={() => { props.onUseTemplate?.(selected.id) }}
-                      >
-                        {t('protoTpl.useTemplate')}
-                      </Button>
-                    </footer>
                   </>
                 )}
             </aside>

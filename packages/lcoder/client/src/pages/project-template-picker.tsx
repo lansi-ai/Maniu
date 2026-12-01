@@ -61,6 +61,8 @@ export interface ProjectTemplatePickerProps {
   readonly maintenance?: boolean | undefined
   readonly onCloudStatus?: ((template: ProjectTemplateMeta, status: CloudResourceStatus) => void) | undefined
   readonly onCloudDelete?: ((template: ProjectTemplateMeta) => void) | undefined
+  /** `create` 保留完整创建表单；`manage` 只读预览与维护。 */
+  readonly mode?: 'manage' | 'create' | undefined
 }
 
 type CategoryFilter = 'all' | 'mine' | ProjectTemplateCategory
@@ -118,6 +120,7 @@ function countOf(templates: readonly ProjectTemplateMeta[], filter: CategoryFilt
 export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.Element {
   const t = props.t
   const prefix = props.testIdPrefix ?? 'starter'
+  const mode = props.mode ?? 'create'
   const libraryState = usePrototypeLibraryState()
   const [templates, setTemplates] = useState<readonly ProjectTemplateMeta[]>([])
   const [loading, setLoading] = useState(false)
@@ -389,7 +392,16 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
             <section className="starter-section">
               <h3>{t('starter.skin')}</h3>
               <div className="starter-skins">
-                {SKIN_IDS.map((id) => {
+                {mode === 'manage' ? (() => {
+                  const library = libraryState.libraries.find(item => item.id === activeSkinId)
+                  const color = library === undefined ? '#94A3B8' : librarySwatches(library)[0] ?? '#94A3B8'
+                  return (
+                    <span className="starter-skin active" data-testid={`${prefix}-skin-preview`}>
+                      <span className="starter-skin-dot" style={{ background: color }} />
+                      {library === undefined ? activeSkinId : resolveLibraryCopy(library, t).name}
+                    </span>
+                  )
+                })() : SKIN_IDS.map((id) => {
                   const library = libraryState.libraries.find(item => item.id === id)
                   const color = library === undefined ? '#94A3B8' : librarySwatches(library)[0] ?? '#94A3B8'
                   return (
@@ -409,59 +421,63 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
               </div>
             </section>
 
-            <label className="starter-field">
-              <span>{t('starter.name')}</span>
-              <input
-                className="starter-input"
-                data-testid={`${prefix}-project-name`}
-                value={projectName}
-                placeholder={t('starter.namePlaceholder')}
-                onChange={(event) => { setProjectName(event.target.value) }}
-              />
-            </label>
+            {mode === 'create' && (
+              <>
+                <label className="starter-field">
+                  <span>{t('starter.name')}</span>
+                  <input
+                    className="starter-input"
+                    data-testid={`${prefix}-project-name`}
+                    value={projectName}
+                    placeholder={t('starter.namePlaceholder')}
+                    onChange={(event) => { setProjectName(event.target.value) }}
+                  />
+                </label>
 
-            <label className="starter-field">
-              <span>{t('starter.note')}</span>
-              <textarea
-                className="starter-input starter-textarea"
-                data-testid={`${prefix}-custom-note`}
-                rows={2}
-                value={customNote}
-                placeholder={t('starter.notePlaceholder')}
-                onChange={(event) => { setCustomNote(event.target.value) }}
-              />
-            </label>
+                <label className="starter-field">
+                  <span>{t('starter.note')}</span>
+                  <textarea
+                    className="starter-input starter-textarea"
+                    data-testid={`${prefix}-custom-note`}
+                    rows={2}
+                    value={customNote}
+                    placeholder={t('starter.notePlaceholder')}
+                    onChange={(event) => { setCustomNote(event.target.value) }}
+                  />
+                </label>
 
-            <div className="starter-field">
-              <span>{t('starter.targetDir')}</span>
-              <div className="starter-dir-row">
-                <input
-                  className="starter-input"
-                  data-testid={`${prefix}-target-dir`}
-                  value={targetDir}
-                  readOnly
-                  placeholder={t('starter.targetDirPlaceholder')}
-                />
+                <div className="starter-field">
+                  <span>{t('starter.targetDir')}</span>
+                  <div className="starter-dir-row">
+                    <input
+                      className="starter-input"
+                      data-testid={`${prefix}-target-dir`}
+                      value={targetDir}
+                      readOnly
+                      placeholder={t('starter.targetDirPlaceholder')}
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid={`${prefix}-pick-dir`}
+                      onPress={() => { void pickTarget() }}
+                    >
+                      {t('starter.pickDir')}
+                    </Button>
+                  </div>
+                </div>
+
                 <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid={`${prefix}-pick-dir`}
-                  onPress={() => { void pickTarget() }}
+                  variant="primary"
+                  data-testid={`${prefix}-create`}
+                  isDisabled={busy}
+                  onPress={() => { void create() }}
                 >
-                  {t('starter.pickDir')}
+                  <Sparkles size={14} aria-hidden="true" />
+                  {busy ? t('starter.creating') : t('starter.create')}
                 </Button>
-              </div>
-            </div>
-
-            <Button
-              variant="primary"
-              data-testid={`${prefix}-create`}
-              isDisabled={busy}
-              onPress={() => { void create() }}
-            >
-              <Sparkles size={14} aria-hidden="true" />
-              {busy ? t('starter.creating') : t('starter.create')}
-            </Button>
+              </>
+            )}
           </>
         )}
         {error !== null && (
