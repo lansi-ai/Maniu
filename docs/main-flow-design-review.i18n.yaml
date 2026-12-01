@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for main-flow-design-review.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/main-flow-design-review.md
+/lcoder-main-flow-design-read-only-review:
+  en: 9bc34d1a683c854f
+  zh: a791c82ce583a9e7
+/lcoder-main-flow-design-read-only-review/0-scope-and-assumptions:
+  en: a90d3da01759d117
+  zh: a475640ccd0381e4
+/lcoder-main-flow-design-read-only-review/1-main-flow-map:
+  en: 040012e6849f2d1a
+  zh: f1d7dc786c4b1439
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-1-flow-name-and-trigger-entries:
+  en: d929119763d83819
+  zh: 007f22f7589857d6
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-2-participants-system-boundaries:
+  en: 13649f3fb65c17f3
+  zh: d1db46dafaca5ed3
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-3-input-output-preconditions-postconditions:
+  en: 30d0db05be73a661
+  zh: 1daba731e4fd5a9f
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-4-step-sequence-reads-writes-external-calls:
+  en: 2e9704e630df3110
+  zh: ab5a77c1e4910575
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-5-state-transitions:
+  en: b7e01c29f5d2ee67
+  zh: e3a1f5319a5e4219
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-6-exception-branches:
+  en: 6bf824fef750ff6b
+  zh: 3e4a03c9c1662982
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-7-permissions-and-data-isolation:
+  en: b5ddce38ff97627f
+  zh: 867aa4e77a019942
+/lcoder-main-flow-design-read-only-review/1-main-flow-map/1-8-key-evidence:
+  en: 67ee2d68bae21cf0
+  zh: 94ebb45d6b42b1a4
+/lcoder-main-flow-design-read-only-review/2-review-by-dimension:
+  en: 1a18e0ca1d92e144
+  zh: ac9d9592dba251e4
+/lcoder-main-flow-design-read-only-review/3-issue-list:
+  en: 5002df458bd072f0
+  zh: 8ae33181838a2385
+/lcoder-main-flow-design-read-only-review/4-design-information-gaps:
+  en: 616c219350073ccd
+  zh: 6f9e173d85542471

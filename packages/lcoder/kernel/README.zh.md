@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@maniu/kernel` 向 DeepSeek Harness 宿主注册 LCoder 的规格、任务与需求工具。工具面随当前任务状态收放：`drafting` 给读取、契约与立项工具，`contracted` 增加编辑、命令执行与证据，`closed` 只读。取不到任务状态的仓库，以及没有认领任务的会话，不再拿到全量能力，而是拿到未归属面：项目、需求与任务起草工具照给，改代码与跑命令仍在外面。规格根跟随会话工作区，因此桌面端宿主读目标仓库的 `.spec`，而不是它的 profile 目录。宿主提供 `tools` 服务后，通过 LCoder patch 层挂载本包。`contract_sign` 刻意不存在。
+`@maniu/kernel` 向 DeepSeek Harness 宿主注册 LCoder 的规格、任务与需求工具。工具面随当前任务状态收放：`drafting` 给读取、契约与立项工具，`contracted` 增加编辑、命令执行与证据，`closed` 只读。取不到任务状态的仓库，以及没有认领任务的会话，拿到的是未归属的起草面（项目、需求与任务），而不是全量能力。规格根跟随会话工作区，因此桌面端宿主读目标仓库的 `.spec`，而不是它的 profile 目录。`contract_sign` 刻意不存在。
 
 ## 目录
 
@@ -143,9 +143,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-工具的名称、描述与 `parameters` JSON Schema，先按当前任务状态经 `when` 过滤，再按配置的角色天花板收窄；读不到任务状态或会话没有认领任务时给未归属面。人机命令永不出现在其中。
-
-`file_edit` 拒绝落在会话规格根内的任何目标，按真实路径解析，`..`、大小写变体与链接都绕不过去；`file_read` 拒绝规格根下的 `local.yaml` 与仓库根下的 `.env` / `.env.*`。两者都是内核里的闸，不是提示词规则。
+工具的名称、描述与 `parameters` JSON Schema，先按当前任务状态经 `when` 过滤，再按配置的角色天花板收窄；读不到任务状态或会话没有认领任务时给未归属面。人机命令永不出现在其中。`file_edit` 拒绝落在会话规格根内的任何目标，按真实路径解析，`..`、大小写变体与链接都绕不过去；`file_read` 拒绝规格根下的 `local.yaml` 与仓库根下的 `.env` / `.env.*`。两者都是内核里的闸，不是提示词规则。
 
 #### Token 影响
 

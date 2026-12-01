@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@maniu/kernel` registers LCoder's specification, task, and requirement tools with a DeepSeek Harness host. The tool surface follows the current task state: `drafting` exposes read, contract, and task-drafting tools, `contracted` adds editing, command execution, and evidence, and `closed` is read-only. A repository whose task state is unavailable, or a session that has not claimed a task, gets the unscoped surface for project, requirement, and task drafting instead of the full set. The specification root follows the session workspace, so the desktop host reads the target repository's `.spec` rather than its profile directory. Mount it through the LCoder patch layer after the host provides `tools`. `contract_sign` is deliberately absent.
+`@maniu/kernel` registers LCoder's specification, task, and requirement tools with a DeepSeek Harness host. The tool surface follows the current task state: `drafting` exposes read, contract, and task-drafting tools, `contracted` adds editing, command execution, and evidence, and `closed` is read-only. A repository without a readable task state, or a session with no claimed task, gets the unscoped drafting surface for projects, requirements, and tasks instead of the full set. The specification root follows the session workspace, so the desktop host reads the target repository's `.spec` rather than its profile directory. `contract_sign` is deliberately absent.
 
 ## Table of Contents
 
@@ -142,9 +142,7 @@ Every tool factory accepts either a fixed root or a resolver. The resolver reads
 
 #### What the model sees
 
-The tool names, descriptions, and `parameters` JSON Schemas, filtered by the current task state through `when` and then narrowed by the configured role ceiling; a repository without a readable task state, or a session without a claimed task, sees the unscoped surface. Human commands are never present.
-
-`file_edit` refuses every target inside the session's specification root, resolved through real paths so `..`, case variants, and links cannot bypass it; `file_read` refuses the specification root's `local.yaml` and the repository root's `.env` / `.env.*`. Both are kernel gates, not prompt rules.
+The tool names, descriptions, and `parameters` JSON Schemas, filtered by the current task state through `when` and then narrowed by the configured role ceiling; a repository without a readable task state, or a session without a claimed task, sees the unscoped surface. Human commands are never present. `file_edit` refuses every target inside the session's specification root, resolved through real paths so `..`, case variants, and links cannot bypass it; `file_read` refuses the specification root's `local.yaml` and the repository root's `.env` / `.env.*`. Both are kernel gates, not prompt rules.
 
 #### Token effect
 

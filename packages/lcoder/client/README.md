@@ -10,6 +10,20 @@ English | [中文](README.zh.md)
 <a id="summary"></a>
 ## Summary
 
+`@maniu/client` is LCoder's self-built Electron renderer: an account gate with sign-in and a personal center, a follow-driven chat with process groups, approval and question cards, attachments, and a model chip, a `.spec` workbench, and a settings surface for the model, appearance, fonts, language, and updates. Every host access goes through the narrow preload IPC; the renderer has no Node, no `fetch`, and no host cookies.
+
+<a id="table-of-contents"></a>
+## Table of Contents
+
+- [Summary](#summary)
+- [Implementation map](#implementation-map)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+<a id="implementation-map"></a>
+## Implementation map
+
 - `src/app.tsx`：登录门禁、会话列表、聊天与工作台导航；欢迎屏与登录页在门禁内切换；审批/提问卡在对话页排进消息列、其他页走右下浮层；立项会话的首条指令整行不渲染、标题固定为「需求分析」；需求页的立项入口只对空项目开放，进入会话前还会再拒一次；运行中关窗的确认层由主进程 `lcoder:close-request` 触发；侧栏品牌只显示项目名，标题栏不再放账号入口，窗口按钮贴右上角整列铺开。
 - `src/account/`：验证码/密码登录、注册、退出与令牌刷新、个人中心与用量分页；令牌始终留在宿主凭据里。
 - `src/pages/settings.tsx`、`src/settings/model-settings.ts`：760 px 单列设置页（账号与额度卡的账号、剩余额度、刷新、个人中心与退出，模型服务的当前模型胶囊与默认切换、外观、8 种界面字体、字号、字重、语言与关于）；`src/prefs.ts` 持久化本地偏好。
@@ -26,14 +40,6 @@ English | [中文](README.zh.md)
 - `src/theme/paper-water.tsx` / `refraction-glass.tsx`：登录页浅雾彩水流（按皮肤取色、无 WebGL 静态回退、减动效停帧）与卡面 SVG 折射（唯一 id、按尺寸与 DPR 重建）；控件仍是轻量 `backdrop-filter` 玻璃。
 - `src/contract.ts`：`window.lcoder` 窄 IPC 契约，与主进程同名同形。
 - 渲染端无 Node、无 `fetch`、无宿主 cookie；所有宿主访问经 preload 暴露的 IPC。
-
-<a id="table-of-contents"></a>
-## Table of Contents
-
-- [Summary](#summary)
-- [Model Experience](#model-experience)
-- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
-- [Dev Note](#dev-note)
 
 <a id="model-experience"></a>
 ## Model Experience

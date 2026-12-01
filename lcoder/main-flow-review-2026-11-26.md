@@ -1,7 +1,7 @@
 # LCoder 主流程设计审查（只读）
 
 - 审查日期：2026-11-26
-- 审查基线：`lcoder/main`，`5210845de8`（T-335 收口后）
+- 审查基线：`lcoder/main`（T-335 收口后，2026-11-26）
 - 审查方式：静态代码与文档阅读；未修改代码，未运行测试或构建
 - 审查对象：当前桌面主线的端到端流程「需求 → 评审 → 定稿 → 拆分 → 任务签约/推进 → 实施 → 验收收口 → 需求上线」
 - 主要代码面：`packages/lcoder/client`、`packages/lcoder/kernel`、`packages/lcoder/desktop`、`lcoder/desktop-profile.patch.yml`
