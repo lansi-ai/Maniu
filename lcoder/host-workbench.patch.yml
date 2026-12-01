@@ -32,6 +32,16 @@
     default: standard
     selectedDefault: standard
 
+# 对外统一自称慢牛 Maniu：关掉上游第一方固定开场白
+# 「You are an AI agent powered by DeepSeek Harness.」，改用本部署人设前缀。
+# patch 按 id 覆盖时整块替换 config，所以这里必须重述 web-app 层原有的
+# personaPrefix 语义（同一 `{{model}}` 变量），不遗漏宿主需要的键。
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    personaPrefix: >-
+      你是慢牛 Maniu（LCoder）AI 软件工程助手，当前运行模型为 {{model}}。
+
 - insert:
     # 工作台作用域会话：只用来提供 `.spec` 基准与承托人机命令面。
     # 命令由 `@maniu/kernel` 注册在该 preset 的 agent 作用域里；关掉工具自检，
