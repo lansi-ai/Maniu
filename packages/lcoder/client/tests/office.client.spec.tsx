@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate, type Translate } from '../src/locale.ts'
 import { OfficePage, splitMemberName } from '../src/pages/office.tsx'
 import { roleLabel } from '../src/spec/board.ts'
-import type { SpecProjection } from '../src/spec/load.ts'
+import { emptyProjection, type SpecProjection } from '../src/spec/load.ts'
 import type { TalentsHandle } from '../src/talents/use-talents.ts'
 import type { ProjectScope } from '../src/workspace/use-workspaces.ts'
 
@@ -21,10 +21,15 @@ const PROJECT: ProjectScope = {
 }
 
 const PROJECTION: SpecProjection = {
-  root: `${PROJECT.path}/.spec`,
-  project: { name: 'seed-sandbox', description: '', tracks: [] },
-  requirements: [],
-  proposals: [],
+  ...emptyProjection,
+  project: {
+    kind: 'web',
+    repoUrl: '',
+    branch: '—',
+    docs: { product: '', architecture: '', tests: '' },
+    environments: [],
+    tracks: [],
+  },
   tasks: [
     {
       id: 'T-01',
@@ -42,7 +47,6 @@ const PROJECTION: SpecProjection = {
     },
   ],
   contracts: [],
-  deliverables: [],
   roles: [
     {
       id: 'pm-jason',
@@ -65,11 +69,7 @@ const PROJECTION: SpecProjection = {
       derivedFrom: '实施',
     },
   ],
-  rules: [],
   flow: null,
-  automation: null,
-  env: null,
-  issues: [],
 }
 
 const TALENTS: TalentsHandle = {

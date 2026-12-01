@@ -17,7 +17,6 @@ let root: Root | null = null
 function makeProject(): ProjectScope {
   return {
     workspaceId: 'ws-1',
-    id: 'p-1',
     title: 'Demo',
     path: 'E:/repo/demo',
     scopeSessionId: 's-scope',

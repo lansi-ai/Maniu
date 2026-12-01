@@ -12,7 +12,7 @@ import {
   TaskDetail,
 } from '../src/pages/task-detail.tsx'
 import type { ContractRow } from '../src/spec/rows.ts'
-import type { SpecProjection } from '../src/spec/load.ts'
+import { emptyProjection, type SpecProjection } from '../src/spec/load.ts'
 import type { TaskRow } from '../src/spec/rows.ts'
 import type { ProjectScope } from '../src/workspace/use-workspaces.ts'
 
@@ -24,19 +24,16 @@ const PROJECT: ProjectScope = {
 }
 
 const PROJECTION: SpecProjection = {
-  root: `${PROJECT.path}/.spec`,
-  project: { name: 'seed-sandbox', description: '', tracks: [] },
-  requirements: [],
-  proposals: [],
-  tasks: [],
-  contracts: [],
-  deliverables: [],
-  roles: [],
-  rules: [],
+  ...emptyProjection,
+  project: {
+    kind: 'web',
+    repoUrl: '',
+    branch: '—',
+    docs: { product: '', architecture: '', tests: '' },
+    environments: [],
+    tracks: [],
+  },
   flow: null,
-  automation: null,
-  env: null,
-  issues: [],
 }
 
 const TASK: TaskRow = {

@@ -91,6 +91,13 @@ const RECORDS: readonly TaskRunRecord[] = [
   },
 ]
 
+/** 取固定样本记录；越界说明夹具被改坏了。 */
+function recordAt(index: number): TaskRunRecord {
+  const record = RECORDS[index]
+  if (record === undefined) throw new Error(`缺少记录样本 ${String(index)}`)
+  return record
+}
+
 let container: HTMLDivElement
 let root: Root
 let call: ReturnType<typeof vi.fn>
@@ -288,7 +295,7 @@ describe('任务执行历史', () => {
   })
 
   it('步骤行在没有单步成本时省略成本列，且不再提供直达对话入口', () => {
-    const base = RECORDS[0]
+    const base = recordAt(0)
     const step = base.steps[0]
     if (step === undefined) throw new Error('缺少步骤样本')
     renderPage([{ ...base, steps: [{ ...step, usage: undefined }] }])
@@ -303,7 +310,7 @@ describe('任务执行历史', () => {
   it('有运行中记录时按秒刷新耗时，结束后不再跳动', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 0, 1, 10, 0, 0))
-    const base = RECORDS[0]
+    const base = recordAt(0)
     const step = base.steps[0]
     if (step === undefined) throw new Error('缺少步骤样本')
     const running: TaskRunRecord = {
@@ -325,7 +332,7 @@ describe('任务执行历史', () => {
   })
 
   it('失败的原型记录给出从失败步继续、先预览已生成与忽略', async () => {
-    const failed = RECORDS[1]
+    const failed = recordAt(1)
     const onResume = vi.fn(async () => ({ ok: true, message: '已继续执行。' }))
     const onReassemble = vi.fn(async () => ({ ok: true, message: '已装配。' }))
     renderPage([failed], { onResume, onReassemble })
@@ -344,7 +351,7 @@ describe('任务执行历史', () => {
   })
 
   it('已忽略的记录显示已忽略，且不计入需处理计数', async () => {
-    const dismissed = { ...RECORDS[1], dismissed: true }
+    const dismissed = { ...recordAt(1), dismissed: true }
     renderPage([dismissed])
     expect(container.querySelector('[data-testid="task-history-kpi"]')?.textContent).toContain('0 需处理')
     await act(async () => {
@@ -357,7 +364,7 @@ describe('任务执行历史', () => {
   })
 
   it('半路暂停的记录显示已暂停并可一键继续剩余步骤', async () => {
-    const base = RECORDS[0]
+    const base = recordAt(0)
     const doneStep = base.steps[0]
     if (doneStep === undefined) throw new Error('缺少步骤样本')
     const pending: TaskRunRecord = {

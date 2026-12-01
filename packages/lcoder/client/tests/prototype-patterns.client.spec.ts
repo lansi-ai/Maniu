@@ -38,10 +38,15 @@ describe('页面母版清单', () => {
       expect(pattern.id).toMatch(/^[a-z0-9._-]+$/u)
       expect(isPagePatternId(pattern.id)).toBe(true)
       expect(pagePatternsOf(pattern.device)).toContain(pattern)
-      expect(zh(pattern.nameKey)).not.toBe(pattern.nameKey)
-      expect(zh(pattern.descriptionKey)).not.toBe(pattern.descriptionKey)
-      expect(en(pattern.nameKey)).not.toBe(pattern.nameKey)
-      expect(en(pattern.descriptionKey)).not.toBe(pattern.descriptionKey)
+      const nameKey = pattern.nameKey
+      const descriptionKey = pattern.descriptionKey
+      expect(nameKey).toBeDefined()
+      expect(descriptionKey).toBeDefined()
+      if (nameKey === undefined || descriptionKey === undefined) continue
+      expect(zh(nameKey)).not.toBe(nameKey)
+      expect(zh(descriptionKey)).not.toBe(descriptionKey)
+      expect(en(nameKey)).not.toBe(nameKey)
+      expect(en(descriptionKey)).not.toBe(descriptionKey)
     }
     expect(pagePatternsOf('tablet')).toEqual([])
     expect(isPagePatternId('unknown.pattern')).toBe(false)

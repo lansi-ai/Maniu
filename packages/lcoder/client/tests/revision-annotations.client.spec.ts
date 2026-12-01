@@ -114,7 +114,9 @@ describe('多版本血缘与批注派生', () => {
     expect(removed[0]?.deletions.map(entry => entry.segments[0]?.text).sort()).toEqual(['## 验收', '满足基本流程。'])
     const safeBlock = data.blocks.find(block => block.text === '## 安全')
     expect(safeBlock).toBeDefined()
-    expect(removed.every(entry => entry.anchor?.blockId === safeBlock?.id && entry.anchor.side === 'before')).toBe(true)
+    expect(removed.every(entry => entry.anchor !== undefined
+      && entry.anchor.blockId === safeBlock?.id
+      && entry.anchor.side === 'before')).toBe(true)
     expect(removed.every(entry => entry.latestVersion === 3)).toBe(true)
   })
 
