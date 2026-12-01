@@ -16,7 +16,8 @@ const MODELS: CloudModels = { models: [{ id: 'hy4-flash-free', displayName: 'HY4
 interface TokensStub {
   readonly tokens: CloudStartupTokens
   readonly order: string[]
-  readonly authenticated: ReturnType<typeof vi.fn>
+  /** 凭据面被调用的次数；`authenticated` 是泛型函数，故用计数器而不是 `vi.fn` 断言。 */
+  readonly authenticatedCalls: () => number
 }
 
 /**
@@ -25,13 +26,15 @@ interface TokensStub {
  */
 function tokensStub(options: { signedIn?: boolean; fail?: Error } = {}): TokensStub {
   const order: string[] = []
-  const authenticated = vi.fn(async <T>(operation: (token: string) => Promise<T>): Promise<T> => {
+  let calls = 0
+  const authenticated = async <T>(operation: (token: string) => Promise<T>): Promise<T> => {
+    calls += 1
     if (options.fail !== undefined) throw options.fail
     return operation('access-token')
-  })
+  }
   return {
     order,
-    authenticated,
+    authenticatedCalls: () => calls,
     tokens: {
       hydrate: async () => {
         order.push('hydrate')
@@ -57,6 +60,7 @@ describe('启动期云端模型同步', () => {
     await hydrateAndSyncModels(stub.tokens, modelsOf, { sync }, logger)
 
     expect(stub.order).toEqual(['hydrate'])
+    expect(stub.authenticatedCalls()).toBe(1)
     expect(modelsOf).toHaveBeenCalledWith('access-token')
     expect(sync).toHaveBeenCalledWith(MODELS.models)
     expect(logger.warn).not.toHaveBeenCalled()
@@ -71,7 +75,7 @@ describe('启动期云端模型同步', () => {
     await hydrateAndSyncModels(stub.tokens, modelsOf, { sync }, logger)
 
     expect(stub.order).toEqual(['hydrate'])
-    expect(stub.authenticated).not.toHaveBeenCalled()
+    expect(stub.authenticatedCalls()).toBe(0)
     expect(sync).not.toHaveBeenCalled()
   })
 
@@ -83,11 +87,13 @@ describe('启动期云端模型同步', () => {
     await expect(
       hydrateAndSyncModels(broken.tokens, async () => MODELS, { sync }, logger),
     ).resolves.toBeUndefined()
+    expect(broken.authenticatedCalls()).toBe(1)
     expect(sync).not.toHaveBeenCalled()
     expect(logger.warn).toHaveBeenCalledTimes(1)
 
     const empty = tokensStub()
     await hydrateAndSyncModels(empty.tokens, async () => ({ models: [] }), { sync }, logger)
+    expect(empty.authenticatedCalls()).toBe(1)
     expect(sync).not.toHaveBeenCalled()
     expect(logger.warn).toHaveBeenCalledTimes(1)
   })
