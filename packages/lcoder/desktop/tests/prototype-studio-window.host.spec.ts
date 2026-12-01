@@ -12,7 +12,7 @@ interface FakeWebContents {
   readonly setZoomFactor: Mock
   readonly session: { readonly webRequest: { readonly onBeforeRequest: Mock } }
   isDestroyed(): boolean
-  emit(event: string): void
+  emit(event: string, ...args: readonly unknown[]): void
 }
 
 interface ViewOptions { readonly webPreferences: Readonly<Record<string, unknown>> }
@@ -45,16 +45,18 @@ const electron = vi.hoisted(() => {
       const session = options.webPreferences.partition === 'lcoder-prototype-preview'
         ? sharedPrototypeSession
         : { webRequest: { onBeforeRequest: vi.fn() } }
-      const listeners = new Map<string, Array<() => void>>()
+      const listeners = new Map<string, Array<(...args: readonly unknown[]) => void>>()
       this.webContents = {
         send: vi.fn(),
         loadURL: vi.fn(),
         loadFile: vi.fn(),
         setZoomFactor: vi.fn(),
-        on: vi.fn((event: string, listener: () => void) => {
+        on: vi.fn((event: string, listener: (...args: readonly unknown[]) => void) => {
           listeners.set(event, [...(listeners.get(event) ?? []), listener])
         }),
-        emit: (event: string) => { for (const listener of listeners.get(event) ?? []) listener() },
+        emit: (event: string, ...args: readonly unknown[]) => {
+          for (const listener of listeners.get(event) ?? []) listener(...args)
+        },
         session,
         isDestroyed: () => false,
       }
@@ -343,6 +345,21 @@ describe('createPrototypeStudioWindow', () => {
     expect(after.webContents.send).toHaveBeenCalledExactlyOnceWith(
       IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: 'select' },
     )
+  })
+
+  it('画布内切页只把 after 画布的 pageId 转给协作界面，空值与别的通道都不转发', () => {
+    createPrototypeStudioWindow(REQUEST)
+    const [after, ui] = [viewAt(0), viewAt(1)]
+    after.webContents.emit('ipc-message', {}, IPC_CHANNELS.prototypeStudioPageChanged, { pageId: 'tpl-page-3' })
+    expect(ui.webContents.send).toHaveBeenCalledExactlyOnceWith(
+      IPC_CHANNELS.prototypeStudioPageChanged, { pageId: 'tpl-page-3' },
+    )
+
+    ui.webContents.send.mockClear()
+    after.webContents.emit('ipc-message', {}, IPC_CHANNELS.prototypeStudioInspectControl, { pageId: 'tpl-page-4' })
+    after.webContents.emit('ipc-message', {}, IPC_CHANNELS.prototypeStudioPageChanged, { pageId: '   ' })
+    after.webContents.emit('ipc-message', {}, IPC_CHANNELS.prototypeStudioPageChanged, 'tpl-page-5')
+    expect(ui.webContents.send).not.toHaveBeenCalled()
   })
 
   it('dispose 移除全部子视图与 resize 监听，不再暴露点选目标', () => {

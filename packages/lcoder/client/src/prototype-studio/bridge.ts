@@ -62,6 +62,11 @@ export interface StudioOpenRequest {
   readonly mode?: StudioViewMode
 }
 
+/** 原型画布切页上报：只带新的激活页 id。 */
+export interface StudioPageChangeInfo {
+  readonly pageId: string
+}
+
 /** 宿主实际暴露的工作室方法；用结构类型描述，与桌面契约源码一致。 */
 export interface StudioHostApi {
   openPrototypeStudio(request: StudioOpenRequest): Promise<void>
@@ -71,6 +76,7 @@ export interface StudioHostApi {
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
   setPrototypeStudioFloatingBounds(bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined>
   onPrototypeSelection(listener: (info: StudioSelectionInfo) => void): () => void
+  onPrototypeStudioPageChanged(listener: (info: StudioPageChangeInfo) => void): () => void
 }
 
 /** 工作室需要的宿主方法；全部可选，宿主缺项时界面按不可用降级。 */
@@ -84,6 +90,7 @@ export interface StudioBridge {
   readonly onWaterfallCancel?: (listener: (event: HostWaterfallCancel) => void) => () => void
   readonly eventResult?: (clientId: string, eventId: string, outcome: EventOutcome) => Promise<void>
   readonly onPrototypeSelection?: StudioHostApi['onPrototypeSelection']
+  readonly onPrototypeStudioPageChanged?: StudioHostApi['onPrototypeStudioPageChanged']
   readonly openPrototypeStudio?: StudioHostApi['openPrototypeStudio']
   readonly setPrototypeStudioInteraction?: StudioHostApi['setPrototypeStudioInteraction']
   readonly setPrototypeStudioMode?: StudioHostApi['setPrototypeStudioMode']
@@ -109,6 +116,7 @@ export function studioBridge(): StudioBridge | undefined {
     onWaterfallCancel: listener => host.onWaterfallCancel(listener),
     eventResult: (clientId, eventId, outcome) => host.eventResult(clientId, eventId, outcome),
     onPrototypeSelection: listener => host.onPrototypeSelection(listener),
+    onPrototypeStudioPageChanged: listener => host.onPrototypeStudioPageChanged(listener),
     openPrototypeStudio: request => host.openPrototypeStudio(request),
     setPrototypeStudioInteraction: mode => host.setPrototypeStudioInteraction(mode),
     setPrototypeStudioMode: mode => host.setPrototypeStudioMode(mode),

@@ -317,6 +317,33 @@ describe('prototype-preview-preload', () => {
     expect(document.querySelector('[data-testid="prototype-compare-resize-handle"]')).toBeNull()
     expect(document.querySelector('[data-testid="prototype-compare-resize-grip"]')).toBeNull()
   })
+  it('body 的 data-active-page 变化只上报页 id，重复值不重复上行', async () => {
+    document.body.setAttribute('data-active-page', 'tpl-page-2')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(electron.send).toHaveBeenCalledExactlyOnceWith(
+      IPC_CHANNELS.prototypeStudioPageChanged, { pageId: 'tpl-page-2' },
+    )
+
+    electron.send.mockClear()
+    document.body.setAttribute('data-active-page', 'tpl-page-2')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(electron.send).not.toHaveBeenCalled()
+
+    document.body.setAttribute('data-active-page', 'tpl-page-4')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(electron.send).toHaveBeenCalledExactlyOnceWith(
+      IPC_CHANNELS.prototypeStudioPageChanged, { pageId: 'tpl-page-4' },
+    )
+    document.body.removeAttribute('data-active-page')
+  })
+
+  it('选择模式同步到页面根节点，画布切页脚本据此把点击让给元素选择', () => {
+    expect(document.documentElement.getAttribute('data-lcoder-select-mode')).toBeNull()
+    toggle().click()
+    expect(document.documentElement.getAttribute('data-lcoder-select-mode')).toBe('true')
+    toggle().click()
+    expect(document.documentElement.getAttribute('data-lcoder-select-mode')).toBeNull()
+  })
 })
 
 /** 触发 preload 订阅的工作台检查器控制。 */

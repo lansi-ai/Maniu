@@ -372,6 +372,13 @@ function zoomForComparePane(paneWidth: number): number {
   return clamp(paneWidth / STUDIO_COMPARE_ZOOM_BASE_WIDTH, STUDIO_COMPARE_ZOOM_MIN, 1)
 }
 
+/** 从画布 preload 的切页上报里取页面 id；非对象或空值一律丢弃。 */
+function studioPageIdOf(value: unknown): string {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return ''
+  const pageId: unknown = Reflect.get(value, 'pageId')
+  return typeof pageId === 'string' ? pageId.trim() : ''
+}
+
 function compareControlFor(role: 'before' | 'after', active: boolean): PrototypeStudioInspectControl {
   if (!active) return { compareBadge: '' }
   return role === 'before'
@@ -430,6 +437,16 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   syncCanvasControls(afterView, 'after')
   window.contentView.addChildView(afterView)
   window.contentView.addChildView(uiView)
+  // 画布内点导航切页：只转发 after 画布（before 是对照版本），由协作界面同步右侧页面胶囊。
+  afterView.webContents.on('ipc-message', (_event, channel: string, ...args: unknown[]) => {
+    if (channel !== IPC_CHANNELS.prototypeStudioPageChanged) return
+    if (disposed || window.isDestroyed()) return
+    const pageId = studioPageIdOf(args[0])
+    if (pageId === '') return
+    const ui = uiView.webContents
+    if (ui.isDestroyed()) return
+    ui.send(IPC_CHANNELS.prototypeStudioPageChanged, { pageId })
+  })
 
   function ensureBeforeView(): WebContentsView {
     if (beforeView !== undefined) return beforeView

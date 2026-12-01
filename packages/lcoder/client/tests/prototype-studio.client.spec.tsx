@@ -28,6 +28,7 @@ import type {
   StudioFloatingBounds,
   StudioFloatingRect,
   StudioHtmlPayload,
+  StudioPageChangeInfo,
   StudioSelectionInfo,
 } from '../src/prototype-studio/bridge.ts'
 import { AnchorComposer, type StudioAnchorDraft } from '../src/prototype-studio/anchor-composer.tsx'
@@ -93,6 +94,7 @@ let modeCalls: string[]
 let boundsCalls: StudioFloatingBounds[]
 let interactionCalls: string[]
 let selectionListeners: Array<(info: StudioSelectionInfo) => void>
+let pageChangeListeners: Array<(info: StudioPageChangeInfo) => void>
 let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
 let eventListeners: Array<(event: HostEvent) => void>
 /** 云端更新是否返回 409，用于验证强制覆盖入口。 */
@@ -163,6 +165,13 @@ function makeBridge(): StudioBridge {
         if (index >= 0) selectionListeners.splice(index, 1)
       }
     },
+    onPrototypeStudioPageChanged: (listener: (info: StudioPageChangeInfo) => void) => {
+      pageChangeListeners.push(listener)
+      return () => {
+        const index = pageChangeListeners.indexOf(listener)
+        if (index >= 0) pageChangeListeners.splice(index, 1)
+      }
+    },
     onStreamFrame: () => () => {},
     onEvent: () => () => {},
     onWaterfall: () => () => {},
@@ -186,6 +195,7 @@ beforeEach(() => {
   boundsCalls = []
   interactionCalls = []
   selectionListeners = []
+  pageChangeListeners = []
   frameListeners = []
   eventListeners = []
   cloudUpdateConflict = false
@@ -268,6 +278,13 @@ function emitSelection(domPath: string, label: string): void {
     for (const listener of [...selectionListeners]) {
       listener({ domPath, html: '<button />', css: 'color: #333', label })
     }
+  })
+}
+
+/** 把一次画布内切页上报送给当前挂载的订阅者。 */
+function emitPageChange(pageId: string): void {
+  act(() => {
+    for (const listener of [...pageChangeListeners]) listener({ pageId })
   })
 }
 
@@ -813,6 +830,30 @@ describe('多页模板联合精调', () => {
     expect(element('studio-page-notes')?.textContent).toBe('1')
   })
 
+  it('画布内点击跳页后右侧页面胶囊只同步高亮，不重载画布', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    const loadsBefore = loadCalls.length
+    expect(element('studio-current-page')?.textContent).toBe(context.pages[2]?.pageName)
+
+    const target = context.pages[4]
+    if (target === undefined) throw new Error('缺少 PC 端页面')
+    emitPageChange(target.pageId)
+
+    // 右端分段与高亮跟着画布走：切到 PC 端并只显示 PC 页胶囊。
+    expect(element('studio-current-page')?.textContent).toBe(target.pageName)
+    expect(element('studio-page-portal-desktop')?.getAttribute('aria-pressed')).toBe('true')
+    expect(elements('studio-page-pill')).toHaveLength(2)
+    expect(elements('studio-page-pill').some(node => node.dataset.pageId === target.pageId)).toBe(true)
+    // 存储里的激活页也写回，重新打开 Studio 不会跳回旧页。
+    expect(loadTemplateStudioContext('scope-template')?.activePageId).toBe(target.pageId)
+    // 关键：这是画布内自己的切页，不能再下发一次 HTML 重载。
+    expect(loadCalls).toHaveLength(loadsBefore)
+  })
+
   it('批注绑定 [页面名]，发送提示词带涉及页面清单与 data-tpl-page-id', async () => {
     const { context, html } = multiPageFixture()
     state.committedHtml = html
@@ -982,6 +1023,100 @@ describe('多页模板联合精调', () => {
     const added = pages.find(page => page.name === '优惠券中心')
     expect(added?.customHtml !== undefined && added.customHtml !== '').toBe(true)
     expect(element('studio-notice')?.textContent).toContain('已保存到本机模板')
+  })
+})
+
+describe('画布内点击跳页', () => {
+  let host: HTMLDivElement | null = null
+
+  /** 按画布口径把多页 HTML 挂进文档，再执行同一份切页脚本。 */
+  function mountCanvas(): { readonly context: TemplateStudioContext; readonly canvas: HTMLDivElement } {
+    const template = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (template === undefined) throw new Error('缺少内置零售模板')
+    const input = {
+      template,
+      activePageIndex: 0,
+      library: resolvePrototypeLibrary(template.libraryId),
+      theme: 'light' as const,
+      t,
+      scopeSessionId: '',
+    }
+    const context = buildTemplateStudioContext(input)
+    const parsed = new DOMParser().parseFromString(buildTemplateStudioHtml(input), 'text/html')
+    const scriptText = parsed.querySelector('script')?.textContent ?? ''
+    // 内联脚本带着点击跳页的委托；脚本没进 HTML 就说明画布拿不到这份行为。
+    expect(scriptText).toContain('data-go-page')
+    const canvas = document.createElement('div')
+    canvas.innerHTML = parsed.body.innerHTML
+    document.body.append(canvas)
+    // innerHTML 插入的 <script> 不执行；按运行时口径另接一个脚本节点跑同一份源码。
+    const runner = document.createElement('script')
+    runner.textContent = scriptText
+    canvas.append(runner)
+    host = canvas
+    return { context, canvas }
+  }
+
+  function pageSection(canvas: HTMLDivElement, pageId: string): HTMLElement {
+    const section = canvas.querySelector<HTMLElement>(`.lcoder-tpl-page[data-tpl-page-id="${pageId}"]`)
+    if (section === null) throw new Error(`缺少页面 ${pageId}`)
+    return section
+  }
+
+  function activePage(): string | null {
+    return document.body.getAttribute('data-active-page')
+  }
+
+  afterEach(() => {
+    host?.remove()
+    host = null
+    document.body.removeAttribute('data-active-page')
+    document.documentElement.removeAttribute('data-lcoder-select-mode')
+  })
+
+  it('data-go-page 按页面名切到目标页，并把当前页滚动位置拉回顶部', () => {
+    const { context, canvas } = mountCanvas()
+    const target = context.pages[2]
+    if (target === undefined) throw new Error('缺少目标页')
+    const section = pageSection(canvas, context.pages[0]?.pageId ?? '')
+    const button = document.createElement('button')
+    button.setAttribute('data-go-page', target.pageName)
+    section.append(button)
+    const scroller = pageSection(canvas, target.pageId).querySelector<HTMLElement>('.lcoder-phone-body')
+    if (scroller !== null) scroller.scrollTop = 120
+
+    button.click()
+
+    expect(activePage()).toBe(target.pageId)
+    expect(scroller?.scrollTop).toBe(0)
+  })
+
+  it('点移动端底部导航按同端第 N 页切换 body[data-active-page]', () => {
+    const { context, canvas } = mountCanvas()
+    const mobilePages = context.pages.filter(page => page.portal === 'mobile')
+    const first = mobilePages[0]
+    if (first === undefined) throw new Error('缺少移动端页面')
+    const tabs = [...pageSection(canvas, first.pageId).querySelectorAll<HTMLElement>('.preview-tabbar button')]
+    expect(tabs).toHaveLength(4)
+
+    tabs[2]?.click()
+
+    expect(activePage()).toBe(mobilePages[2]?.pageId)
+  })
+
+  it('Alt+点击与选择模式下的点击都不跳页，留给元素选择', () => {
+    const { context, canvas } = mountCanvas()
+    const before = activePage()
+    const button = document.createElement('button')
+    button.setAttribute('data-go-page', context.pages[1]?.pageId ?? '')
+    pageSection(canvas, context.pages[0]?.pageId ?? '').append(button)
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }))
+    expect(activePage()).toBe(before)
+
+    document.documentElement.setAttribute('data-lcoder-select-mode', 'true')
+    button.click()
+    expect(activePage()).toBe(before)
   })
 })
 

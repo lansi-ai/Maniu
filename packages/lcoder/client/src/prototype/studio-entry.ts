@@ -330,19 +330,139 @@ function pageSectionHtml(page: TemplateStudioPage): string {
   return `<section ${attributes}>${canvas}</section>`
 }
 
-/** 页面切换脚本：body 上的激活页属性是唯一状态，消息与全局函数都走它。 */
+/**
+ * 页面切换脚本：body 上的激活页属性是唯一状态，消息与全局函数都走它。
+ *
+ * 画布内点击也直接切页：带 data-go-page / data-nav-page / data-page 的元素或祖先、
+ * 指向 `#tpl-page-*` 的锚点按页面 id 或页面名匹配；普通底部导航与侧栏导航没有标注时，
+ * 先按文本匹配同端页面名，再按导航序号落到第 N 个同端页面。Alt 点击与选择模式放行给
+ * 检查器上报元素，不在这里跳页。
+ */
 const TEMPLATE_PAGE_SCRIPT = `(function () {
-  function show(pageId) {
-    if (!pageId) return
-    var sections = document.querySelectorAll('.lcoder-tpl-page')
-    var matched = false
-    for (var index = 0; index < sections.length; index += 1) {
-      if (sections[index].getAttribute('data-tpl-page-id') === pageId) matched = true
+  var PAGE_SELECTOR = '.lcoder-tpl-page'
+  var NAV_SELECTOR = '.preview-tabbar button, .preview-side .preview-nav, .tabbar button, [role="tablist"] button, [data-sidebar-nav]'
+  var GO_ATTRIBUTES = ['data-go-page', 'data-nav-page', 'data-page']
+  function sections() {
+    return Array.prototype.slice.call(document.querySelectorAll(PAGE_SELECTOR))
+  }
+  function sectionOf(target) {
+    return target && target.closest ? target.closest(PAGE_SELECTOR) : null
+  }
+  function portalOf(section) {
+    return section && section.getAttribute('data-tpl-portal') === 'desktop' ? 'desktop' : 'mobile'
+  }
+  function normalize(text) {
+    return String(text || '').replace(/\\s+/g, '')
+  }
+  function scrollToTop(activeId) {
+    var list = sections()
+    var current = null
+    for (var index = 0; index < list.length; index += 1) {
+      if (list[index].getAttribute('data-tpl-page-id') === activeId) current = list[index]
     }
-    if (!matched) return
+    var scroller = current === null ? null : current.querySelector('.lcoder-phone-body, .lcoder-desktop-body')
+    if (scroller !== null) scroller.scrollTop = 0
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0)
+  }
+  function show(pageId) {
+    if (!pageId) return false
+    var list = sections()
+    var matched = false
+    for (var index = 0; index < list.length; index += 1) {
+      if (list[index].getAttribute('data-tpl-page-id') === pageId) matched = true
+    }
+    if (!matched) return false
     document.body.setAttribute('data-active-page', pageId)
+    scrollToTop(pageId)
+    return true
+  }
+  function showByName(name) {
+    var wanted = normalize(name)
+    if (wanted === '') return false
+    var list = sections()
+    for (var index = 0; index < list.length; index += 1) {
+      if (normalize(list[index].getAttribute('data-tpl-page-name')) === wanted) {
+        return show(list[index].getAttribute('data-tpl-page-id'))
+      }
+    }
+    return false
+  }
+  function showTarget(value) {
+    var wanted = String(value || '').trim()
+    if (wanted === '') return false
+    if (show(wanted)) return true
+    if (showByName(wanted)) return true
+    // 导航文案常是页面名的简称：先认完整页名，再认互相包含的一段。
+    var list = sections()
+    var name = normalize(wanted)
+    for (var index = 0; index < list.length; index += 1) {
+      var pageName = normalize(list[index].getAttribute('data-tpl-page-name'))
+      if (pageName !== '' && (pageName.indexOf(name) >= 0 || name.indexOf(pageName) >= 0)) {
+        return show(list[index].getAttribute('data-tpl-page-id'))
+      }
+    }
+    return false
+  }
+  function attributeTarget(target) {
+    for (var index = 0; index < GO_ATTRIBUTES.length; index += 1) {
+      var holder = target.closest('[' + GO_ATTRIBUTES[index] + ']')
+      if (holder !== null) return holder.getAttribute(GO_ATTRIBUTES[index])
+    }
+    return null
+  }
+  function navIndexOf(item) {
+    var parent = item.parentElement
+    if (parent === null) return -1
+    var siblings = Array.prototype.slice.call(parent.children).filter(function (node) {
+      return node.matches('button, a, .preview-nav, [data-sidebar-nav]')
+    })
+    return siblings.indexOf(item)
+  }
+  function jumpByNav(item) {
+    var portal = portalOf(sectionOf(item))
+    var list = sections().filter(function (entry) { return portalOf(entry) === portal })
+    if (list.length === 0) return false
+    var text = normalize(item.textContent)
+    var matched = null
+    for (var index = 0; index < list.length; index += 1) {
+      if (text !== '' && normalize(list[index].getAttribute('data-tpl-page-name')) === text) matched = list[index]
+    }
+    if (matched === null && text !== '') {
+      for (var scan = 0; scan < list.length; scan += 1) {
+        var name = normalize(list[scan].getAttribute('data-tpl-page-name'))
+        if (name !== '' && (name.indexOf(text) >= 0 || text.indexOf(name) >= 0)) matched = list[scan]
+      }
+    }
+    if (matched !== null) return show(matched.getAttribute('data-tpl-page-id'))
+    var position = navIndexOf(item)
+    if (position < 0) return false
+    var fallback = list[Math.min(position, list.length - 1)]
+    return fallback === undefined ? false : show(fallback.getAttribute('data-tpl-page-id'))
+  }
+  function handleClick(event) {
+    var target = event.target
+    if (!(target instanceof Element)) return
+    if (event.altKey === true) return
+    var root = document.documentElement
+    var selectMode = root.dataset === undefined
+      ? root.getAttribute('data-lcoder-select-mode')
+      : root.dataset.lcoderSelectMode
+    if (selectMode === 'true') return
+    var go = attributeTarget(target)
+    if (go !== null && showTarget(go)) {
+      event.preventDefault()
+      return
+    }
+    var link = target.closest('a[href^="#tpl-page-"]')
+    if (link !== null && show(String(link.getAttribute('href') || '').slice(1))) {
+      event.preventDefault()
+      return
+    }
+    var nav = target.closest(NAV_SELECTOR)
+    if (nav !== null && jumpByNav(nav)) event.preventDefault()
   }
   window.__lcoderSwitchTemplatePage = show
+  document.addEventListener('click', handleClick)
   window.addEventListener('message', function (event) {
     var data = event && event.data
     if (!data || typeof data !== 'object' || data.type !== 'lcoder-switch-page') return
