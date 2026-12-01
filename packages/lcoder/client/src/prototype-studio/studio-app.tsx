@@ -34,6 +34,7 @@ import {
   updateUserTemplate,
   type PrototypeTemplateDraft,
 } from '../prototype/templates.ts'
+import { resolveRoleModel } from '../talents/role-models.ts'
 import {
   cloudWriteFailure,
   overrideFailureText,
@@ -994,6 +995,17 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       return null
     }
     const sid = value.sessionId
+    // 人才库给原型岗位绑了专属模型就切过去；失败静默回退默认，不挡本轮发送。
+    const roleModel = resolveRoleModel('maniu-prototype')
+    if (roleModel !== null) {
+      try {
+        await invoke('session', 'selectModel', {
+          request: { sessionId: sid, provider: roleModel.provider, model: roleModel.model },
+        })
+      } catch (error: unknown) {
+        void error
+      }
+    }
     chatSessionIdRef.current = sid
     setChatSessionId(sid)
     try {

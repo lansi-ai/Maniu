@@ -1855,6 +1855,33 @@
 .talent-divider { margin: 4px 0; }
 .talent-bento [data-slot='card-footer'] { padding: 12px 16px 16px; border-top: 1px solid var(--separator); }
 
+/* ── T-372 内置岗位专属模型：紧凑下拉不撑高卡片 ─────────────────── */
+.talent-group-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.talent-model-picker { display: inline-flex; min-width: 0; max-width: 190px; }
+.talent-meta .talent-model-picker { max-width: 170px; vertical-align: middle; }
+.talent-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.talent-model-trigger:hover { border-color: color-mix(in oklab, var(--accent) 45%, var(--separator)); }
+.talent-model-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talent-model-trigger svg { flex: 0 0 auto; color: var(--muted); }
+.talent-model-popover { min-width: 220px; max-width: 320px; }
+.talent-model-group-head { font-size: 11px; color: var(--muted); }
+.talent-model-option { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talent-model-option-muted { color: var(--muted); }
+
 /* ── T-257 批次 2 / T-276：HeroUI v3 启动项目向导（纯白/半透精简版） ── */
 .glass-modal .glass-modal-panel.intake-modal-panel { width: min(92vw, 560px); max-width: min(92vw, 560px); }
 .intake-head-row { display: inline-flex; align-items: center; gap: 8px; }

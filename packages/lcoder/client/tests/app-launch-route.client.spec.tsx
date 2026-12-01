@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostEvent, HostWaterfall, HostWaterfallCancel } from '@maniu/desktop/contract'
 import { App } from '../src/app.tsx'
+import { ROLE_MODELS_STORAGE_KEY } from '../src/talents/role-models.ts'
 
 const PROJECT_KEY = 'lcoder.m2.project'
 const SESSION_KEY = 'lcoder.s1.session'
@@ -36,6 +37,7 @@ let streamOpens: CallRecord[]
 let sessionItems: Record<string, unknown>[]
 let createdSessions: string[]
 let withRequirement = true
+let selectModelFails = false
 let eventListener: ((event: HostEvent) => void) | null = null
 let waterfallListener: ((event: HostWaterfall) => void) | null = null
 let waterfallCancelListener: ((event: HostWaterfallCancel) => void) | null = null
@@ -56,7 +58,12 @@ async function fakeCall(namespace: string, method: string, args: Record<string, 
     sessionItems = [...sessionItems, { sessionId, updatedAt: Date.now(), running: false, agentPreset, cwd: PROJECT.path }]
     return { ok: true, value: { sessionId, agentPreset } }
   }
-  if (namespace === 'session' && (method === 'prompt' || method === 'rename' || method === 'selectModel')) {
+  if (namespace === 'session' && method === 'selectModel') {
+    return selectModelFails
+      ? { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
+      : { ok: true, value: {} }
+  }
+  if (namespace === 'session' && (method === 'prompt' || method === 'rename')) {
     return { ok: true, value: {} }
   }
   if (namespace === 'workspaceFiles' && method === 'list') {
@@ -84,6 +91,7 @@ beforeEach(() => {
   sessionItems = []
   createdSessions = []
   withRequirement = true
+  selectModelFails = false
   eventListener = null
   waterfallListener = null
   waterfallCancelListener = null
@@ -243,6 +251,53 @@ describe('评审后台发起', () => {
     const address = request?.address as Record<string, unknown> | undefined
     expect(address?.sessionId).toBe(createdSessions[0])
     expect(request?.assistantStream).toBe(true)
+  })
+})
+
+describe('岗位专属模型', () => {
+  /** 后台评审发起后的会话调用顺序。 */
+  function sessionMethods(): string[] {
+    return calls.filter(item => item.namespace === 'session').map(item => item.method)
+  }
+
+  it('绑定后先按岗位切模型再发提示词', async () => {
+    localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
+      'maniu-pm': { provider: 'provider-a', model: 'model-a' },
+    }))
+    await renderApp()
+    await press('nav-requirements')
+    await press('requirement-op-review')
+
+    const methods = sessionMethods()
+    expect(methods.indexOf('selectModel')).toBeGreaterThan(methods.indexOf('create'))
+    expect(methods.indexOf('prompt')).toBeGreaterThan(methods.indexOf('selectModel'))
+    const selected = calls.find(item => item.namespace === 'session' && item.method === 'selectModel')
+    expect(selected?.args.request).toEqual({
+      sessionId: createdSessions[0],
+      provider: 'provider-a',
+      model: 'model-a',
+    })
+  })
+
+  it('未绑定岗位不调用 selectModel', async () => {
+    await renderApp()
+    await press('nav-requirements')
+    await press('requirement-op-review')
+    expect(sessionMethods()).not.toContain('selectModel')
+    expect(sessionMethods()).toContain('prompt')
+  })
+
+  it('切模型失败时静默忽略并照常发提示词', async () => {
+    selectModelFails = true
+    localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
+      'maniu-pm': { provider: 'provider-a', model: 'model-a' },
+    }))
+    await renderApp()
+    await press('nav-requirements')
+    await press('requirement-op-review')
+
+    expect(sessionMethods()).toContain('selectModel')
+    expect(sessionMethods()).toContain('prompt')
   })
 })
 

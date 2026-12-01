@@ -58,6 +58,7 @@ import { useSessionControl } from './chat/use-session-control.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from './shell/op-live-feed.ts'
 import { createFrameBatcher, type FrameBatcher } from './chat/stream-batch.ts'
 import { useTalents } from './talents/use-talents.ts'
+import { resolveRoleModel } from './talents/role-models.ts'
 import { studioDockApi } from './prototype-studio/dock-api.ts'
 import { StudioDock } from './prototype-studio/studio-dock.tsx'
 import { INTAKE_PRESET_ID, isIntakePreset } from './talents/model.ts'
@@ -629,6 +630,31 @@ export function App(): JSX.Element {
     setTitles(current => current[active] === title ? current : { ...current, [active]: title })
   }, [active, chat.title])
 
+  /** 已按岗位绑定切过模型的新会话：后续云端对齐不再覆盖这次选择。 */
+  const roleBoundRef = useRef<Set<string>>(new Set())
+
+  /**
+   * 新建会话按岗位专属模型切换。
+   *
+   * 命中绑定就静默尝试一次；失败不提示也不阻断发消息，会话回退全局默认。
+   * @param sessionId - 刚创建的会话。
+   * @param agentPreset - 会话使用的角色 preset。
+   * @returns 是否命中并尝试过绑定。
+   */
+  const applyRoleModel = useCallback(async (sessionId: string, agentPreset?: string): Promise<boolean> => {
+    const binding = resolveRoleModel(agentPreset)
+    if (binding === null) return false
+    try {
+      await window.lcoder.call('session', 'selectModel', {
+        request: { sessionId, provider: binding.provider, model: binding.model },
+      })
+    } catch (error: unknown) {
+      // 绑定失效或宿主拒收：不影响后续提示词。
+      void error
+    }
+    return true
+  }, [])
+
   const createAndSelect = useCallback(async (): Promise<string | null> => {
     setNotice(null)
     const answer = await window.lcoder.call('session', 'create', {
@@ -644,6 +670,8 @@ export function App(): JSX.Element {
       return null
     }
     const sessionId = value.sessionId
+    const presetId = typeof value.agentPreset === 'string' ? value.agentPreset : undefined
+    if (await applyRoleModel(sessionId, presetId)) roleBoundRef.current.add(sessionId)
     setSessions(current => sortSessions([
       ...current.filter(item => item.sessionId !== sessionId),
       {
@@ -658,7 +686,7 @@ export function App(): JSX.Element {
     selectSession(sessionId)
     await loadSessions()
     return sessionId
-  }, [loadSessions, project, selectSession])
+  }, [applyRoleModel, loadSessions, project, selectSession])
 
   const createSession = useCallback((): void => {
     if (sendingRef.current) return
@@ -715,8 +743,10 @@ export function App(): JSX.Element {
       const sessionId = existing ?? await createAndSelect()
       if (sessionId === null) return false
       if (existing === null) {
-        // 前台新建会话同样先对齐模型，首条消息才与输入区显示的模型一致。
-        const alignment = await alignSessionModel(sessionId)
+        // 前台新建会话同样先对齐模型，首条消息才与输入区显示的模型一致；
+        // 岗位绑定已切过模型时不再被全局默认覆盖。
+        const roleBound = roleBoundRef.current.delete(sessionId)
+        const alignment = roleBound ? undefined : await alignSessionModel(sessionId)
         if (alignment !== undefined) {
           setNotice(alignment)
           return false
@@ -937,9 +967,12 @@ export function App(): JSX.Element {
       // 认领改写了任务的会话归属，看板与详情要立刻读到，不能等下一次手动刷新。
       projection.reload()
     }
-    // 云端列表就绪时按同一份可选集合选模型；列表还没拿到或查询失败时沿用本地目录。
-    const alignment = await alignSessionModel(sessionId)
-    if (alignment !== undefined) return { ok: false, message: alignment }
+    // 岗位绑定了专属模型就优先它；没有绑定时按云端可选集合对齐。
+    const roleBound = await applyRoleModel(sessionId, agentPreset)
+    if (!roleBound) {
+      const alignment = await alignSessionModel(sessionId)
+      if (alignment !== undefined) return { ok: false, message: alignment }
+    }
     if (isIntakePreset(agentPreset)) {
       // 宿主按首条消息起的标题对访谈没有意义；改成本地化的固定标题。
       const title = t('intake.sessionTitle')
@@ -975,7 +1008,7 @@ export function App(): JSX.Element {
       markSessionRunning(sessionId, agentPreset, project.path)
     }
     return { ok: true, message, sessionId }
-  }, [alignSessionModel, loadSessions, markSessionRunning, project, projection.reload, selectSession, t])
+  }, [alignSessionModel, applyRoleModel, loadSessions, markSessionRunning, project, projection.reload, selectSession, t])
 
   const startSession = useCallback(async (prompt: string, agentPreset?: string, taskId?: string, label?: string) => {
     return launchSession(prompt, agentPreset, false, taskId, label)

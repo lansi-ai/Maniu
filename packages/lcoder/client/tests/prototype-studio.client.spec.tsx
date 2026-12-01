@@ -38,6 +38,7 @@ import { ChangeCard } from '../src/prototype-studio/change-card.tsx'
 import { CoDesignThread, TURN_PROBE_INTERVAL_MS, type StudioTurnEcho } from '../src/prototype-studio/co-design-thread.tsx'
 import { PrototypeStudioApp, resolveRemoteSessionIds, resolveStudioSessionId } from '../src/prototype-studio/studio-app.tsx'
 import { StudioDock } from '../src/prototype-studio/studio-dock.tsx'
+import { ROLE_MODELS_STORAGE_KEY } from '../src/talents/role-models.ts'
 
 const t: Translate = (key, params) => translate('zh', key, params)
 const COMMITTED = '<html><body>正式版</body></html>'
@@ -100,6 +101,8 @@ let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
 let eventListeners: Array<(event: HostEvent) => void>
 /** 云端更新是否返回 409，用于验证强制覆盖入口。 */
 let cloudUpdateConflict: boolean
+/** 岗位绑定后的 selectModel 是否失败，用于验证失败不阻断发送。 */
+let selectModelFails: boolean
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -139,6 +142,11 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
     return { ok: true, value: { restoredAt: '2026-11-23T02:00:00.000Z', html: state.committedHtml } }
   }
   if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'chat-1' } }
+  if (namespace === 'session' && method === 'selectModel') {
+    return selectModelFails
+      ? { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
+      : { ok: true, value: {} }
+  }
   if (namespace === 'session' && method === 'prompt') return { ok: true, value: {} }
   if (namespace === 'lcoderCloud' && method === 'updateResource') {
     return cloudUpdateConflict
@@ -200,6 +208,7 @@ beforeEach(() => {
   frameListeners = []
   eventListeners = []
   cloudUpdateConflict = false
+  selectModelFails = false
   localStorage.clear()
   container = document.createElement('div')
   document.body.append(container)
@@ -1280,6 +1289,60 @@ describe('协作对话会话隔离', () => {
     expect(turn?.textContent).toContain('本月已提交报销总额')
     expect(turn?.textContent).toContain('改成主色按钮')
     expect(element('studio-turn-running')?.textContent).toContain('正在根据你的意见调整原型')
+  })
+})
+
+/** 选中一个锚点并填一句意见，点发送触发协作会话创建。 */
+async function sendAnchorNote(text: string): Promise<void> {
+  act(() => {
+    for (const listener of [...selectionListeners]) {
+      listener({ domPath: 'body > button', html: '<button />', css: 'color: #333', label: '提交按钮' })
+    }
+  })
+  const note = element('studio-anchor-note') as HTMLInputElement
+  expect(note).not.toBeNull()
+  await act(async () => {
+    // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+    setter?.call(note, text)
+    note.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('studio-send-instruction')
+}
+
+describe('原型岗位专属模型', () => {
+  it('绑定后新建协作会话先切模型再发提示词', async () => {
+    localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
+      'maniu-prototype': { provider: 'provider-a', model: 'model-a' },
+    }))
+    await renderApp(makeBridge(), 'scope-url')
+    await sendAnchorNote('改成主色')
+
+    const methods = calls.filter(call => call.namespace === 'session').map(call => call.method)
+    expect(methods.indexOf('selectModel')).toBeGreaterThan(methods.indexOf('create'))
+    expect(methods.indexOf('prompt')).toBeGreaterThan(methods.indexOf('selectModel'))
+    const selected = calls.find(call => call.namespace === 'session' && call.method === 'selectModel')
+    expect(selected?.args.request).toEqual({ sessionId: 'chat-1', provider: 'provider-a', model: 'model-a' })
+  })
+
+  it('未绑定时沿用默认模型，不发 selectModel', async () => {
+    await renderApp(makeBridge(), 'scope-url')
+    await sendAnchorNote('改成主色')
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'selectModel')).toBe(false)
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'prompt')).toBe(true)
+  })
+
+  it('切模型失败时静默回退，仍照常发提示词', async () => {
+    selectModelFails = true
+    localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
+      'maniu-prototype': { provider: 'provider-a', model: 'model-a' },
+    }))
+    await renderApp(makeBridge(), 'scope-url')
+    await sendAnchorNote('改成主色')
+
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'selectModel')).toBe(true)
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'prompt')).toBe(true)
+    expect(element('studio-user-turn')).not.toBeNull()
   })
 })
 

@@ -1,16 +1,38 @@
 /** 人才库页：全局（内置角色在前）与项目两库、表单、权限分支与引用拦截。 */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Card, Chip, Separator } from '@heroui/react'
+import { Button, Card, Chip, Dropdown, Header, Separator } from '@heroui/react'
+import { ChevronDown } from 'lucide-react'
 import type { MessageKey, Translate } from '../locale.ts'
 import type { SessionSummary } from '../store.ts'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
-import { currentPresetId, pluginPackageOf, presetIdOf, type BuiltinPresetView, type TalentRow } from '../talents/model.ts'
+import {
+  currentPresetId,
+  isBuiltinTalentPreset,
+  pluginPackageOf,
+  presetIdOf,
+  type BuiltinPresetView,
+  type TalentRow,
+} from '../talents/model.ts'
 import { personaSummaryKeyOf, toolCopyKeyOf } from '../talents/detail-copy.ts'
 import type { BuiltinDetailState, TalentsHandle } from '../talents/use-talents.ts'
+import { useRoleModels, type RoleModelBinding } from '../talents/role-models.ts'
+import { loadModelSettings, type ProviderRow } from '../settings/model-settings.ts'
 import { TalentForm, type TalentFormValue } from './talent-form.tsx'
 import { DetailDrawer } from './detail-drawer.tsx'
+
+/** 「跟随全局默认」菜单项与选中键。 */
+const GLOBAL_MODEL_KEY = '__global__'
+
+/**
+ * 取宿主桥；测试或极少数未注入场景下不存在。
+ * @returns 宿主桥；未注入时为 undefined。
+ */
+function hostBridge(): typeof window.lcoder | undefined {
+  const host: { readonly lcoder?: typeof window.lcoder } = window
+  return host.lcoder
+}
 
 /** 人才库页属性。 */
 export interface TalentsPageProps {
@@ -49,6 +71,125 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
   const [actionErrors, setActionErrors] = useState<Readonly<Record<string, string>>>({})
   const [builtinOpen, setBuiltinOpen] = useState<string | null>(null)
   const [personaOpen, setPersonaOpen] = useState(false)
+  const roleModels = useRoleModels()
+  const [modelRows, setModelRows] = useState<readonly ProviderRow[]>([])
+
+  // 可用模型只来自已激活且确实声明了模型的 provider；目录或凭据变化后重读。
+  useEffect(() => {
+    let disposed = false
+    const refresh = (): void => {
+      void loadModelSettings().then((snapshot) => {
+        if (disposed) return
+        setModelRows(snapshot.status === 'ready'
+          ? snapshot.rows.filter(row => row.active && row.models.length > 0)
+          : [])
+      })
+    }
+    refresh()
+    // 测试或宿主未注入桥时宿主不存在，事件订阅整体跳过。
+    const host = hostBridge()
+    const off = host === undefined ? undefined : host.onEvent((event) => {
+      if (event.name === 'llm/models-updated' || event.name === 'credentials/reference-updated') refresh()
+    })
+    return () => {
+      disposed = true
+      if (off !== undefined) off()
+    }
+  }, [])
+
+  const roleModelOf = (presetId: string): RoleModelBinding | undefined =>
+    roleModels.map[currentPresetId(presetId)]
+
+  const modelLabelOf = (presetId: string): string => {
+    const binding = roleModelOf(presetId)
+    if (binding === undefined) return t('talents.modelGlobal')
+    const provider = modelRows.find(item => item.provider === binding.provider)
+    if (provider === undefined) return binding.label ?? `${binding.provider} · ${binding.model}`
+    const model = provider.models.find(item => item.id === binding.model)
+    return `${provider.displayName} · ${model?.name ?? binding.model}`
+  }
+
+  const chooseRoleModel = (presetId: string, key: string): void => {
+    if (key === GLOBAL_MODEL_KEY) {
+      roleModels.set(presetId, null)
+      return
+    }
+    const separator = key.indexOf('\u0000')
+    if (separator <= 0) return
+    const provider = key.slice(0, separator)
+    const model = key.slice(separator + 1)
+    const row = modelRows.find(item => item.provider === provider)
+    const name = row?.models.find(item => item.id === model)?.name
+    roleModels.set(presetId, name === undefined || row === undefined
+      ? { provider, model }
+      : { provider, model, label: `${row.displayName} · ${name}` })
+  }
+
+  const roleModelPicker = (presetId: string, testId: string): JSX.Element => {
+    const binding = roleModelOf(presetId)
+    const label = modelLabelOf(presetId)
+    const selectedKey = binding === undefined
+      ? GLOBAL_MODEL_KEY
+      : `${binding.provider}\u0000${binding.model}`
+    return (
+      <span className="talent-model-picker" onClick={(event) => { event.stopPropagation() }}>
+        <Dropdown>
+          <Dropdown.Trigger
+            className="talent-model-trigger"
+            data-testid={testId}
+            aria-label={t('talents.modelPick')}
+          >
+            <span className="talent-model-trigger-label" title={label}>{label}</span>
+            <ChevronDown size={12} aria-hidden="true" />
+          </Dropdown.Trigger>
+          <Dropdown.Popover className="talent-model-popover" placement="bottom left">
+            <Dropdown.Menu
+              aria-label={t('talents.modelPick')}
+              selectionMode="single"
+              selectedKeys={[selectedKey]}
+              onAction={(key) => { chooseRoleModel(presetId, String(key)) }}
+            >
+              <Dropdown.Item
+                key={GLOBAL_MODEL_KEY}
+                id={GLOBAL_MODEL_KEY}
+                textValue={t('talents.modelGlobal')}
+                data-testid={`${testId}-global`}
+              >
+                <span>{t('talents.modelGlobal')}</span>
+                <Dropdown.ItemIndicator />
+              </Dropdown.Item>
+              {modelRows.length === 0 ? (
+                <Dropdown.Item
+                  key="__empty__"
+                  id="__empty__"
+                  isDisabled
+                  textValue={t('talents.modelsEmpty')}
+                  data-testid={`${testId}-empty`}
+                >
+                  <span className="talent-model-option-muted">{t('talents.modelsEmpty')}</span>
+                </Dropdown.Item>
+              ) : modelRows.map(provider => (
+                <Dropdown.Section key={provider.provider} id={provider.provider}>
+                  <Header className="talent-model-group-head">{provider.displayName}</Header>
+                  {provider.models.map(model => (
+                    <Dropdown.Item
+                      key={`${provider.provider}\u0000${model.id}`}
+                      id={`${provider.provider}\u0000${model.id}`}
+                      textValue={`${provider.displayName} · ${model.name}`}
+                      data-testid={`${testId}-option-${provider.provider}-${model.id}`}
+                    >
+                      <span className="talent-model-option">{model.name}</span>
+                      <Dropdown.ItemIndicator />
+                    </Dropdown.Item>
+                  ))}
+                </Dropdown.Section>
+              ))}
+            </Dropdown.Menu>
+          </Dropdown.Popover>
+        </Dropdown>
+      </span>
+    )
+  }
 
   const sessionsOfPreset = (presetId: string): number =>
     sessions.filter(session => session.agentPreset !== undefined && currentPresetId(session.agentPreset) === presetId).length
@@ -243,7 +384,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             <Separator className="talent-divider" />
             <dl className="talent-meta">
               <div><dt>{t('talents.sessions')}</dt><dd data-testid="builtin-sessions">{String(sessionsOfPreset(row.id))}</dd></div>
-              <div><dt>{t('talents.model')}</dt><dd>{t('talents.modelGlobal')}</dd></div>
+              <div><dt>{t('talents.model')}</dt><dd>{roleModelPicker(row.id, `builtin-model-select-${row.id}`)}</dd></div>
             </dl>
             {row.broken === undefined ? null : (
               <p className="problem" data-testid="builtin-broken">{t('talents.builtinBroken', { detail: row.broken })}</p>
@@ -292,7 +433,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
         <dl className="talent-meta">
           <div><dt>{t('talents.presetId')}</dt><dd className="mono">{row.id}</dd></div>
           <div><dt>{t('talents.sessions')}</dt><dd>{String(sessionsOfPreset(row.id))}</dd></div>
-          <div><dt>{t('talents.model')}</dt><dd>{t('talents.modelGlobal')}</dd></div>
+          <div><dt>{t('talents.model')}</dt><dd>{roleModelPicker(row.id, `builtin-model-select-${row.id}`)}</dd></div>
         </dl>
         {row.broken === undefined ? null : (
           <p className="problem" data-testid="builtin-detail-broken">{t('talents.builtinBroken', { detail: row.broken })}</p>
@@ -419,14 +560,26 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
           <div>
             <h3>{t('talents.global')}</h3>
           </div>
-          <Button
-            variant="primary"
-            data-testid="talent-create-global"
-            isDisabled={!canCreate}
-            onPress={() => { setEditing({ scope: 'global', row: null }) }}
-          >
-            {t('talents.createGlobal')}
-          </Button>
+          <div className="talent-group-actions">
+            {hasRoleBindings ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="builtin-models-reset-all"
+                onPress={() => { roleModels.clearAll() }}
+              >
+                {t('talents.modelsResetAll')}
+              </Button>
+            ) : null}
+            <Button
+              variant="primary"
+              data-testid="talent-create-global"
+              isDisabled={!canCreate}
+              onPress={() => { setEditing({ scope: 'global', row: null }) }}
+            >
+              {t('talents.createGlobal')}
+            </Button>
+          </div>
         </header>
         {talents.builtinsError === null ? null : (
           <p className="problem" data-testid="talents-builtin-error">
@@ -453,6 +606,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
   const identity = talents.project
   const hasProjectId = identity !== null && identity.state === 'ready' && identity.projectId !== null
   const canCreate = talents.catalog !== null && props.signedIn
+  const hasRoleBindings = Object.keys(roleModels.map).some(id => isBuiltinTalentPreset(id))
   const openBuiltinRow = builtinOpen === null
     ? undefined
     : talents.builtins.find(row => row.id === builtinOpen)
