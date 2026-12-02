@@ -234,15 +234,18 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-tpl-open-studio"]')).toBeNull()
     expect(container.querySelector('[data-testid="proto-pattern-phone-size"]')).not.toBeNull()
 
-    const light = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
-    expect(light).toContain('data-theme="light"')
+    const initial = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
+    // 单页模板预览默认跟随程序主题；测试环境未存偏好，回落到默认真暗。
+    expect(initial).toContain('data-theme="dark"')
     await press(container.querySelector('[data-testid="proto-pattern-skin-modern-glass"]'))
     const skinChanged = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
-    expect(skinChanged).not.toBe(light)
+    expect(skinChanged).not.toBe(initial)
+    await press(container.querySelector('[data-testid="proto-pattern-theme-light"]'))
+    const light = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(light).toContain('data-theme="light"')
+    expect(light).not.toBe(skinChanged)
     await press(container.querySelector('[data-testid="proto-pattern-theme-dark"]'))
-    const dark = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
-    expect(dark).toContain('data-theme="dark"')
-    expect(dark).not.toBe(skinChanged)
+    expect(container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc')).toBe(skinChanged)
 
     await press(container.querySelector('[data-testid="proto-pattern-device-desktop"]'))
     expect(container.querySelectorAll('[data-testid^="proto-pattern-item-desktop."]')).toHaveLength(4)
@@ -250,6 +253,26 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-pattern-phone-size"]')).toBeNull()
     // 单页模板画框与行业模板共用同一套固定像素画框。
     expect(container.querySelector<HTMLElement>('[data-testid="proto-pattern-iframe"]')?.style.width).toBe('1280px')
+  })
+
+  it('进入单页模板时初始预览主题跟随程序主题，亮暗按钮仍可覆写', async () => {
+    localStorage.setItem('lcoder.skin', 'light')
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+    await press(container.querySelector('[data-testid="proto-tpl-group-patterns"]'))
+
+    const frame = (): Element | null => container.querySelector('[data-testid="proto-pattern-iframe"]')
+    expect(frame()?.getAttribute('data-theme')).toBe('light')
+    expect(frame()?.getAttribute('srcdoc') ?? '').toContain('data-theme="light"')
+
+    await press(container.querySelector('[data-testid="proto-pattern-theme-dark"]'))
+    expect(frame()?.getAttribute('data-theme')).toBe('dark')
+    expect(frame()?.getAttribute('srcdoc') ?? '').toContain('data-theme="dark"')
+
+    await press(container.querySelector('[data-testid="proto-pattern-theme-light"]'))
+    expect(frame()?.getAttribute('data-theme')).toBe('light')
   })
 
   it('画布内切页即时反映到画布与右栏，不再重载 srcDoc', async () => {

@@ -184,24 +184,26 @@ describe('PrototypeLibraryPage', () => {
     expect(glass).toBeDefined()
     expect(crisp).toBeDefined()
     if (glass === undefined || crisp === undefined) return
-    expect(iframe?.getAttribute('srcdoc')).toBe(buildSpecimenPreviewHtml(glass, 'light'))
+    // 展板默认预览主题跟随程序主题；测试环境未存偏好，回落到默认真暗。
+    expect(iframe?.getAttribute('data-theme')).toBe('dark')
+    expect(iframe?.getAttribute('srcdoc')).toBe(buildSpecimenPreviewHtml(glass, 'dark'))
 
     await pressElement(cards[1]?.querySelector('[data-testid="proto-lib-card-select"]') ?? null)
     expect(container.querySelector('[data-testid="proto-lib-detail"]')?.getAttribute('data-library-id')).toBe('crisp-compact')
     expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc'))
-      .toBe(buildSpecimenPreviewHtml(crisp, 'light'))
+      .toBe(buildSpecimenPreviewHtml(crisp, 'dark'))
 
     await pressElement(cards[2]?.querySelector('[data-testid="proto-lib-card-select"]') ?? null)
     await pressElement(container.querySelector('[data-testid="proto-lib-detail-set-default"]'))
     expect(cards[2]?.querySelector('[data-testid="proto-lib-default-badge"]')).not.toBeNull()
   })
 
-  it('契约与令牌收进弹窗，亮暗预览即时换肤', async () => {
+  it('契约与令牌收进弹窗，亮暗预览可临时覆写', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage />) })
     await flush()
 
-    const lightDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
-    expect(lightDoc).toContain('data-theme="light"')
+    const initialDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(initialDoc).toContain('data-theme="dark"')
 
     await pressElement(container.querySelector('[data-testid="proto-lib-contract-open"]'))
     const modal = document.body.querySelector('[data-testid="proto-lib-contract-modal"]')
@@ -213,14 +215,31 @@ describe('PrototypeLibraryPage', () => {
     expect(document.body.querySelector('[data-testid="proto-lib-copy-tokens"]')).not.toBeNull()
     await pressElement(document.body.querySelector('[data-testid="proto-lib-contract-close"]'))
 
+    await pressElement(container.querySelector('[data-testid="proto-lib-theme-light"]'))
+    const lightDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(lightDoc).toContain('data-theme="light"')
+    expect(lightDoc).not.toBe(initialDoc)
+    expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('data-theme')).toBe('light')
+
     await pressElement(container.querySelector('[data-testid="proto-lib-theme-dark"]'))
-    const darkDoc = container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
-    expect(darkDoc).toContain('data-theme="dark"')
-    expect(darkDoc).not.toBe(lightDoc)
-    expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('data-theme')).toBe('dark')
+    expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc')).toBe(initialDoc)
+  })
+
+  it('展板默认预览主题跟随程序主题，亮暗按钮仍可临时覆写', async () => {
+    localStorage.setItem('lcoder.skin', 'light')
+    await act(async () => { root.render(<PrototypeLibraryPage />) })
+    await flush()
+
+    const board = (): Element | null => container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')
+    expect(board()?.getAttribute('data-theme')).toBe('light')
+    expect(board()?.getAttribute('srcdoc') ?? '').toContain('data-theme="light"')
+
+    await pressElement(container.querySelector('[data-testid="proto-lib-theme-dark"]'))
+    expect(board()?.getAttribute('data-theme')).toBe('dark')
+    expect(board()?.getAttribute('srcdoc') ?? '').toContain('data-theme="dark"')
 
     await pressElement(container.querySelector('[data-testid="proto-lib-theme-light"]'))
-    expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc')).toBe(lightDoc)
+    expect(board()?.getAttribute('data-theme')).toBe('light')
   })
 
   it('复制内置库时渐进披露：默认只有名称/主色/圆角/密度，展开后才出现代码框', async () => {

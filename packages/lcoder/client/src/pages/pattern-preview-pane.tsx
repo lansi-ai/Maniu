@@ -10,6 +10,7 @@ import type { JSX } from 'react'
 import { Button, Chip, Tabs } from '@heroui/react'
 
 import type { Translate } from '../locale.ts'
+import { resolveAppearance, usePreferences } from '../prefs.ts'
 import type { CloudBinding } from '../cloud/resource-actions.tsx'
 import {
   librarySwatches,
@@ -59,10 +60,14 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
   const t = props.t
   const prefix = props.testIdPrefix ?? 'proto-pattern'
   const patterns = props.patterns ?? PROTOTYPE_PAGE_PATTERNS
+  const prefs = usePreferences()
+  const appTheme = resolveAppearance(prefs.skin)
   const [device, setDevice] = useState<PatternDevice>('mobile')
   const [patternId, setPatternId] = useState<string>(MOBILE_PAGE_PATTERNS[0]?.id ?? 'mobile.home')
   const [skinId, setSkinId] = useState<string>(props.initialLibraryId ?? props.libraries[0]?.id ?? '')
-  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  /** 预览亮暗临时覆写；未点过亮暗按钮时跟随程序主题。 */
+  const [themeOverride, setThemeOverride] = useState<'light' | 'dark' | null>(null)
+  const theme: 'light' | 'dark' = themeOverride ?? appTheme
   const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
   const frameRef = useRef<HTMLIFrameElement>(null)
 
@@ -222,7 +227,7 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
                     className={theme === item ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
                     aria-pressed={theme === item}
                     data-testid={`${prefix}-theme-${item}`}
-                    onClick={() => { setTheme(item) }}
+                    onClick={() => { setThemeOverride(item) }}
                   >
                     {item === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
                   </button>

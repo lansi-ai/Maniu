@@ -12,6 +12,7 @@ import {
   Copy, Download, Pencil, Plus, Star, Trash2, Upload,
 } from 'lucide-react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
+import { resolveAppearance, usePreferences } from '../prefs.ts'
 import {
   buildDesignSystemFiles,
   buildSpecimenPreviewHtml,
@@ -182,6 +183,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const t = props.t ?? zhText
   const state = usePrototypeLibraryState()
   const cloud = useCloudResources({ t })
+  const prefs = usePreferences()
+  const appTheme = resolveAppearance(prefs.skin)
   const libraries = useMemo(() => {
     const merged = new Map(cloud.builtin.map(library => [library.id, library] as const))
     for (const library of state.libraries) {
@@ -197,7 +200,9 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const [section, setSection] = useState<LibrarySection>(props.initialSection ?? 'styles')
   const pagePatterns = useCloudPagePatterns({ enabled: section === 'templates' })
   const [selectedId, setSelectedId] = useState<string>(state.defaultLibraryId)
-  const [previewTheme, setPreviewTheme] = useState<PreviewTheme>('light')
+  /** 展板亮暗临时覆写；未点过亮暗按钮时跟随程序主题。 */
+  const [previewThemeOverride, setPreviewThemeOverride] = useState<PreviewTheme | null>(null)
+  const previewTheme: PreviewTheme = previewThemeOverride ?? appTheme
   /** 预览主色临时覆写；只影响右侧展板，切换素材时清空。 */
   const [previewAccent, setPreviewAccent] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -1166,7 +1171,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
                           className={previewTheme === theme ? 'proto-lib-seg-item proto-lib-seg-on' : 'proto-lib-seg-item'}
                           aria-pressed={previewTheme === theme}
                           data-testid={`proto-lib-theme-${theme}`}
-                          onClick={() => { setPreviewTheme(theme) }}
+                          onClick={() => { setPreviewThemeOverride(theme) }}
                         >
                           {theme === 'light' ? t('protoLib.previewLight') : t('protoLib.previewDark')}
                         </button>
