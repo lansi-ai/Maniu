@@ -4551,6 +4551,18 @@ tracks:
       inferred: false
       note: "B 级 client 工单。改了什么：新增 prototype/ux-knowledge.ts（423 行，6 条 UX 原则、12 行业配方、10 组件模式，纯 TS 确定性分词打分检索与 ≤600 字符格式化，零外链）；maniu-prototype 人设加 UX 质量纪律 5 行；buildPrototypePrompt 按标题与正文前 800 字检索注入行业与组件参考，buildCoDesignPrompt 仅对指令检索且只有命中具体组件时才附 ≤180 字要点；recommend.ts 补强医疗/金融/教育/物流/IoT/AI 等冷门行业关键词。实际命令与结果：实现线 i18n 1318 文件 0、ux-knowledge 10 例、prototype-remote 26 例、recommend 14 例全 0、build:check 2/2、git diff check 0；主检出合入后三份 spec 50 例通过、build:check 2/2，rebuild client 完成并重启，实测 .dsh-home 合成 profile 已含 UX 质量纪律。已知取舍：无独立需求摘要字段，用标题加正文前 800 字检索；设备原则固定 4 条。未验项：真机视觉与运行时交互未点验。未 push。"
 
+    - id: T-404
+      title: 素材库 v2 精修并新增四套商用风格
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-403]
+      inferred: false
+      note: "B 级 client 工单，参考 design-systems-v2-showcase。改了什么：公共样式补 reduced-motion 兜底、:focus-visible 焦点环、hover/active 反馈、tabular-nums 与移动主按钮 44px 热区；新增 .ui-carousel/.ui-stepper/.ui-empty（.ui-kpi 沿用并微调 --kpi-size 与 accent 条），三个新组件进入 specimen 第 10 卡；精修 soft-card/modern-glass/crisp-compact/minimal-linear 的亮暗 tokens 与材质（玻璃加 backdrop blur 与径向光、后台收紧密度、极简锐化线条）；新增 bento-pro/fintech-trust/warm-editorial/cyber-dashboard 四套风格并对齐亮暗变量与 WCAG；词典补 4 套名称简介；recommend 映射新风格；保留原 54 个 .ui-* 与既有样本。实际命令与结果：实现线 i18n 1318 文件 0、sync-builtin 8 例与 prototype-library 32 例全 0、build:check 2/2、git diff check 0，附 12 类回归全绿；主检出合入后两份 spec 40 例通过、build:check 2/2；云同步先 dry-run 得 CREATE 4 / DIFF 4 / UNCHANGED 3，再 --kind=design-system --overwrite 得 UPDATED 4 / CREATE 4 / FAILED 0，云端 design-system 共 11 套全部 published；rebuild client 完成并重启。偏差：多处硬编码风格数 7 的测试同步改 11；specimen 卡片数与 rankLibraries 全序期望同步。未验项：真机 backdrop-filter 与色板视觉。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
