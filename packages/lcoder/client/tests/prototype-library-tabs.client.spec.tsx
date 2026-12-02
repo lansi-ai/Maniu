@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
 import { translate, type Translate } from '../src/locale.ts'
+import { readPreferences, resolveAppearance } from '../src/prefs.ts'
 
 const zh: Translate = (key, params) => translate('zh', key, params)
 
@@ -81,6 +82,11 @@ describe('资源库页面', () => {
     expect(container.querySelector('[data-testid="proto-lib-preview-iframe"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="proto-lib-contract-open"]')).not.toBeNull()
 
+    // 未点过亮暗时预览跟随程序解析主题（默认暗夜），不再固定 light。
+    const initialTheme = resolveAppearance(readPreferences(localStorage).skin)
+    const initial = container.querySelector('[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(initial).toContain(`data-theme="${initialTheme}"`)
+    await press(container.querySelector('[data-testid="proto-lib-theme-light"]'))
     const light = container.querySelector('[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
     expect(light).toContain('data-theme="light"')
     await press(container.querySelector('[data-testid="proto-lib-theme-dark"]'))
