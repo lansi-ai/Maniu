@@ -4539,6 +4539,18 @@ tracks:
       inferred: false
       note: "提速工单。改了什么：prompt.ts 模板精调改三级策略（改文案/样式/删元素走 patches；新增交互组件或单页重排走 pageId + pageHtml，页内写局部 style 与自包含 script；多页或跨页才整份 html），tokenRule 放行基于现有 CSS 变量的自包含组件，templatePagesBlock 追加 CSS 变量、data-go-page 跳转与检索纪律速查（不要反复 file_search/file_read __template__/index.html）。实际命令与结果：实现线 fast-check client 定向 0（24 用例）、git diff check 0；主检出合入后 prototype-remote 24 例通过，rebuild client 完成并重启。未验项：真实模型在复杂组件场景下的耗时与是否按策略走。未 push。"
 
+    - id: T-403
+      title: 新增离线 UX 知识库并接入原型提示词
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-402]
+      inferred: false
+      note: "B 级 client 工单。改了什么：新增 prototype/ux-knowledge.ts（423 行，6 条 UX 原则、12 行业配方、10 组件模式，纯 TS 确定性分词打分检索与 ≤600 字符格式化，零外链）；maniu-prototype 人设加 UX 质量纪律 5 行；buildPrototypePrompt 按标题与正文前 800 字检索注入行业与组件参考，buildCoDesignPrompt 仅对指令检索且只有命中具体组件时才附 ≤180 字要点；recommend.ts 补强医疗/金融/教育/物流/IoT/AI 等冷门行业关键词。实际命令与结果：实现线 i18n 1318 文件 0、ux-knowledge 10 例、prototype-remote 26 例、recommend 14 例全 0、build:check 2/2、git diff check 0；主检出合入后三份 spec 50 例通过、build:check 2/2，rebuild client 完成并重启，实测 .dsh-home 合成 profile 已含 UX 质量纪律。已知取舍：无独立需求摘要字段，用标题加正文前 800 字检索；设备原则固定 4 条。未验项：真机视觉与运行时交互未点验。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
