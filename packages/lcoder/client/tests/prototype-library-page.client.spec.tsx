@@ -5,10 +5,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { App } from '../src/app.tsx'
+import { translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
 import { PrototypePanel, type PrototypePanelProps } from '../src/pages/prototype-panel.tsx'
 import {
   BUILTIN_PROTOTYPE_LIBRARIES,
+  buildMobileSpecimenPreviewHtml,
   buildSpecimenPreviewHtml,
   serializeLibraryPack,
   setDefaultPrototypeLibraryId,
@@ -223,6 +225,46 @@ describe('PrototypeLibraryPage', () => {
 
     await pressElement(container.querySelector('[data-testid="proto-lib-theme-dark"]'))
     expect(container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')?.getAttribute('srcdoc')).toBe(initialDoc)
+  })
+
+  it('素材展板可切到 390px 手机画框，主题与主色实时同步且无外链', async () => {
+    await act(async () => { root.render(<PrototypeLibraryPage />) })
+    await flush()
+
+    const board = (): Element | null => container.querySelector('iframe[data-testid="proto-lib-preview-iframe"]')
+    const glass = BUILTIN_PROTOTYPE_LIBRARIES[0]
+    if (glass === undefined) throw new Error('缺少内置库')
+    const desktopBtn = container.querySelector('[data-testid="proto-lib-device-desktop"]')
+    const mobileBtn = container.querySelector('[data-testid="proto-lib-device-mobile"]')
+    expect(board()?.getAttribute('srcdoc')).toBe(buildSpecimenPreviewHtml(glass, 'dark'))
+    expect(desktopBtn?.getAttribute('aria-pressed')).toBe('true')
+    expect(mobileBtn?.getAttribute('aria-pressed')).toBe('false')
+    expect(mobileBtn?.getAttribute('aria-label')).toBe(translate('zh', 'protoLib.previewMobile'))
+    expect(desktopBtn?.getAttribute('data-tip')).toBe(translate('zh', 'protoLib.previewDesktop'))
+
+    await pressElement(mobileBtn)
+    expect(mobileBtn?.getAttribute('aria-pressed')).toBe('true')
+    expect(desktopBtn?.getAttribute('aria-pressed')).toBe('false')
+    expect(board()?.getAttribute('srcdoc')).toBe(buildMobileSpecimenPreviewHtml(glass, 'dark'))
+    const mobileDoc = board()?.getAttribute('srcdoc') ?? ''
+    expect(mobileDoc).toContain('width: 390px;')
+    expect(mobileDoc).toContain('ui-carousel')
+    expect(mobileDoc).toContain('specimen-phone-tabbar')
+    expect(mobileDoc).not.toMatch(/https?:\/\//u)
+    expect(board()?.getAttribute('sandbox')).toBe('')
+
+    await pressElement(container.querySelector('[data-testid="proto-lib-theme-light"]'))
+    expect(board()?.getAttribute('data-theme')).toBe('light')
+    expect(board()?.getAttribute('srcdoc') ?? '').toContain('data-theme="light"')
+
+    await pressElement(container.querySelector('[data-testid="proto-lib-accent-swatch-059669"]'))
+    const tinted = board()?.getAttribute('srcdoc') ?? ''
+    expect(tinted).toContain('--accent: #059669;')
+    expect(tinted).toContain('specimen-phone')
+    expect(board()?.getAttribute('srcdoc')).toBe(buildMobileSpecimenPreviewHtml(glass, 'light', '#059669'))
+
+    await pressElement(desktopBtn)
+    expect(board()?.getAttribute('srcdoc')).toBe(buildSpecimenPreviewHtml(glass, 'light', '#059669'))
   })
 
   it('展板默认预览主题跟随程序主题，亮暗按钮仍可临时覆写', async () => {

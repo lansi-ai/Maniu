@@ -893,6 +893,8 @@ export const ZH = {
   'protoLib.previewThemeLabel': '展板主题',
   'protoLib.previewLight': '亮色预览',
   'protoLib.previewDark': '暗夜预览',
+  'protoLib.previewDesktop': '桌面预览',
+  'protoLib.previewMobile': '手机预览',
   'protoLib.previewNote': '统一组件展板由 tokens.css + base.css 驱动，切换素材与亮暗即时生效。',
   'protoLib.contractTitle': '设计契约（DESIGN.md）',
   'protoLib.contractEmpty': '这份设计契约还没有可展示的小节。',

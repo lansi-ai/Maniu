@@ -9,12 +9,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Modal, Tabs, useOverlayState } from '@heroui/react'
 import {
-  Copy, Download, Pencil, PanelRightClose, PanelRightOpen, Plus, RefreshCw, Star, Trash2, Upload,
+  Copy, Download, Monitor, Pencil, PanelRightClose, PanelRightOpen, Plus, RefreshCw, Smartphone, Star, Trash2, Upload,
 } from 'lucide-react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
 import {
   buildDesignSystemFiles,
+  buildMobileSpecimenPreviewHtml,
   buildSpecimenPreviewHtml,
   createCustomLibrary,
   DEFAULT_PROTOTYPE_LIBRARY_ID,
@@ -72,6 +73,9 @@ function storedRightRailCollapsed(): boolean {
 
 /** 展板主题。 */
 type PreviewTheme = 'light' | 'dark'
+
+/** 展板终端：桌面全量矩阵与手机画框。 */
+type SpecimenDevice = 'desktop' | 'mobile'
 
 /** 弹窗打开模式：新建、复制既有库或编辑自定义库。 */
 type ModalMode =
@@ -222,6 +226,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const previewTheme: PreviewTheme = previewThemeOverride ?? appTheme
   /** 预览主色临时覆写；只影响右侧展板，切换素材时清空。 */
   const [previewAccent, setPreviewAccent] = useState<string | null>(null)
+  /** 展板终端：桌面全量组件矩阵 / 390px 手机画框，默认桌面。 */
+  const [specimenDevice, setSpecimenDevice] = useState<SpecimenDevice>('desktop')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [contractOpen, setContractOpen] = useState(false)
   const [projectRefresh, setProjectRefresh] = useState(0)
@@ -262,7 +268,9 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const selectedCopy = resolveLibraryCopy(selected, t)
   /** 当前素材库的主色回退值；取色器未临时改色时以它为初始值。 */
   const baseAccent = selected.palette[0] ?? ACCENT_CHOICES[0] ?? '#006FEE'
-  const specimenHtml = buildSpecimenPreviewHtml(selected, previewTheme, previewAccent ?? undefined)
+  const specimenHtml = specimenDevice === 'mobile'
+    ? buildMobileSpecimenPreviewHtml(selected, previewTheme, previewAccent ?? undefined)
+    : buildSpecimenPreviewHtml(selected, previewTheme, previewAccent ?? undefined)
   const sections = designSpecSections(selected.designSpec)
   /** 当前设计风格对应的云端资源 id；本机自建与内置为 undefined。 */
   const selectedCloudId = selected.cloudId
@@ -1081,10 +1089,34 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
         <>
           <div className="proto-lib-workspace">
             <section className="proto-lib-stage" data-testid="proto-lib-stage">
-              <div className="proto-canvas-float-bar" data-testid="proto-lib-canvas-bar">
+              <div className="proto-canvas-float-bar proto-lib-canvas-bar" data-testid="proto-lib-canvas-bar">
                 <strong>{selectedCopy.name}</strong>
                 <span className="proto-canvas-float-sep" aria-hidden="true">·</span>
-                <span>{t('protoLib.specimenCanvasNote')}</span>
+                <span className="proto-lib-canvas-note">{t('protoLib.specimenCanvasNote')}</span>
+                <div className="proto-lib-device-switch" data-testid="proto-lib-device-switch">
+                  <button
+                    type="button"
+                    className="proto-lib-device-btn"
+                    data-testid="proto-lib-device-desktop"
+                    aria-pressed={specimenDevice === 'desktop'}
+                    aria-label={t('protoLib.previewDesktop')}
+                    data-tip={t('protoLib.previewDesktop')}
+                    onClick={() => { setSpecimenDevice('desktop') }}
+                  >
+                    <Monitor size={13} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="proto-lib-device-btn"
+                    data-testid="proto-lib-device-mobile"
+                    aria-pressed={specimenDevice === 'mobile'}
+                    aria-label={t('protoLib.previewMobile')}
+                    data-tip={t('protoLib.previewMobile')}
+                    onClick={() => { setSpecimenDevice('mobile') }}
+                  >
+                    <Smartphone size={13} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
               <div className="proto-lib-detail-body">
                 {selectedMissing ? (

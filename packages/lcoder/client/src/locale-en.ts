@@ -895,6 +895,8 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'protoLib.previewThemeLabel': 'Specimen theme',
   'protoLib.previewLight': 'Light preview',
   'protoLib.previewDark': 'Dark preview',
+  'protoLib.previewDesktop': 'Desktop preview',
+  'protoLib.previewMobile': 'Mobile preview',
   'protoLib.previewNote': 'One shared specimen driven entirely by tokens.css + base.css; switching style or theme restyles it instantly.',
   'protoLib.contractTitle': 'Design contract (DESIGN.md)',
   'protoLib.contractEmpty': 'This design contract has no sections yet.',

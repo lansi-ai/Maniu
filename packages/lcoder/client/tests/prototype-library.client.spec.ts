@@ -8,6 +8,7 @@ import {
   BUILTIN_PROTOTYPE_LIBRARIES,
   buildDesignSystemFiles,
   buildMiniSpecimenPreviewHtml,
+  buildMobileSpecimenPreviewHtml,
   buildSpecimenPreviewHtml,
   createCustomLibrary,
   DEFAULT_PROTOTYPE_LIBRARY,
@@ -976,5 +977,53 @@ describe('精简组件预览与色点', () => {
       baseCss: '',
     }
     expect(librarySwatches(custom)).toEqual(['#123456', '#101010', '#fefefe'])
+  })
+})
+
+describe('手机端统一展板', () => {
+  it('390px 手机画框内包含轮播、金刚区、筛选胶囊、双列商品卡、记录列表与 56px 底部导航', () => {
+    const library = BUILTIN_PROTOTYPE_LIBRARIES[0]
+    if (library === undefined) throw new Error('缺少内置库')
+    const html = buildMobileSpecimenPreviewHtml(library, 'light')
+    // 样式注入链与桌面展板一致：tokens + 共享基础层 + 风格增强。
+    expect(html).toContain(library.tokensCss)
+    expect(html).toContain(SHARED_SPECIMEN_BASE_CSS)
+    expect(html).toContain(library.baseCss)
+    expect(html).toContain('data-theme="light"')
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    expect(doc.querySelector('.specimen-phone')).not.toBeNull()
+    expect(doc.querySelector('.specimen-phone-scroll .ui-carousel')).not.toBeNull()
+    expect(doc.querySelectorAll('.ui-carousel-dots .ui-carousel-dot')).toHaveLength(3)
+    expect(doc.querySelectorAll('.ui-icon-grid .ui-icon-tile')).toHaveLength(4)
+    expect(doc.querySelectorAll('.ui-icon-grid .ui-icon-badge svg')).toHaveLength(4)
+    expect(doc.querySelectorAll('.ui-subtabs .ui-subtab')).toHaveLength(4)
+    expect(doc.querySelectorAll('.ui-card-grid-2 .ui-media-card')).toHaveLength(2)
+    expect(doc.querySelectorAll('.ui-record-list .ui-record-card')).toHaveLength(2)
+    expect(doc.querySelectorAll('.ui-record-card .ui-chip')).toHaveLength(2)
+    const tabs = doc.querySelector('.specimen-phone-tabbar')
+    expect(tabs).not.toBeNull()
+    expect(tabs?.querySelectorAll('button')).toHaveLength(4)
+    expect(tabs?.querySelectorAll('svg')).toHaveLength(4)
+    // 画框与移动端尺寸约束写在内联 CSS。
+    expect(html).toContain('width: 390px;')
+    expect(html).toContain('flex: 0 0 56px;')
+    expect(html).toContain('height: 44px;')
+    expect(html).toContain('font-variant-numeric: tabular-nums;')
+    expect(html).not.toMatch(/<script\b/iu)
+    expect(html).not.toMatch(/https?:\/\//iu)
+  })
+
+  it('亮暗主题与主色覆写同步，非法主色被忽略', () => {
+    const library = BUILTIN_PROTOTYPE_LIBRARIES[0]
+    if (library === undefined) throw new Error('缺少内置库')
+    const dark = buildMobileSpecimenPreviewHtml(library, 'dark')
+    expect(dark).toContain('data-theme="dark"')
+    expect(dark).not.toContain('data-theme="light"')
+    const tinted = buildMobileSpecimenPreviewHtml(library, 'light', '#059669')
+    expect(tinted).toContain('--accent: #059669;')
+    expect(tinted).toContain('color-mix(in srgb, #059669 14%, transparent)')
+    const invalid = buildMobileSpecimenPreviewHtml(library, 'light', 'green')
+    expect(invalid).not.toContain('--accent: green;')
+    expect(invalid).toBe(buildMobileSpecimenPreviewHtml(library, 'light'))
   })
 })

@@ -2840,6 +2840,25 @@ const BUILTIN_DEFINITIONS: readonly BuiltinDefinition[] = [
 ]
 
 /**
+ * 主色覆写层：亮/暗两套令牌同步改 `--accent` 与 `--accent-soft`。
+ * @param accentOverride - 可选预览主色；必须是 `#rrggbb`，非法值直接忽略。
+ * @returns 可拼进 `<style>` 的 CSS 片段，未覆写时为空串。
+ */
+function specimenAccentCss(accentOverride?: string): string {
+  const accent = accentOverride !== undefined && ACCENT_HEX_PATTERN.test(accentOverride)
+    ? accentOverride
+    : undefined
+  return accent === undefined
+    ? ''
+    : `
+/* 预览调色：主色覆写（亮/暗两套同步） */
+:root, [data-theme="dark"] {
+  --accent: ${accent};
+  --accent-soft: color-mix(in srgb, ${accent} 14%, transparent);
+}`
+}
+
+/**
  * 生成统一组件展板的完整 HTML；切库与切主题只替换内联样式。
  * @param library - 提供 `tokensCss` 与 `baseCss` 的设计系统。
  * @param theme - 展板主题。
@@ -2851,17 +2870,6 @@ export function buildSpecimenPreviewHtml(
   theme: 'light' | 'dark',
   accentOverride?: string,
 ): string {
-  const accent = accentOverride !== undefined && ACCENT_HEX_PATTERN.test(accentOverride)
-    ? accentOverride
-    : undefined
-  const accentCss = accent === undefined
-    ? ''
-    : `
-/* 预览调色：主色覆写（亮/暗两套同步） */
-:root, [data-theme="dark"] {
-  --accent: ${accent};
-  --accent-soft: color-mix(in srgb, ${accent} 14%, transparent);
-}`
   return `<!doctype html>
 <html lang="zh-CN" data-theme="${theme}">
 <head>
@@ -2870,11 +2878,235 @@ export function buildSpecimenPreviewHtml(
 <style>
 ${library.tokensCss}
 ${SHARED_SPECIMEN_BASE_CSS}
-${library.baseCss}${accentCss}
+${library.baseCss}${specimenAccentCss(accentOverride)}
 </style>
 </head>
 <body>
 ${SPECIMEN_BODY}
+</body>
+</html>`
+}
+
+/**
+ * 手机端展板的画框层：390px 圆角手机、状态栏微占位、可滚动内容区与 56px 底部导航。
+ * 组件仍复用 `.ui-*` 语义类，这里只补移动端尺寸与画框，零脚本零外链。
+ */
+const MOBILE_SPECIMEN_BASE_CSS = `html, body { height: 100%; }
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 18px 12px 24px;
+  background: var(--bg-canvas);
+}
+.specimen-phone {
+  display: flex;
+  flex-direction: column;
+  width: 390px;
+  max-width: 100%;
+  height: min(760px, calc(100vh - 36px));
+  overflow: hidden;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: 34px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card), 0 24px 60px -28px rgba(15, 23, 42, 0.45);
+}
+.specimen-phone-status {
+  display: flex;
+  flex: 0 0 26px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.specimen-phone-status b { color: var(--fg); font-weight: 600; }
+.specimen-phone-notch {
+  width: 74px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+}
+.specimen-phone-status-icons { display: inline-flex; align-items: center; gap: 4px; }
+.specimen-phone-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 6px 14px 16px;
+  background: var(--bg-canvas);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.specimen-phone .ui-carousel-slide { padding: 16px 14px; }
+.specimen-phone .ui-carousel-slide.s0 {
+  background: linear-gradient(135deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 56%, var(--fg)) 100%);
+}
+.specimen-phone .ui-carousel-title { font-size: 16px; }
+.specimen-phone .ui-carousel-arrow { display: none; }
+.specimen-phone .ui-icon-badge { border-radius: 14px; }
+.specimen-phone .ui-icon-label { font-size: 11px; }
+.specimen-phone .ui-media-cover { height: 92px; }
+.specimen-phone .ui-media-body { padding: 9px 10px 10px; }
+.specimen-phone .ui-media-title { font-size: 12.5px; }
+.specimen-phone .ui-card-grid-2 .ui-btn {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+}
+.specimen-phone .ui-subtabs { margin-bottom: 0; }
+.specimen-phone .ui-record-card { padding: 11px 12px; }
+.specimen-phone-price {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.specimen-phone-tabbar {
+  display: grid;
+  flex: 0 0 56px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  height: 56px;
+  border-top: var(--border-width, 1px) solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.specimen-phone-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.specimen-phone-tab.is-active { color: var(--accent); font-weight: 600; }
+`
+
+/** 手机端展板统一线性图标：24 网格、1.6 描边、跟随 `currentColor`。 */
+function mobileLinearIcon(path: string, size = 22): string {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${path}</svg>`
+}
+
+const MOBILE_ICON_HOME = '<path d="M4 10.5 12 4l8 6.5"/><path d="M6.5 9.5V20h11V9.5"/><path d="M10 20v-5h4v5"/>'
+const MOBILE_ICON_GRID = '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>'
+const MOBILE_ICON_CART = '<path d="M3.5 4.5h2.2l2.1 9.6h9.5"/><path d="M7.6 11h10.3l1.6-4.6H6.2"/><circle cx="9" cy="18" r="1.4"/><circle cx="17" cy="18" r="1.4"/>'
+const MOBILE_ICON_USER = '<circle cx="12" cy="8" r="3.4"/><path d="M5.4 19.5c1.4-3.1 3.9-4.6 6.6-4.6s5.2 1.5 6.6 4.6"/>'
+const MOBILE_ICON_GIFT = '<rect x="3.5" y="8.5" width="17" height="4" rx="1.2"/><path d="M5 12.5V20h14v-7.5"/><path d="M12 8.5V20"/><path d="M12 8.5C10.5 5 8.5 4 7.2 5c-1.4 1-.5 3.5 1.8 3.5z"/><path d="M12 8.5c1.5-3.5 3.5-4.5 4.8-3.5 1.4 1 .5 3.5-1.8 3.5z"/>'
+const MOBILE_ICON_FLASH = '<path d="M13.5 3 6 13h5l-1 8 8.5-11h-5.2z"/>'
+const MOBILE_ICON_COUPON = '<path d="M4 7.5h16v3a2 2 0 0 0 0 3v3H4v-3a2 2 0 0 0 0-3z"/><path d="M12 9.5v5"/>'
+const MOBILE_ICON_MORE = '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>'
+
+/** 手机端展板的 DOM：轮播 + 金刚区 + 筛选胶囊 + 双列商品卡 + 记录列表 + 底部导航。 */
+const MOBILE_SPECIMEN_BODY = `<div class="specimen-phone">
+  <div class="specimen-phone-status">
+    <b>9:41</b>
+    <span class="specimen-phone-notch" aria-hidden="true"></span>
+    <span class="specimen-phone-status-icons" aria-hidden="true">${mobileLinearIcon('<path d="M3 9h2.5l3-4v14l-3-4H3z"/><path d="M16.5 9.5a4 4 0 0 1 0 5"/><path d="M19 7.5a7 7 0 0 1 0 9"/>', 13)}${mobileLinearIcon('<path d="M3 8h15v9H3z"/><path d="M18 10h2.5v5H18"/><path d="M6 20h9"/>', 13)}</span>
+  </div>
+  <div class="specimen-phone-scroll">
+    <div class="ui-carousel">
+      <div class="ui-carousel-track">
+        <div class="ui-carousel-slide s0">
+          <div>
+            <div class="ui-carousel-kicker">今日上新</div>
+            <div class="ui-carousel-title">春季会员专享礼遇</div>
+            <div class="ui-carousel-sub">全场满 299 减 50 · 顺丰直发</div>
+          </div>
+          <button type="button" class="ui-carousel-cta">去逛逛</button>
+        </div>
+      </div>
+      <div class="ui-carousel-dots">
+        <button type="button" class="ui-carousel-dot active" aria-label="第 1 张"><span></span></button>
+        <button type="button" class="ui-carousel-dot" aria-label="第 2 张"><span></span></button>
+        <button type="button" class="ui-carousel-dot" aria-label="第 3 张"><span></span></button>
+      </div>
+    </div>
+    <div class="ui-icon-grid">
+      <button type="button" class="ui-icon-tile"><span class="ui-icon-badge">${mobileLinearIcon(MOBILE_ICON_GIFT)}</span><span class="ui-icon-label">会员日</span></button>
+      <button type="button" class="ui-icon-tile"><span class="ui-icon-badge">${mobileLinearIcon(MOBILE_ICON_FLASH)}</span><span class="ui-icon-label">限时抢</span></button>
+      <button type="button" class="ui-icon-tile"><span class="ui-icon-badge">${mobileLinearIcon(MOBILE_ICON_COUPON)}</span><span class="ui-icon-label">领券中心</span></button>
+      <button type="button" class="ui-icon-tile"><span class="ui-icon-badge">${mobileLinearIcon(MOBILE_ICON_MORE)}</span><span class="ui-icon-label">全部</span></button>
+    </div>
+    <div class="ui-subtabs" role="group" aria-label="商品筛选">
+      <button type="button" class="ui-subtab is-active">全部</button>
+      <button type="button" class="ui-subtab">新品</button>
+      <button type="button" class="ui-subtab">热销</button>
+      <button type="button" class="ui-subtab">优惠</button>
+    </div>
+    <div class="ui-card-grid-2">
+      <article class="ui-media-card">
+        <div class="ui-media-cover">${mobileLinearIcon('<path d="M8 8.5 10 6.5h4l2 2"/><path d="M6 10h12l-1.2 9.5H7.2z"/><path d="M10.5 13.5h3"/>', 30)}</div>
+        <div class="ui-media-body">
+          <span class="ui-media-title">极简通勤双肩包</span>
+          <div class="ui-media-meta"><strong class="specimen-phone-price">¥299.00</strong><span class="ui-chip ui-chip-accent">包邮</span></div>
+          <button type="button" class="ui-btn ui-btn-primary">加入购物车</button>
+        </div>
+      </article>
+      <article class="ui-media-card">
+        <div class="ui-media-cover">${mobileLinearIcon('<path d="M6 18.5 12 5l6 13.5"/><path d="M8.6 13h6.8"/>', 30)}</div>
+        <div class="ui-media-body">
+          <span class="ui-media-title">轻量缓震跑鞋</span>
+          <div class="ui-media-meta"><strong class="specimen-phone-price">¥459.00</strong><span class="ui-chip ui-chip-success">新品</span></div>
+          <button type="button" class="ui-btn ui-btn-primary">立即购买</button>
+        </div>
+      </article>
+    </div>
+    <div class="ui-record-list">
+      <div class="ui-record-card">
+        <div class="ui-record-top"><span>订单 #2048</span><span class="ui-chip ui-chip-success">已发货</span></div>
+        <div class="ui-record-sub"><span>极简通勤双肩包 · 石墨灰</span><span class="specimen-phone-price">¥299.00</span></div>
+      </div>
+      <div class="ui-record-card">
+        <div class="ui-record-top"><span>订单 #2049</span><span class="ui-chip ui-chip-warning">待付款</span></div>
+        <div class="ui-record-sub"><span>轻量缓震跑鞋 · 42 码</span><span class="specimen-phone-price">¥459.00</span></div>
+      </div>
+    </div>
+  </div>
+  <nav class="specimen-phone-tabbar" aria-label="底部导航">
+    <button type="button" class="specimen-phone-tab is-active" aria-current="page">${mobileLinearIcon(MOBILE_ICON_HOME, 20)}<span>首页</span></button>
+    <button type="button" class="specimen-phone-tab">${mobileLinearIcon(MOBILE_ICON_GRID, 20)}<span>分类</span></button>
+    <button type="button" class="specimen-phone-tab">${mobileLinearIcon(MOBILE_ICON_CART, 20)}<span>购物车</span></button>
+    <button type="button" class="specimen-phone-tab">${mobileLinearIcon(MOBILE_ICON_USER, 20)}<span>我的</span></button>
+  </nav>
+</div>`
+
+/**
+ * 生成手机端统一展板：390px 手机画框内复用同一套 `.ui-*` 组件与令牌。
+ * @param library - 提供 `tokensCss` 与 `baseCss` 的设计系统。
+ * @param theme - 展板主题。
+ * @param accentOverride - 可选预览主色；必须是 `#rrggbb`，非法值直接忽略。
+ * @returns 可直接写入 iframe `srcDoc` 的单文件 HTML。
+ */
+export function buildMobileSpecimenPreviewHtml(
+  library: DesignSystemThemeSource,
+  theme: 'light' | 'dark',
+  accentOverride?: string,
+): string {
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="${theme}">
+<head>
+<meta charset="utf-8">
+<title>手机端统一展板</title>
+<style>
+${library.tokensCss}
+${SHARED_SPECIMEN_BASE_CSS}
+${library.baseCss}${specimenAccentCss(accentOverride)}
+${MOBILE_SPECIMEN_BASE_CSS}
+</style>
+</head>
+<body>
+${MOBILE_SPECIMEN_BODY}
 </body>
 </html>`
 }

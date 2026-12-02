@@ -6181,6 +6181,64 @@ button.task-assignee-pill:disabled {
   white-space: nowrap;
 }
 .proto-canvas-float-sep { opacity: 0.6; }
+/* ── 素材展板双端切换：嵌进悬浮标识的两枚 20px 图标，Tooltip 向下右对齐不越界 ── */
+.proto-lib-canvas-bar { padding-block: 2px; }
+.proto-lib-canvas-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proto-lib-device-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin: -1px 0 -1px 2px;
+  padding: 1px;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+}
+.proto-lib-device-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.proto-lib-device-btn:hover { color: var(--foreground); }
+.proto-lib-device-btn[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+.proto-lib-device-btn[data-tip]:hover::after,
+.proto-lib-device-btn[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 80;
+  padding: 3px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
 .proto-phone-pop { display: flex; flex-direction: column; gap: 8px; width: 230px; padding: 10px; }
 .proto-phone-pop-title { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; }
 .proto-phone-size-readout-row {
