@@ -2,8 +2,9 @@
  * 把云端 `/v1/models` 动态同步进宿主 `llm-pi-ai` 的 `lcoder-cloud` 路由。
  *
  * 设置页直接读云端清单，会话选择却要经过 `llm-pi-ai` 的模型目录；两边不同步时
- * 新模型「看得见、选不了」。这里只补目录里的条目：同 id 保留本机已调好的
- * contextWindow / maxTokens / input，只刷新展示名；云端新增的模型补安全默认。
+ * 新模型「看得见、选不了」。这里按云端清单重排目录：同 id 条目沿用本机其余字段，
+ * 展示名与云端下发的 contextWindow / maxTokens 以云端为准（未下发才保留本机值）；
+ * 云端新增的条目补安全默认。
  * 写目录前先把描述符里求值过的 `baseURL` 物化成字面量，否则 profile 里残留的
  * `!!js` 表达式节点会让整批 `mutate` 被 JSON 克隆拒绝。
  *
@@ -97,9 +98,9 @@ function canonicalJson(value: unknown): string {
 /**
  * 按云端清单重排模型目录。
  *
- * 云端顺序优先；同 id 条目整体保留、只改 `name`；云端新增条目补安全默认。
- * 云端没列出的本机条目原样留在末尾——默认模型可能仍指向它们，静默删除会让
- * 会话当场选不到默认模型。
+ * 云端顺序优先；同 id 条目保留本机其余字段，展示名与云端下发的容量以云端为准；
+ * 云端新增条目缺容量时补安全默认。云端没列出的本机条目原样留在末尾——默认模型
+ * 可能仍指向它们，静默删除会让会话当场选不到默认模型。
  * @param current - 目录里现有的模型条目。
  * @param models - 云端已发布且启用的模型。
  * @returns 新的模型条目数组；与 `current` 不同源。
@@ -122,13 +123,18 @@ export function mergeCloudModels(current: readonly unknown[], models: readonly C
       next.push({
         id: model.id,
         name: model.displayName,
-        contextWindow: DEFAULT_CONTEXT_WINDOW,
-        maxTokens: DEFAULT_MAX_TOKENS,
+        contextWindow: model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+        maxTokens: model.maxTokens ?? DEFAULT_MAX_TOKENS,
         input: [...DEFAULT_INPUT],
       })
       continue
     }
-    next.push({ ...entry, name: model.displayName })
+    next.push({
+      ...entry,
+      name: model.displayName,
+      ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
+      ...model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens },
+    })
   }
   for (const [id, entry] of existing) {
     if (!seen.has(id)) next.push(entry)

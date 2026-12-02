@@ -104,6 +104,12 @@ function numberOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
+/** 读正整数容量字段；0、负数、小数与字符串都按缺失处理。 */
+function positiveIntegerOf(value: unknown): number | undefined {
+  const parsed = numberOf(value)
+  return parsed !== undefined && Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
+}
+
 /** 解析 Retry-After（秒）；不是正数就不带。 */
 function retryAfterOf(response: Response): number | undefined {
   const raw = response.headers.get('retry-after')
@@ -208,15 +214,30 @@ function usagePageOf(value: unknown): CloudUsagePage {
 
 /**
  * 读一条已发布模型。`lcoder.displayName` 只用于选择器；缺省或为空时回退 id。
+ *
+ * 窗口按真实网关契约读嵌套 `lcoder.contextWindow` 与 `lcoder.maxOutputTokens`；
+ * 顶层 `contextWindow` / `maxTokens` 和 `context_window` / `max_tokens` 只做旧网关兼容。
+ * 四种来源都只认正整数，缺省或非法都不填，由调用方回退本地默认。
  * @param value - `data` 数组里的一条。
- * @returns 模型 id 与展示名；id 不可用时为 undefined。
+ * @returns 模型 id、展示名与可选容量；id 不可用时为 undefined。
  */
 function cloudModelOf(value: unknown): CloudModel | undefined {
   if (!isRecord(value)) return undefined
   const id = textOf(value.id)
   if (id === undefined) return undefined
   const metadata = isRecord(value.lcoder) ? value.lcoder : undefined
-  return { id, displayName: textOf(metadata?.displayName) ?? id }
+  const contextWindow = positiveIntegerOf(metadata?.contextWindow)
+    ?? positiveIntegerOf(value.contextWindow)
+    ?? positiveIntegerOf(value.context_window)
+  const maxTokens = positiveIntegerOf(metadata?.maxOutputTokens)
+    ?? positiveIntegerOf(value.maxTokens)
+    ?? positiveIntegerOf(value.max_tokens)
+  return {
+    id,
+    displayName: textOf(metadata?.displayName) ?? id,
+    ...contextWindow === undefined ? {} : { contextWindow },
+    ...maxTokens === undefined ? {} : { maxTokens },
+  }
 }
 
 /**
