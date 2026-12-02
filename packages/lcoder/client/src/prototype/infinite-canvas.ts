@@ -101,6 +101,8 @@ export interface TemplateCanvasManifest {
 export interface RenderTemplateCanvasInput {
   readonly templateName: string
   readonly theme: 'light' | 'dark'
+  /** 画布外壳（泳道、工具条、状态卡）的亮暗；缺省跟随页面主题。 */
+  readonly stageTheme?: 'light' | 'dark' | undefined
   readonly library: PrototypeLibrary
   readonly t: Translate
   readonly pages: readonly {
@@ -237,10 +239,10 @@ body[data-canvas-layout="single"] .lcoder-inf-board-head { display: none; }
 body[data-canvas-layout="single"] .lcoder-inf-frame { display: contents; }
 body[data-canvas-layout="single"] .lcoder-inf-scaler { width: auto !important; height: auto !important; transform: none !important; }
 
-/* ── 单页暗夜补丁：点阵底铺满，手机/宽屏画框换成深色设备壳 ── */
-html[data-theme="dark"] body[data-canvas-layout="single"] { background: #0f1014; }
-html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-canvas-mobile,
-html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-canvas-desktop {
+/* ── 单页暗夜补丁：外壳点阵底跟随程序主题，手机/宽屏画框仍跟随页面主题 ── */
+body[data-stage-theme="dark"][data-canvas-layout="single"] { background: #0f1014; }
+body[data-stage-theme="dark"][data-canvas-layout="single"] .lcoder-canvas-mobile,
+body[data-stage-theme="dark"][data-canvas-layout="single"] .lcoder-canvas-desktop {
   background-color: #0f1014;
   background-image: radial-gradient(circle, rgba(255, 255, 255, 0.08) 1.2px, transparent 1.2px);
   background-size: 20px 20px;
@@ -274,14 +276,14 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
   position: fixed; inset: 0; overflow: hidden; cursor: grab;
   background: #eef0f4; color: #18181b;
 }
-[data-theme="dark"] .lcoder-inf-stage { background: #0f1014; color: #f4f4f5; }
+body[data-stage-theme="dark"] .lcoder-inf-stage { background: #0f1014; color: #f4f4f5; }
 .lcoder-inf-stage.is-panning { cursor: grabbing; }
 .lcoder-inf-grid {
   position: absolute; inset: 0; pointer-events: none;
   background-image: radial-gradient(circle, rgba(15, 23, 42, 0.12) 1.2px, transparent 1.2px);
   background-size: 22px 22px;
 }
-[data-theme="dark"] .lcoder-inf-grid { background-image: radial-gradient(circle, rgba(255, 255, 255, 0.09) 1.2px, transparent 1.2px); }
+body[data-stage-theme="dark"] .lcoder-inf-grid { background-image: radial-gradient(circle, rgba(255, 255, 255, 0.09) 1.2px, transparent 1.2px); }
 .lcoder-inf-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .lcoder-inf-lane {
   position: absolute; display: inline-flex; align-items: center; gap: 8px;
@@ -289,13 +291,13 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
   border: 1px solid rgba(15, 23, 42, 0.14); background: rgba(255, 255, 255, 0.92); color: #18181b;
   white-space: nowrap;
 }
-[data-theme="dark"] .lcoder-inf-lane { border-color: #3a3a46; background: rgba(24, 24, 29, 0.9); color: #f4f4f6; }
+body[data-stage-theme="dark"] .lcoder-inf-lane { border-color: #3a3a46; background: rgba(24, 24, 29, 0.9); color: #f4f4f6; }
 .lcoder-inf-lane-dot { width: 8px; height: 8px; border-radius: 50%; }
 .lcoder-inf-lane-dot.mobile { background: #e1251b; }
 .lcoder-inf-lane-dot.desktop { background: #3b82f6; }
 .lcoder-inf-lane-dot.states { background: #d97706; }
 .lcoder-inf-lane-meta { color: #64748b; font-weight: 600; font-size: 10.5px; }
-[data-theme="dark"] .lcoder-inf-lane-meta { color: #9898a6; }
+body[data-stage-theme="dark"] .lcoder-inf-lane-meta { color: #9898a6; }
 
 .lcoder-tpl-page[data-lcoder-board] { display: flex; flex-direction: column; gap: 6px; }
 .lcoder-inf-board-head {
@@ -305,9 +307,9 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
   border: 1px solid rgba(15, 23, 42, 0.14); background: rgba(255, 255, 255, 0.94); color: #64748b;
   font-size: 11px; cursor: grab; user-select: none; touch-action: none;
 }
-[data-theme="dark"] .lcoder-inf-board-head { border-color: #33333d; background: rgba(26, 26, 32, 0.94); color: #a1a1aa; }
+body[data-stage-theme="dark"] .lcoder-inf-board-head { border-color: #33333d; background: rgba(26, 26, 32, 0.94); color: #a1a1aa; }
 .lcoder-inf-board-head:hover { border-color: rgba(15, 23, 42, 0.28); color: #18181b; }
-[data-theme="dark"] .lcoder-inf-board-head:hover { border-color: #4a4a58; color: #f4f4f6; }
+body[data-stage-theme="dark"] .lcoder-inf-board-head:hover { border-color: #4a4a58; color: #f4f4f6; }
 .lcoder-inf-board-head:active { cursor: grabbing; }
 .lcoder-inf-board-grip { opacity: 0.6; font-weight: 700; letter-spacing: -1px; cursor: grab; }
 .lcoder-inf-board-head:hover .lcoder-inf-board-grip { opacity: 1; }
@@ -316,11 +318,11 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
   display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: 999px; background: rgba(15, 23, 42, 0.08); color: #64748b; font-size: 10px; font-weight: 700;
 }
-[data-theme="dark"] .lcoder-inf-board-idx { background: rgba(255, 255, 255, 0.12); color: #a1a1aa; }
+body[data-stage-theme="dark"] .lcoder-inf-board-idx { background: rgba(255, 255, 255, 0.12); color: #a1a1aa; }
 .lcoder-inf-board-meta { margin-left: auto; color: #64748b; font-size: 10px; white-space: nowrap; }
-[data-theme="dark"] .lcoder-inf-board-meta { color: #9898a6; }
+body[data-stage-theme="dark"] .lcoder-inf-board-meta { color: #9898a6; }
 .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-head { border-color: #3b82f6; color: #1d4ed8; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.24); }
-[data-theme="dark"] .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-head { color: #93c5fd; }
+body[data-stage-theme="dark"] .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-head { color: #93c5fd; }
 .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-grip { opacity: 1; }
 .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-idx { background: #3b82f6; color: #fff; }
 .lcoder-inf-frame {
@@ -394,11 +396,11 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
 .lcoder-inf-edge.kind-error .lcoder-inf-edge-label-bg { stroke: #dc2626; }
 .lcoder-inf-edge.kind-nav .lcoder-inf-edge-label-bg { stroke: #64748b; }
 .lcoder-inf-edge.kind-admin .lcoder-inf-edge-label-bg { stroke: #a855f7; }
-[data-theme="dark"] .lcoder-inf-edge-label-bg { fill: #14161f; }
+body[data-stage-theme="dark"] .lcoder-inf-edge-label-bg { fill: #14161f; }
 .lcoder-inf-edge-label {
   fill: #334155; font-size: 10.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central;
 }
-[data-theme="dark"] .lcoder-inf-edge-label { fill: #e2e8f0; }
+body[data-stage-theme="dark"] .lcoder-inf-edge-label { fill: #e2e8f0; }
 .lcoder-tpl-page[data-lcoder-board][data-target-glow="true"] .lcoder-inf-frame {
   border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.32), 0 16px 38px rgba(15, 23, 42, 0.2);
 }
@@ -410,10 +412,10 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
   border: 1px dashed rgba(217, 119, 6, 0.55); background: rgba(255, 255, 255, 0.96);
   box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
 }
-[data-theme="dark"] .lcoder-inf-state { background: rgba(26, 26, 32, 0.96); }
+body[data-stage-theme="dark"] .lcoder-inf-state { background: rgba(26, 26, 32, 0.96); }
 .lcoder-inf-state-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 700; }
 .lcoder-inf-state-body { position: relative; flex: 1; border-radius: 9px; overflow: hidden; background: #f8fafc; border: 1px solid rgba(15, 23, 42, 0.08); }
-[data-theme="dark"] .lcoder-inf-state-body { background: #14141a; border-color: #2e2e38; }
+body[data-stage-theme="dark"] .lcoder-inf-state-body { background: #14141a; border-color: #2e2e38; }
 .lcoder-inf-state-skeleton { display: flex; flex-direction: column; gap: 7px; padding: 10px; }
 .lcoder-inf-state-toasts { display: flex; flex-direction: column; gap: 5px; padding: 8px; }
 .lcoder-inf-state-toast { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; border-radius: 8px; font-size: 10.5px; font-weight: 600; border: 1px solid; }
@@ -450,31 +452,31 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14); backdrop-filter: blur(8px);
   font-size: 11px; white-space: nowrap;
 }
-[data-theme="dark"] .lcoder-inf-float, [data-theme="dark"] .lcoder-inf-bar {
+body[data-stage-theme="dark"] .lcoder-inf-float, body[data-stage-theme="dark"] .lcoder-inf-bar {
   border-color: #3a3a46; background: rgba(20, 20, 25, 0.9); color: #cbd5e1;
 }
 .lcoder-inf-float { top: 10px; left: 12px; padding: 4px 11px; max-width: calc(100% - 24px); }
 /* 嵌入资源库时宿主已有一枚悬浮标识，画布内不再重复。 */
 body[data-framed="false"][data-canvas-layout="canvas"] .lcoder-inf-float { display: none; }
 .lcoder-inf-float strong { color: #0f172a; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
-[data-theme="dark"] .lcoder-inf-float strong { color: #fafafa; }
+body[data-stage-theme="dark"] .lcoder-inf-float strong { color: #fafafa; }
 .lcoder-inf-float span { color: #64748b; font-size: 10.5px; }
-[data-theme="dark"] .lcoder-inf-float span { color: #9898a6; }
+body[data-stage-theme="dark"] .lcoder-inf-float span { color: #9898a6; }
 .lcoder-inf-bar { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 4px 7px; max-width: calc(100% - 16px); }
 .lcoder-inf-pill {
   padding: 3px 8px; border: 0; border-radius: 999px; background: transparent;
   color: inherit; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
 }
 .lcoder-inf-pill:hover { background: rgba(15, 23, 42, 0.08); }
-[data-theme="dark"] .lcoder-inf-pill:hover { background: rgba(255, 255, 255, 0.1); }
+body[data-stage-theme="dark"] .lcoder-inf-pill:hover { background: rgba(255, 255, 255, 0.1); }
 .lcoder-inf-pill.is-on { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; }
-[data-theme="dark"] .lcoder-inf-pill.is-on { color: #93c5fd; }
+body[data-stage-theme="dark"] .lcoder-inf-pill.is-on { color: #93c5fd; }
 .lcoder-inf-label { padding: 0 4px; color: #64748b; font-size: 10.5px; }
-[data-theme="dark"] .lcoder-inf-label { color: #9898a6; }
+body[data-stage-theme="dark"] .lcoder-inf-label { color: #9898a6; }
 .lcoder-inf-sep { width: 1px; height: 14px; margin: 0 2px; background: rgba(15, 23, 42, 0.18); }
-[data-theme="dark"] .lcoder-inf-sep { background: #3a3a46; }
+body[data-stage-theme="dark"] .lcoder-inf-sep { background: #3a3a46; }
 .lcoder-inf-zoom { min-width: 36px; text-align: center; color: #0f172a; font-weight: 700; font-variant-numeric: tabular-nums; }
-[data-theme="dark"] .lcoder-inf-zoom { color: #fafafa; }
+body[data-stage-theme="dark"] .lcoder-inf-zoom { color: #fafafa; }
 
 /* 窄窗口（1100×660）压缩工具条，保证不换行不溢出。 */
 @media (max-width: 980px) {
@@ -1058,6 +1060,11 @@ ${buildPatternOverlayScript()};
     document.documentElement.setAttribute('data-theme', next)
     return next
   }
+  function setStageTheme(theme) {
+    var next = theme === 'dark' ? 'dark' : 'light'
+    document.body.setAttribute('data-stage-theme', next)
+    return next
+  }
   function setAccent(color) {
     var value = String(color || '').trim()
     if (!/^#[0-9a-fA-F]{6}$/.test(value)) return false
@@ -1068,6 +1075,7 @@ ${buildPatternOverlayScript()};
   }
   window.__lcoderSwitchTemplatePage = show
   window.__lcoderSetTheme = setTheme
+  window.__lcoderSetStageTheme = setStageTheme
   window.__lcoderSetAccent = setAccent
   document.addEventListener('click', handleClick)
   window.addEventListener('message', function (event) {
@@ -1079,6 +1087,10 @@ ${buildPatternOverlayScript()};
     }
     if (data.type === 'lcoder-set-theme') {
       setTheme(data.theme)
+      return
+    }
+    if (data.type === 'lcoder-set-stage-theme') {
+      setStageTheme(data.theme)
       return
     }
     if (data.type === 'lcoder-set-accent') setAccent(data.accent)
@@ -1864,6 +1876,7 @@ function serializeCanvasManifest(manifest: TemplateCanvasManifest): string {
  */
 export function renderTemplateCanvasHtml(input: RenderTemplateCanvasInput): string {
   const layout: TemplateCanvasLayout = input.layout === 'canvas' ? 'canvas' : 'single'
+  const stageTheme: 'light' | 'dark' = input.stageTheme ?? input.theme
   const mobileSize = input.mobileSize ?? DEFAULT_CANVAS_MOBILE_SIZE
   const manifest: TemplateCanvasManifest = {
     pages: input.pages.map(page => ({ pageId: page.pageId, pageName: page.pageName, portal: page.portal })),
@@ -1893,7 +1906,7 @@ ${input.framed === false ? TEMPLATE_UNFRAMED_CSS : ''}
 ${activeRules}
 </style>
 </head>
-<body data-active-page="${escapeCanvasAttribute(input.activePageId)}" data-template-name="${escapeCanvasAttribute(input.templateName)}" data-canvas-layout="${layout}" data-framed="${input.framed === false ? 'false' : 'true'}" data-mobile-width="${String(mobileSize.width)}" data-mobile-height="${String(mobileSize.height)}"${previewState}>
+<body data-active-page="${escapeCanvasAttribute(input.activePageId)}" data-template-name="${escapeCanvasAttribute(input.templateName)}" data-canvas-layout="${layout}" data-framed="${input.framed === false ? 'false' : 'true'}" data-stage-theme="${stageTheme}" data-mobile-width="${String(mobileSize.width)}" data-mobile-height="${String(mobileSize.height)}"${previewState}>
 <div class="lcoder-inf-stage">
   <div class="lcoder-inf-grid" aria-hidden="true"></div>
   <div class="lcoder-inf-world">

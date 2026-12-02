@@ -17,6 +17,7 @@ import { Button, Chip, Dropdown, Modal, Popover, useOverlayState } from '@heroui
 import { ChevronDown, Filter, Maximize2, Pencil, Trash2, Wand2, X } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
+import { resolveAppearance, usePreferences } from '../prefs.ts'
 import {
   CloudAdminActions,
   CloudSyncBanner,
@@ -149,6 +150,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const t = props.t
   const templateState = usePrototypeTemplateState()
   const libraryState = usePrototypeLibraryState()
+  const prefs = usePreferences()
+  const appTheme = resolveAppearance(prefs.skin)
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [portalFilter, setPortalFilter] = useState<PortalFilter>('all')
   const [query, setQuery] = useState('')
@@ -156,7 +159,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [selectedId, setSelectedId] = useState<string>(templateState.templates[0]?.id ?? '')
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [previewLibraryId, setPreviewLibraryId] = useState<string | null>(null)
-  const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
+  const [previewTheme, setPreviewTheme] = useState<'light' | 'dark' | null>(null)
+  const effectivePreviewTheme = previewTheme ?? appTheme
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
   const [zoomOpen, setZoomOpen] = useState(false)
@@ -216,14 +220,15 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       template: selected,
       activePageIndex: 0,
       library: activeLibrary,
-      theme: previewTheme,
+      theme: effectivePreviewTheme,
+      stageTheme: appTheme,
       t,
       patterns,
       framed: false,
       layout: 'canvas',
       mobileSize: DEFAULT_CANVAS_MOBILE_SIZE,
     })
-  }, [activeLibrary, patterns, previewTheme, selected, t])
+  }, [activeLibrary, appTheme, effectivePreviewTheme, patterns, selected, t])
   const pages = canvas?.pages ?? []
   const zoomOverlay = useOverlayState({ isOpen: zoomOpen, onOpenChange: setZoomOpen })
 
@@ -234,12 +239,13 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       template: selected,
       activePageIndex: pageIndex,
       library: activeLibrary,
-      theme: previewTheme,
+      theme: effectivePreviewTheme,
+      stageTheme: appTheme,
       t,
       patterns,
       layout: 'single',
     })
-  }, [activeLibrary, pageIndex, patterns, previewTheme, selected, t, zoomOpen])
+  }, [activeLibrary, appTheme, effectivePreviewTheme, pageIndex, patterns, selected, t, zoomOpen])
 
   useEffect(() => {
     setActivePageIndex(0)
@@ -262,6 +268,16 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const postPreviewState = useCallback((state: TemplatePreviewState): void => {
     iframeRef.current?.contentWindow?.postMessage({ type: 'lcoder-preview-state', state }, '*')
   }, [])
+
+  /** 主题按钮：未覆写时从程序主题起步，点一次后固定为相反值。 */
+  const togglePreviewTheme = (): void => {
+    setPreviewTheme(current => ((current ?? appTheme) === 'light' ? 'dark' : 'light'))
+  }
+
+  // 程序主题变化只热更新画布外壳：body 属性就地切换，不重建 srcDoc。
+  useEffect(() => {
+    iframeRef.current?.contentWindow?.postMessage({ type: 'lcoder-set-stage-theme', theme: appTheme }, '*')
+  }, [appTheme])
 
   useEffect(() => {
     postMobileSize(phoneSize)
@@ -320,7 +336,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       template: selected,
       activePageIndex: pageIndex,
       library: activeLibrary,
-      theme: previewTheme,
+      theme: effectivePreviewTheme,
+      stageTheme: appTheme,
       t,
       patterns,
     })
@@ -487,7 +504,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                 title={activePageName}
                 className="proto-tpl-canvas-iframe"
                 data-testid="proto-tpl-preview-iframe"
-                data-theme={previewTheme}
+                data-theme={effectivePreviewTheme}
                 sandbox="allow-scripts"
                 srcDoc={canvas.html}
                 onLoad={() => {
@@ -544,9 +561,9 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         data-testid="proto-tpl-preview-theme"
                         aria-label={t('protoTpl.zoomTheme')}
                         title={t('protoTpl.zoomTheme')}
-                        onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
+                        onClick={() => { togglePreviewTheme() }}
                       >
-                        <span aria-hidden="true">{previewTheme === 'light' ? '☾' : '☀'}</span>
+                        <span aria-hidden="true">{effectivePreviewTheme === 'light' ? '☾' : '☀'}</span>
                       </button>
                     </div>
                   </header>
@@ -881,9 +898,9 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       className="proto-tpl-theme"
                       data-testid="proto-tpl-zoom-theme"
                       aria-label={t('protoTpl.zoomTheme')}
-                      onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
+                      onClick={() => { togglePreviewTheme() }}
                     >
-                      {previewTheme === 'light' ? '☾' : '☀'}
+                      {effectivePreviewTheme === 'light' ? '☾' : '☀'}
                     </button>
                     <Modal.CloseTrigger data-testid="proto-tpl-zoom-close" aria-label={t('protoLib.modalClose')} />
                   </div>
@@ -917,7 +934,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         device={activeDevice}
                         title={activePageName}
                         html={zoomCanvas.html}
-                        theme={previewTheme}
+                        theme={effectivePreviewTheme}
                         testId="proto-tpl-zoom-iframe"
                         mobileSize={phoneSize}
                         fixed

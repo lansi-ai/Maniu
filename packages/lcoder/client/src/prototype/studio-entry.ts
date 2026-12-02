@@ -87,6 +87,8 @@ export interface OpenTemplateStudioInput {
   readonly library: PrototypeLibrary
   /** 预览主题；带入 Studio 后与预览保持一致。 */
   readonly theme: 'light' | 'dark'
+  /** 画布外壳（泳道、工具条、状态卡）的亮暗；缺省跟随页面主题。 */
+  readonly stageTheme?: 'light' | 'dark' | undefined
   readonly t: Translate
   /** 内置与云端母版清单；缺省为内置 10 套。 */
   readonly patterns?: readonly PrototypePagePattern[] | undefined
@@ -105,6 +107,8 @@ export interface BuildTemplateStudioHtmlInput {
   readonly activePageIndex?: number | undefined
   readonly library: PrototypeLibrary
   readonly theme: 'light' | 'dark'
+  /** 画布外壳（泳道、工具条、状态卡）的亮暗；缺省跟随页面主题。 */
+  readonly stageTheme?: 'light' | 'dark' | undefined
   readonly t: Translate
   readonly patterns?: readonly PrototypePagePattern[] | undefined
   /** 写入上下文的作用域会话号；只用于本地存储隔离。 */
@@ -306,6 +310,7 @@ export function buildTemplateStudioContext(input: BuildTemplateStudioHtmlInput):
  * @param framed - 是否带设备画框；资源库嵌入时传 false。
  * @param layout - 单页或无限画布；缺省单页。
  * @param mobileSize - 手机画板尺寸；缺省 390×844。
+ * @param stageTheme - 画布外壳亮暗；缺省跟随页面主题。
  * @returns 可直接写进 Studio 画布或资源库面板的单文件 HTML。
  */
 function renderTemplateStudioHtml(
@@ -315,10 +320,12 @@ function renderTemplateStudioHtml(
   framed = true,
   layout: TemplateCanvasLayout = 'single',
   mobileSize: TemplateCanvasMobileSize = DEFAULT_CANVAS_MOBILE_SIZE,
+  stageTheme?: 'light' | 'dark',
 ): string {
   return renderTemplateCanvasHtml({
     templateName: context.templateName,
     theme: context.theme,
+    ...(stageTheme === undefined ? {} : { stageTheme }),
     library,
     t,
     pages: context.pages,
@@ -343,6 +350,7 @@ export function buildTemplateStudioHtml(input: BuildTemplateStudioHtmlInput): st
     input.framed !== false,
     input.layout,
     input.mobileSize,
+    input.stageTheme,
   )
 }
 
@@ -376,6 +384,7 @@ export function buildTemplateStudioDocument(input: BuildTemplateStudioHtmlInput)
     input.framed !== false,
     input.layout,
     input.mobileSize,
+    input.stageTheme,
   )
   const manifest = readTemplateCanvasManifest(html)
   const links = templateCanvasLinks(manifest?.edges ?? []).flatMap((link) => {
@@ -677,6 +686,8 @@ export interface RebuildTemplateStudioHtmlInput {
   readonly activePageId?: string | undefined
   /** 当前已精调的各页正文（优先 staged html 抽取结果）；缺省用上下文正文。 */
   readonly currentPages?: readonly TemplateStudioPage[] | undefined
+  /** 画布外壳亮暗；缺省跟随上下文页面主题。 */
+  readonly stageTheme?: 'light' | 'dark' | undefined
 }
 
 /**
@@ -699,7 +710,15 @@ export function rebuildTemplateStudioHtml(input: RebuildTemplateStudioHtmlInput)
   const activePageId = pages.some(page => page.pageId === requested)
     ? requested
     : pages[0]?.pageId ?? input.context.activePageId
-  return renderTemplateStudioHtml({ ...input.context, pages, activePageId }, input.library, input.t)
+  return renderTemplateStudioHtml(
+    { ...input.context, pages, activePageId },
+    input.library,
+    input.t,
+    true,
+    'single',
+    DEFAULT_CANVAS_MOBILE_SIZE,
+    input.stageTheme,
+  )
 }
 
 /**
@@ -762,7 +781,15 @@ export async function openTemplateInStudio(input: OpenTemplateStudioInput): Prom
     scopeSessionId: sessionId,
   })
   saveTemplateStudioContext(context)
-  const html = renderTemplateStudioHtml(context, input.library, input.t)
+  const html = renderTemplateStudioHtml(
+    context,
+    input.library,
+    input.t,
+    true,
+    'single',
+    DEFAULT_CANVAS_MOBILE_SIZE,
+    input.stageTheme,
+  )
   try {
     await seedTemplateStage(sessionId, html)
     await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html, beforeHtml: html })

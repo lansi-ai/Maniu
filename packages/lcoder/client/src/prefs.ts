@@ -210,6 +210,19 @@ export function welcomeSeen(storage: PreferenceStorage | undefined): boolean {
 }
 
 /**
+ * 把三态外观解析成实际生效的亮暗；system 跟随系统配色，取不到时按暗夜处理。
+ * @param skin - 三态外观标识。
+ * @returns 实际生效的 'light' 或 'dark'。
+ */
+export function resolveAppearance(skin: AppearanceId): 'light' | 'dark' {
+  if (skin !== 'system') return skin
+  const systemDark = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)').matches
+    : true
+  return systemDark ? 'dark' : 'light'
+}
+
+/**
  * 把偏好写到根元素；只改 DOM，不触发持久化。
  *
  * skin 字段值保持三态原文写入 `data-skin`；实际生效主题解析 system 后落到
@@ -231,12 +244,7 @@ export function applyPreferences(preferences: Preferences): void {
     void error
   }
   root.lang = localeTag(preferences.locale)
-  const systemDark = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia('(prefers-color-scheme: dark)').matches
-    : true
-  const resolved: 'light' | 'dark' = preferences.skin === 'system'
-    ? (systemDark ? 'dark' : 'light')
-    : preferences.skin
+  const resolved = resolveAppearance(preferences.skin)
   root.classList.toggle('dark', resolved === 'dark')
   root.classList.toggle('light', resolved === 'light')
   root.style.colorScheme = resolved

@@ -187,6 +187,42 @@ describe('无限画布文档', () => {
     }
   })
 
+  it('程序主题与页面主题解耦：html 跟随页面，body 外壳跟随程序', () => {
+    const document = buildTemplateStudioDocument({
+      ...retailInput(),
+      theme: 'light',
+      stageTheme: 'dark',
+      layout: 'canvas',
+      framed: false,
+    })
+    const parsed = new DOMParser().parseFromString(document.html, 'text/html')
+    expect(parsed.documentElement.getAttribute('data-theme')).toBe('light')
+    expect(parsed.body.getAttribute('data-stage-theme')).toBe('dark')
+    // 外壳暗夜样式挂在 body[data-stage-theme="dark"]，不再跟随 html 页面主题。
+    for (const selector of [
+      'body[data-stage-theme="dark"] .lcoder-inf-stage',
+      'body[data-stage-theme="dark"] .lcoder-inf-grid',
+      'body[data-stage-theme="dark"] .lcoder-inf-lane',
+      'body[data-stage-theme="dark"] .lcoder-inf-board-head',
+      'body[data-stage-theme="dark"] .lcoder-inf-edge-label-bg',
+      'body[data-stage-theme="dark"] .lcoder-inf-state-body',
+      'body[data-stage-theme="dark"] .lcoder-inf-float',
+      'body[data-stage-theme="dark"] .lcoder-inf-zoom',
+      'body[data-stage-theme="dark"][data-canvas-layout="single"] .lcoder-canvas-mobile',
+    ]) {
+      expect(document.html).toContain(selector)
+    }
+    // 画板内部的设备壳仍由 html 页面主题控制。
+    expect(document.html).toContain('html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-phone')
+    // 未传 stageTheme 时回退页面主题。
+    for (const theme of ['light', 'dark'] as const) {
+      const fallback = buildTemplateStudioDocument({ ...retailInput(), theme })
+      const fallbackDoc = new DOMParser().parseFromString(fallback.html, 'text/html')
+      expect(fallbackDoc.body.getAttribute('data-stage-theme')).toBe(theme)
+      expect(fallbackDoc.documentElement.getAttribute('data-theme')).toBe(theme)
+    }
+  })
+
   it('预览态与布局改写覆盖全部状态，并可一键还原', () => {
     const base = buildTemplateStudioHtml(retailInput())
     const states: readonly TemplatePreviewState[] = [

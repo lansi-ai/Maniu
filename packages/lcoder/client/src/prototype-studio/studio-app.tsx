@@ -9,7 +9,7 @@ import { Button } from '@heroui/react'
 import { GitCompareArrows, Maximize2, Minimize2, Palette, PanelRightClose } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
-import { usePreferences } from '../prefs.ts'
+import { resolveAppearance, usePreferences } from '../prefs.ts'
 import { cloudFace } from '../account/cloud.ts'
 import { modelCatalogOf, reconcileChatModel } from '../chat/composer.ts'
 import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
@@ -274,6 +274,7 @@ async function ensureSessionModel(invoke: UnaryCall, sid: string): Promise<void>
  */
 export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element {
   const prefs = usePreferences()
+  const appTheme = resolveAppearance(prefs.skin)
   const t: Translate = props.t ?? ((key, params) => translate(prefs.locale, key, params))
   const bridge = useMemo<StudioBridge | undefined>(() => props.bridge ?? studioBridge(), [props.bridge])
   const invoke = useMemo<UnaryCall>(() => props.call ?? ((namespace, method, args) => {
@@ -712,6 +713,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       t,
       activePageId: page.pageId,
       currentPages: currentTemplatePages,
+      stageTheme: appTheme,
     })
     applyTemplatePages(nextContext, page.pageId, html)
     setAddingPage(false)
@@ -739,6 +741,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       t,
       activePageId: adjacent.pageId,
       currentPages: currentTemplatePages.filter(page => page.pageId !== pageId),
+      stageTheme: appTheme,
     })
     // 该页的批注随页面一起消失；输入区据 droppedPageId 同步清掉自己的副本。
     setAnchors(current => current.filter(anchor => anchor.pageId !== pageId))
@@ -779,6 +782,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       t,
       activePageId: activePageIdRef.current ?? nextContext.activePageId,
       currentPages: currentTemplatePages,
+      stageTheme: appTheme,
     })
     setEditedTemplateContext(nextContext)
     writeTemplateStudioContext(nextContext)

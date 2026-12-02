@@ -253,6 +253,7 @@ describe('行业与我的模板面板', () => {
   })
 
   it('画布内切页即时反映到画布与右栏，不再重载 srcDoc', async () => {
+    localStorage.setItem('lcoder.skin', 'light')
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
@@ -277,6 +278,31 @@ describe('行业与我的模板面板', () => {
 
     await press(container.querySelector('[data-testid="proto-tpl-preview-theme"]'))
     expect(container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('data-theme')).toBe('dark')
+  })
+
+  it('程序暗夜下面板默认暗黑；切页面主题只亮页面，画布外壳仍保持暗夜', async () => {
+    localStorage.setItem('lcoder.skin', 'dark')
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const iframe = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')
+    const initial = iframe?.getAttribute('srcdoc') ?? ''
+    const initialDoc = new DOMParser().parseFromString(initial, 'text/html')
+    expect(iframe?.getAttribute('data-theme')).toBe('dark')
+    expect(initialDoc.documentElement.getAttribute('data-theme')).toBe('dark')
+    expect(initialDoc.body.getAttribute('data-stage-theme')).toBe('dark')
+
+    await press(container.querySelector('[data-testid="proto-tpl-preview-theme"]'))
+    const toggled = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')
+    const toggledSrc = toggled?.getAttribute('srcdoc') ?? ''
+    const toggledDoc = new DOMParser().parseFromString(toggledSrc, 'text/html')
+    // 页面主题覆写为亮色，画布外壳仍跟随程序暗夜，不会爆白。
+    expect(toggled?.getAttribute('data-theme')).toBe('light')
+    expect(toggledDoc.documentElement.getAttribute('data-theme')).toBe('light')
+    expect(toggledDoc.body.getAttribute('data-stage-theme')).toBe('dark')
+    expect(toggledSrc).toContain('body[data-stage-theme="dark"] .lcoder-inf-stage')
   })
 
   it('右栏「页面」Tab 与画布双向联动：切页走 postMessage，回传后高亮跟随', async () => {
