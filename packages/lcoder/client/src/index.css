@@ -33,6 +33,16 @@
   .titlebar-leading * {
     -webkit-app-region: no-drag;
   }
+
+  .titlebar-trailing,
+  .titlebar-trailing * {
+    -webkit-app-region: no-drag;
+  }
+
+  .titlebar-trailing {
+    position: relative;
+    z-index: 2;
+  }
 }
 
 /* 应用自有的排版 token；颜色一律用 @heroui/styles 的官方语义 token。 */

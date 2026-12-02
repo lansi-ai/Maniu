@@ -87,6 +87,18 @@ describe('Titlebar', () => {
     expect(container.querySelector('.titlebar-leading')?.textContent).toBe('返回')
     expect(query('titlebar-page-title')).toBeNull()
   })
+
+  it('右侧常驻入口渲染在拖拽区之后的 no-drag 区域', () => {
+    act(() => {
+      root.render(
+        <Titlebar windowState={{ maximized: false, fullscreen: false }} trailing={<span>活动会话</span>} />,
+      )
+    })
+    const trailing = container.querySelector('.titlebar-trailing')
+    expect(trailing?.textContent).toBe('活动会话')
+    expect(trailing?.classList.contains('window-no-drag')).toBe(true)
+    expect(container.querySelector('.titlebar-drag + .titlebar-trailing')).not.toBeNull()
+  })
 })
 
 describe('原生标题栏净空与拖拽区样式', () => {
