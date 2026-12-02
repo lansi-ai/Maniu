@@ -4504,6 +4504,18 @@ tracks:
       inferred: false
       note: "B 级 client 工单。改了什么：左栏品牌行加 app-sidebar-toggle，展开 168/小窗 152、收起 54px 图标轨道并持久化 lcoder.ui.leftNavCollapsed，收起态悬停图标右侧弹 Tooltip；资源库顶栏检查更新改 RefreshCw（加载旋转）、导入改 Upload、新建改紧凑 + 新建，并加行业模板页 rail-toggle（PanelRightClose 高亮对应展开，dirty 且收起时 6px 琥珀点）；右栏由 toggle 控制收起/展开并持久化 lcoder.ui.tplRightRailCollapsed，左缘 resizer 240–480 拖动、双击复位 272、持久化 lcoder.ui.tplRightRailWidth，拖拽中 iframe pointer-events none；放大预览收为 32×32 Maximize2 图标；无限画布底部工具条全面图标化（缩放/全览/自动排布/连线三态循环/两个开关）并保证 1100×660 单行；双语补键。实际命令与结果：实现线 i18n 1318 文件 0、templates-panel 34 例与 framed 19 例 0、build:check 2/2、git diff check 0；主检出合入后三份 spec 59 例通过（顺带修掉 T-386 遗留的预览初始主题断言），build:check 2/2，rebuild client 完成并重启。偏差：左栏宽按工单 168/152 对齐；右栏默认改 272 以匹配双击复位；底部移除聚焦当前页按钮（行为保留）；新建模板缩为新建。未验项：真机视觉与拖拽手感。未 push。"
 
+    - id: T-400
+      title: 偏好改为共享订阅避免切页回退主题
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-399]
+      inferred: false
+      note: "修复 usePreferences 模块缓存 primed 过期导致切页把主题刷回暗色。改了什么：prefs 改模块级 listeners 与最新快照，hydrate 与 write 换快照后 notify；write 先算 next 立即更新 primed 再 applyPreferences 与持久化；usePreferences 改 useSyncExternalStore 订阅，并监听 storage 按 PREFERENCE_KEYS 过滤后重读通知（Studio 独立窗口可同步）；applyPreferences 只在 hydrate/write/system 变化时调用。实际命令与结果：实现线 prefs spec 13 例 0、client 全量 104 文件 1293 用例通过、build:check 2/2、git diff check 0；主检出合入后 prefs 13 例与 build:check 2/2 通过，rebuild client 完成并重启。偏差：initialPreferences 每次与 localStorage 对齐但相同则复用对象，保留直接写存储后挂载即生效的语义。未验项：真机切页与 Studio 跨窗 storage 同步。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
