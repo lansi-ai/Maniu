@@ -28,7 +28,7 @@ type CloudStatus = 'draft' | 'published' | 'archived'
 interface StoredResource {
   readonly id: string
   readonly slug: string
-  readonly kind: ManagedKind
+  readonly kind: ManagedKind | 'project-starter'
   readonly scope: 'official'
   readonly status: CloudStatus
   readonly name: string
@@ -53,7 +53,7 @@ interface FakeCloud {
   readonly resources: Map<string, StoredResource>
   seed(input: {
     readonly slug: string
-    readonly kind: ManagedKind
+    readonly kind: ManagedKind | 'project-starter'
     readonly name?: string
     readonly category?: string
     readonly summary?: string
@@ -423,6 +423,33 @@ describe('sync-builtin-to-cloud runSync', () => {
     expect(cloud.calls.some(call => call.method === 'DELETE')).toBe(false)
     expect(cloud.resources.has(legacy.id)).toBe(true)
     expect(logs.join('\n')).toContain('REMOTE-ONLY')
+  })
+
+  it('目录混入 project-starter 时跳过非托管资源，托管条目照常分类', async () => {
+    const cloud = fakeCloud()
+    cloud.seed({ kind: 'project-starter', slug: 'retail-starter', name: '零售全栈项目' })
+    const desired = required(
+      buildBuiltinResources({ kinds: ['design-system'], slugs: ['modern-glass'] })[0],
+      'modern-glass',
+    )
+    cloud.seed({
+      kind: 'design-system',
+      slug: desired.slug,
+      name: desired.name,
+      category: desired.category,
+      summary: desired.summary,
+      manifest: { ...desired.manifest },
+      payload: { ...desired.payload },
+    })
+    vi.stubGlobal('fetch', cloud.fetch)
+
+    const { report, logs } = await run({ dryRun: true, kinds: ['design-system'] })
+
+    expect(report.counts.unchanged).toBe(1)
+    expect(report.counts.create).toBe(6)
+    expect(report.counts.remoteOnly).toBe(0)
+    expect(report.entries.some(entry => entry.slug === 'retail-starter')).toBe(false)
+    expect(logs.join('\n')).toContain('已忽略 1 条非托管资源')
   })
 
   it('非管理员在 /me 后中止，不发送任何写请求', async () => {
