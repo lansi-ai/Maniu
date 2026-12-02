@@ -21,6 +21,7 @@ import {
   buildTemplateStudioHtml,
   extractTemplateStudioPages,
   loadTemplateStudioContext,
+  renderTemplateSourceHtml,
   saveTemplateStudioContext,
   type TemplateStudioContext,
 } from '../src/prototype/studio-entry.ts'
@@ -36,7 +37,12 @@ import { AnchorComposer, type StudioAnchorDraft } from '../src/prototype-studio/
 import { buildStudioCoDesignPrompt } from '../src/prototype/prompt.ts'
 import { ChangeCard } from '../src/prototype-studio/change-card.tsx'
 import { CoDesignThread, TURN_PROBE_INTERVAL_MS, type StudioTurnEcho } from '../src/prototype-studio/co-design-thread.tsx'
-import { PrototypeStudioApp, resolveRemoteSessionIds, resolveStudioSessionId } from '../src/prototype-studio/studio-app.tsx'
+import {
+  chatSessionStorageKey,
+  PrototypeStudioApp,
+  resolveRemoteSessionIds,
+  resolveStudioSessionId,
+} from '../src/prototype-studio/studio-app.tsx'
 import { StudioDock } from '../src/prototype-studio/studio-dock.tsx'
 import { ROLE_MODELS_STORAGE_KEY } from '../src/talents/role-models.ts'
 
@@ -878,6 +884,26 @@ describe('多页模板联合精调', () => {
     expect(extracted.some(page => page.html.includes('preview-desktop'))).toBe(true)
   })
 
+  it('纯模板源码进画布前由 loadHtml 现场套壳，前后对比也各套一份', async () => {
+    const { context, template } = multiPageFixture()
+    const html = renderTemplateSourceHtml(context, resolvePrototypeLibrary(template.libraryId))
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    const loaded = loadCalls.at(-1)
+    expect(loaded?.html).toContain('lcoder-inf-stage')
+    expect(loaded?.html).toContain('lcoder-phone')
+    expect(loaded?.html).toContain(`data-active-page="${context.activePageId}"`)
+    expect(loaded?.html).not.toBe(html)
+    // 后端暂存仍是纯模板源码，画布载荷只是现场包装，不写回模板基线。
+    expect(html).not.toContain('lcoder-inf-stage')
+
+    await click('studio-compare-toggle')
+    expect(loadCalls.at(-1)?.beforeHtml).toContain('lcoder-inf-stage')
+    expect(loadCalls.at(-1)?.beforeHtml).not.toBe(html)
+  })
+
   it('外观弹层切亮暗、素材与主色都会重载画布并写回上下文', async () => {
     const { context, html } = multiPageFixture()
     state.committedHtml = html
@@ -1174,7 +1200,15 @@ describe('多页模板联合精调', () => {
     expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
     // 新页集合已种进模板基线，下一轮 AI 的基准包含新页。
     const seeded = calls.filter(call => call.namespace === 'prototype' && call.method === 'seedTemplateStage').at(-1)
-    expect(isRecord(seeded?.args.input) && seeded?.args.input.html).toContain(`data-tpl-page-id="${added?.pageId}"`)
+    const seededHtml = isRecord(seeded?.args.input) && typeof seeded.args.input.html === 'string'
+      ? seeded.args.input.html
+      : ''
+    expect(seededHtml).toContain(`data-tpl-page-id="${added?.pageId}"`)
+    // 红线：播种进 __template__ 的 HTML 是纯模板源码，不得带画布 stage/world/manifest。
+    expect(seededHtml).toContain('section class="lcoder-tpl-page"')
+    expect(seededHtml).not.toContain('lcoder-inf-stage')
+    expect(seededHtml).not.toContain('lcoder-inf-world')
+    expect(seededHtml).not.toContain('lcoder-inf-manifest')
     expect(element('studio-page-add-panel')).toBeNull()
   })
 
@@ -1517,6 +1551,68 @@ async function sendAnchorNote(text: string): Promise<void> {
   })
   await click('studio-send-instruction')
 }
+
+describe('模板精调独立会话', () => {
+  /** 按模板写一套 `__template__` 上下文；scope 固定在 URL 带来的 scope-template。 */
+  function seedTemplate(template: PrototypeTemplate): TemplateStudioContext {
+    const context = buildTemplateStudioContext({
+      template,
+      activePageIndex: 0,
+      library: resolvePrototypeLibrary(template.libraryId),
+      theme: 'light',
+      t,
+      scopeSessionId: 'scope-template',
+    })
+    saveTemplateStudioContext(context)
+    return context
+  }
+
+  it('不复用普通聊天旧会话，首次新建并按模板设置语义标题，同模板多轮复用', async () => {
+    const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (base === undefined) throw new Error('缺少内置零售模板')
+    const context = seedTemplate(base)
+    // 普通聊天与旧模板作用域都留着旧会话，模板精调都不该读到。
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    localStorage.setItem('lcoder.studio.session.__template__.scope-template', 'template-old')
+
+    await renderTemplateStudioApp(makeBridge())
+    await sendAnchorNote('把主按钮改成主色')
+
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'create')).toBe(true)
+    const renamed = calls.find(call => call.namespace === 'session' && call.method === 'rename')
+    expect(isRecord(renamed?.args.request) && renamed?.args.request.title)
+      .toBe(t('studio.templateSessionTitle', { name: context.templateName }))
+    expect(localStorage.getItem(chatSessionStorageKey('__template__', 'scope-template', context.templateId)))
+      .toBe('chat-1')
+
+    // 同一模板重新进入：命中按 scope+template 绑定的会话，不再新建。
+    const createsBefore = calls.filter(call => call.namespace === 'session' && call.method === 'create').length
+    await renderTemplateStudioApp(makeBridge())
+    await sendAnchorNote('再把卡片间距调大')
+    expect(calls.filter(call => call.namespace === 'session' && call.method === 'create')).toHaveLength(createsBefore)
+  })
+
+  it('换模板开新会话，并按新模板名重设语义标题', async () => {
+    const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (base === undefined) throw new Error('缺少内置零售模板')
+    seedTemplate(base)
+    await renderTemplateStudioApp(makeBridge())
+    await sendAnchorNote('把主按钮改成主色')
+
+    const other: PrototypeTemplate = { ...base, id: 'tpl-second', name: '第二套零售模板' }
+    seedTemplate(other)
+    await renderTemplateStudioApp(makeBridge())
+    await sendAnchorNote('调整首页信息层级')
+
+    const createCalls = calls.filter(call => call.namespace === 'session' && call.method === 'create')
+    expect(createCalls).toHaveLength(2)
+    const renamed = calls.filter(call => call.namespace === 'session' && call.method === 'rename').at(-1)
+    expect(isRecord(renamed?.args.request) && renamed?.args.request.title)
+      .toBe(t('studio.templateSessionTitle', { name: '第二套零售模板' }))
+    expect(localStorage.getItem(chatSessionStorageKey('__template__', 'scope-template', 'tpl-second')))
+      .toBe('chat-1')
+  })
+})
 
 describe('原型岗位专属模型', () => {
   it('绑定后新建协作会话先切模型再发提示词', async () => {
@@ -1877,9 +1973,60 @@ describe('协作流实时进度', () => {
     expect(onStageComplete).toHaveBeenCalledTimes(1)
     expect(element('studio-turn-running')).toBeNull()
     expect(element('studio-turn-done')).not.toBeNull()
-    // 助手回复默认可见：耗时只作角标，不再靠折叠按钮才能看到正文。
+    // 助手回复默认可见：耗时只作角标，过程详情默认收起。
     expect(element('studio-turn-brief')?.textContent).toContain('已把主按钮改成主色')
-    expect(element('studio-turn-done')?.querySelector('button')).toBeNull()
+    expect(element('studio-turn-process-toggle')).not.toBeNull()
+    expect(element('studio-turn-process-panel')).toBeNull()
+  })
+
+  it('实时状态与完成摘要都能展开本轮完整工具轨迹与思考，面板独立滚动', async () => {
+    const bridge = makeStreamBridge()
+    const sentAt = Date.now()
+    await render(
+      <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={{ instruction: '调整首页', anchors: [], sentAt }} onStageComplete={vi.fn()} />,
+    )
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: {} } })
+    emitFrame({
+      type: 'event',
+      event: {
+        type: 'tool/call', seq: 2, time: Date.now() + 1,
+        data: { name: 'prototype_stage', arguments: '{"requirement":"REQ-01"}' },
+      },
+    })
+    await flush()
+    // 工具调用期间实时状态仍是一行，右侧图标带步数角标。
+    expect(element('studio-turn-activity')?.textContent).toContain('prototype_stage')
+    expect(element('studio-turn-process-toggle')).not.toBeNull()
+    expect(element('studio-turn-process-panel')).toBeNull()
+
+    emitFrame({
+      type: 'assistant-stream',
+      frame: {
+        type: 'chunk', attemptId: 'a1', revision: 1, index: 0,
+        chunk: { type: 'reasoning-delta', text: '先比较卡片密度，再调整间距。' },
+      },
+    })
+    await flush()
+    expect(element('studio-turn-activity')?.textContent).toContain('先比较卡片密度')
+    expect(element('studio-turn-process-toggle')?.textContent).toContain('2')
+
+    await click('studio-turn-process-toggle')
+    expect(element('studio-turn-process-panel')?.textContent).toContain('prototype_stage')
+    expect(element('studio-turn-process-reasoning')?.textContent).toContain('先比较卡片密度')
+    const css = readFileSync(resolve(process.cwd(), 'packages/lcoder/client/src/prototype-studio/studio.css'), 'utf8')
+    expect(css).toContain('max-height: 240px')
+
+    await click('studio-turn-process-toggle')
+    expect(element('studio-turn-process-panel')).toBeNull()
+
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 3, time: Date.now() + 2, data: { reason: { kind: 'completed' } } } })
+    await flush()
+    const doneToggle = element('studio-turn-done')?.querySelector<HTMLElement>('[data-testid="studio-turn-process-toggle"]')
+    expect(doneToggle).not.toBeNull()
+    await act(async () => { doneToggle?.click() })
+    await flush()
+    expect(element('studio-turn-done')?.querySelector('[data-testid="studio-turn-process-panel"]')?.textContent)
+      .toContain('prototype_stage')
   })
 
   it('多轮回合累积成历史列表，每轮都有用户气泡、助手回复与耗时角标', async () => {

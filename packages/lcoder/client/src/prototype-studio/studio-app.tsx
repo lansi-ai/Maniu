@@ -14,6 +14,7 @@ import { cloudFace } from '../account/cloud.ts'
 import { modelCatalogOf, type ChatModelCatalog, type ChatModelOption } from '../chat/composer.ts'
 import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
 import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
+import { DEFAULT_CANVAS_MOBILE_SIZE } from '../prototype/infinite-canvas.ts'
 import { resolvePrototypeLibrary, usePrototypeLibraryState } from '../prototype/libraries.ts'
 import {
   pagePatternName,
@@ -24,6 +25,7 @@ import {
   extractTemplateStudioPages,
   loadTemplateStudioContext,
   rebuildTemplateStudioHtml,
+  renderTemplateStudioHtml,
   setTemplateStudioLayout,
   switchTemplateStudioActivePage,
   writeTemplateStudioContext,
@@ -123,16 +125,18 @@ export function resolveScopeSessionId(initialSessionId?: string): string | null 
  * @param requirementId - 需求编号。
  * @param initialSessionId - 显式带来的会话号；测试与注入用。
  * @param scopeSessionId - 工作区作用域会话号；模板精调按它隔离会话。
+ * @param templateId - 当前模板 id；模板精调再按模板隔离会话。
  * @returns 会话号或 null。
  */
 export function resolveStudioSessionId(
   requirementId: string,
   initialSessionId?: string,
   scopeSessionId?: string | null,
+  templateId?: string | null,
 ): string | null {
   if (initialSessionId !== undefined && initialSessionId !== '') return initialSessionId
   try {
-    const stored = localStorage.getItem(chatSessionStorageKey(requirementId, scopeSessionId))
+    const stored = localStorage.getItem(chatSessionStorageKey(requirementId, scopeSessionId, templateId))
     if (stored !== null && stored !== '') return stored
   } catch {
     // 偏好存储损坏时不猜会话：后续发消息会显式新建。
@@ -143,18 +147,28 @@ export function resolveStudioSessionId(
 /** 工作室协作会话在偏好存储里的键前缀。 */
 export const STUDIO_SESSION_PREFIX = 'lcoder.studio.session.'
 
+/** 模板精调会话的独立前缀：绝不复用普通聊天或旧模板会话。 */
+export const TEMPLATE_STUDIO_SESSION_PREFIX = 'lcoder.studio.template-session.'
+
 /**
- * 协作会话在偏好存储里的完整键：模板精调作用域被所有项目共用，必须再按工作区作用域会话隔离，
- * 否则换项目后会读到上一个项目种下的模板页。
+ * 协作会话在偏好存储里的完整键。
+ *
+ * 模板精调作用域被所有项目共用，必须按工作区作用域会话与模板 id 双重隔离：
+ * 同一模板多轮复用同一会话，换项目或换模板都开新会话，也不会读到旧聊天会话。
  * @param requirementId - 需求编号或模板精调作用域。
- * @param scopeSessionId - 工作区作用域会话号；模板作用域缺省时退化为共用键。
+ * @param scopeSessionId - 工作区作用域会话号。
+ * @param templateId - 当前模板 id；缺省时退化为该作用域的通用槽位。
  * @returns 完整存储键。
  */
-export function chatSessionStorageKey(requirementId: string, scopeSessionId?: string | null): string {
-  const scope = requirementId === TEMPLATE_SCOPE_ID ? scopeSessionId ?? '' : ''
-  return scope === ''
-    ? `${STUDIO_SESSION_PREFIX}${requirementId}`
-    : `${STUDIO_SESSION_PREFIX}${requirementId}.${scope}`
+export function chatSessionStorageKey(
+  requirementId: string,
+  scopeSessionId?: string | null,
+  templateId?: string | null,
+): string {
+  if (requirementId !== TEMPLATE_SCOPE_ID) return `${STUDIO_SESSION_PREFIX}${requirementId}`
+  const scope = scopeSessionId?.trim() ?? ''
+  const template = templateId?.trim() || 'single-page'
+  return `${TEMPLATE_STUDIO_SESSION_PREFIX}${scope}.${template}`
 }
 
 /** 会话没有工作区时的 Remote 错误码：只有这种失败允许换会话号重试。 */
@@ -363,8 +377,15 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     () => resolveScopeSessionId(props.initialSessionId),
     [props.initialSessionId],
   )
+  /** 多页模板上下文：由模板库打开 Studio 前按作用域会话号写入，单选一页模板没有。 */
+  const loadedTemplateContext = useMemo<TemplateStudioContext | null>(
+    () => (isTemplateMode ? loadTemplateStudioContext(scopeSessionId) : null),
+    [isTemplateMode, scopeSessionId],
+  )
+  /** 会话绑定用的模板 id：进入时的模板决定会话，保存为本地副本后不切会话。 */
+  const templateIdForSession = loadedTemplateContext?.templateId ?? ''
   const [chatSessionId, setChatSessionId] = useState<string | null>(
-    () => resolveStudioSessionId(requirementId, undefined, scopeSessionId),
+    () => resolveStudioSessionId(requirementId, undefined, scopeSessionId, templateIdForSession),
   )
   const chatSessionIdRef = useRef(chatSessionId)
   chatSessionIdRef.current = chatSessionId
@@ -475,11 +496,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   /** 预填好骨架的单页模板编辑器；null 表示未打开。 */
   const [officialPatternHtml, setOfficialPatternHtml] = useState<string | null>(null)
   const libraryState = usePrototypeLibraryState()
-  /** 多页模板上下文：由模板库打开 Studio 前按作用域会话号写入，单选一页模板没有。 */
-  const loadedTemplateContext = useMemo<TemplateStudioContext | null>(
-    () => (isTemplateMode ? loadTemplateStudioContext(scopeSessionId) : null),
-    [isTemplateMode, scopeSessionId],
-  )
   /** 增删页后的上下文；null 表示还没有结构改动，沿用打开时读取的上下文。 */
   const [editedTemplateContext, setEditedTemplateContext] = useState<TemplateStudioContext | null>(null)
   const templateContext = editedTemplateContext ?? loadedTemplateContext
@@ -572,12 +588,46 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const templateContextRef = useRef<TemplateStudioContext | null>(templateContext)
   templateContextRef.current = templateContext
 
+  /** 画布现场套壳要读最新素材库注册表、主题与词典；用 ref 保持载入回调稳定。 */
+  const libraryStateRef = useRef(libraryState)
+  libraryStateRef.current = libraryState
+  const appThemeRef = useRef(appTheme)
+  appThemeRef.current = appTheme
+
   const loadHtml = useCallback((html: string | null, beforeHtml: string | null): void => {
     if (html === null) return
     // 多页模板：无论载入暂存还是正式版，都保持当前激活页，不因重载跳回第一页。
     const pageId = templateModeRef.current ? activePageIdRef.current : null
     const applyShape = (source: string): string => {
-      const activated = pageId === null ? source : switchTemplateStudioActivePage(source, pageId)
+      const context = templateContextRef.current
+      // 模板基线现在是纯模板源码；进画布前抽出各页正文合并进上下文，再现场套画布壳。
+      const framed = templateModeRef.current && context !== null
+        ? (() => {
+          const extracted = extractTemplateStudioPages(source)
+          const pages = extracted.length === 0
+            ? context.pages
+            : extracted.map((page) => {
+              const known = context.pages.find(item => item.pageId === page.pageId)
+              return known === undefined
+                ? page
+                : { ...page, portalKind: known.portalKind, pattern: known.pattern }
+            })
+          const wanted = pageId ?? context.activePageId
+          const activePageId = pages.some(page => page.pageId === wanted)
+            ? wanted
+            : pages[0]?.pageId ?? context.activePageId
+          return renderTemplateStudioHtml(
+            { ...context, pages, activePageId },
+            resolvePrototypeLibrary(context.libraryId, libraryStateRef.current),
+            tRef.current,
+            true,
+            canvasLayoutRef.current,
+            DEFAULT_CANVAS_MOBILE_SIZE,
+            appThemeRef.current,
+          )
+        })()
+        : source
+      const activated = pageId === null ? framed : switchTemplateStudioActivePage(framed, pageId)
       // 普通原型文档没有画布壳：布局只写进模板文档，避免改动非模板载荷。
       return templateModeRef.current ? setTemplateStudioLayout(activated, canvasLayoutRef.current) : activated
     }
@@ -811,6 +861,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     html: string,
   ): void => {
     setEditedTemplateContext(nextContext)
+    // 现场套壳要读刚变更的页集合与元信息，不能等下一帧才更新 ref。
+    templateContextRef.current = nextContext
     writeTemplateStudioContext(nextContext)
     setCapturedTemplatePages(rebuiltPagesOfContext(nextContext))
     setTemplateDirty(true)
@@ -934,6 +986,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       stageTheme: appTheme,
     })
     setEditedTemplateContext(nextContext)
+    // 主题、素材库与主色已经写进纯模板源码；套壳也必须用同一份新上下文。
+    templateContextRef.current = nextContext
     writeTemplateStudioContext(nextContext)
     loadHtml(html, html)
   }
@@ -1346,13 +1400,23 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const sid = value.sessionId
     chatSessionIdRef.current = sid
     setChatSessionId(sid)
+    // 模板精调首次建会话时给一个语义标题；标题失败不影响本轮发送。
+    const templateName = templateContextRef.current?.templateName ?? ''
+    if (isTemplateMode && templateName !== '') {
+      const title = tRef.current('studio.templateSessionTitle', { name: templateName })
+      try {
+        await invoke('session', 'rename', { request: { sessionId: sid, title } })
+      } catch {
+        // 宿主不支持改标题时继续用默认标题。
+      }
+    }
     try {
-      localStorage.setItem(chatSessionStorageKey(requirementId, scopeSessionId), sid)
+      localStorage.setItem(chatSessionStorageKey(requirementId, scopeSessionId, templateIdForSession), sid)
     } catch {
       // 会话已在内存里生效；存储失败不影响本轮发送。
     }
     return sid
-  }, [invoke, requirementId, scopeSessionId])
+  }, [invoke, isTemplateMode, requirementId, scopeSessionId, templateIdForSession])
 
   /**
    * 为协作会话打开跟随流；同一会话复用同一条流，换会话时先撤旧的。

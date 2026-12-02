@@ -1072,6 +1072,114 @@ body:has(.studio-app) #root {
   gap: 6px;
 }
 
+/* 摘要条头部：耗时/失败角标与「查看过程」图标分列两端。 */
+.studio-turn-done-head,
+.studio-turn-activity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-turn-activity-row .studio-turn-activity {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 「查看过程」图标按钮：14px 线性图标 + 步数角标，不抢单行实时状态的宽度。 */
+.studio-turn-process-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--glass-border, rgba(15, 23, 42, 0.12));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground, var(--foreground));
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.studio-turn-process-toggle:hover,
+.studio-turn-process-toggle[data-open='true'] {
+  background: var(--glass-inset-soft);
+  color: var(--foreground);
+}
+
+.studio-turn-process-count {
+  min-width: 14px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--glass-slot, rgba(15, 23, 42, 0.08));
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* 过程面板独立滚动：本轮工具轨迹与思考再长也不撑高协作流。 */
+.studio-turn-process {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--glass-inset-soft);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.studio-turn-process-trail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-turn-process-trail li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted-foreground, var(--foreground));
+}
+
+.studio-turn-process-tool {
+  flex: 0 0 auto;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--foreground);
+}
+
+.studio-turn-process-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-turn-process-reasoning {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.studio-turn-process-label {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.studio-turn-process-reasoning p {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .studio-turn-brief {
   padding: 6px 8px;
   border-radius: 8px;

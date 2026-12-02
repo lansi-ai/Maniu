@@ -1094,7 +1094,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
 
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。'
   const wholePageRule = multiPage
-    ? '多数页面都要改、或跨页结构需要调整时，才把完整多页 HTML 传给 prototype_stage；单页内的局部修改仍优先用 patches。'
+    ? '按三级策略从轻到重：① 局部修改优先用 patches；② 只有某一页整体重排或大范围改版时，才用 prototype_stage 只提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框）；③ 多页同时改动或跨页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
     : '只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
   const summaryRule = isTemplate
     ? '暂存条目 requirementId 固定填 "__template__"；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。'
@@ -1121,17 +1121,18 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ? [
       '',
       '【模板多页结构】',
-      '本次精调的是同一份多页模板 HTML：每页是一个带 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 的 section，body[data-active-page] 只显示当前页。',
+      '本次精调的是同一份纯模板源码 HTML：每页是一个平铺的 section，带 data-tpl-page-id / data-tpl-page-name / data-tpl-portal；body[data-active-page] 只显示当前页，设备框与画布壳由 Studio 现场套。',
       ...(input.activePageId === undefined
         ? []
         : [`本轮从页面 ${templatePageList.find(page => page.pageId === input.activePageId)?.pageName ?? input.activePageId} 发起。`]),
       '涉及页面清单：',
       ...templatePageList.map(page => `- 【${page.pageName}】data-tpl-page-id=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`),
-      '- 每条批注都标注了所属页面；必须在同一份多页 HTML 内同步更新所有涉及的页面 section。',
+      '- 每条批注都标注了所属页面；必须在同一份多页源码内同步更新所有涉及的页面 section。',
       '- 页面内跳转按钮/导航项用 data-go-page="<pageId 或页面名>" 标注目标页，点它会按页面 id 或页面名切到对应页面。',
+      '- 三级修改策略：局部修改优先用 prototype_stage 的 patches；单页整体重排时用 prototype_stage 的 pageId + pageHtml 只提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框）；只有多页同时改动或跨页结构变化时，才传完整多页 HTML。',
       '- 保留其余未涉及页面的内容以及 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变。',
-      '- 保留每页外层设备画框壳（移动端 390px 手机框、PC 端宽屏居中）与页面切换脚本不变。',
-      '- 需要大范围修改时把完整多页 HTML 传给 prototype_stage，不要拆成多个单页文件或只提交当前页。',
+      '- 模板源码内不要写设备画框、无限画布节点、连线脚本或 lcoder-inf-manifest；这些由 Studio 现场套壳。',
+      '- 不要把模板拆成多个单页文件：单页 pageHtml 与整份 HTML 都必须是同一份多页源码的组成部分。',
     ]
     : []
 
