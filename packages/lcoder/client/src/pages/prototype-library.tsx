@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Modal, Tabs, useOverlayState } from '@heroui/react'
 import {
-  Copy, Download, Pencil, Plus, Star, Trash2, Upload,
+  Copy, Download, Pencil, PanelRightClose, PanelRightOpen, Plus, RefreshCw, Star, Trash2, Upload,
 } from 'lucide-react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
@@ -54,6 +54,21 @@ import {
 } from '../cloud/resources.ts'
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
+
+/** 模板右栏一键收起的本地存储键。 */
+const RIGHT_RAIL_COLLAPSED_KEY = 'lcoder.ui.tplRightRailCollapsed'
+
+/**
+ * 读取模板右栏是否处于收起态；存储不可用或未写过时按展开处理。
+ * @returns 收起态为 true。
+ */
+function storedRightRailCollapsed(): boolean {
+  try {
+    return localStorage.getItem(RIGHT_RAIL_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 /** 展板主题。 */
 type PreviewTheme = 'light' | 'dark'
@@ -212,6 +227,17 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
   const [projectRefresh, setProjectRefresh] = useState(0)
   const [templateGroup, setTemplateGroup] = useState<'industry' | 'patterns'>('industry')
   const [templateCreateOpen, setTemplateCreateOpen] = useState(false)
+  /** 模板右栏收起态由顶栏开关持有并持久化；面板只负责渲染。 */
+  const [templateRailCollapsed, setTemplateRailCollapsed] = useState(storedRightRailCollapsed)
+  /** 当前选中模板是否有未发布本地修改；收起右栏时用它决定顶栏提醒点。 */
+  const [templateRailDirty, setTemplateRailDirty] = useState(false)
+  useEffect(() => {
+    try {
+      localStorage.setItem(RIGHT_RAIL_COLLAPSED_KEY, templateRailCollapsed ? '1' : '0')
+    } catch {
+      // 存储不可用时只保留本次会话的收起态。
+    }
+  }, [templateRailCollapsed])
   const [modal, setModal] = useState<ModalMode>({ kind: 'closed' })
   const [form, setForm] = useState<FormState>({
     name: '',
@@ -869,16 +895,20 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
             </Button>
           ) : (
             <Button
-              variant="secondary"
+              isIconOnly
+              variant="ghost"
               size="sm"
+              className={cloud.loading ? 'proto-lib-icon-btn is-spinning' : 'proto-lib-icon-btn'}
               data-testid="proto-lib-cloud-refresh"
+              aria-label={cloud.loading ? t('cloudResources.refreshing') : t('protoLib.checkUpdatesHint')}
+              data-tip={cloud.loading ? t('cloudResources.refreshing') : t('protoLib.checkUpdatesHint')}
               isDisabled={cloud.loading}
               onPress={() => {
                 void cloud.refresh(true)
                 setProjectRefresh(current => current + 1)
               }}
             >
-              {cloud.loading ? t('cloudResources.refreshing') : t('cloudResources.checkUpdates')}
+              <RefreshCw size={15} aria-hidden="true" />
             </Button>
           )}
           {section === 'styles' && (
@@ -906,23 +936,57 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           {section === 'templates' && (
             <>
               <Button
-                variant="secondary"
+                isIconOnly
+                variant="ghost"
                 size="sm"
+                className="proto-lib-icon-btn"
                 data-testid="proto-lib-template-import"
+                aria-label={t('protoTpl.import')}
+                data-tip={t('protoTpl.import')}
                 onPress={() => { templateImportInputRef.current?.click() }}
               >
-                <Upload size={14} aria-hidden="true" />
-                {t('protoTpl.import')}
+                <Upload size={15} aria-hidden="true" />
               </Button>
               {templateGroup === 'industry' && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  data-testid="proto-tpl-new-template"
-                  onPress={() => { setTemplateCreateOpen(true) }}
-                >
-                  {t('protoTpl.newTemplate')}
-                </Button>
+                <>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="proto-lib-new-btn"
+                    data-testid="proto-tpl-new-template"
+                    aria-label={t('protoTpl.newTemplateAria')}
+                    data-tip={t('protoTpl.newTemplateAria')}
+                    onPress={() => { setTemplateCreateOpen(true) }}
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    {t('protoTpl.newTemplateCompact')}
+                  </Button>
+                  <span className="proto-lib-head-divider" aria-hidden="true" />
+                  <Button
+                    isIconOnly
+                    variant="ghost"
+                    size="sm"
+                    className={templateRailCollapsed
+                      ? 'proto-lib-icon-btn proto-tpl-rail-toggle'
+                      : 'proto-lib-icon-btn proto-tpl-rail-toggle is-active'}
+                    data-testid="proto-tpl-rail-toggle"
+                    data-collapsed={templateRailCollapsed ? 'true' : 'false'}
+                    aria-label={templateRailCollapsed ? t('protoTpl.railExpand') : t('protoTpl.railCollapse')}
+                    data-tip={templateRailCollapsed ? t('protoTpl.railExpand') : t('protoTpl.railCollapse')}
+                    onPress={() => { setTemplateRailCollapsed(current => !current) }}
+                  >
+                    {templateRailCollapsed
+                      ? <PanelRightOpen size={15} aria-hidden="true" />
+                      : <PanelRightClose size={15} aria-hidden="true" />}
+                    {templateRailDirty && templateRailCollapsed ? (
+                      <span
+                        className="proto-tpl-rail-dirty-dot"
+                        data-testid="proto-tpl-rail-dirty-dot"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </Button>
+                </>
               )}
             </>
           )}
@@ -994,6 +1058,8 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           cloud={cloudBinding}
           pagePatterns={pagePatterns.patterns}
           railPatterns={pagePatterns.libraryPatterns}
+          rightRailCollapsed={templateRailCollapsed}
+          onDirtyChange={setTemplateRailDirty}
         />
       )}
 

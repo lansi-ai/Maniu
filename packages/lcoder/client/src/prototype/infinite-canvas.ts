@@ -462,7 +462,18 @@ body[data-framed="false"][data-canvas-layout="canvas"] .lcoder-inf-float { displ
 body[data-stage-theme="dark"] .lcoder-inf-float strong { color: #fafafa; }
 .lcoder-inf-float span { color: #64748b; font-size: 10.5px; }
 body[data-stage-theme="dark"] .lcoder-inf-float span { color: #9898a6; }
-.lcoder-inf-bar { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 4px 7px; max-width: calc(100% - 16px); }
+.lcoder-inf-bar { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 4px 7px; max-width: calc(100% - 16px); flex-wrap: nowrap; }
+/* 工具条全面图标化：26px 圆形图标键，保留缩小 / 缩放读数 / 放大三段。 */
+.lcoder-inf-icon {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 999px;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.lcoder-inf-icon:hover { background: rgba(15, 23, 42, 0.08); }
+body[data-stage-theme="dark"] .lcoder-inf-icon:hover { background: rgba(255, 255, 255, 0.1); }
+.lcoder-inf-icon.is-on { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; border-color: rgba(59, 130, 246, 0.35); }
+body[data-stage-theme="dark"] .lcoder-inf-icon.is-on { color: #93c5fd; }
+.lcoder-inf-icon svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .lcoder-inf-pill {
   padding: 3px 8px; border: 0; border-radius: 999px; background: transparent;
   color: inherit; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
@@ -471,6 +482,25 @@ body[data-stage-theme="dark"] .lcoder-inf-float span { color: #9898a6; }
 body[data-stage-theme="dark"] .lcoder-inf-pill:hover { background: rgba(255, 255, 255, 0.1); }
 .lcoder-inf-pill.is-on { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; }
 body[data-stage-theme="dark"] .lcoder-inf-pill.is-on { color: #93c5fd; }
+/* 底部工具条 Tooltip 一律向上弹；首尾两枚改贴边对齐，1100 宽也不越界。 */
+.lcoder-inf-bar [data-tip] { position: relative; }
+.lcoder-inf-bar [data-tip]:hover::after,
+.lcoder-inf-bar [data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  z-index: 20; padding: 3px 8px; border: 1px solid rgba(15, 23, 42, 0.16); border-radius: 6px;
+  background: rgba(255, 255, 255, 0.98); color: #0f172a; font-size: 11px; font-weight: 500;
+  line-height: 1.4; white-space: nowrap; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.24);
+  pointer-events: none;
+}
+.lcoder-inf-bar [data-tip-align="start"]:hover::after,
+.lcoder-inf-bar [data-tip-align="start"]:focus-visible::after { left: 0; transform: none; }
+.lcoder-inf-bar [data-tip-align="end"]:hover::after,
+.lcoder-inf-bar [data-tip-align="end"]:focus-visible::after { left: auto; right: 0; transform: none; }
+body[data-stage-theme="dark"] .lcoder-inf-bar [data-tip]:hover::after,
+body[data-stage-theme="dark"] .lcoder-inf-bar [data-tip]:focus-visible::after {
+  border-color: #3a3a46; background: #1f1f27; color: #fafafa;
+}
 .lcoder-inf-label { padding: 0 4px; color: #64748b; font-size: 10.5px; }
 body[data-stage-theme="dark"] .lcoder-inf-label { color: #9898a6; }
 .lcoder-inf-sep { width: 1px; height: 14px; margin: 0 2px; background: rgba(15, 23, 42, 0.18); }
@@ -488,6 +518,7 @@ body[data-stage-theme="dark"] .lcoder-inf-zoom { color: #fafafa; }
   .lcoder-inf-pill { padding: 3px 5px; font-size: 10px; }
   .lcoder-inf-bar { gap: 2px; padding: 3px 5px; }
   .lcoder-inf-sep { margin: 0; }
+  .lcoder-inf-icon { width: 24px; height: 24px; }
 }
 @keyframes lcoder-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 `
@@ -1108,8 +1139,18 @@ ${buildPatternOverlayScript()};
  */
 function canvasRuntimeScript(t: Translate): string {
   const overlayOptions = JSON.stringify(patternOverlayOptions(t)).replaceAll('<', '\\u003c')
+  const toolbarOptions = JSON.stringify({
+    edgeTipSelected: t('protoTpl.canvas.edgeTipSelected'),
+    edgeTipAll: t('protoTpl.canvas.edgeTipAll'),
+    edgeTipOff: t('protoTpl.canvas.edgeTipOff'),
+    statesTipOn: t('protoTpl.canvas.statesTipOn'),
+    statesTipOff: t('protoTpl.canvas.statesTipOff'),
+    navTipOn: t('protoTpl.canvas.navTipOn'),
+    navTipOff: t('protoTpl.canvas.navTipOff'),
+  }).replaceAll('<', '\\u003c')
   return `(function () {
   var OPTIONS = ${overlayOptions};
+  var TOOLBAR = ${toolbarOptions};
   var MANIFEST = { pages: [], edges: [] };
   var manifestNode = document.getElementById('lcoder-inf-manifest');
   if (manifestNode !== null) {
@@ -1640,6 +1681,14 @@ function canvasRuntimeScript(t: Translate): string {
   function setEdgeMode(mode) {
     if (mode !== 'selected' && mode !== 'all' && mode !== 'off') return;
     state.edgeMode = mode;
+    var tip = mode === 'selected' ? TOOLBAR.edgeTipSelected : (mode === 'all' ? TOOLBAR.edgeTipAll : TOOLBAR.edgeTipOff);
+    var cycle = stage.querySelector('[data-inf-edge-cycle]');
+    if (cycle !== null) {
+      cycle.classList.toggle('is-on', mode !== 'off');
+      cycle.setAttribute('data-inf-edge-mode', mode);
+      cycle.setAttribute('data-tip', tip);
+      cycle.setAttribute('aria-label', tip);
+    }
     var buttons = stage.querySelectorAll('[data-inf-edge]');
     for (var index = 0; index < buttons.length; index += 1) {
       buttons[index].classList.toggle('is-on', buttons[index].getAttribute('data-inf-edge') === mode);
@@ -1650,12 +1699,17 @@ function canvasRuntimeScript(t: Translate): string {
   function setToggle(kind, enabled) {
     if (kind === 'states') state.showStates = enabled;
     if (kind === 'nav') state.showNav = enabled;
+    var tip = kind === 'states'
+      ? (enabled ? TOOLBAR.statesTipOn : TOOLBAR.statesTipOff)
+      : (enabled ? TOOLBAR.navTipOn : TOOLBAR.navTipOff);
     var buttons = stage.querySelectorAll('[data-inf-toggle]');
     for (var index = 0; index < buttons.length; index += 1) {
       var button = buttons[index];
       if (button.getAttribute('data-inf-toggle') !== kind) continue;
       button.classList.toggle('is-on', enabled);
       button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      button.setAttribute('data-tip', tip);
+      button.setAttribute('aria-label', tip);
     }
     renderEdges();
   }
@@ -1719,8 +1773,13 @@ function canvasRuntimeScript(t: Translate): string {
       else if (action === 'restore') restoreAll();
       return;
     }
-    var edgeButton = target.closest('[data-inf-edge]');
-    if (edgeButton !== null) { setEdgeMode(edgeButton.getAttribute('data-inf-edge') || 'selected'); return; }
+    var edgeButton = target.closest('[data-inf-edge-cycle]');
+    if (edgeButton !== null) {
+      var order = ['selected', 'all', 'off'];
+      var current = order.indexOf(state.edgeMode);
+      setEdgeMode(order[(current + 1) % order.length] || 'selected');
+      return;
+    }
     var toggleButton = target.closest('[data-inf-toggle]');
     if (toggleButton !== null) {
       var kind = toggleButton.getAttribute('data-inf-toggle');
@@ -1919,21 +1978,16 @@ ${stateCardsHtml(input.t)}
   </div>
   <div class="lcoder-inf-float" data-lcoder-canvas-chrome><strong data-inf-current></strong><span data-inf-meta></span></div>
   <div class="lcoder-inf-bar" data-lcoder-canvas-chrome>
-    <button type="button" class="lcoder-inf-pill" data-inf-zoom-action="out" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.zoomOut'))}">−</button>
+    <button type="button" class="lcoder-inf-icon" data-inf-zoom-action="out" data-tip-align="start" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.zoomOut'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.zoomOut'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
     <span class="lcoder-inf-zoom" data-inf-zoom>100%</span>
-    <button type="button" class="lcoder-inf-pill" data-inf-zoom-action="in" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.zoomIn'))}">+</button>
+    <button type="button" class="lcoder-inf-icon" data-inf-zoom-action="in" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.zoomIn'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.zoomIn'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
     <span class="lcoder-inf-sep"></span>
-    <button type="button" class="lcoder-inf-pill" data-inf-zoom-action="fit">${escapeCanvasText(input.t('protoTpl.canvas.fitAll'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-zoom-action="focus">${escapeCanvasText(input.t('protoTpl.canvas.focusCurrent'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-zoom-action="restore">↺ ${escapeCanvasText(input.t('protoTpl.canvas.restore'))}</button>
+    <button type="button" class="lcoder-inf-icon" data-inf-zoom-action="fit" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.fitAll'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.fitAll'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+    <button type="button" class="lcoder-inf-icon" data-inf-zoom-action="restore" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.restore'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.restore'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
     <span class="lcoder-inf-sep"></span>
-    <span class="lcoder-inf-label">${escapeCanvasText(input.t('protoTpl.canvas.edgesLabel'))}</span>
-    <button type="button" class="lcoder-inf-pill is-on" data-inf-edge="selected">${escapeCanvasText(input.t('protoTpl.canvas.edgesSelected'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-edge="all">${escapeCanvasText(input.t('protoTpl.canvas.edgesAll'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-edge="off">${escapeCanvasText(input.t('protoTpl.canvas.edgesOff'))}</button>
-    <span class="lcoder-inf-sep"></span>
-    <button type="button" class="lcoder-inf-pill is-on" data-inf-toggle="states" aria-pressed="true">${escapeCanvasText(input.t('protoTpl.canvas.includeStates'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-toggle="nav" aria-pressed="false">${escapeCanvasText(input.t('protoTpl.canvas.includeNav'))}</button>
+    <button type="button" class="lcoder-inf-icon is-on" data-inf-edge-cycle data-inf-edge-mode="selected" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.edgeTipSelected'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.edgeTipSelected'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 18H12a3 3 0 0 0 3-3V9a3 3 0 0 1 3-3h-1.5"/></svg></button>
+    <button type="button" class="lcoder-inf-icon is-on" data-inf-toggle="states" aria-pressed="true" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.statesTipOn'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.statesTipOn'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg></button>
+    <button type="button" class="lcoder-inf-icon" data-inf-toggle="nav" data-tip-align="end" aria-pressed="false" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.navTipOff'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.navTipOff'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
   </div>
 </div>
 <script type="application/json" id="lcoder-inf-manifest">${serializeCanvasManifest(manifest)}</script>

@@ -28,8 +28,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 204px;
-  flex: 0 0 204px;
+  width: 168px;
+  flex: 0 0 168px;
   height: 100%;
   padding: 14px 10px;
   border: 0;
@@ -82,6 +82,95 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 品牌行右侧的一键收起键：展开时指向左收，收起时指向右展。 */
+.nav-rail-toggle {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.nav-rail-toggle:hover {
+  border-color: var(--glass-divider);
+  background: var(--glass-nav-hover);
+  color: var(--foreground);
+}
+.nav-rail-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nav-rail-toggle[data-tip]:hover::after,
+.nav-rail-toggle[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  padding: 3px 8px;
+  border: 1px solid var(--glass-divider);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+/* 收起态：54px 纯图标轨道，隐藏品牌名与导航文字，图标居中。 */
+.nav.nav-rail-collapsed {
+  width: 54px;
+  flex: 0 0 54px;
+  padding: 12px 6px;
+}
+.nav-rail-collapsed .nav-header {
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 10px;
+}
+.nav-rail-collapsed .nav-head-text { display: none; }
+.nav-rail-collapsed .nav-item {
+  position: relative;
+  justify-content: center;
+  padding: 0;
+}
+.nav-rail-collapsed .nav-label { display: none; }
+.nav-rail-collapsed .nav-attention-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  margin: 0;
+}
+/* 悬停图标右侧弹出 Tooltip：收起态放开纵向滚动容器的裁剪，避免被 overflow 吃掉。 */
+.nav-rail-collapsed .nav-group-top { overflow: visible; }
+.nav-rail-collapsed .nav-item[data-tip]:hover::after,
+.nav-rail-collapsed .nav-item[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 10px);
+  z-index: 70;
+  padding: 3px 8px;
+  border: 1px solid var(--glass-divider);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 /* 导航：上组占据剩余高度并可滚动，下组始终贴底；上下组都不压缩。 */
@@ -146,7 +235,7 @@
 
 /* 窄窗口：左栏收窄但保留图标与标签，上下分层不塌。 */
 @media (max-width: 760px) {
-  .nav { width: 176px; flex-basis: 176px; padding: 12px 8px; }
+  .nav { width: 152px; flex-basis: 152px; padding: 12px 8px; }
   .nav-item { padding: 0 10px; }
 }
 
@@ -425,7 +514,7 @@
 .placeholder p { margin: 0; color: var(--muted); line-height: 1.7; }
 
 @media (max-width: 900px) {
-  .nav { width: 160px; flex-basis: 160px; }
+  .nav { width: 152px; flex-basis: 152px; }
   .split { flex-direction: column; }
   .detail { max-width: none; }
   .peek { position: static; width: auto; max-height: none; }
@@ -2722,6 +2811,53 @@
   flex-wrap: nowrap;
   justify-content: flex-end;
   min-width: 0;
+}
+/* 顶栏图标按钮：28px 方形轻底，Tooltip 向下右对齐，贴最右也不越界。 */
+.proto-lib-icon-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+}
+.proto-lib-icon-btn[data-tip]:hover::after,
+.proto-lib-icon-btn[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 80;
+  padding: 3px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.proto-lib-icon-btn.is-spinning svg { animation: proto-lib-spin 900ms linear infinite; }
+@keyframes proto-lib-spin { to { transform: rotate(360deg); } }
+/* 紧凑主按钮：图标 + 一个短词，不再整句。 */
+.proto-lib-new-btn { flex: 0 0 auto; gap: 4px; padding-inline: 10px; }
+/* 右栏开关与左栏镜像：展开为高亮收拢箭头，收起为普通展开箭头。 */
+.proto-tpl-rail-toggle { position: relative; }
+.proto-tpl-rail-toggle.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.proto-tpl-rail-toggle .proto-tpl-rail-dirty-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  pointer-events: none;
 }
 /* 窄窗口整体换成两行（分区行 + 操作行），各自横向滚动，不再叠成三行。 */
 @media (max-width: 1100px) {
@@ -5502,10 +5638,15 @@ button.task-assignee-pill:disabled {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 276px;
+  grid-template-columns: minmax(0, 1fr) var(--proto-tpl-rail-w, 272px);
   gap: 14px;
   align-items: stretch;
 }
+/* 顶栏一键收起：右栏与拖拽手柄一起让位，画布独占整行。 */
+.proto-tpl-workspace.rail-collapsed { grid-template-columns: minmax(0, 1fr); }
+.proto-tpl-workspace.rail-collapsed .proto-tpl-console { display: none; }
+/* 拖拽中停掉画布 iframe 的指针命中，鼠标不会掉进画布。 */
+.proto-tpl-workspace[data-resizing='true'] .proto-tpl-canvas-iframe { pointer-events: none; }
 /* 左侧纯净画布：满幅 iframe 承载无限画布，标题与动作全部收进右栏。 */
 .proto-tpl-stage {
   position: relative;
@@ -5536,12 +5677,39 @@ button.task-assignee-pill:disabled {
 /* 右栏综合面板：控制卡 + 双 Tab + 可滚动目录。 */
 .proto-tpl-console,
 .proto-pattern-console {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+/* 右栏左边缘拖拽热区：5px 透明，悬停/拖拽显 2px 主色竖线。 */
+.proto-tpl-rail-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 16;
+  width: 5px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.proto-tpl-rail-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 1px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+.proto-tpl-rail-resizer:hover::after,
+.proto-tpl-rail-resizer.is-dragging::after {
+  background: color-mix(in oklab, var(--accent) 70%, transparent);
 }
 .proto-tpl-control,
 .proto-pattern-control {
@@ -6155,9 +6323,8 @@ button.task-assignee-pill:disabled {
 .prototype-regen-template-footnote { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 
 @media (max-width: 1180px) {
-  /* 1100×660 最小窗口仍保持「左大画布 + 右窄栏」，只把右栏收到下限。 */
+  /* 1100×660 最小窗口仍保持「左大画布 + 右窄栏」，宽度由拖拽值决定。 */
   .proto-tpl-workspace { gap: 10px; }
-  .proto-tpl-workspace { grid-template-columns: minmax(0, 1fr) 264px; }
   .proto-lib-workspace { grid-template-columns: minmax(0, 1fr) 256px; }
   .prototype-regen-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 紧凑窗口：画布悬浮标识与右栏动作收窄，避免顶栏与演练条互相挤压。 */
@@ -7398,9 +7565,40 @@ button.task-assignee-pill:disabled {
 .proto-tpl-notice { margin: 8px 0 0; }
 .proto-tpl-detail-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 6px;
   margin-top: 6px;
+}
+/* 主动作占满剩余宽度，放大预览收成 32×32 圆形图标键。 */
+.proto-tpl-detail-actions .proto-tpl-open-studio { flex: 1 1 auto; min-width: 0; }
+.proto-tpl-detail-actions .proto-tpl-zoom-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+}
+.proto-tpl-zoom-btn[data-tip]:hover::after,
+.proto-tpl-zoom-btn[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  padding: 3px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
 }
 .template-editor-panel {
   display: flex;

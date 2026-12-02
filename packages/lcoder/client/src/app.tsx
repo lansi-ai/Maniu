@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import type { JSX } from 'react'
 import { Button } from '@heroui/react'
 import {
-  Building2, FileText, FolderGit2, Frame, History, LayoutDashboard, LayoutTemplate, PanelLeftOpen, Settings, SquareKanban, Users,
+  Building2, FileText, FolderGit2, Frame, History, LayoutDashboard, LayoutTemplate,
+  PanelLeftClose, PanelLeftOpen, Settings, SquareKanban, Users,
   type LucideIcon,
 } from 'lucide-react'
 import type { CloseRequest, EventOutcome, HostEvent, HostState, HostWaterfall, HostWaterfallCancel, PrototypeStudioDockState } from '@maniu/desktop/contract'
@@ -134,11 +135,25 @@ const SESSION_KEY = 'lcoder.s1.session'
 const SESSION_END_RELOAD_DELAY_MS = 300
 /** 停止滚动多久后收起滚动条；显隐只改颜色，不影响布局宽度。 */
 const SCROLL_IDLE_MS = 900
+/** 左侧导航一键收起的本地存储键。 */
+const LEFT_NAV_COLLAPSED_KEY = 'lcoder.ui.leftNavCollapsed'
 /** 会话侧栏宽度的本地存储键与可拖拽范围。 */
 const CHAT_SIDEBAR_WIDTH_KEY = 'lcoder.chat.sidebarWidth'
 const CHAT_SIDEBAR_DEFAULT_WIDTH = 248
 const CHAT_SIDEBAR_MIN_WIDTH = 200
 const CHAT_SIDEBAR_MAX_WIDTH = 420
+
+/**
+ * 读取左侧导航是否处于收起态；存储不可用或未写过时按展开处理。
+ * @returns 收起态为 true。
+ */
+function storedLeftNavCollapsed(): boolean {
+  try {
+    return browserStorage()?.getItem(LEFT_NAV_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 /**
  * 读取上次的会话侧栏宽度，越界或损坏时回到默认值。
@@ -1512,6 +1527,15 @@ export function App(): JSX.Element {
 
   const [chatSidebarOpen, setChatSidebarOpen] = useState(true)
   const [chatSidebarWidth, setChatSidebarWidth] = useState(storedChatSidebarWidth)
+  /** 左侧导航一键收起：只影响非对话页，收起后留 54px 纯图标轨道。 */
+  const [leftNavCollapsed, setLeftNavCollapsed] = useState(storedLeftNavCollapsed)
+  useEffect(() => {
+    try {
+      browserStorage()?.setItem(LEFT_NAV_COLLAPSED_KEY, leftNavCollapsed ? '1' : '0')
+    } catch {
+      // 存储不可用时只保留本次会话的收起态，不影响导航。
+    }
+  }, [leftNavCollapsed])
   useEffect(() => {
     if (page !== 'chat') setChatSidebarOpen(true)
   }, [page])
@@ -1547,6 +1571,7 @@ export function App(): JSX.Element {
         type="button"
         data-testid={`nav-${item.id}`}
         className={selected ? 'nav-item active' : 'nav-item'}
+        data-tip={leftNavCollapsed ? item.label : undefined}
         aria-current={selected ? 'page' : undefined}
         onClick={() => {
           if (item.id === 'prototype') setPrototypeContext(null)
@@ -1596,7 +1621,9 @@ export function App(): JSX.Element {
       {gateKind === 'ready' && (
         <main className="shell" data-testid="workspace">
           <nav
-            className={page === 'chat' ? `nav nav-chat${chatSidebarOpen ? '' : ' nav-collapsed'}` : 'nav'}
+            className={page === 'chat'
+              ? `nav nav-chat${chatSidebarOpen ? '' : ' nav-collapsed'}`
+              : `nav${leftNavCollapsed ? ' nav-rail-collapsed' : ''}`}
             data-testid="nav"
             style={page === 'chat' && chatSidebarOpen
               ? { width: chatSidebarWidth, flexBasis: chatSidebarWidth }
@@ -1629,6 +1656,19 @@ export function App(): JSX.Element {
                     <span className="nav-head-text">
                       <span className="nav-brand">{project === null ? t('app.name') : project.title}</span>
                     </span>
+                    <button
+                      type="button"
+                      className="nav-rail-toggle"
+                      data-testid="app-sidebar-toggle"
+                      data-collapsed={leftNavCollapsed ? 'true' : 'false'}
+                      aria-label={leftNavCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
+                      data-tip={leftNavCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
+                      onClick={() => { setLeftNavCollapsed(current => !current) }}
+                    >
+                      {leftNavCollapsed
+                        ? <PanelLeftOpen size={15} aria-hidden="true" />
+                        : <PanelLeftClose size={15} aria-hidden="true" />}
+                    </button>
                   </div>
                   <div className="nav-list window-no-drag">
                     <div className="nav-group-top" data-testid="navgroup-top">

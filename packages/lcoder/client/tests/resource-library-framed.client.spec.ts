@@ -144,11 +144,14 @@ describe('无限画布文档', () => {
     expect(html).not.toContain('data-inf-drill')
     expect(html).not.toContain('data-inf-restore')
     expect(html).toContain('data-inf-zoom-action="fit"')
-    expect(html).toContain('data-inf-zoom-action="focus"')
+    expect(html).not.toContain('data-inf-zoom-action="focus"')
     expect(html).toContain('data-inf-zoom-action="restore"')
-    expect(html).toContain('data-inf-edge="selected"')
+    expect(html).toContain('data-inf-edge-cycle')
     expect(html).toContain('data-inf-toggle="states"')
     expect(html).toContain('data-inf-toggle="nav"')
+    // 顶部文字胶囊全部收成图标键，每个都带 aria-label 与向上 Tooltip。
+    expect(html).toContain('class="lcoder-inf-icon" data-inf-zoom-action="out"')
+    expect(html).toContain('flex-wrap: nowrap;')
     // 画板标题带 6 点拖拽把手，且拖拽提示走词典。
     expect(document.querySelectorAll('.lcoder-inf-board-head .lcoder-inf-board-grip[aria-hidden="true"]')).toHaveLength(pageCount)
     expect(document.querySelector('.lcoder-inf-board-head')?.getAttribute('title')).not.toBe('')
@@ -398,9 +401,15 @@ describe('画布运行时', () => {
     expect(zoom?.textContent).not.toBe(beforeZoom)
 
     const edges = body.querySelector<HTMLElement>('.lcoder-inf-edges')
-    body.querySelector<HTMLElement>('[data-inf-edge="off"]')?.click()
+    const cycle = body.querySelector<HTMLElement>('[data-inf-edge-cycle]')
+    cycle?.click()
+    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('all')
+    expect(edges?.style.display).toBe('')
+    cycle?.click()
+    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('off')
     expect(edges?.style.display).toBe('none')
-    body.querySelector<HTMLElement>('[data-inf-edge="all"]')?.click()
+    cycle?.click()
+    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('selected')
     expect(edges?.style.display).toBe('')
 
     const target = boards[3]
@@ -437,5 +446,68 @@ describe('画布运行时', () => {
       body.removeAttribute(name)
     }
     expect(docBefore).not.toBe('')
+  })
+
+  it('底部工具条图标化：缩放、全览、恢复、连线循环与两个开关都带实时 Tooltip', () => {
+    const body = mountCanvas()
+    const bar = body.querySelector<HTMLElement>('.lcoder-inf-bar')
+    expect(bar).not.toBeNull()
+
+    const out = bar?.querySelector<HTMLElement>('[data-inf-zoom-action="out"]')
+    const zoom = bar?.querySelector<HTMLElement>('[data-inf-zoom]')
+    expect(out?.getAttribute('aria-label')).toBe('缩小')
+    expect(out?.getAttribute('data-tip')).toBe('缩小')
+    expect(out?.className).toContain('lcoder-inf-icon')
+    const beforeZoom = zoom?.textContent
+    out?.click()
+    expect(zoom?.textContent).not.toBe(beforeZoom)
+
+    const fit = bar?.querySelector<HTMLElement>('[data-inf-zoom-action="fit"]')
+    expect(fit?.getAttribute('aria-label')).toBe('适应全览')
+    expect(fit?.getAttribute('data-tip')).toBe('适应全览')
+    const restore = bar?.querySelector<HTMLElement>('[data-inf-zoom-action="restore"]')
+    expect(restore?.getAttribute('aria-label')).toBe('恢复自动排布')
+
+    const edges = body.querySelector<HTMLElement>('.lcoder-inf-edges')
+    const cycle = bar?.querySelector<HTMLElement>('[data-inf-edge-cycle]')
+    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('selected')
+    expect(cycle?.className).toContain('is-on')
+    expect(cycle?.getAttribute('data-tip')).toContain('仅选中页')
+    cycle?.click()
+    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('all')
+    expect(cycle?.getAttribute('data-tip')).toContain('全部')
+    cycle?.click()
+    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('off')
+    expect(cycle?.className).not.toContain('is-on')
+    expect(cycle?.getAttribute('data-tip')).toContain('隐藏')
+    expect(edges?.style.display).toBe('none')
+    cycle?.click()
+    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('selected')
+    expect(cycle?.className).toContain('is-on')
+
+    const states = bar?.querySelector<HTMLElement>('[data-inf-toggle="states"]')
+    expect(states?.getAttribute('aria-pressed')).toBe('true')
+    expect(states?.getAttribute('data-tip')).toContain('已开启')
+    states?.click()
+    expect(states?.getAttribute('aria-pressed')).toBe('false')
+    expect(states?.getAttribute('data-tip')).toContain('已关闭')
+    states?.click()
+    expect(states?.getAttribute('aria-pressed')).toBe('true')
+
+    const nav = bar?.querySelector<HTMLElement>('[data-inf-toggle="nav"]')
+    expect(nav?.className).not.toContain('is-on')
+    expect(nav?.getAttribute('data-tip')).toContain('已关闭')
+    nav?.click()
+    expect(nav?.getAttribute('aria-pressed')).toBe('true')
+    expect(nav?.className).toContain('is-on')
+    expect(nav?.getAttribute('data-tip')).toContain('已开启')
+    // 首尾两枚 Tooltip 贴边对齐，窄窗口向上弹出也不越界。
+    expect(out?.getAttribute('data-tip-align')).toBe('start')
+    expect(nav?.getAttribute('data-tip-align')).toBe('end')
+
+    body.innerHTML = ''
+    for (const name of ['data-canvas-layout', 'data-mobile-width', 'data-mobile-height', 'data-active-page', 'data-framed']) {
+      body.removeAttribute(name)
+    }
   })
 })

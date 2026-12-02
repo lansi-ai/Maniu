@@ -384,7 +384,7 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-tpl-page-1"]')?.getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('右侧窄栏固定控制在 264–288px，左画布在前、控制台在后', async () => {
+  it('右侧窄栏由拖拽变量控制宽度，左画布在前、控制台在后且带手柄', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
@@ -394,12 +394,12 @@ describe('行业与我的模板面板', () => {
     expect(workspace).not.toBeNull()
     expect(workspace?.children[0]?.className).toContain('proto-tpl-stage')
     expect(workspace?.children[1]?.getAttribute('data-testid')).toBe('proto-tpl-detail')
-    expect(container.querySelector('[data-testid="proto-tpl-resize"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-rail-resizer"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="proto-tpl-phone-size"]')).not.toBeNull()
 
     const css = readFileSync('packages/lcoder/client/src/pages/workbench.css', 'utf8')
-    expect(css).toContain('grid-template-columns: minmax(0, 1fr) 276px;')
-    expect(css).toContain('.proto-tpl-workspace { grid-template-columns: minmax(0, 1fr) 264px; }')
+    expect(css).toContain('grid-template-columns: minmax(0, 1fr) var(--proto-tpl-rail-w, 272px);')
+    expect(css).toContain('.proto-tpl-workspace.rail-collapsed { grid-template-columns: minmax(0, 1fr); }')
     expect(css).not.toContain('.proto-tpl-body { grid-template-columns: 1fr; }')
   })
 
@@ -1034,6 +1034,143 @@ describe('行业与我的模板面板', () => {
     // 管理动作只从 ⋯ 菜单低频进入。
     await press(container.querySelector('[data-testid="proto-tpl-more-btn"]'))
     expect(container.querySelector('[data-testid="proto-tpl-detail-archive"]')).not.toBeNull()
+  })
+
+  it('顶栏右栏开关原地收起与展开，图标与持久化同步镜像左栏', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const workspace = container.querySelector('.proto-tpl-workspace')
+    const toggle = container.querySelector('[data-testid="proto-tpl-rail-toggle"]')
+    expect(toggle).not.toBeNull()
+    expect(toggle?.getAttribute('data-collapsed')).toBe('false')
+    expect(toggle?.getAttribute('aria-label')).toBe('收起右侧控制面板')
+    expect(toggle?.querySelector('svg')?.getAttribute('class')).toContain('panel-right-close')
+    expect(workspace?.classList.contains('rail-collapsed')).toBe(false)
+
+    await press(toggle)
+    expect(toggle?.getAttribute('data-collapsed')).toBe('true')
+    expect(toggle?.getAttribute('aria-label')).toBe('展开右侧控制面板')
+    expect(toggle?.querySelector('svg')?.getAttribute('class')).toContain('panel-right-open')
+    expect(workspace?.classList.contains('rail-collapsed')).toBe(true)
+    expect(localStorage.getItem('lcoder.ui.tplRightRailCollapsed')).toBe('1')
+
+    await press(toggle)
+    expect(toggle?.getAttribute('data-collapsed')).toBe('false')
+    expect(toggle?.querySelector('svg')?.getAttribute('class')).toContain('panel-right-close')
+    expect(workspace?.classList.contains('rail-collapsed')).toBe(false)
+    expect(localStorage.getItem('lcoder.ui.tplRightRailCollapsed')).toBe('0')
+  })
+
+  it('dirty 且右栏收起时开关右上出现 6px 提醒点，展开后消失', async () => {
+    installHost({
+      canManage: true,
+      items: [{
+        id: 'res_tpl',
+        slug: 'cloud-retail',
+        kind: 'prototype-template',
+        scope: 'official',
+        status: 'published',
+        name: '云端零售模板',
+        category: 'retail',
+        summary: '云端模板',
+        portal: 'dual',
+        manifest: { libraryId: 'soft-card', pages: [], designGuide: '规范' },
+        revision: 1,
+        installedRevision: 1,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }],
+    })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+    await press(container.querySelector('[data-testid="proto-tpl-card-cloud-retail"]'))
+    await pushStoredOverride('res_tpl')
+
+    const toggle = container.querySelector('[data-testid="proto-tpl-rail-toggle"]')
+    expect(container.querySelector('[data-testid="proto-tpl-rail-dirty-dot"]')).toBeNull()
+    await press(toggle)
+    expect(container.querySelector('[data-testid="proto-tpl-rail-dirty-dot"]')).not.toBeNull()
+    await press(toggle)
+    expect(container.querySelector('[data-testid="proto-tpl-rail-dirty-dot"]')).toBeNull()
+  })
+
+  it('右栏左缘拖拽钳制 240–480px，双击复位 272px 并持久化宽度', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const workspace = container.querySelector<HTMLElement>('.proto-tpl-workspace')
+    const resizer = container.querySelector('[data-testid="proto-tpl-rail-resizer"]')
+    expect(workspace).not.toBeNull()
+    expect(resizer).not.toBeNull()
+    expect(resizer?.getAttribute('aria-label')).toBe('拖拽调节面板宽度，双击恢复默认')
+    const width = (): string => workspace?.style.getPropertyValue('--proto-tpl-rail-w') ?? ''
+    expect(width()).toBe('272px')
+
+    await act(async () => {
+      resizer?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 800, clientY: 0 }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(workspace?.getAttribute('data-resizing')).toBe('true')
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 0 }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    // 向左拖 600px 远超上限，钳制到 480。
+    expect(width()).toBe('480px')
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 200, clientY: 0 }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(workspace?.getAttribute('data-resizing')).toBe('false')
+    expect(localStorage.getItem('lcoder.ui.tplRightRailWidth')).toBe('480')
+
+    await act(async () => {
+      resizer?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 500, clientY: 0 }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 1500, clientY: 0 }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    // 向右拖 1000px 低于下限，钳制到 240。
+    expect(width()).toBe('240px')
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 1500, clientY: 0 }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(localStorage.getItem('lcoder.ui.tplRightRailWidth')).toBe('240')
+
+    await act(async () => {
+      resizer?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(width()).toBe('272px')
+    expect(localStorage.getItem('lcoder.ui.tplRightRailWidth')).toBe('272')
+  })
+
+  it('放大预览收成 32×32 圆形纯图标键，名称与 Tooltip 走 aria-label', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    const zoom = container.querySelector('[data-testid="proto-tpl-zoom-open"]')
+    expect(zoom).not.toBeNull()
+    expect(zoom?.textContent?.trim()).toBe('')
+    expect(zoom?.getAttribute('aria-label')).toBe('放大预览')
+    expect(zoom?.getAttribute('data-tip')).toBe('放大预览')
+    expect(zoom?.querySelector('svg')).not.toBeNull()
+    // 主动作仍占满剩余宽度，图标键是它的兄弟。
+    expect(zoom?.previousElementSibling?.getAttribute('data-testid')).toBe('proto-tpl-open-studio')
+    expect(container.querySelector('[data-testid="proto-tpl-open-studio"]')?.textContent)
+      .toContain('在工作室中编辑')
   })
 })
 

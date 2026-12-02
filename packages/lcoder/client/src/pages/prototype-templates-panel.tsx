@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { JSX } from 'react'
+import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button, Chip, Dropdown, Modal, Popover, useOverlayState } from '@heroui/react'
 import { ChevronDown, Ellipsis, Filter, Maximize2, Pencil, Trash2, X } from 'lucide-react'
 
@@ -96,6 +96,31 @@ export interface PrototypeTemplatesPanelProps {
   readonly pagePatterns?: readonly PrototypePagePattern[] | undefined
   /** 资源库列表用母版：内置 + 全部云端单页模板，含未获取的条目。 */
   readonly railPatterns?: readonly PrototypePagePattern[] | undefined
+  /** 顶栏右栏开关持有的收起态；收起时隐藏右栏与手柄，画布占满。 */
+  readonly rightRailCollapsed?: boolean | undefined
+  /** 当前模板是否有未发布本地修改；用于顶栏收起态提醒点。 */
+  readonly onDirtyChange?: ((dirty: boolean) => void) | undefined
+}
+
+/** 右栏宽度：默认、下限与上限；宽度持久化到本地存储。 */
+const RAIL_WIDTH_KEY = 'lcoder.ui.tplRightRailWidth'
+const RAIL_WIDTH_DEFAULT = 272
+const RAIL_WIDTH_MIN = 240
+const RAIL_WIDTH_MAX = 480
+
+/**
+ * 读取上次的右栏宽度，越界或损坏时回到默认值。
+ * @returns 240 到 480 之间的整数像素。
+ */
+function storedRailWidth(): number {
+  try {
+    const raw = localStorage.getItem(RAIL_WIDTH_KEY)
+    const parsed = raw === null ? Number.NaN : Number(raw)
+    if (!Number.isFinite(parsed)) return RAIL_WIDTH_DEFAULT
+    return Math.min(RAIL_WIDTH_MAX, Math.max(RAIL_WIDTH_MIN, Math.round(parsed)))
+  } catch {
+    return RAIL_WIDTH_DEFAULT
+  }
 }
 
 /** 行业分类筛选项；顺序与原型右栏胶囊一致。 */
@@ -191,6 +216,10 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     readonly source?: PrototypePagePattern
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** 右栏宽度与拖拽态；收起态由顶栏开关掌管，这里只读。 */
+  const [railWidth, setRailWidth] = useState(storedRailWidth)
+  const [railResizing, setRailResizing] = useState(false)
+  const railResizeStart = useRef<{ readonly x: number; readonly width: number } | null>(null)
   /** 右上角 ⋯ 低频管理菜单；点外部或 Esc 关闭。 */
   const [moreOpen, setMoreOpen] = useState(false)
   /** 发布自建模板到云端期间禁用入口，避免重复创建资源。 */
@@ -259,6 +288,57 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const canArchiveSelected = selectedCloudId !== undefined && props.cloud.maintenance
   const canDeleteSelected = selected !== undefined && !selected.builtin
   const hasMoreActions = canDiscardSelected || canArchiveSelected || canDeleteSelected
+
+  // 顶栏收起态的提醒点要知道当前模板是否有未发布修改。
+  const reportDirty = props.onDirtyChange
+  useEffect(() => {
+    reportDirty?.(selectedDirty)
+  }, [reportDirty, selectedDirty])
+
+  // 宽度始终落到本地存储；拖拽中只改像素，松手即持久化。
+  useEffect(() => {
+    try {
+      localStorage.setItem(RAIL_WIDTH_KEY, String(railWidth))
+    } catch {
+      // 存储不可用时只保留本次会话的宽度。
+    }
+  }, [railWidth])
+
+  // 拖拽调宽：只改宽度，松手移除监听；拖拽中画布 iframe 由 CSS 停掉指针命中。
+  useEffect(() => {
+    if (!railResizing) return
+    const onMove = (event: PointerEvent): void => {
+      const start = railResizeStart.current
+      if (start === null) return
+      const next = Math.min(
+        RAIL_WIDTH_MAX,
+        Math.max(RAIL_WIDTH_MIN, Math.round(start.width - (event.clientX - start.x))),
+      )
+      setRailWidth(next)
+    }
+    const onUp = (): void => { setRailResizing(false) }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [railResizing])
+
+  const beginRailResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (props.rightRailCollapsed === true) return
+    event.preventDefault()
+    railResizeStart.current = { x: event.clientX, width: railWidth }
+    setRailResizing(true)
+  }
+
+  const resetRailWidth = (): void => {
+    setRailWidth(RAIL_WIDTH_DEFAULT)
+  }
+
+  const railStyle: CSSProperties = { '--proto-tpl-rail-w': `${String(railWidth)}px` } as CSSProperties
   const deviceLabel = t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')
   const installedVersion = selectedInstalledRevision ?? selectedCloudRevision
   const inspectorSubtitle = (() => {
@@ -724,7 +804,13 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
             : {})}
         />
       ) : (
-        <div className="proto-tpl-workspace">
+        <div
+          className={props.rightRailCollapsed === true
+            ? 'proto-tpl-workspace rail-collapsed'
+            : 'proto-tpl-workspace'}
+          data-resizing={railResizing ? 'true' : 'false'}
+          style={railStyle}
+        >
           <section className="proto-tpl-stage" data-testid="proto-tpl-stage">
             <button
               type="button"
@@ -759,6 +845,16 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
           </section>
 
           <aside className="proto-tpl-console" data-testid="proto-tpl-detail" aria-label={t('protoTpl.consoleLabel')}>
+            <div
+              className={railResizing ? 'proto-tpl-rail-resizer is-dragging' : 'proto-tpl-rail-resizer'}
+              data-testid="proto-tpl-rail-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t('protoTpl.railResizerAria')}
+              data-tip={t('protoTpl.railResizerAria')}
+              onPointerDown={beginRailResize}
+              onDoubleClick={resetRailWidth}
+            />
             {selected === undefined ? null : (
               <>
                 <div className="proto-tpl-control">
@@ -868,6 +964,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                     <Button
                       size="sm"
                       variant="primary"
+                      className="proto-tpl-open-studio"
                       data-testid="proto-tpl-open-studio"
                       isDisabled={activePage === undefined}
                       onPress={() => { void openStudioForActivePage() }}
@@ -876,14 +973,17 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       {t('protoTpl.editInStudio')}
                     </Button>
                     <Button
+                      isIconOnly
                       size="sm"
                       variant="secondary"
+                      className="proto-tpl-zoom-btn"
                       data-testid="proto-tpl-zoom-open"
+                      aria-label={t('protoTpl.zoomPreview')}
+                      data-tip={t('protoTpl.zoomPreview')}
                       isDisabled={activePage === undefined}
                       onPress={() => { openZoomModal() }}
                     >
-                      <Maximize2 size={13} aria-hidden="true" />
-                      {t('protoTpl.zoomPreview')}
+                      <Maximize2 size={14} aria-hidden="true" />
                     </Button>
                   </div>
 
