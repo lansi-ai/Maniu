@@ -5790,6 +5790,88 @@ button.task-assignee-pill:disabled {
   cursor: pointer;
 }
 .proto-tpl-icon-btn:hover { background: var(--surface-secondary); color: var(--foreground); }
+/* 右栏图标 Tooltip 统一从图标下方右对齐展开：贴最右也不越界，
+   且不受下方滚动目录的 overflow 影响；弹出层或 ⋯ 菜单打开时隐藏。 */
+.proto-tpl-icon-btn[data-tip]:hover::after,
+.proto-tpl-icon-btn[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  padding: 3px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.proto-tpl-icon-btn[data-tip][aria-expanded='true']::after,
+.proto-tpl-icon-btn[data-tip].menu-open::after { display: none; }
+/* ⋯ 低频管理菜单：贴着最右图标展开，右对齐防溢出。 */
+.proto-tpl-more { position: relative; display: inline-flex; flex: 0 0 auto; }
+.proto-tpl-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 158px;
+  padding: 4px;
+  border: 1px solid var(--separator);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+.proto-tpl-more-item {
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.proto-tpl-more-item:hover { background: var(--surface-secondary); }
+.proto-tpl-more-item.danger { color: var(--danger); }
+.proto-tpl-more-item.danger:hover { background: color-mix(in oklab, var(--danger) 12%, transparent); }
+/* 按需变更卡：常态不占位，只有本地修改 / 云端新版 / 可发布时才出现。 */
+.proto-tpl-change-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.proto-tpl-change-card p { margin: 0; }
+.proto-tpl-change-card.dirty {
+  border: 1px solid color-mix(in oklab, var(--warning) 38%, transparent);
+  background: color-mix(in oklab, var(--warning) 14%, transparent);
+  color: var(--warning);
+}
+.proto-tpl-change-card.upgrade {
+  border: 1px solid color-mix(in oklab, var(--accent) 36%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-soft-foreground);
+}
+.proto-tpl-change-card.publish {
+  border: 1px solid var(--separator);
+  background: var(--surface-secondary);
+  color: var(--muted);
+}
+.proto-tpl-change-actions { display: flex; gap: 6px; }
 .proto-tpl-filter-btn[data-filtered='true']::after {
   content: '';
   position: absolute;

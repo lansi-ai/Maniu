@@ -757,8 +757,8 @@ describe('行业与我的模板面板', () => {
       .toContain('请先打开任意项目工作区')
   })
 
-  it('行业模板卡片零按钮，管理员的编辑与下架搬进详情栏底部', async () => {
-    installHost({
+  it('云端模板常态：副标题带版本号，无重复编辑、无常驻已是最新条与禁用上传', async () => {
+    const call = installHost({
       canManage: true,
       items: [{
         id: 'res_tpl',
@@ -771,8 +771,8 @@ describe('行业与我的模板面板', () => {
         summary: '云端模板',
         portal: 'dual',
         manifest: { libraryId: 'soft-card', pages: [], designGuide: '规范' },
-        revision: 1,
-        installedRevision: 1,
+        revision: 2,
+        installedRevision: 2,
         updatedAt: '2026-12-01T00:00:00.000Z',
       }],
     })
@@ -785,19 +785,32 @@ describe('行业与我的模板面板', () => {
     expect(card).not.toBeNull()
     expect(card?.querySelectorAll('button[data-testid^="cloud-resource-"]')).toHaveLength(0)
     expect(card?.querySelector('[data-testid="proto-tpl-draft-cloud-retail"]')).toBeNull()
-    // 列表行只留名称、行业与页数，云端同步状态收进详情栏。
     expect(card?.querySelector('[data-testid="proto-tpl-sync-cloud-retail"]')).toBeNull()
 
     await press(card?.querySelector('[data-testid="proto-tpl-card-cloud-retail"]') ?? null)
-    expect(container.querySelector('[data-testid="proto-tpl-detail-sync"]')?.getAttribute('data-state'))
-      .toBe('up_to_date')
-    const admin = container.querySelector('[data-testid="proto-tpl-detail-admin"]')
-    expect(admin).not.toBeNull()
-    expect(admin?.querySelector('[data-testid="proto-tpl-detail-edit"]')).not.toBeNull()
-    expect(admin?.querySelector('[data-testid="proto-tpl-detail-archive"]')).not.toBeNull()
+    // 版本号融进副标题，常态不再渲染同步条与灰掉的上传按钮。
+    expect(container.querySelector('[data-testid="proto-tpl-active-device"]')?.textContent).toContain('v2')
+    expect(container.querySelector('[data-testid="proto-tpl-detail-sync"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-change-card"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-detail-upload"]')).toBeNull()
+    // 重复编辑与常驻下架胶囊已移除，主动作行只留两个入口。
+    expect(container.querySelector('[data-testid="proto-tpl-detail-admin"]')).toBeNull()
+    const actions = container.querySelector('[data-testid="proto-tpl-detail-actions"]')
+    expect(actions?.querySelectorAll('button')).toHaveLength(2)
+    expect(actions?.querySelector('[data-testid="proto-tpl-open-studio"]')).not.toBeNull()
+    expect(actions?.querySelector('[data-testid="proto-tpl-zoom-open"]')).not.toBeNull()
+
+    // ⋯ 菜单里仍可低频下架官方模板。
+    await press(container.querySelector('[data-testid="proto-tpl-more-btn"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-more-menu"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-more-discard"]')).toBeNull()
+    await press(container.querySelector('[data-testid="proto-tpl-detail-archive"]'))
+    const archived = call.mock.calls.find(entry => entry[1] === 'updateResource')
+    const input = isRecordLike(archived?.[2]) && isRecordLike(archived[2].input) ? archived[2].input : undefined
+    expect(input?.status).toBe('archived')
   })
 
-  it('普通用户看不到详情栏底部动作与同步上传入口', async () => {
+  it('普通用户看不到管理菜单，云端新版用蓝色变更卡提示拉取', async () => {
     installHost({
       canManage: false,
       items: [{
@@ -823,10 +836,13 @@ describe('行业与我的模板面板', () => {
 
     await press(container.querySelector('[data-testid="proto-tpl-card-cloud-retail"]'))
     expect(container.querySelector('[data-testid="proto-tpl-detail-admin"]')).toBeNull()
-    const banner = container.querySelector('[data-testid="proto-tpl-detail-sync"]')
-    expect(banner?.getAttribute('data-state')).toBe('upgradable')
-    expect(banner?.textContent).toContain('当前使用 v1，云端已更新至 v2')
-    expect(banner?.querySelector('[data-testid="proto-tpl-detail-sync-upload"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-more-btn"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-active-device"]')?.textContent).toContain('v1 → v2')
+    const card = container.querySelector('[data-testid="proto-tpl-change-card"]')
+    expect(card?.getAttribute('data-kind')).toBe('upgrade')
+    expect(card?.textContent).toContain('云端已发布新版 v2')
+    expect(card?.querySelector('[data-testid="proto-tpl-detail-upload"]')).toBeNull()
+    expect(card?.querySelector('[data-testid="proto-tpl-detail-upgrade"]')).not.toBeNull()
   })
 
   it('普通用户的官方与自建模板统一显示「在工作室中编辑」，动作区不再有复制与编辑入口', async () => {
@@ -925,19 +941,26 @@ describe('行业与我的模板面板', () => {
     await press(container.querySelector('[data-testid="proto-tpl-card-cloud-retail"]'))
 
     await pushStoredOverride('res_tpl')
-    const banner = container.querySelector('[data-testid="proto-tpl-detail-sync"]')
-    expect(banner?.getAttribute('data-state')).toBe('edited')
-    expect(banner?.querySelector('[data-testid="proto-tpl-detail-sync-upload"]')).not.toBeNull()
+    const card = container.querySelector('[data-testid="proto-tpl-change-card"]')
+    expect(card?.getAttribute('data-kind')).toBe('dirty')
+    expect(container.querySelector('[data-testid="proto-tpl-detail-sync"]')).toBeNull()
+    expect(card?.querySelector('[data-testid="proto-tpl-detail-upload"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-active-device"]')?.textContent).toContain('(已改)')
     expect(container.querySelector('[data-testid="proto-tpl-detail-name"]')?.textContent)
       .toBe('本地改过的零售模板')
-    const discard = container.querySelector('[data-testid="proto-tpl-detail-discard-override"]')
+    // dirty 时 ⋯ 菜单同时给出放弃本地修改与下架官方模板。
+    await press(container.querySelector('[data-testid="proto-tpl-more-btn"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-more-discard"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-detail-archive"]')).not.toBeNull()
+    await press(container.querySelector('[data-testid="proto-tpl-more-btn"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-more-menu"]')).toBeNull()
+    const discard = card?.querySelector('[data-testid="proto-tpl-detail-discard-override"]')
     expect(discard).not.toBeNull()
 
-    await press(discard)
+    await press(discard ?? null)
     expect(readCloudOverrides()).toHaveLength(0)
-    expect(container.querySelector('[data-testid="proto-tpl-detail-discard-override"]')).toBeNull()
-    expect(container.querySelector('[data-testid="proto-tpl-detail-sync"]')?.getAttribute('data-state'))
-      .toBe('up_to_date')
+    expect(container.querySelector('[data-testid="proto-tpl-change-card"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-active-device"]')?.textContent).toContain('v1')
     expect(container.querySelector('[data-testid="proto-tpl-detail-name"]')?.textContent)
       .toBe('云端零售模板')
     expect(container.querySelector('[data-testid="proto-tpl-notice"]')?.textContent)
@@ -1002,14 +1025,15 @@ describe('行业与我的模板面板', () => {
 
     expect(container.querySelector('[data-testid="proto-tpl-new-template"]')).not.toBeNull()
     await press(container.querySelector('[data-testid="proto-tpl-card-cloud-retail"]'))
-    const admin = container.querySelector('[data-testid="proto-tpl-detail-admin"]')
-    expect(admin?.querySelector('[data-testid="proto-tpl-detail-edit"]')).not.toBeNull()
-    expect(admin?.querySelector('[data-testid="proto-tpl-detail-archive"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-detail-admin"]')).toBeNull()
     const actions = container.querySelector('[data-testid="proto-tpl-detail-actions"]')
     expect(actions?.querySelector('[data-testid="proto-tpl-open-studio"]')?.textContent)
       .toContain('在工作室中编辑')
     expect(actions?.querySelector('[data-testid="proto-tpl-copy-official"]')).toBeNull()
     expect(actions?.querySelector('[data-testid="proto-tpl-edit-mine"]')).toBeNull()
+    // 管理动作只从 ⋯ 菜单低频进入。
+    await press(container.querySelector('[data-testid="proto-tpl-more-btn"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-detail-archive"]')).not.toBeNull()
   })
 })
 

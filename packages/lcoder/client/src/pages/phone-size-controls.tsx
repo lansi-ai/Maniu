@@ -44,7 +44,7 @@ export function PhoneSizeControls(props: PhoneSizeControlsProps): JSX.Element {
   const prefix = props.testIdPrefix ?? 'proto-phone'
   const { width, height } = props.size
   return (
-    <span className="proto-tpl-icon-wrap" title={t('protoTpl.phoneSizeAria')}>
+    <span className="proto-tpl-icon-wrap">
       <Popover>
         <Button
           isIconOnly
@@ -52,6 +52,7 @@ export function PhoneSizeControls(props: PhoneSizeControlsProps): JSX.Element {
           className="proto-tpl-icon-btn"
           data-testid={`${prefix}-size`}
           aria-label={t('protoTpl.phoneSizeAria')}
+          data-tip={t('protoTpl.phoneSizeAria')}
         >
           <Smartphone size={14} aria-hidden="true" />
         </Button>

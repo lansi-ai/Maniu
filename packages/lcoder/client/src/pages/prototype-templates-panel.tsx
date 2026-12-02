@@ -14,15 +14,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Dropdown, Modal, Popover, useOverlayState } from '@heroui/react'
-import { ChevronDown, Filter, Maximize2, Pencil, Trash2, X } from 'lucide-react'
+import { ChevronDown, Ellipsis, Filter, Maximize2, Pencil, Trash2, X } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
-import {
-  CloudAdminActions,
-  CloudSyncBanner,
-  type CloudBinding,
-} from '../cloud/resource-actions.tsx'
+import type { CloudBinding } from '../cloud/resource-actions.tsx'
 import {
   CLOUD_RESOURCES_CHANGED_EVENT,
   createCloudResource,
@@ -195,6 +191,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     readonly source?: PrototypePagePattern
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** 右上角 ⋯ 低频管理菜单；点外部或 Esc 关闭。 */
+  const [moreOpen, setMoreOpen] = useState(false)
   /** 发布自建模板到云端期间禁用入口，避免重复创建资源。 */
   const [publishBusy, setPublishBusy] = useState(false)
   /** Studio 开着时换模板的待确认目标；null 表示没有弹窗。 */
@@ -205,6 +203,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   })
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const zoomIframeRef = useRef<HTMLIFrameElement>(null)
+  const moreRef = useRef<HTMLSpanElement>(null)
   const patterns = props.pagePatterns ?? PROTOTYPE_PAGE_PATTERNS
 
   const allTemplates = useMemo(() => {
@@ -226,6 +225,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     setPreviewLibraryId(null)
     setConfirmDeleteId(null)
     setZoomOpen(false)
+    setMoreOpen(false)
   }
 
   const activeLibrary = resolvePrototypeLibrary(previewLibraryId ?? selected?.libraryId, libraryState)
@@ -238,6 +238,86 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const activePageName = selected === undefined || activePage === undefined
     ? t('protoTpl.empty')
     : templatePageName(activePage, selected, t)
+
+  // 云端版本只在副标题里表达：常态不再占一条状态条，只有待处理变更才浮出变更卡。
+  const selectedCloudId = selected?.cloudId
+  const selectedSyncStatus = selectedCloudId === undefined ? null : props.cloud.statusOf(selectedCloudId)
+  const selectedCloudRevision = selectedCloudId === undefined ? 0 : props.cloud.revisionOf(selectedCloudId)
+  const selectedInstalledRevision = selectedCloudId === undefined
+    ? null
+    : props.cloud.installedRevisionOf(selectedCloudId)
+  const selectedDirty = selectedCloudId !== undefined && props.cloud.isDirty(selectedCloudId)
+  /** dirty 时一定有云端 id；单独收一个窄类型给变更卡用。 */
+  const dirtyCloudId = selectedDirty ? selectedCloudId : undefined
+  const selectedOutdated = selectedCloudId !== undefined
+    && (selectedSyncStatus === 'upgradable'
+      || (selectedInstalledRevision !== null && selectedCloudRevision > selectedInstalledRevision))
+  const selectedMissing = selectedSyncStatus === 'not_installed'
+  const canPublishSelected = selected !== undefined && props.cloud.maintenance
+    && !selected.builtin && selected.cloudId === undefined
+  const canDiscardSelected = selectedDirty && props.cloud.maintenance
+  const canArchiveSelected = selectedCloudId !== undefined && props.cloud.maintenance
+  const canDeleteSelected = selected !== undefined && !selected.builtin
+  const hasMoreActions = canDiscardSelected || canArchiveSelected || canDeleteSelected
+  const deviceLabel = t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')
+  const installedVersion = selectedInstalledRevision ?? selectedCloudRevision
+  const inspectorSubtitle = (() => {
+    if (selected === undefined) return { text: '', title: undefined }
+    if (selected.cloudId !== undefined) {
+      if (selectedMissing) {
+        return {
+          text: t('protoTpl.subtitleNotInstalled', {
+            device: deviceLabel,
+            count: pageCount,
+            version: selectedCloudRevision,
+          }),
+          title: t('protoTpl.subtitleNotInstalledTitle', { version: selectedCloudRevision }),
+        }
+      }
+      if (selectedDirty) {
+        return {
+          text: t('protoTpl.subtitleVersionDirty', {
+            device: deviceLabel,
+            count: pageCount,
+            version: installedVersion,
+          }),
+          title: t('protoTpl.subtitleDirtyTitle', { version: installedVersion }),
+        }
+      }
+      if (selectedOutdated) {
+        return {
+          text: t('protoTpl.subtitleVersionOutdated', {
+            device: deviceLabel,
+            count: pageCount,
+            installed: selectedInstalledRevision ?? 0,
+            revision: selectedCloudRevision,
+          }),
+          title: t('protoTpl.subtitleOutdatedTitle', {
+            installed: selectedInstalledRevision ?? 0,
+            revision: selectedCloudRevision,
+          }),
+        }
+      }
+      return {
+        text: t('protoTpl.subtitleVersion', {
+          device: deviceLabel,
+          count: pageCount,
+          version: installedVersion,
+        }),
+        title: t('protoTpl.subtitleSyncedTitle', { version: installedVersion }),
+      }
+    }
+    if (!selected.builtin) {
+      return {
+        text: t('protoTpl.subtitleLocal', { device: deviceLabel, count: pageCount }),
+        title: t('protoTpl.subtitleLocalTitle'),
+      }
+    }
+    return {
+      text: t('protoTpl.inspectorSubtitle', { device: deviceLabel, count: pageCount }),
+      title: undefined,
+    }
+  })()
 
   /**
    * 多页画布文档：只在模板、素材、主题或母版池变化时重建。
@@ -338,6 +418,25 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     if (page !== undefined) postActivePage(page.pageId)
   }, [pages, pageIndex, postActivePage])
 
+  // ⋯ 菜单是轻量绝对定位层：点外部与 Esc 都收起，避免遮挡右栏目录。
+  useEffect(() => {
+    if (!moreOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target
+      if (target instanceof Node && moreRef.current?.contains(target) === true) return
+      setMoreOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setMoreOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [moreOpen])
+
   // 画布内导航切页后回传 pageId：按 `event.source` 分流，主画布与放大预览各写各的状态。
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
@@ -366,11 +465,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     deleteUserTemplate(id)
     setConfirmDeleteId(null)
     if (selectedId === id) setSelectedId('')
-  }
-
-  const openEditor = (mode: TemplateEditorMode, source?: PrototypeTemplate): void => {
-    setNotice(null)
-    setEditor(source === undefined ? { mode } : { mode, source })
   }
 
   const openPatternEditor = (mode: PatternEditorMode, source?: PrototypePagePattern): void => {
@@ -673,11 +767,12 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       <h3 data-testid="proto-tpl-detail-name" title={templateName(selected, t)}>
                         {templateName(selected, t)}
                       </h3>
-                      <span className="proto-tpl-inspector-sub" data-testid="proto-tpl-active-device">
-                        {t('protoTpl.inspectorSubtitle', {
-                          device: t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop'),
-                          count: pageCount,
-                        })}
+                      <span
+                        className="proto-tpl-inspector-sub"
+                        data-testid="proto-tpl-active-device"
+                        title={inspectorSubtitle.title}
+                      >
+                        {inspectorSubtitle.text}
                       </span>
                     </div>
                     <div className="proto-tpl-preview-actions">
@@ -694,11 +789,78 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         className="proto-tpl-icon-btn"
                         data-testid="proto-tpl-preview-theme"
                         aria-label={t('protoTpl.zoomTheme')}
-                        title={t('protoTpl.zoomTheme')}
+                        data-tip={t('protoTpl.zoomTheme')}
                         onClick={() => { togglePreviewTheme() }}
                       >
                         <span aria-hidden="true">{effectivePreviewTheme === 'light' ? '☾' : '☀'}</span>
                       </button>
+                      {hasMoreActions && (
+                        <span className="proto-tpl-more" ref={moreRef}>
+                          <button
+                            type="button"
+                            className={moreOpen ? 'proto-tpl-icon-btn menu-open' : 'proto-tpl-icon-btn'}
+                            data-testid="proto-tpl-more-btn"
+                            aria-label={t('protoTpl.moreBtnAria')}
+                            aria-expanded={moreOpen}
+                            aria-haspopup="menu"
+                            data-tip={t('protoTpl.moreBtnAria')}
+                            onClick={() => { setMoreOpen(open => !open) }}
+                          >
+                            <Ellipsis size={15} aria-hidden="true" />
+                          </button>
+                          {moreOpen && (
+                            <div
+                              className="proto-tpl-more-menu"
+                              data-testid="proto-tpl-more-menu"
+                              role="menu"
+                              aria-label={t('protoTpl.moreMenuAria')}
+                            >
+                              {canDiscardSelected && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="proto-tpl-more-item"
+                                  data-testid="proto-tpl-more-discard"
+                                  onClick={() => {
+                                    setMoreOpen(false)
+                                    discardOverride()
+                                  }}
+                                >
+                                  {t('cloudResources.discardOverride')}
+                                </button>
+                              )}
+                              {canArchiveSelected && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="proto-tpl-more-item danger"
+                                  data-testid="proto-tpl-detail-archive"
+                                  onClick={() => {
+                                    setMoreOpen(false)
+                                    props.cloud.archive(selected.cloudId ?? '')
+                                  }}
+                                >
+                                  {t('protoTpl.archiveOfficial')}
+                                </button>
+                              )}
+                              {canDeleteSelected && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="proto-tpl-more-item danger"
+                                  data-testid="proto-tpl-more-delete"
+                                  onClick={() => {
+                                    setMoreOpen(false)
+                                    setConfirmDeleteId(selected.id)
+                                  }}
+                                >
+                                  {t('protoTpl.deleteTemplate')}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </span>
+                      )}
                     </div>
                   </header>
 
@@ -723,45 +885,81 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       <Maximize2 size={13} aria-hidden="true" />
                       {t('protoTpl.zoomPreview')}
                     </Button>
-                    {props.cloud.maintenance && !selected.builtin && selected.cloudId === undefined && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="proto-tpl-publish-official"
-                        isDisabled={publishBusy || selected.pages.length === 0}
-                        onPress={() => { void publishOfficialTemplate() }}
-                      >
-                        {t('protoTpl.publishOfficial')}
-                      </Button>
-                    )}
                   </div>
 
-                  {selected.cloudId !== undefined && (
-                    <CloudSyncBanner
-                      t={t}
-                      status={props.cloud.statusOf(selected.cloudId)}
-                      revision={props.cloud.revisionOf(selected.cloudId)}
-                      installedRevision={props.cloud.installedRevisionOf(selected.cloudId)}
-                      dirty={props.cloud.isDirty(selected.cloudId)}
-                      onUpgrade={() => { props.cloud.upgrade(selected.cloudId ?? '') }}
-                      onUpload={props.cloud.maintenance
-                        ? () => { props.cloud.upload(selected.cloudId ?? '') }
-                        : undefined}
-                      testId="proto-tpl-detail-sync"
-                    />
+                  {dirtyCloudId !== undefined && (
+                    <div
+                      className="proto-tpl-change-card dirty"
+                      data-testid="proto-tpl-change-card"
+                      data-kind="dirty"
+                    >
+                      <p>{t('protoTpl.changeDirtyText')}</p>
+                      <div className="proto-tpl-change-actions">
+                        {props.cloud.maintenance && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            data-testid="proto-tpl-detail-upload"
+                            onPress={() => { props.cloud.upload(dirtyCloudId) }}
+                          >
+                            {t('protoTpl.changeCardUpload')}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          data-testid="proto-tpl-detail-discard-override"
+                          onPress={discardOverride}
+                        >
+                          {t('protoTpl.changeCardDiscard')}
+                        </Button>
+                      </div>
+                    </div>
                   )}
 
-                  {selected.cloudId !== undefined && props.cloud.maintenance
-                    && props.cloud.isDirty(selected.cloudId) && (
-                    <div className="proto-tpl-override-actions">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        data-testid="proto-tpl-detail-discard-override"
-                        onPress={discardOverride}
-                      >
-                        {t('cloudResources.discardOverride')}
-                      </Button>
+                  {!selectedDirty && selectedCloudId !== undefined && (selectedOutdated || selectedMissing) && (
+                    <div
+                      className="proto-tpl-change-card upgrade"
+                      data-testid="proto-tpl-change-card"
+                      data-kind="upgrade"
+                    >
+                      <p>
+                        {selectedMissing
+                          ? t('protoTpl.changeNotInstalledText', { version: selectedCloudRevision })
+                          : t('protoTpl.changeOutdatedText', { version: selectedCloudRevision })}
+                      </p>
+                      <div className="proto-tpl-change-actions">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          data-testid="proto-tpl-detail-upgrade"
+                          onPress={() => { props.cloud.upgrade(selectedCloudId) }}
+                        >
+                          {selectedMissing
+                            ? t('cloudResources.fetchLocal')
+                            : t('cloudResources.upgradeTo', { version: selectedCloudRevision })}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {canPublishSelected && (
+                    <div
+                      className="proto-tpl-change-card publish"
+                      data-testid="proto-tpl-change-card"
+                      data-kind="publish"
+                    >
+                      <div className="proto-tpl-change-actions">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-testid="proto-tpl-publish-official"
+                          isDisabled={publishBusy || selected.pages.length === 0}
+                          onPress={() => { void publishOfficialTemplate() }}
+                        >
+                          {t('protoTpl.publishOfficial')}
+                        </Button>
+                      </div>
                     </div>
                   )}
 
@@ -769,19 +967,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                     <p className="proto-tpl-desktop-note" data-testid="proto-tpl-desktop-note">
                       {t('protoTpl.desktopCanvasNote')}
                     </p>
-                  )}
-
-                  {selected.cloudId !== undefined && props.cloud.maintenance && (
-                    <CloudAdminActions
-                      t={t}
-                      status={selected.cloudStatus ?? 'published'}
-                      canEdit
-                      canUpload={props.cloud.isDirty(selected.cloudId)}
-                      onEdit={() => { openEditor('edit-official', selected) }}
-                      onArchive={() => { props.cloud.archive(selected.cloudId ?? '') }}
-                      onUpload={() => { props.cloud.upload(selected.cloudId ?? '') }}
-                      testId="proto-tpl-detail"
-                    />
                   )}
                 </div>
               </>
