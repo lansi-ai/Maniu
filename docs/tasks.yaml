@@ -4433,6 +4433,29 @@ tracks:
       inferred: false
       note: "B 级 client 工单。改了什么：新增 renderTemplateSourceHtml 只产出设计系统 CSS 与平铺 section 的纯模板源码，openTemplateInStudio/openPatternInStudio/rebuildTemplateStudioHtml 播种落盘全改纯源码，openStudio 首帧仍用画布包装；studio-app 的 loadHtml 在模板模式下把后端纯源码抽页合并进上下文后现场 renderTemplateStudioHtml 再交给 bridge，对比 beforeHtml 同样包装，非模板模式不变；prompt 增三级策略（patches → pageId+pageHtml → 整份 html）；co-design-thread 增查看过程图标与步骤角标、展开复用 feed trail 与 reasoning 并限高 240px；模板精调按 scopeSessionId+templateId 建独立会话并 rename 语义标题，同模板复用换模板新建；双语补文案。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 68 例与 framed 18 例 0、git diff check 0；主检出合入后两份 spec 86 例通过，rebuild client 完成并重启。未验项：真机视觉与旧 staged 带壳文件的自愈需下次 Studio 播种后确认。未 push。"
 
+    - id: T-394
+      title: Studio 本地保存与资源库覆盖发布闭环
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-393]
+      inferred: false
+      note: "B 级 client 工单。改了什么：Studio 删除上传覆盖云端与强制覆盖按钮及 uploadTemplateToCloud/cloudConflict/uploadCloudOverride；管理员编辑云端模板主按钮改「保存本地修改」走 saveCloudOverride 保留 cloudId 并提示回资源库覆盖，内置与非管理员走另存为我的模板并切本地副本，自建模板走 updateUserTemplate；资源库打开带 cloudOverride 的云端模板时叠加本地覆盖；useCloudResources 补 storage 监听（key 或 null）实现跨窗口刷新；模板详情 dirty 时补「放弃本地修改」clearCloudOverride，自建模板维护者补「发布为官方模板」经 validatePrototypeTemplateForCloud 后 createCloudResource published；双语补键。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 69 例与 templates-panel 30 例及 cloud-resources 13 例 0、git diff check 0；主检出合入后三份 spec 112 例通过，build:check 2/2（先修了 lib/types 产物过期），rebuild client 完成并重启。偏差：多补 2 个词典键；未给管理员云端模板加次要另存入口。未验项：真机多窗口进出 Studio。未 push。"
+    - id: T-395
+      title: 清客户端测试类型债
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-394]
+      inferred: false
+      note: "全量 build:check 暴露的 4 处既有测试类型错误：office mock 缺 initProject、framed 的 stage 可能 null、settings-model-panel 的 RemoteResult ok 推成 boolean、templates-panel 参数含 undefined。改了什么：补 initProject vi.fn、加 null 守卫抛错、ok 用 true as const、按钮参数 ?? null；未用 as unknown，未动 src。实际命令与结果：tsc -p tsconfig.client.json 0，四份 spec 70 例通过，git diff check 0；主检出合入后 build:check 2/2 通过。未验项：无。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
