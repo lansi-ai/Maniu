@@ -803,6 +803,33 @@ describe('多页模板联合精调', () => {
     await flush()
   }
 
+  /** 往模板信息弹层的单行/多行输入写值。 */
+  async function typeMetaField(testId: string, value: string): Promise<void> {
+    const node = element(testId) as HTMLInputElement | HTMLTextAreaElement
+    const prototype = node instanceof window.HTMLTextAreaElement
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入控件。
+      const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+      setter?.call(node, value)
+      node.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await flush()
+  }
+
+  /** 选择模板信息弹层的行业分类。 */
+  async function chooseMetaCategory(value: string): Promise<void> {
+    const node = element('studio-template-meta-category') as HTMLSelectElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该下拉。
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set
+      setter?.call(node, value)
+      node.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+  }
+
   async function openPage(pageId: string): Promise<void> {
     await openPagePicker()
     const pill = elements('studio-page-pill').find(node => node.dataset.pageId === pageId)
@@ -999,6 +1026,92 @@ describe('多页模板联合精调', () => {
     expect(stored).toHaveLength(1)
     expect(stored[0]?.pages.some(page => page.customHtml !== undefined)).toBe(true)
     expect(element('studio-notice')?.textContent).toContain('已保存到本机模板')
+  })
+
+  it('模板信息弹层校验名称并写回分类、简介与规范，应用后保存即可用', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    expect(element('studio-template-meta-popover')).toBeNull()
+    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
+    await click('studio-template-meta-trigger')
+    expect(element('studio-template-meta-popover')).not.toBeNull()
+
+    // 名称必填：留空应用只报错，不关闭弹层也不写脏。
+    await typeMetaField('studio-template-meta-name', '   ')
+    await click('studio-template-meta-apply')
+    expect(element('studio-template-meta-error')?.textContent).toContain('请填写模板名称')
+    expect(element('studio-template-meta-popover')).not.toBeNull()
+    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
+
+    await typeMetaField('studio-template-meta-name', '我的零售模板')
+    await chooseMetaCategory('custom')
+    await typeMetaField('studio-template-meta-custom-category', '本地零售')
+    await typeMetaField('studio-template-meta-summary', '本机零售改版')
+    await typeMetaField('studio-template-meta-guide', '保留卡片层级与主色。')
+    await click('studio-template-meta-apply')
+
+    expect(element('studio-template-meta-popover')).toBeNull()
+    expect(loadTemplateStudioContext('scope-template')).toMatchObject({
+      templateName: '我的零售模板',
+      category: 'custom',
+      customCategoryLabel: '本地零售',
+      summary: '本机零售改版',
+      designGuide: '保留卡片层级与主色。',
+    })
+    expect(element('studio-title')?.textContent).toBe('我的零售模板')
+    expect(element('studio-template-save-info')?.textContent).toContain('未保存的修改')
+    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
+
+    await click('studio-template-save-local')
+    const saved = loadPrototypeTemplates().userTemplates
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({
+      name: '我的零售模板',
+      category: 'custom',
+      customCategoryLabel: '本地零售',
+      summary: '本机零售改版',
+      designGuide: '保留卡片层级与主色。',
+    })
+  })
+
+  it('官方模板显示「另存为我的模板」，另存一次后转为本地并继续更新同一份', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    expect(element('studio-template-save-local')?.textContent).toContain('另存为我的模板')
+    expect(element('studio-template-save-info')?.textContent).toContain('来自官方模板')
+    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
+
+    // 元信息改动让保存变可用，但文案仍按官方模板说明是「另存」。
+    await click('studio-template-meta-trigger')
+    await typeMetaField('studio-template-meta-summary', '官方模板另存后的简介')
+    await click('studio-template-meta-apply')
+    expect(element('studio-template-save-local')?.textContent).toContain('另存为我的模板')
+    await click('studio-template-save-local')
+
+    const created = loadPrototypeTemplates().userTemplates
+    expect(created).toHaveLength(1)
+    expect(loadTemplateStudioContext('scope-template')).toMatchObject({
+      builtin: false,
+      templateId: created[0]?.id,
+    })
+    expect(element('studio-template-save-local')?.textContent).toContain('保存修改')
+
+    // 再改一次信息并保存：更新同一份本地副本，不再新建。
+    await click('studio-template-meta-trigger')
+    await typeMetaField('studio-template-meta-summary', '更新后的简介')
+    await click('studio-template-meta-apply')
+    await click('studio-template-save-local')
+
+    const after = loadPrototypeTemplates().userTemplates
+    expect(after).toHaveLength(1)
+    expect(after[0]?.id).toBe(created[0]?.id)
+    expect(after[0]?.summary).toBe('更新后的简介')
   })
 
   it('云端模板可上传覆盖；409 冲突后出现强制覆盖入口', async () => {

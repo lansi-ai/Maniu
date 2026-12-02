@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip, Dropdown, Modal, Popover, useOverlayState } from '@heroui/react'
-import { ChevronDown, Filter, Maximize2, Pencil, Trash2, Wand2, X } from 'lucide-react'
+import { ChevronDown, Filter, Maximize2, Pencil, Trash2, X } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
@@ -321,7 +321,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     setPatternEditor(source === undefined ? { mode } : { mode, source })
   }
 
-  const isOfficial = selected !== undefined && (selected.builtin || selected.cloudId !== undefined)
   const createEditorOpen = props.createOpen === true
   const activeEditor = createEditorOpen ? { mode: 'create' as const } : editor
 
@@ -541,20 +540,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                           testIdPrefix="proto-tpl-phone"
                         />
                       )}
-                      {isOfficial && props.cloud.maintenance && (
-                        <span className="proto-tpl-icon-wrap" title={t('protoTpl.openInStudio')}>
-                          <Button
-                            isIconOnly
-                            variant="ghost"
-                            className="proto-tpl-icon-btn"
-                            data-testid="proto-tpl-open-studio"
-                            aria-label={t('protoTpl.openInStudio')}
-                            onPress={() => { void openStudioForActivePage() }}
-                          >
-                            <Wand2 size={14} aria-hidden="true" />
-                          </Button>
-                        </span>
-                      )}
                       <button
                         type="button"
                         className="proto-tpl-icon-btn"
@@ -569,27 +554,16 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                   </header>
 
                   <div className="proto-tpl-detail-actions" data-testid="proto-tpl-detail-actions">
-                    {isOfficial && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        data-testid="proto-tpl-copy-official"
-                        onPress={() => { openEditor('copy-official', selected) }}
-                      >
-                        {t('protoTpl.copyOfficial')}
-                      </Button>
-                    )}
-                    {!isOfficial && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="proto-tpl-edit-mine"
-                        onPress={() => { openEditor('edit-local', selected) }}
-                      >
-                        <Pencil size={12} aria-hidden="true" />
-                        {t('protoTpl.editMine')}
-                      </Button>
-                    )}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      data-testid="proto-tpl-open-studio"
+                      isDisabled={activePage === undefined}
+                      onPress={() => { void openStudioForActivePage() }}
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                      {t('protoTpl.editInStudio')}
+                    </Button>
                     <Button
                       size="sm"
                       variant="secondary"

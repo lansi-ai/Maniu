@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
-import { GitCompareArrows, Maximize2, Minimize2, Palette, PanelRightClose } from 'lucide-react'
+import { GitCompareArrows, Maximize2, Minimize2, Palette, PanelRightClose, Pencil } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
@@ -33,8 +33,10 @@ import {
 } from '../prototype/studio-entry.ts'
 import {
   createUserTemplate,
+  TEMPLATE_INDUSTRY_CATEGORIES,
   updateUserTemplate,
   type PrototypeTemplateDraft,
+  type TemplateIndustryCategory,
 } from '../prototype/templates.ts'
 import { resolveRoleModel } from '../talents/role-models.ts'
 import {
@@ -350,6 +352,9 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   /** 增删页后的上下文；null 表示还没有结构改动，沿用打开时读取的上下文。 */
   const [editedTemplateContext, setEditedTemplateContext] = useState<TemplateStudioContext | null>(null)
   const templateContext = editedTemplateContext ?? loadedTemplateContext
+  /** 官方或云端模板：保存时先另存为本地副本，自建模板才原地更新。 */
+  const officialTemplate = templateContext !== null
+    && (templateContext.builtin || templateContext.cloudId !== undefined)
   const [activePageId, setActivePageId] = useState<string | null>(() => loadedTemplateContext?.activePageId ?? null)
   const activePageIdRef = useRef(activePageId)
   activePageIdRef.current = activePageId
@@ -389,6 +394,18 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [anchors, setAnchors] = useState<readonly StudioAnchorDraft[]>([])
   const [cloudConflict, setCloudConflict] = useState(false)
   const [saveBusy, setSaveBusy] = useState(false)
+  /** 模板元信息弹层：名称、分类、简介与设计规范。 */
+  const [templateMetaOpen, setTemplateMetaOpen] = useState(false)
+  const [templateMetaName, setTemplateMetaName] = useState('')
+  const [templateMetaCategory, setTemplateMetaCategory] = useState<TemplateIndustryCategory>('custom')
+  const [templateMetaCustomCategory, setTemplateMetaCustomCategory] = useState('')
+  const [templateMetaSummary, setTemplateMetaSummary] = useState('')
+  const [templateMetaGuide, setTemplateMetaGuide] = useState('')
+  const [templateMetaError, setTemplateMetaError] = useState<string | undefined>(undefined)
+  /** 元信息单独标脏：保存栏据此提示，保存成功后复位。 */
+  const [templateMetaDirty, setTemplateMetaDirty] = useState(false)
+  /** 元信息、增删页、主题/风格/主色任一改动都会置脏，保存入口不再只认页面正文。 */
+  const [templateDirty, setTemplateDirty] = useState(false)
   /** 最近一次写给宿主的浮窗矩形；拖拽与折叠都以它为起点。 */
   const floatingRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
   /** 一次指针拖拽的起点与目标；rAF 合并同一帧内的多次移动。 */
@@ -665,6 +682,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setEditedTemplateContext(nextContext)
     writeTemplateStudioContext(nextContext)
     setCapturedTemplatePages(rebuiltPagesOfContext(nextContext))
+    setTemplateDirty(true)
     // 播种会清掉旧暂存；界面立刻按「基线已含新页集合」显示，保存按钮不会短暂失效。
     setStaged(null)
     setCommittedHtml(html)
@@ -789,16 +807,83 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     loadHtml(html, html)
   }
 
-  /** 仅保存本机：自建模板原地更新，内置或云端模板另存一份本地副本。 */
+  /** 打开或收起模板信息弹层；每次展开都按当前上下文重置草稿。 */
+  const toggleTemplateMeta = (): void => {
+    const context = templateContext
+    if (context === null) return
+    if (templateMetaOpen) {
+      setTemplateMetaOpen(false)
+      setTemplateMetaError(undefined)
+      return
+    }
+    setPagePickerOpen(false)
+    setStylePanelOpen(false)
+    setTemplateMetaName(context.templateName)
+    setTemplateMetaCategory(context.category)
+    setTemplateMetaCustomCategory(context.customCategoryLabel ?? '')
+    setTemplateMetaSummary(context.summary)
+    setTemplateMetaGuide(context.designGuide)
+    setTemplateMetaError(undefined)
+    setTemplateMetaOpen(true)
+  }
+
+  /** 应用模板信息弹层：名称必填，通过后写回上下文与本机存储并标脏。 */
+  const applyTemplateMeta = (): void => {
+    const context = templateContext
+    if (context === null) return
+    const name = templateMetaName.trim()
+    if (name === '') {
+      setTemplateMetaError(t('studio.metaNameRequired'))
+      return
+    }
+    const rest = { ...context }
+    delete rest.customCategoryLabel
+    const customCategoryLabel = templateMetaCustomCategory.trim()
+    const nextContext: TemplateStudioContext = {
+      ...rest,
+      templateName: name,
+      category: templateMetaCategory,
+      ...(templateMetaCategory === 'custom' && customCategoryLabel !== '' ? { customCategoryLabel } : {}),
+      summary: templateMetaSummary.trim(),
+      designGuide: templateMetaGuide.trim(),
+      updatedAt: new Date().toISOString(),
+    }
+    setEditedTemplateContext(nextContext)
+    writeTemplateStudioContext(nextContext)
+    setTemplateMetaOpen(false)
+    setTemplateMetaError(undefined)
+    setTemplateMetaDirty(true)
+    setTemplateDirty(true)
+  }
+
+  /** 仅保存本机：自建模板原地更新，内置或云端模板另存一次本地副本后转为更新。 */
   const saveTemplateLocally = (): void => {
+    const context = templateContext
     const draft = templateDraftOfContext()
-    if (draft === null || saveBusy) return
+    if (context === null || draft === null || saveBusy) return
     setSaveBusy(true)
     try {
-      const saved = templateContext !== null && !templateContext.builtin && templateContext.cloudId === undefined
-        ? updateUserTemplate(templateContext.templateId, draft).updated
-        : createUserTemplate(draft).created
+      const saved = officialTemplate
+        ? createUserTemplate(draft).created
+        : updateUserTemplate(context.templateId, draft).updated
+      if (officialTemplate) {
+        // 另存成功后把上下文切到本地副本：同一会话再保存走更新，不重复建副本。
+        const rest = { ...context }
+        delete rest.cloudId
+        delete rest.cloudRevision
+        const nextContext: TemplateStudioContext = {
+          ...rest,
+          templateId: saved.id,
+          templateName: saved.name,
+          builtin: false,
+          updatedAt: new Date().toISOString(),
+        }
+        setEditedTemplateContext(nextContext)
+        writeTemplateStudioContext(nextContext)
+      }
       setCloudConflict(false)
+      setTemplateDirty(false)
+      setTemplateMetaDirty(false)
       setNotice(t('studio.templateSavedLocal', { name: saved.name }))
     } catch (cause: unknown) {
       setNotice(cause instanceof Error ? cause.message : String(cause))
@@ -855,6 +940,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         return
       }
       setCloudConflict(false)
+      setTemplateDirty(false)
+      setTemplateMetaDirty(false)
       setNotice(t('studio.templateCloudSaved', { name: draft.name }))
     } catch (cause: unknown) {
       setNotice(cause instanceof Error ? cause.message : String(cause))
@@ -923,6 +1010,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       const button = target.closest('button')
       // 顶栏里的按钮自己响应点击；胶囊本身就是按钮，按在它上面照样算拖拽。
       if (button !== null && button !== event.currentTarget) return
+      // 模板信息弹层的输入控件要能选中文本，不触发整窗拖拽。
+      if (target.closest('input, select, textarea') !== null) return
     }
     suppressClickRef.current = false
     const known = floatingRef.current
@@ -1378,11 +1467,101 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           onPointerUp={endFloatingDrag}
           onPointerCancel={endFloatingDrag}
         >
-          <span className="studio-title" data-testid="studio-title">
-            {templateContext === null
-              ? t(isTemplateMode ? 'studio.templateTitle' : 'studio.title', { id: requirementId })
-              : templateContext.templateName}
-          </span>
+          <div className="studio-title-wrap">
+            <span className="studio-title" data-testid="studio-title">
+              {templateContext === null
+                ? t(isTemplateMode ? 'studio.templateTitle' : 'studio.title', { id: requirementId })
+                : templateContext.templateName}
+            </span>
+            {templateContext !== null && (
+              <>
+                <button
+                  type="button"
+                  className="studio-title-edit"
+                  data-testid="studio-template-meta-trigger"
+                  aria-label={t('studio.metaEditTrigger')}
+                  title={t('studio.metaEditTrigger')}
+                  aria-expanded={templateMetaOpen}
+                  onClick={toggleTemplateMeta}
+                >
+                  <Pencil aria-hidden="true" size={12} />
+                </button>
+                {templateMetaOpen && (
+                  <div
+                    className="studio-popover studio-meta-popover"
+                    data-testid="studio-template-meta-popover"
+                    role="dialog"
+                    aria-label={t('studio.metaTitle')}
+                  >
+                    <span className="studio-meta-title">{t('studio.metaTitle')}</span>
+                    <label className="studio-meta-field">
+                      <span>{t('studio.metaName')}</span>
+                      <input
+                        type="text"
+                        data-testid="studio-template-meta-name"
+                        value={templateMetaName}
+                        onChange={(event) => { setTemplateMetaName(event.target.value) }}
+                      />
+                    </label>
+                    <label className="studio-meta-field">
+                      <span>{t('studio.metaCategory')}</span>
+                      <select
+                        data-testid="studio-template-meta-category"
+                        value={templateMetaCategory}
+                        onChange={(event) => { setTemplateMetaCategory(event.target.value as TemplateIndustryCategory) }}
+                      >
+                        {TEMPLATE_INDUSTRY_CATEGORIES.map(category => (
+                          <option key={category.id} value={category.id}>{t(category.labelKey)}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {templateMetaCategory === 'custom' && (
+                      <label className="studio-meta-field">
+                        <span>{t('studio.metaCustomCategory')}</span>
+                        <input
+                          type="text"
+                          data-testid="studio-template-meta-custom-category"
+                          value={templateMetaCustomCategory}
+                          onChange={(event) => { setTemplateMetaCustomCategory(event.target.value) }}
+                        />
+                      </label>
+                    )}
+                    <label className="studio-meta-field">
+                      <span>{t('studio.metaSummary')}</span>
+                      <input
+                        type="text"
+                        data-testid="studio-template-meta-summary"
+                        value={templateMetaSummary}
+                        onChange={(event) => { setTemplateMetaSummary(event.target.value) }}
+                      />
+                    </label>
+                    <label className="studio-meta-field">
+                      <span>{t('studio.metaGuide')}</span>
+                      <textarea
+                        data-testid="studio-template-meta-guide"
+                        rows={3}
+                        value={templateMetaGuide}
+                        onChange={(event) => { setTemplateMetaGuide(event.target.value) }}
+                      />
+                    </label>
+                    {templateMetaError !== undefined && (
+                      <p className="studio-meta-error" data-testid="studio-template-meta-error">{templateMetaError}</p>
+                    )}
+                    <div className="studio-meta-actions">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        data-testid="studio-template-meta-apply"
+                        onPress={applyTemplateMeta}
+                      >
+                        {t('studio.metaApply')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
           <div className="studio-head-actions" data-testid="studio-head-actions">
             {templateContext === null && maintenance && !isTemplateMode && (
               <Button
@@ -1823,11 +2002,15 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         {isTemplateMode && (
           <div className="studio-template-save" data-testid="studio-template-save">
             <span className="studio-template-save-info" data-testid="studio-template-save-info">
-              {refinedPageIds.size === 0 && removedPageCount > 0
-                ? t('studio.saveBarStructure')
-                : refinedCount === 0
-                  ? t('studio.saveBarUntouched')
-                  : t('studio.saveBarRefined', { count: refinedCount })}
+              {templateMetaDirty || (templateDirty && refinedCount === 0)
+                ? t('studio.metaDirtyHint')
+                : officialTemplate && refinedCount === 0
+                  ? t('studio.officialHint')
+                  : refinedPageIds.size === 0 && removedPageCount > 0
+                    ? t('studio.saveBarStructure')
+                    : refinedCount === 0
+                      ? t('studio.saveBarUntouched')
+                      : t('studio.saveBarRefined', { count: refinedCount })}
             </span>
             <div className="studio-template-save-actions">
               {templateContext === null ? (
@@ -1848,17 +2031,17 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                     size="sm"
                     variant="secondary"
                     data-testid="studio-template-save-local"
-                    isDisabled={refinedCount === 0 || saveBusy || busy}
+                    isDisabled={(refinedCount === 0 && !templateDirty) || saveBusy || busy}
                     onPress={saveTemplateLocally}
                   >
-                    {t('studio.saveLocal')}
+                    {officialTemplate ? t('studio.saveAsMine') : t('studio.saveMineChanges')}
                   </Button>
                   {maintenance && templateContext.cloudId !== undefined && (
                     <Button
                       size="sm"
                       variant="primary"
                       data-testid="studio-template-upload-cloud"
-                      isDisabled={refinedCount === 0 || saveBusy || busy}
+                      isDisabled={(refinedCount === 0 && !templateDirty) || saveBusy || busy}
                       onPress={() => { void uploadTemplateToCloud(false) }}
                     >
                       {t('studio.uploadCloud')}

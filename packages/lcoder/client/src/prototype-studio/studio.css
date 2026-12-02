@@ -109,6 +109,93 @@ body:has(.studio-app) #root {
   font-weight: 600;
 }
 
+/* 模板名与紧凑编辑图标：弹层相对这层定位，长名称不挤压右侧动作。 */
+.studio-title-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-title-wrap .studio-title {
+  flex: 0 1 auto;
+}
+
+.studio-title-edit {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground, var(--foreground));
+  cursor: pointer;
+}
+
+.studio-title-edit:hover,
+.studio-title-edit[aria-expanded='true'] {
+  border-color: var(--glass-outline);
+  background: var(--glass-slot);
+  color: var(--foreground);
+}
+
+/* 模板信息弹层：贴着标题下方浮出，字段一列排布，限高滚动。 */
+.studio-meta-popover {
+  left: 0;
+  width: min(320px, calc(100vw - 48px));
+  max-height: min(70vh, 420px);
+  overflow: auto;
+}
+
+.studio-meta-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.studio-meta-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground, var(--foreground));
+}
+
+.studio-meta-field input,
+.studio-meta-field select,
+.studio-meta-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 8px;
+  background: var(--glass-surface);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+}
+
+.studio-meta-field textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.studio-meta-error {
+  margin: 0;
+  color: #e1251b;
+  font-size: 11px;
+}
+
+.studio-meta-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 /* 顶栏当前页胶囊：模板名与页面名并排，长名称靠省略号，不挤压右侧图标。 */
 .studio-current-page {
   flex: 0 1 auto;

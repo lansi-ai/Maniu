@@ -742,4 +742,88 @@ describe('行业与我的模板面板', () => {
     expect(banner?.textContent).toContain('当前使用 v1，云端已更新至 v2')
     expect(banner?.querySelector('[data-testid="proto-tpl-detail-sync-upload"]')).toBeNull()
   })
+
+  it('普通用户的官方与自建模板统一显示「在工作室中编辑」，动作区不再有复制与编辑入口', async () => {
+    const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
+    installHost({ canManage: false, openStudio })
+    const created = createUserTemplate({
+      name: '我的移动模板',
+      category: 'retail',
+      portal: 'mobile',
+      libraryId: 'soft-card',
+      summary: '自建模板',
+      pages: [{ name: '首页', pattern: 'mobile.home', portal: 'single' }],
+      designGuide: '保持卡片层级。',
+    })
+    await act(async () => {
+      root.render(
+        <PrototypeLibraryPage
+          t={zh}
+          initialSection="templates"
+          project={{ path: 'E:\\demo', title: '会员商城' }}
+          scopeSessionId="scope-1"
+        />,
+      )
+    })
+    await flush()
+
+    // 默认选中的官方模板：标题栏不再重复挂魔棒，动作区只有工作室与放大预览。
+    const officialActions = container.querySelector('[data-testid="proto-tpl-detail-actions"]')
+    expect(officialActions?.querySelector('[data-testid="proto-tpl-open-studio"]')?.textContent)
+      .toContain('在工作室中编辑')
+    expect(officialActions?.querySelector('[data-testid="proto-tpl-copy-official"]')).toBeNull()
+    expect(officialActions?.querySelector('[data-testid="proto-tpl-edit-mine"]')).toBeNull()
+    expect(officialActions?.querySelector('[data-testid="proto-tpl-zoom-open"]')).not.toBeNull()
+    expect(container.querySelectorAll('[data-testid="proto-tpl-open-studio"]')).toHaveLength(1)
+
+    await press(officialActions?.querySelector('[data-testid="proto-tpl-open-studio"]') ?? null)
+    expect(openStudio).toHaveBeenCalledTimes(1)
+
+    // 自建模板同样统一入口，普通用户也能直接进工作室。
+    await press(container.querySelector(`[data-testid="proto-tpl-card-${created.created.id}"]`))
+    const mineActions = container.querySelector('[data-testid="proto-tpl-detail-actions"]')
+    const mineButton = mineActions?.querySelector('[data-testid="proto-tpl-open-studio"]')
+    expect(mineButton).not.toBeNull()
+    expect((mineButton as HTMLButtonElement).disabled).toBe(false)
+    expect(mineActions?.querySelector('[data-testid="proto-tpl-copy-official"]')).toBeNull()
+    expect(mineActions?.querySelector('[data-testid="proto-tpl-edit-mine"]')).toBeNull()
+    await press(mineButton)
+    expect(openStudio).toHaveBeenCalledTimes(2)
+  })
+
+  it('维护者仍保留「+ 新建模板」与云端维护动作，工作室入口仍对所有模板开放', async () => {
+    installHost({
+      canManage: true,
+      items: [{
+        id: 'res_tpl',
+        slug: 'cloud-retail',
+        kind: 'prototype-template',
+        scope: 'official',
+        status: 'published',
+        name: '云端零售模板',
+        category: 'retail',
+        summary: '云端模板',
+        portal: 'dual',
+        manifest: { libraryId: 'soft-card', pages: [], designGuide: '规范' },
+        revision: 1,
+        installedRevision: 1,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }],
+    })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    expect(container.querySelector('[data-testid="proto-tpl-new-template"]')).not.toBeNull()
+    await press(container.querySelector('[data-testid="proto-tpl-card-cloud-retail"]'))
+    const admin = container.querySelector('[data-testid="proto-tpl-detail-admin"]')
+    expect(admin?.querySelector('[data-testid="proto-tpl-detail-edit"]')).not.toBeNull()
+    expect(admin?.querySelector('[data-testid="proto-tpl-detail-archive"]')).not.toBeNull()
+    const actions = container.querySelector('[data-testid="proto-tpl-detail-actions"]')
+    expect(actions?.querySelector('[data-testid="proto-tpl-open-studio"]')?.textContent)
+      .toContain('在工作室中编辑')
+    expect(actions?.querySelector('[data-testid="proto-tpl-copy-official"]')).toBeNull()
+    expect(actions?.querySelector('[data-testid="proto-tpl-edit-mine"]')).toBeNull()
+  })
 })
