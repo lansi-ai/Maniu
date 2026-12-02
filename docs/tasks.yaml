@@ -4563,6 +4563,29 @@ tracks:
       inferred: false
       note: "B 级 client 工单，参考 design-systems-v2-showcase。改了什么：公共样式补 reduced-motion 兜底、:focus-visible 焦点环、hover/active 反馈、tabular-nums 与移动主按钮 44px 热区；新增 .ui-carousel/.ui-stepper/.ui-empty（.ui-kpi 沿用并微调 --kpi-size 与 accent 条），三个新组件进入 specimen 第 10 卡；精修 soft-card/modern-glass/crisp-compact/minimal-linear 的亮暗 tokens 与材质（玻璃加 backdrop blur 与径向光、后台收紧密度、极简锐化线条）；新增 bento-pro/fintech-trust/warm-editorial/cyber-dashboard 四套风格并对齐亮暗变量与 WCAG；词典补 4 套名称简介；recommend 映射新风格；保留原 54 个 .ui-* 与既有样本。实际命令与结果：实现线 i18n 1318 文件 0、sync-builtin 8 例与 prototype-library 32 例全 0、build:check 2/2、git diff check 0，附 12 类回归全绿；主检出合入后两份 spec 40 例通过、build:check 2/2；云同步先 dry-run 得 CREATE 4 / DIFF 4 / UNCHANGED 3，再 --kind=design-system --overwrite 得 UPDATED 4 / CREATE 4 / FAILED 0，云端 design-system 共 11 套全部 published；rebuild client 完成并重启。偏差：多处硬编码风格数 7 的测试同步改 11；specimen 卡片数与 rankLibraries 全序期望同步。未验项：真机 backdrop-filter 与色板视觉。未 push。"
 
+    - id: T-405
+      title: 素材预览支持桌面与手机双端切换
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-404]
+      inferred: false
+      note: "B 级 client 工单。改了什么：libraries.ts 新增 buildMobileSpecimenPreviewHtml（复用 tokensCss+SHARED+baseCss+accent 注入链，390px 圆角手机画框含状态栏、滚动区、56px 线性 SVG TabBar；框内轮播/4 列金刚区/筛选胶囊/双列商品卡/记录列表全复用 .ui-*，零脚本零外链）；抽出 specimenAccentCss 供两端共用；素材页新增 specimenDevice 状态与画框内双图标切换 proto-lib-device-switch（Monitor/Smartphone，aria-pressed/aria-label/右对齐 Tooltip），移动端随主题与主色实时更新；双语补 2 键。实际命令与结果：实现线 i18n 1318 文件 0、prototype-library 34 例与 library-page/tabs 合计 48 例 0、build:check 2/2、git diff check 0；主检出合入后三份 spec 48 例与 build:check 2/2 通过，rebuild client 完成并重启。未验项：真机 390 画框视觉与滚动手感。未 push。"
+    - id: T-406
+      title: 启动时合并保留用户持久化设置
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-401]
+      inferred: false
+      note: "修复桌面端每次重启覆盖 cordis.patch.yml 导致默认模型与用户设置丢失。改了什么：materializeReleaseProfile 落盘前解析旧文件，抽出纯函数 mergeUserOverridesIntoReleasePatch(releaseYaml, existingYaml, cloudBaseUrl)；用 release-baseline-digests 摘要区分基线换版与用户改动，user-overrides 以下整块保留；agent-default-model 取最后一条 provider/model 非空的覆盖追加到末尾（优先于出厂值）；llm-pi-ai 自定义 provider 与 models 保留但 lcoder-cloud.baseURL 与控制器 baseUrl 强制按本次启动地址物化；其他改过的命名空间整块保留；旧文件不合法时 warn 并回退纯基线。实际命令与结果：claim 45 秒，fast-check desktop 定向 0（profile 20 例）、git diff check 0；主检出合入后 profile.host 20 例通过，rebuild lcoder-desktop 完成并重启，pool-slot-1 已 release。已知取舍：未引入 YAML 库，用结构检查加规范化文本摘要比对，不做字段级合并；跨大版本且旧文件无摘要时可能把旧基线块当用户改动。未验项：真机重启与设置页写回端到端。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
