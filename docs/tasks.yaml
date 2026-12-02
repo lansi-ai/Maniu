@@ -4318,6 +4318,18 @@ tracks:
       inferred: false
       note: "B 级 client 工单，来源画布泳道贴页、标题拖不动、单页暗夜发白与 Studio 右侧按钮过多。改了什么：泳道标签 top -30→-56、pad 76、laneGap 140；拖拽判断移到 data-lcoder-canvas-chrome 拦截之前并用 setPointerCapture 实时更新 custom 位置与连线，标题改 fit-content/7px/11px 并加 6 点把手；single 布局补 width/height !important 修居中，补 html[data-theme=dark] 的点阵底与手机/宽屏深色壳；移除右上状态演练条与状态卡演练按钮（保留纯视觉卡、底部还原与 setTemplateStudioPreviewState API）；Studio 把页面条与主题条合并为标题下单行：页面下拉（当前页名与序号）Popover、单页|画布分段、Palette 样式 Popover，保留原 testid（容器改挂弹层），移除侧栏六态演练与 studio-canvas-restore；词典补触发/提示文案并清理无引用演练键。实际命令与结果：实现线 i18n 1318 文件 0、framed 16 例、templates-panel 21 例、prototype-studio 58 例全 0、git diff check 0；主检出合入后三份 spec 95 例通过，rebuild client 完成并重启。偏差：一并移除失去引用的 canvasPreviewState 与 restoreCanvasPreview。未验项：真机 1280×800 与 1100×660 目视未做。未 push。"
 
+    - id: T-384
+      title: 画布外壳跟随程序主题并解耦页面主题
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-383]
+      inferred: false
+      note: "B 级 client 工单，来源切程序主题后无限画布外壳不跟随、且点页面亮暗会把整块舞台闪白。改了什么：prefs 导出 resolveAppearance 并让 applyPreferences 复用（行为不变）；studio-entry 与 infinite-canvas 增 stageTheme（缺省回退 theme），body 写 data-stage-theme，画布外壳暗夜选择器全部由 [data-theme=dark] 改成 body[data-stage-theme=dark]（舞台/点阵/泳道/标题条/连线标签/状态卡/悬浮条与单页外壳），画板内部继续由 html[data-theme] 控制；新增 lcoder-set-stage-theme 消息与 window.__lcoderSetStageTheme 热更新；资源库面板 previewTheme 改 null 跟随程序主题、点 proto-tpl-preview-theme 才覆写，页面换亮暗不再影响舞台；Studio 重建与打开时传 appTheme。实际命令与结果：实现线 i18n 1318 文件 0、framed 17 例、templates-panel 22 例、prototype-studio 58 例全 0、git diff check 0；主检出合入后三份 spec 97 例通过，rebuild client 完成并重启。偏差：清单里的 .lcoder-inf-restore 当前不存在（还原按钮走 .lcoder-inf-pill），无对应选择器可改。未验项：系统外观实时切换下的重渲染与真机视觉未验。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
