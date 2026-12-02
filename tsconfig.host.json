@@ -588,6 +588,7 @@
     { "path": "./packages/lsp/lsp" },
     { "path": "./packages/lsp/lsp-stdio" },
     { "path": "./packages/lsp/tool-lsp" },
+    { "path": "./packages/lcoder/client" },
     { "path": "./packages/lcoder/kernel" },
     { "path": "./packages/lcoder/desktop" },
     { "path": "./apps/cli" },

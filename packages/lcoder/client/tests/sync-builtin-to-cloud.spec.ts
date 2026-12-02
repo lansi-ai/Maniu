@@ -19,7 +19,7 @@ import {
   type ManagedKind,
   type SyncReport,
   type RunSyncOptions,
-} from '../../../../lcoder/scripts/sync-builtin-to-cloud.ts'
+} from '../src/cloud/sync-builtin.ts'
 
 type Portal = 'dual' | 'mobile' | 'desktop'
 type CloudStatus = 'draft' | 'published' | 'archived'
