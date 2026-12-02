@@ -13,6 +13,7 @@ const t: Translate = (key, params) => translate('zh', key, params)
 let container: HTMLDivElement
 let root: Root
 let writes: Record<string, unknown>[]
+let scales: number[]
 
 function Harness(): JSX.Element {
   const prefs = usePreferences()
@@ -32,6 +33,7 @@ beforeEach(() => {
   // HeroUI Dropdown 的 react-aria 依赖在 jsdom 里调用 CSS.escape，需补最小实现。
   Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: (value: string) => value.replace(/[^\w-]/g, '\\$&') } })
   writes = []
+  scales = []
   localStorage.clear()
   document.documentElement.className = ''
   delete document.documentElement.dataset.skin
@@ -46,6 +48,7 @@ beforeEach(() => {
       appInfo: async () => ({ version: '1.2.3' }),
       readPreferences: async () => ({ skin: 'dark', font: 'system', fontSize: 14, fontWeight: 'normal', locale: 'zh' }),
       writePreferences: async (patch: Record<string, unknown>) => { writes.push(patch); return patch },
+      setUiScale: (factor: number) => { scales.push(factor) },
     },
   })
   container = document.createElement('div')
@@ -129,7 +132,7 @@ describe('界面字体', () => {
 })
 
 describe('界面字号', () => {
-  it('默认 14 px，步进与重置同时写入缓存、IPC 与根元素缩放', async () => {
+  it('默认 14 px，步进与重置同时写入缓存与 IPC，并同步页面缩放', async () => {
     await render()
     expect(query('settings-font-size-value')?.textContent).toBe('14 px')
 
@@ -137,7 +140,7 @@ describe('界面字号', () => {
     expect(query('settings-font-size-value')?.textContent).toBe('15 px')
     expect(localStorage.getItem('lcoder.fontSize')).toBe('15')
     expect(writes.at(-1)).toEqual({ fontSize: 15 })
-    expect(document.documentElement.style.zoom).toBe(String(15 / 14))
+    expect(scales.at(-1)).toBe(15 / 14)
 
     await click(query('settings-font-size-decrease'))
     await click(query('settings-font-size-decrease'))
@@ -146,7 +149,7 @@ describe('界面字号', () => {
     await click(query('settings-font-size-reset'))
     expect(query('settings-font-size-value')?.textContent).toBe('14 px')
     expect(localStorage.getItem('lcoder.fontSize')).toBe('14')
-    expect(document.documentElement.style.zoom).toBe('1')
+    expect(scales.at(-1)).toBe(1)
   })
 
   it('到上下限时禁用对应按钮', async () => {
@@ -167,10 +170,11 @@ describe('界面字号', () => {
     expect(query('settings-font-size-reset')).not.toBeNull()
   })
 
-  it('字号 18 px 时根元素按 14 px 基准放大', async () => {
+  it('字号 18 px 时按 14 px 基准放大页面', async () => {
     localStorage.setItem('lcoder.fontSize', '18')
     await render()
-    expect(document.documentElement.style.zoom).toBe(String(18 / 14))
+    expect(scales.at(-1)).toBe(18 / 14)
+    expect(document.documentElement.style.zoom).toBe('')
   })
 })
 

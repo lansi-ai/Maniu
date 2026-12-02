@@ -1,12 +1,24 @@
 // @vitest-environment jsdom
-/** 偏好回落：主进程下发值坏一项时，只回落那一项；根元素按偏好写字体、字重与缩放。 */
-import { describe, expect, it } from 'vitest'
+/** 偏好回落：主进程下发值坏一项时，只回落那一项；根元素按偏好写字体、字重，字号交给页面缩放。 */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   applyPreferences, fontSizeOf, FONTS, isFontSize, isFontWeightId, MAX_FONT_SIZE, MIN_FONT_SIZE, preferencesOf,
   readPreferences, type PreferenceStorage,
 } from '../src/prefs.ts'
 
 const fallback = { skin: 'light', font: 'modern', fontSize: 16, fontWeight: 'medium', locale: 'en' } as const
+
+const setUiScale = vi.fn()
+
+/** 装一份渲染端 API；缺 setUiScale 时模拟 Web 构建或旧版壳。 */
+function exposeApi(api: { setUiScale?: (factor: number) => void }): void {
+  Object.defineProperty(window, 'lcoder', { configurable: true, value: api })
+}
+
+beforeEach(() => {
+  setUiScale.mockClear()
+  exposeApi({ setUiScale })
+})
 
 describe('preferencesOf', () => {
   it('主进程值合法时原样采用', () => {
@@ -81,16 +93,29 @@ describe('font validators', () => {
 })
 
 describe('applyPreferences', () => {
-  it('把字体、字重与字号缩放写到根元素', () => {
+  it('把字体、字重写到根元素，字号换算成页面缩放', () => {
     applyPreferences({ skin: 'dark', font: 'kai', fontSize: 18, fontWeight: 'bold', locale: 'zh' })
     expect(document.documentElement.dataset.font).toBe('kai')
     expect(document.documentElement.dataset.fontWeight).toBe('bold')
-    expect(document.documentElement.style.zoom).toBe(String(18 / 14))
+    expect(setUiScale).toHaveBeenCalledWith(18 / 14)
+    expect(document.documentElement.style.zoom).toBe('')
   })
 
-  it('默认字号 14 时缩放为 1', () => {
+  it('默认字号 14 时页面缩放为 1', () => {
     applyPreferences({ skin: 'light', font: 'system', fontSize: 14, fontWeight: 'normal', locale: 'zh' })
-    expect(document.documentElement.style.zoom).toBe('1')
+    expect(setUiScale).toHaveBeenCalledWith(1)
+    expect(document.documentElement.style.zoom).toBe('')
     expect(document.documentElement.dataset.fontWeight).toBe('normal')
+  })
+
+  it('没有 setUiScale 时不抛错，其它偏好照常生效', () => {
+    exposeApi({})
+    expect(() => {
+      applyPreferences({ skin: 'light', font: 'serif', fontSize: 16, fontWeight: 'light', locale: 'en' })
+    }).not.toThrow()
+    expect(document.documentElement.dataset.font).toBe('serif')
+    expect(document.documentElement.dataset.fontWeight).toBe('light')
+    expect(document.documentElement.lang).toBe('en')
+    expect(document.documentElement.style.zoom).toBe('')
   })
 })

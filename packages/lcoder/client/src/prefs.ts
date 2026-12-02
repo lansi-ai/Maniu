@@ -215,7 +215,7 @@ export function welcomeSeen(storage: PreferenceStorage | undefined): boolean {
  * skin 字段值保持三态原文写入 `data-skin`；实际生效主题解析 system 后落到
  * `.dark` / `.light` 类，供 Tailwind 与 HeroUI 读取。`data-theme` 保持
  * `liquid-glass` 作为惰性属性，外观由根元素上的 `dark` / `light` 类承载。
- * 字体写 `data-font`，字重写 `data-font-weight`，字号按 14 px 基准写到根元素缩放。
+ * 字体写 `data-font`，字重写 `data-font-weight`，字号换算成页面缩放交给 Electron。
  * @param preferences - 当前偏好。
  */
 export function applyPreferences(preferences: Preferences): void {
@@ -223,8 +223,13 @@ export function applyPreferences(preferences: Preferences): void {
   root.dataset.skin = preferences.skin
   root.dataset.font = preferences.font
   root.dataset.fontWeight = preferences.fontWeight
-  // 界面字号以 14 px 为基准整体缩放；浏览器缩放按同一比例作用于布局与命中区。
-  root.style.zoom = String(preferences.fontSize / DEFAULT_FONT_SIZE)
+  // 字号用 Electron 页面缩放作用于真实视口；CSS zoom 只缩根元素，HeroUI 弹层仍按未缩放布局定位而错位。
+  try {
+    window.lcoder.setUiScale(preferences.fontSize / DEFAULT_FONT_SIZE)
+  } catch (error: unknown) {
+    // Web 构建或旧版壳没有 setUiScale：放弃缩放，其余偏好照常生效。
+    void error
+  }
   root.lang = localeTag(preferences.locale)
   const systemDark = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-color-scheme: dark)').matches

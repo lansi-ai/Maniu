@@ -340,6 +340,11 @@ export interface LcoderApi {
   update(): Promise<UpdateCheck>
   /** 同步界面语言到主进程菜单与托盘。 */
   setLocale(locale: DesktopLocaleId): Promise<void>
+  /**
+   * 按界面字号设置页面缩放；渲染进程内同步调用，不经过主进程。
+   * @param factor - 缩放因子；preload 夹到 0.8–1.5 后交给 `webFrame.setZoomFactor`。
+   */
+  setUiScale(factor: number): void
   /** 读主进程保存的完整偏好；启动时由渲染端补读。 */
   readPreferences(): Promise<DesktopPreferences>
   /** 写一项或多项偏好；主进程负责落盘并返回合并后的完整值。 */

@@ -1,6 +1,6 @@
 /** 沙箱 preload：只暴露窄 IPC，渲染端拿不到 Node、fetch 或宿主 cookie。 */
 
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { IPC_CHANNELS } from './contract.ts'
 import type {
   CloseRequest, DesktopLocaleId, DesktopPreferences, DirectoryPickResult, EventOutcome, HostEvent, HostState,
@@ -76,6 +76,12 @@ function onProjectRunnerState(listener: (snapshot: ProjectRunnerSnapshot) => voi
   return () => { ipcRenderer.removeListener(IPC_CHANNELS.projectRunnerState, handler) }
 }
 
+/** 界面字号换算出的页面缩放下限；更小的值会让自绘标题栏命中区过窄。 */
+const MIN_UI_SCALE = 0.8
+
+/** 页面缩放上限；更大时 HeroUI 弹层容易超出窗口可视区。 */
+const MAX_UI_SCALE = 1.5
+
 const api: LcoderApi = {
   hostState: onHostState,
   hostStateNow: () => ipcRenderer.invoke(IPC_CHANNELS.hostStateNow) as Promise<HostState>,
@@ -98,6 +104,10 @@ const api: LcoderApi = {
   appInfo: () => ipcRenderer.invoke(IPC_CHANNELS.appInfo) as Promise<{ readonly version: string; readonly hostUrl?: string }>,
   update: () => ipcRenderer.invoke(IPC_CHANNELS.update) as Promise<UpdateCheck>,
   setLocale: (locale: DesktopLocaleId) => ipcRenderer.invoke(IPC_CHANNELS.locale, locale) as Promise<void>,
+  setUiScale: (factor) => {
+    // 页面缩放替代 CSS zoom：弹层按真实视口定位；因子越界时先夹到安全范围。
+    webFrame.setZoomFactor(Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, factor)))
+  },
   readPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.preferencesRead) as Promise<DesktopPreferences>,
   writePreferences: (patch: Partial<DesktopPreferences>) =>
     ipcRenderer.invoke(IPC_CHANNELS.preferencesWrite, patch) as Promise<DesktopPreferences>,
