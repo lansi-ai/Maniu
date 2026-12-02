@@ -4342,6 +4342,40 @@ tracks:
       inferred: false
       note: "B 级 client 工单，来源模板编辑入口分散与保存语义不清。改了什么：资源库右栏删除维护者魔棒与重复的复制并编辑/编辑按钮，动作区只保留「在工作室中编辑」（对所有用户与官方/自建模板开放）与放大预览，新建模板与云端维护动作不变；Studio 模板名旁加 Pencil 弹层编辑名称/行业分类/自定义分类/简介/设计规范，名称必填，应用后写回上下文与存储并置 metaDirty；保存启用条件改为 refinedCount 大于 0 或 templateDirty（覆盖元信息、增删页、主题/风格/主色），保存成功复位；官方/云端显示另存为我的模板、自建显示保存修改，官方首次另存后上下文切本地（builtin false、更新 templateId、清 cloudId），再保存走 updateUserTemplate 不重复建副本；双语新增 13 键并删除已无引用的 copyOfficial/editMine。实际命令与结果：实现线 i18n 1318 文件 0、templates-panel 24 例与 prototype-studio 60 例全 0、git diff check 0；主检出合入后两份 spec 84 例通过，rebuild client 完成并重启。偏差：官方另存未改名不加自动后缀（交给重名规则）；模板改名未重建 iframe 内 data-template-name。未验项：真机窗口视觉与交互未验。未 push。"
 
+    - id: T-386
+      title: 素材与单页模板默认预览跟随程序主题
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-384]
+      inferred: false
+      note: "C 级 client 工单：素材页与单页模板预览主题原先硬编码 light。改了什么：prototype-library 与 pattern-preview-pane 的 previewTheme/theme 改为 null 覆写态，实际值取 themeOverride ?? resolveAppearance(prefs.skin)，点亮暗按钮才写临时覆写；两份 spec 改按新口径断言默认跟随（含 light 偏好）与手动覆写。实际命令与结果：实现线 i18n 1318 文件 0、prototype-library-page 7 例与 templates-panel 25 例 0、git diff check 0；主检出合入后两份 spec 32 例通过。未验项：真机视觉。未 push。"
+    - id: T-387
+      title: 放大预览弹窗状态独立并修顶栏套娃
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-386]
+      inferred: false
+      note: "B 级 client 工单：模板放大预览弹窗双手机壳、顶栏断行，且操作会污染主画布。改了什么：新增 zoomPageIndex/zoomLibraryId/zoomTheme 与 zoomIframeRef 独立状态，openZoomModal 用主面板快照初始化；弹窗内切页/素材/亮暗只写 zoom 状态；zoomCanvas 传 framed:false 与 layout single 去套娃；lcoder-template-page-changed 按 event.source 分流互不干扰；ScaledPatternFrame 去 fixed 并接 iframeRef；CSS 强制顶栏单行、关闭键入行、画框居中且等比不截断。实际命令与结果：实现线 i18n 1318 文件 0、templates-panel 26 例与 framed 17 例 0、git diff check 0；主检出合入后两份 spec 43 例通过，rebuild client 完成并重启。未验项：真机视觉。未 push。"
+    - id: T-388
+      title: 修复默认模型切换的刷新竞态
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-373]
+      inferred: false
+      note: "B 级 client 工单：设置页切换默认模型要点两次。改了什么：ModelPanel reload 改合并排队（pendingReload，在途请求不丢后续刷新）；新增 applyDefaultSelection 并在 setDefaultModel 返回后乐观更新快照，记录 pendingSelection 在 2 秒窗口内防旧快照倒盖并 350ms 兜底重读，超时以宿主为准；ProviderRowView key 改 provider 防 revision 自增折叠列表；补竞态单测（旧实现下 2 例失败）。实际命令与结果：claim 119 秒，实现线 i18n 1318 文件 0、settings-model-panel 16 例 0、git diff check 0；主检出合入后 16 例通过，rebuild client 完成并重启，pool-slot-1 已 release。已知调整：focus 用例改为只排队一次补读不并发读取。未验项：真机手点验收。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
