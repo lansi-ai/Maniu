@@ -633,6 +633,21 @@ export interface PatternOverlayOptions {
   readonly secondaryLabel: string
   readonly closeLabel: string
   readonly toastLabel: string
+  /** 确认弹窗标题；状态演练的 Modal 用它。 */
+  readonly confirmTitle: string
+  readonly confirmSubtitle: string
+  readonly confirmPrimary: string
+  readonly confirmSecondary: string
+  /** 提交中的 Loading 文案。 */
+  readonly loadingLabel: string
+  /** 四态提示文案；`success` / `error` / `warning` / `info`。 */
+  readonly toastSuccess: string
+  readonly toastError: string
+  readonly toastWarning: string
+  readonly toastInfo: string
+  /** 状态演练按钮与还原按钮的文案。 */
+  readonly drillLabel: string
+  readonly restoreLabel: string
 }
 
 /**
@@ -650,6 +665,17 @@ export function patternOverlayOptions(t: Translate): PatternOverlayOptions {
     secondaryLabel: copy.sheetSecondary,
     closeLabel: t('protoLib.modalClose'),
     toastLabel: t('protoPattern.sheet.done'),
+    confirmTitle: t('protoPattern.overlay.confirmTitle'),
+    confirmSubtitle: t('protoPattern.overlay.confirmSubtitle'),
+    confirmPrimary: t('protoPattern.overlay.confirmPrimary'),
+    confirmSecondary: t('protoPattern.overlay.confirmSecondary'),
+    loadingLabel: t('protoPattern.overlay.loading'),
+    toastSuccess: t('protoPattern.toast.success'),
+    toastError: t('protoPattern.toast.error'),
+    toastWarning: t('protoPattern.toast.warning'),
+    toastInfo: t('protoPattern.toast.info'),
+    drillLabel: t('protoPattern.overlay.drill'),
+    restoreLabel: t('protoPattern.overlay.restore'),
   }
 }
 
@@ -681,14 +707,16 @@ export function buildPatternOverlayScript(): string {
     var frame = frameFor(kind)
     return frame === null ? document.body : frame
   }
-  function showToast(label) {
+  function showToast(label, variant) {
     if (toast !== null && toast.parentNode !== null) toast.parentNode.removeChild(toast)
     if (toastTimer !== null) window.clearTimeout(toastTimer)
+    var tone = variant === 'success' || variant === 'error' || variant === 'warning' ? variant : 'info'
     toast = document.createElement('div')
     toast.className = 'specimen-toast lcoder-overlay-toast'
+    toast.setAttribute('data-variant', tone)
     var icon = document.createElement('span')
     icon.className = 'specimen-toast-icon'
-    icon.textContent = '✓'
+    icon.textContent = tone === 'success' ? '✓' : tone === 'info' ? 'i' : '!'
     var text = document.createElement('span')
     text.textContent = label || ''
     toast.appendChild(icon)
@@ -699,6 +727,12 @@ export function buildPatternOverlayScript(): string {
       toast = null
       toastTimer = null
     }, 1800)
+  }
+  function closeToast() {
+    if (toast !== null && toast.parentNode !== null) toast.parentNode.removeChild(toast)
+    if (toastTimer !== null) window.clearTimeout(toastTimer)
+    toast = null
+    toastTimer = null
   }
   function button(label, variant, onClick) {
     var node = document.createElement('button')
@@ -717,7 +751,14 @@ export function buildPatternOverlayScript(): string {
     primary.insertBefore(spinner, primary.firstChild)
     window.setTimeout(function () {
       closeOverlay()
-      showToast(settings.toastLabel || '')
+      // 确认后的闭环：先铺提交中骨架，再以成功提示收尾；画布未定义骨架样式时只留成功提示。
+      document.body.setAttribute('data-preview-state', 'loading')
+      window.setTimeout(function () {
+        if (document.body.getAttribute('data-preview-state') === 'loading') {
+          document.body.removeAttribute('data-preview-state')
+        }
+        showToast(settings.toastLabel || '', 'success')
+      }, 600)
     }, 500)
   }
   function openOverlay(kind, options) {
@@ -777,6 +818,7 @@ export function buildPatternOverlayScript(): string {
   window.__lcoderOpenModal = function (options) { openOverlay('modal', options) }
   window.__lcoderCloseOverlay = closeOverlay
   window.__lcoderShowToast = showToast
+  window.__lcoderCloseToast = closeToast
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape' && overlay !== null) closeOverlay()
   })
@@ -849,6 +891,27 @@ export const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: va
 .lcoder-overlay-backdrop[data-scope="frame"] { position: absolute; }
 .lcoder-overlay-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 40; }
 .lcoder-phone .lcoder-overlay-toast, .lcoder-desktop .lcoder-overlay-toast { position: absolute; }
+/* 四态提示语义色：只用设计令牌与 color-mix，亮暗两套共享。 */
+.lcoder-overlay-toast[data-variant="success"], .specimen-toast[data-variant="success"] {
+  border-color: var(--success); color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, var(--bg-surface));
+}
+.lcoder-overlay-toast[data-variant="error"], .specimen-toast[data-variant="error"] {
+  border-color: var(--danger); color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-surface));
+}
+.lcoder-overlay-toast[data-variant="warning"], .specimen-toast[data-variant="warning"] {
+  border-color: var(--warning); color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-surface));
+}
+.lcoder-overlay-toast[data-variant="info"], .specimen-toast[data-variant="info"] {
+  border-color: var(--accent); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface));
+}
+.lcoder-overlay-toast[data-variant="success"] .specimen-toast-icon { background: var(--success-soft); color: var(--success); }
+.lcoder-overlay-toast[data-variant="error"] .specimen-toast-icon { background: var(--danger-soft); color: var(--danger); }
+.lcoder-overlay-toast[data-variant="warning"] .specimen-toast-icon { background: var(--warning-soft); color: var(--warning); }
+.lcoder-overlay-toast[data-variant="info"] .specimen-toast-icon { background: var(--accent-soft); color: var(--accent); }
 .ui-setting-row .ui-icon-badge { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 8px; }
 .ui-icon-svg { display: block; }`
 

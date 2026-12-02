@@ -1099,6 +1099,102 @@ describe('多页模板联合精调', () => {
     expect(added?.customHtml !== undefined && added.customHtml !== '').toBe(true)
     expect(element('studio-notice')?.textContent).toContain('已保存到本机模板')
   })
+
+  it('画布布局默认单页，可切画布总览并保留激活页', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    expect(element('studio-layout-single')?.getAttribute('aria-pressed')).toBe('true')
+    expect(loadCalls.at(-1)?.html).toContain('data-canvas-layout="single"')
+
+    await click('studio-layout-canvas')
+    expect(element('studio-layout-canvas')?.getAttribute('aria-pressed')).toBe('true')
+    const canvasHtml = loadCalls.at(-1)?.html ?? ''
+    expect(canvasHtml).toContain('data-canvas-layout="canvas"')
+    // 切布局不跳页：仍停在打开时的第 3 页。
+    expect(canvasHtml).toContain(`data-active-page="${context.activePageId}"`)
+
+    await click('studio-layout-single')
+    expect(loadCalls.at(-1)?.html).toContain('data-canvas-layout="single"')
+  })
+
+  it('对比模式强制单页并禁用画布切换', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = { ...VISUAL, html }
+    await renderMultiTemplate(makeBridge())
+
+    await click('studio-layout-canvas')
+    expect(loadCalls.at(-1)?.html).toContain('data-canvas-layout="canvas"')
+
+    await click('studio-compare-toggle')
+    expect(element('studio-layout-single')?.getAttribute('aria-pressed')).toBe('true')
+    expect(element('studio-layout-canvas')?.getAttribute('aria-disabled')).toBe('true')
+    expect((element('studio-layout-canvas') as HTMLButtonElement).disabled).toBe(true)
+    expect(loadCalls.at(-1)?.html).toContain('data-canvas-layout="single"')
+  })
+
+  it('画布双击回单页消息切回单页并定位该页', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    await click('studio-layout-canvas')
+    const target = context.pages[0]
+    if (target === undefined) throw new Error('缺少页面')
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'lcoder-canvas-open-single', pageId: target.pageId },
+      }))
+    })
+    await flush()
+
+    expect(element('studio-layout-single')?.getAttribute('aria-pressed')).toBe('true')
+    expect(loadCalls.at(-1)?.html).toContain('data-canvas-layout="single"')
+    expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${target.pageId}"`)
+  })
+
+  it('侧栏六态演练与还原都重载画布，还原后回到正常单页', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    const before = loadCalls.length
+    const states = [
+      ['studio-preview-loading', 'loading'],
+      ['studio-preview-modal', 'modal'],
+      ['studio-preview-sheet', 'sheet'],
+      ['studio-preview-success', 'success'],
+      ['studio-preview-error', 'error'],
+      ['studio-preview-info', 'info'],
+    ] as const
+    for (const [testId, state] of states) {
+      await click(testId)
+      expect(element(testId)?.getAttribute('aria-pressed')).toBe('true')
+      expect(loadCalls.at(-1)?.html ?? '').toMatch(new RegExp(`<body[^>]*data-preview-state="${state}"`, 'u'))
+    }
+    expect(loadCalls.length).toBe(before + states.length)
+
+    await click('studio-canvas-restore')
+    const restored = loadCalls.at(-1)?.html ?? ''
+    expect(restored).not.toMatch(/<body[^>]*data-preview-state/u)
+    expect(restored).toContain('data-canvas-layout="single"')
+    expect(element('studio-preview-normal')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('画布选择模式与 Alt 点击直接放行，双击回单页走宿主消息', () => {
+    const { html } = multiPageFixture()
+    // 画布运行时总随文档内联：选择模式守卫与双击消息都必须存在。
+    expect(html).toContain('root.dataset.lcoderSelectMode')
+    expect(html).toContain('if (selectMode(event)) return')
+    expect(html).toContain('event.altKey === true')
+    expect(html).toContain("type: 'lcoder-canvas-open-single'")
+    expect(html).toContain('data-lcoder-select-mode')
+  })
 })
 
 describe('画布内点击跳页', () => {
@@ -1119,7 +1215,7 @@ describe('画布内点击跳页', () => {
     const context = buildTemplateStudioContext(input)
     const html = buildTemplateStudioHtml(input)
     const parsed = new DOMParser().parseFromString(html, 'text/html')
-    const scriptText = parsed.querySelector('script')?.textContent ?? ''
+    const scriptText = parsed.querySelector('script:not([type])')?.textContent ?? ''
     // 内联脚本带着点击跳页的委托；脚本没进 HTML 就说明画布拿不到这份行为。
     expect(scriptText).toContain('data-go-page')
     const canvas = document.createElement('div')

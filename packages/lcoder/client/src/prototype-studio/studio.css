@@ -419,6 +419,22 @@ body:has(.studio-app) #root {
   box-shadow: var(--glass-slot-active-shadow);
 }
 
+/* 布局与演练两行分段较多：允许折行，窄浮窗里也不溢出。 */
+.studio-theme-row[data-testid="studio-preview-state"] .studio-theme-segments,
+.studio-theme-row[data-testid="studio-layout"] .studio-theme-segments {
+  flex-wrap: wrap;
+  border-radius: 12px;
+}
+
+.studio-theme-segment:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.studio-theme-restore {
+  border-color: var(--glass-border, currentColor);
+}
+
 .studio-theme-pills {
   display: flex;
   flex: 1 1 auto;

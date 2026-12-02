@@ -24,9 +24,12 @@ import {
   extractTemplateStudioPages,
   loadTemplateStudioContext,
   rebuildTemplateStudioHtml,
+  setTemplateStudioLayout,
   setTemplateStudioPreviewState,
   switchTemplateStudioActivePage,
   writeTemplateStudioContext,
+  type TemplateCanvasLayout,
+  type TemplatePreviewState,
   type TemplateStudioContext,
   type TemplateStudioPage,
 } from '../prototype/studio-entry.ts'
@@ -85,9 +88,6 @@ const FLOATING_MARGIN = 24
 
 /** 主题工具条可选主色：与素材库编辑器保持同一组色板。 */
 const STUDIO_ACCENT_CHOICES: readonly string[] = ['#006FEE', '#7C3AED', '#E1251B', '#059669', '#D97706', '#18181B']
-
-/** 画布预览态：正常交互或加载骨架屏。 */
-type CanvasPreviewState = 'normal' | 'loading'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -354,10 +354,14 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [activePageId, setActivePageId] = useState<string | null>(() => loadedTemplateContext?.activePageId ?? null)
   const activePageIdRef = useRef(activePageId)
   activePageIdRef.current = activePageId
-  /** 画布预览态：正常态与 Loading 骨架屏；切换后随每次载入重新写入 body。 */
-  const [canvasPreviewState, setCanvasPreviewState] = useState<CanvasPreviewState>('normal')
-  const canvasPreviewStateRef = useRef<CanvasPreviewState>(canvasPreviewState)
+  /** 画布预览态：正常、加载、弹窗、抽屉与四态提示；切换后随每次载入重新写入 body。 */
+  const [canvasPreviewState, setCanvasPreviewState] = useState<TemplatePreviewState>('normal')
+  const canvasPreviewStateRef = useRef<TemplatePreviewState>(canvasPreviewState)
   canvasPreviewStateRef.current = canvasPreviewState
+  /** 画布布局：默认单页精调；对比模式强制单页，画布总览只作查看。 */
+  const [canvasLayout, setCanvasLayout] = useState<TemplateCanvasLayout>('single')
+  const canvasLayoutRef = useRef<TemplateCanvasLayout>(canvasLayout)
+  canvasLayoutRef.current = canvasLayout
   const activePage = templateContext?.pages.find(page => page.pageId === activePageId) ?? templateContext?.pages[0]
   const [pagePortalTab, setPagePortalTab] = useState<'mobile' | 'desktop'>(activePage?.portal ?? 'mobile')
   /** 新增页面面板；打开时原地展开在页面条下方。 */
@@ -425,21 +429,47 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     if (html === null) return
     // 多页模板：无论载入暂存还是正式版，都保持当前激活页，不因重载跳回第一页。
     const pageId = templateModeRef.current ? activePageIdRef.current : null
-    const next = setTemplateStudioPreviewState(
-      pageId === null ? html : switchTemplateStudioActivePage(html, pageId),
-      canvasPreviewStateRef.current,
-    )
-    const previous = beforeHtml === null
-      ? null
-      : setTemplateStudioPreviewState(
-        pageId === null ? beforeHtml : switchTemplateStudioActivePage(beforeHtml, pageId),
+    const applyShape = (source: string): string => {
+      const previewed = setTemplateStudioPreviewState(
+        pageId === null ? source : switchTemplateStudioActivePage(source, pageId),
         canvasPreviewStateRef.current,
       )
+      // 普通原型文档没有画布壳：布局只写进模板文档，避免改动非模板载荷。
+      return templateModeRef.current ? setTemplateStudioLayout(previewed, canvasLayoutRef.current) : previewed
+    }
+    const next = applyShape(html)
+    const previous = beforeHtml === null ? null : applyShape(beforeHtml)
     void bridge?.loadPrototypeStudioHtml?.({
       html: next,
       ...(previous === null ? {} : { beforeHtml: previous }),
     })
   }, [bridge])
+
+  /** 切换布局：对比模式只允许单页；切换后按当前激活页重载画布。 */
+  const selectCanvasLayout = useCallback((next: TemplateCanvasLayout): void => {
+    if (isComparing && next !== 'single') return
+    if (canvasLayoutRef.current === next) return
+    canvasLayoutRef.current = next
+    setCanvasLayout(next)
+    loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
+  }, [committedHtml, isComparing, loadHtml, showingBefore, staged?.html])
+
+  // 对比模式必须单页：进入并排/全屏对比时自动收回画布总览。
+  useEffect(() => {
+    if (!isComparing || canvasLayoutRef.current === 'single') return
+    canvasLayoutRef.current = 'single'
+    setCanvasLayout('single')
+    loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
+  }, [committedHtml, isComparing, loadHtml, showingBefore, staged?.html])
+
+  /** 还原画布：清掉演练态并回到单页布局，再按当前激活页重载一次。 */
+  const restoreCanvasPreview = useCallback((): void => {
+    canvasPreviewStateRef.current = 'normal'
+    setCanvasPreviewState('normal')
+    canvasLayoutRef.current = 'single'
+    setCanvasLayout('single')
+    loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
+  }, [committedHtml, loadHtml, showingBefore, staged?.html])
 
   const refreshStaged = useCallback(async (): Promise<PrototypeStagedView> => {
     const view = await withRemoteSession(sessionId => getStagedPrototype(sessionId, requirementId, invoke))
@@ -521,6 +551,31 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setPagePortalTab(portal)
     if (first !== undefined) switchPage(first.pageId)
   }
+
+  /** 画布双击回单页的回调；订阅只注册一次，用 ref 读取最新上下文。 */
+  const openSingleHandlerRef = useRef<(pageId: string) => void>(() => {})
+  openSingleHandlerRef.current = (pageId: string): void => {
+    const page = templatePages.find(item => item.pageId === pageId)
+    if (page === undefined) return
+    canvasLayoutRef.current = 'single'
+    setCanvasLayout('single')
+    activePageIdRef.current = page.pageId
+    setActivePageId(page.pageId)
+    setPagePortalTab(page.portal)
+    loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
+  }
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent): void => {
+      const data: unknown = event.data
+      if (!isRecord(data) || data['type'] !== 'lcoder-canvas-open-single') return
+      const pageId = data['pageId']
+      if (typeof pageId !== 'string') return
+      openSingleHandlerRef.current(pageId)
+    }
+    window.addEventListener('message', onMessage)
+    return () => { window.removeEventListener('message', onMessage) }
+  }, [])
 
   /** 把当前各页正文合并回一套可保存的模板草稿。 */
   const templateDraftOfContext = (): PrototypeTemplateDraft | null => {
@@ -695,7 +750,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     readonly theme?: 'light' | 'dark'
     readonly libraryId?: string
     readonly accentOverride?: string | null
-    readonly previewState?: CanvasPreviewState
+    readonly previewState?: TemplatePreviewState
   }): void => {
     const context = templateContext
     if (context === null) return
@@ -1605,6 +1660,32 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 </button>
               </div>
             </div>
+            <div className="studio-theme-row" data-testid="studio-layout">
+              <span className="studio-theme-label">{t('studio.layoutLabel')}</span>
+              <div className="studio-theme-segments">
+                <button
+                  type="button"
+                  className={canvasLayout === 'single' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-layout-single"
+                  aria-pressed={canvasLayout === 'single'}
+                  onClick={() => { selectCanvasLayout('single') }}
+                >
+                  {t('studio.layoutSingle')}
+                </button>
+                <button
+                  type="button"
+                  className={canvasLayout === 'canvas' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-layout-canvas"
+                  aria-pressed={canvasLayout === 'canvas'}
+                  aria-disabled={isComparing}
+                  disabled={isComparing}
+                  title={isComparing ? t('studio.compareLayoutLocked') : undefined}
+                  onClick={() => { selectCanvasLayout('canvas') }}
+                >
+                  {t('studio.layoutCanvas')}
+                </button>
+              </div>
+            </div>
             <div className="studio-theme-row" data-testid="studio-preview-state">
               <span className="studio-theme-label">{t('studio.previewStateLabel')}</span>
               <div className="studio-theme-segments">
@@ -1625,6 +1706,59 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                   onClick={() => { applyTemplateAppearance({ previewState: 'loading' }) }}
                 >
                   {t('studio.previewLoading')}
+                </button>
+                <button
+                  type="button"
+                  className={canvasPreviewState === 'modal' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-preview-modal"
+                  aria-pressed={canvasPreviewState === 'modal'}
+                  onClick={() => { applyTemplateAppearance({ previewState: 'modal' }) }}
+                >
+                  {t('studio.previewModal')}
+                </button>
+                <button
+                  type="button"
+                  className={canvasPreviewState === 'sheet' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-preview-sheet"
+                  aria-pressed={canvasPreviewState === 'sheet'}
+                  onClick={() => { applyTemplateAppearance({ previewState: 'sheet' }) }}
+                >
+                  {t('studio.previewSheet')}
+                </button>
+                <button
+                  type="button"
+                  className={canvasPreviewState === 'success' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-preview-success"
+                  aria-pressed={canvasPreviewState === 'success'}
+                  onClick={() => { applyTemplateAppearance({ previewState: 'success' }) }}
+                >
+                  {t('studio.previewSuccess')}
+                </button>
+                <button
+                  type="button"
+                  className={canvasPreviewState === 'error' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-preview-error"
+                  aria-pressed={canvasPreviewState === 'error'}
+                  onClick={() => { applyTemplateAppearance({ previewState: 'error' }) }}
+                >
+                  {t('studio.previewError')}
+                </button>
+                <button
+                  type="button"
+                  className={canvasPreviewState === 'info' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                  data-testid="studio-preview-info"
+                  aria-pressed={canvasPreviewState === 'info'}
+                  onClick={() => { applyTemplateAppearance({ previewState: 'info' }) }}
+                >
+                  {t('studio.previewInfo')}
+                </button>
+                <button
+                  type="button"
+                  className="studio-theme-segment studio-theme-restore"
+                  data-testid="studio-canvas-restore"
+                  onClick={restoreCanvasPreview}
+                >
+                  {t('studio.canvasRestore')}
                 </button>
               </div>
             </div>

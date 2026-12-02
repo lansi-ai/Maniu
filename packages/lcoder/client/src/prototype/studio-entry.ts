@@ -14,16 +14,22 @@
  */
 
 import type { Translate } from '../locale.ts'
-import { SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
+import type { PrototypeLibrary } from './libraries.ts'
 import { causeText, lcoderBridge, openStudio } from './open.ts'
+import { buildPatternPreviewHtml, pagePatternName, type PrototypePagePattern } from './patterns.ts'
 import {
-  buildPatternOverlayScript,
-  buildPatternPreviewHtml,
-  PATTERN_PREVIEW_CSS,
-  pagePatternName,
-  patternOverlayOptions,
-  type PrototypePagePattern,
-} from './patterns.ts'
+  DEFAULT_CANVAS_MOBILE_SIZE,
+  renderTemplateCanvasHtml,
+  setTemplateStudioLayout,
+  setTemplateStudioMobileSize,
+  setTemplateStudioPreviewState,
+  templateCanvasLinks,
+  readTemplateCanvasManifest,
+  type TemplateCanvasLayout,
+  type TemplateCanvasLink,
+  type TemplateCanvasMobileSize,
+  type TemplatePreviewState,
+} from './infinite-canvas.ts'
 import { seedTemplateStage, TEMPLATE_SCOPE_ID } from './remote.ts'
 import {
   TEMPLATE_INDUSTRY_CATEGORIES,
@@ -87,6 +93,8 @@ export interface OpenTemplateStudioInput {
 }
 
 /** 打开结果：成功，或一句可直接展示的原因。 */
+export type { TemplatePreviewState, TemplateCanvasLayout, TemplateCanvasMobileSize }
+
 export type OpenPatternStudioResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: string }
@@ -106,6 +114,10 @@ export interface BuildTemplateStudioHtmlInput {
    * 嵌进 `ScaledPatternFrame` 时传 false，避免手机壳套手机壳。
    */
   readonly framed?: boolean | undefined
+  /** 预览布局：资源库主画布传 canvas，Studio 与放大预览传 single；缺省 single。 */
+  readonly layout?: TemplateCanvasLayout | undefined
+  /** 手机画板尺寸；缺省 390×844。 */
+  readonly mobileSize?: TemplateCanvasMobileSize | undefined
 }
 
 /** 模板里的一页：页面身份、所属端与可预览正文。 */
@@ -235,15 +247,6 @@ function pageHtmlOf(
   )))
 }
 
-/** 转义 HTML 属性值。 */
-function escapeAttribute(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('"', '&quot;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-}
-
 /** 转义 HTML 文本节点。 */
 function escapeText(value: string): string {
   return value
@@ -293,381 +296,38 @@ export function buildTemplateStudioContext(input: BuildTemplateStudioHtmlInput):
 }
 
 /**
- * 画布壳样式：手机框与宽屏画框都内嵌进同一份文档。
+ * 把上下文渲染成可嵌入 iframe 的模板画布文档。
  *
- * 手机页固定 390px 宽、36px 圆角、8px 深色描边并居中，不随窗口拉伸；
- * 桌面页居中且最大 1280px 宽。单页与多页模板共用这份样式。
- */
-const TEMPLATE_CANVAS_CSS = `html, body { min-height: 100%; }
-body { margin: 0; padding: 0; background: #eef0f4; color: var(--fg, #18181b); }
-body[data-active-page] .lcoder-tpl-page { display: none; }
-.lcoder-canvas-mobile {
-  display: flex; align-items: flex-start; justify-content: center;
-  min-height: 100vh; padding: 24px; box-sizing: border-box;
-  background:
-    radial-gradient(circle at 1px 1px, rgba(15, 23, 42, 0.07) 1px, transparent 0) 0 0 / 20px 20px,
-    #eef0f4;
-}
-.lcoder-phone {
-  position: relative;
-  flex: 0 0 auto; display: flex; flex-direction: column;
-  width: 390px; height: 844px; max-height: calc(100vh - 48px); min-height: 640px;
-  border: 8px solid #18181b; border-radius: 36px; overflow: hidden;
-  background: #f8fafc;
-  box-shadow: 0 24px 60px -20px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.08);
-}
-.lcoder-phone-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; background: #f8fafc; }
-.lcoder-phone-body > .preview-mobile { min-height: 100%; height: 100%; }
-.lcoder-canvas-desktop {
-  display: flex; justify-content: center;
-  min-height: 100vh; padding: 24px; box-sizing: border-box; background: #f4f4f5;
-}
-.lcoder-desktop {
-  position: relative;
-  width: 100%; max-width: 1280px; overflow: hidden;
-  border-radius: 14px; border: 1px solid rgba(15, 23, 42, 0.08); background: #ffffff;
-  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.16);
-}
-.lcoder-desktop-body { position: relative; min-height: calc(100vh - 48px); }
-/* 预览骨架态：保留画框与导航，正文铺一层可感知的加载骨架。 */
-body[data-preview-state="loading"] .lcoder-phone-body::after,
-body[data-preview-state="loading"] .lcoder-desktop-body::after {
-  content: ''; position: absolute; inset: 0; z-index: 6;
-  background-color: var(--bg-canvas, #f8fafc);
-  background-image:
-    linear-gradient(90deg, var(--bg-subtle, #e4e4e7) 25%, var(--border-subtle, #d4d4d8) 50%, var(--bg-subtle, #e4e4e7) 75%),
-    linear-gradient(90deg, var(--bg-subtle, #e4e4e7) 25%, var(--border-subtle, #d4d4d8) 50%, var(--bg-subtle, #e4e4e7) 75%),
-    linear-gradient(90deg, var(--bg-subtle, #e4e4e7) 25%, var(--border-subtle, #d4d4d8) 50%, var(--bg-subtle, #e4e4e7) 75%);
-  background-repeat: no-repeat;
-  background-size: 62% 16px, 82% 12px, 82% 12px;
-  background-position: 20px 24px, 20px 56px, 20px 78px;
-  animation: lcoder-shimmer 1.4s linear infinite;
-}`
-
-/**
- * 嵌入模式（`framed: false`）的画布覆写：去掉 24px 灰底留白与手机外描边/大圆角、
- * 桌面外框与留白，让宿主 `ScaledPatternFrame` 成为唯一的设备画框。
- */
-const TEMPLATE_UNFRAMED_CSS = `body { background: #ffffff; }
-.lcoder-canvas-mobile { min-height: 100vh; padding: 0; background: transparent; }
-.lcoder-phone {
-  width: 100%; height: 100vh; min-height: 0; max-height: none;
-  border: 0; border-radius: 0; box-shadow: none; background: transparent;
-}
-.lcoder-canvas-desktop { min-height: 100vh; padding: 0; background: transparent; }
-.lcoder-desktop {
-  max-width: none; border: 0; border-radius: 0; box-shadow: none; background: transparent;
-}
-.lcoder-desktop-body { min-height: 100vh; }`
-
-/** 把一页正文包进手机框或宽屏画框。 */
-function pageSectionHtml(page: TemplateStudioPage): string {
-  const attributes = [
-    'class="lcoder-tpl-page"',
-    `data-tpl-page-id="${escapeAttribute(page.pageId)}"`,
-    `data-tpl-page-name="${escapeAttribute(page.pageName)}"`,
-    `data-tpl-portal="${page.portal}"`,
-  ].join(' ')
-  const canvas = page.portal === 'mobile'
-    ? `<div class="lcoder-canvas lcoder-canvas-mobile"><div class="lcoder-phone"><div class="lcoder-phone-body">${page.html}</div></div></div>`
-    : `<div class="lcoder-canvas lcoder-canvas-desktop"><div class="lcoder-desktop"><div class="lcoder-desktop-body">${page.html}</div></div></div>`
-  return `<section ${attributes}>${canvas}</section>`
-}
-
-/**
- * 页面切换脚本：body 上的激活页属性是唯一状态，消息与全局函数都走它。
- *
- * 画布内点击直接切页：带 data-go-page / data-nav-page / data-page 的元素或祖先、
- * 指向 `#tpl-page-*` 的锚点按页面 id 或页面名匹配；普通底部导航与侧栏导航没有标注时，
- * 先按文本匹配同端页面名，再按导航序号落到第 N 个同端页面。Alt 点击与选择模式放行给
- * 检查器上报元素，不在这里跳页；同一规则也保护浮层委托，Alt 点按钮不会弹抽屉。
- * @param t - 取词函数；浮层文案与页面可见文案都来自词典。
- * @returns 可直接内联进多页画布的脚本源码。
- */
-function templatePageScript(t: Translate): string {
-  const overlayOptions = JSON.stringify(patternOverlayOptions(t))
-  return `(function () {
-  var OVERLAY_OPTIONS = ${overlayOptions};
-${buildPatternOverlayScript()};
-  var PAGE_SELECTOR = '.lcoder-tpl-page'
-  var NAV_SELECTOR = '.preview-tabbar button, .preview-side .preview-nav, .tabbar button, [role="tablist"] button, [data-sidebar-nav]'
-  var GO_ATTRIBUTES = ['data-go-page', 'data-nav-page', 'data-page']
-  function sections() {
-    return Array.prototype.slice.call(document.querySelectorAll(PAGE_SELECTOR))
-  }
-  function sectionOf(target) {
-    return target && target.closest ? target.closest(PAGE_SELECTOR) : null
-  }
-  function portalOf(section) {
-    return section && section.getAttribute('data-tpl-portal') === 'desktop' ? 'desktop' : 'mobile'
-  }
-  function normalize(text) {
-    return String(text || '').replace(/\\s+/g, '')
-  }
-  function scrollToTop(activeId) {
-    var list = sections()
-    var current = null
-    for (var index = 0; index < list.length; index += 1) {
-      if (list[index].getAttribute('data-tpl-page-id') === activeId) current = list[index]
-    }
-    var scroller = current === null ? null : current.querySelector('.lcoder-phone-body, .lcoder-desktop-body')
-    if (scroller !== null) scroller.scrollTop = 0
-    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0)
-  }
-  function navItems(section) {
-    if (section === null) return []
-    return Array.prototype.slice.call(section.querySelectorAll('.preview-tabbar button, .preview-side .preview-nav, .tabbar button'))
-  }
-  function goAttributeOf(item) {
-    var go = item.getAttribute('data-go-page')
-    if (go === null || go === '') go = item.getAttribute('data-nav-page')
-    return go === null ? '' : go
-  }
-  function syncNavActive(section, pageId, clickedIndex) {
-    if (section === null) return
-    var items = navItems(section)
-    var pageName = normalize(section.getAttribute('data-tpl-page-name'))
-    for (var reset = 0; reset < items.length; reset += 1) {
-      items[reset].classList.remove('is-active')
-      items[reset].removeAttribute('aria-current')
-    }
-    var matched = null
-    for (var scan = 0; scan < items.length; scan += 1) {
-      var go = goAttributeOf(items[scan])
-      var text = normalize(items[scan].textContent)
-      var byAttribute = go !== '' && (go === pageId || normalize(go) === pageName)
-      var byText = text !== '' && pageName !== '' && (text === pageName || pageName.indexOf(text) >= 0 || text.indexOf(pageName) >= 0)
-      if (matched === null && (byAttribute || byText)) matched = items[scan]
-    }
-    if (matched === null) {
-      var position = typeof clickedIndex === 'number' ? clickedIndex : -1
-      if (position < 0) {
-        var portal = portalOf(section)
-        var siblings = sections().filter(function (entry) { return portalOf(entry) === portal })
-        position = siblings.indexOf(section)
-      }
-      if (position >= 0 && items.length > 0) matched = items[Math.min(position, items.length - 1)]
-    }
-    if (matched !== null) {
-      matched.classList.add('is-active')
-      matched.setAttribute('aria-current', 'page')
-    }
-  }
-  // 嵌入资源库面板时把页面切换回传宿主：面板据此高亮右侧页面列表，且不重载画布。
-  function notifyHostPageChanged(pageId) {
-    if (window.parent === window) return
-    try {
-      window.parent.postMessage({ type: 'lcoder-template-page-changed', pageId: pageId }, '*')
-    } catch (error) {
-      // 跨域父窗拒绝消息时静默：画布自身切页仍然生效。
-    }
-  }
-  function show(pageId, clickedIndex) {
-    if (!pageId) return false
-    var list = sections()
-    var target = null
-    for (var index = 0; index < list.length; index += 1) {
-      if (list[index].getAttribute('data-tpl-page-id') === pageId) target = list[index]
-    }
-    if (target === null) return false
-    document.body.setAttribute('data-active-page', pageId)
-    syncNavActive(target, pageId, clickedIndex)
-    scrollToTop(pageId)
-    notifyHostPageChanged(pageId)
-    return true
-  }
-  function showByName(name) {
-    var wanted = normalize(name)
-    if (wanted === '') return false
-    var list = sections()
-    for (var index = 0; index < list.length; index += 1) {
-      if (normalize(list[index].getAttribute('data-tpl-page-name')) === wanted) {
-        return show(list[index].getAttribute('data-tpl-page-id'))
-      }
-    }
-    return false
-  }
-  function showTarget(value) {
-    var wanted = String(value || '').trim()
-    if (wanted === '') return false
-    if (show(wanted)) return true
-    if (showByName(wanted)) return true
-    // 导航文案常是页面名的简称：先认完整页名，再认互相包含的一段。
-    var list = sections()
-    var name = normalize(wanted)
-    for (var index = 0; index < list.length; index += 1) {
-      var pageName = normalize(list[index].getAttribute('data-tpl-page-name'))
-      if (pageName !== '' && (pageName.indexOf(name) >= 0 || name.indexOf(pageName) >= 0)) {
-        return show(list[index].getAttribute('data-tpl-page-id'))
-      }
-    }
-    return false
-  }
-  function attributeTarget(target) {
-    for (var index = 0; index < GO_ATTRIBUTES.length; index += 1) {
-      var holder = target.closest('[' + GO_ATTRIBUTES[index] + ']')
-      if (holder !== null) return holder.getAttribute(GO_ATTRIBUTES[index])
-    }
-    return null
-  }
-  function navIndexOf(item) {
-    var parent = item.parentElement
-    if (parent === null) return -1
-    var siblings = Array.prototype.slice.call(parent.children).filter(function (node) {
-      return node.matches('button, a, .preview-nav, [data-sidebar-nav]')
-    })
-    return siblings.indexOf(item)
-  }
-  function jumpByNav(item) {
-    var portal = portalOf(sectionOf(item))
-    var list = sections().filter(function (entry) { return portalOf(entry) === portal })
-    if (list.length === 0) return false
-    var text = normalize(item.textContent)
-    var matched = null
-    for (var index = 0; index < list.length; index += 1) {
-      if (text !== '' && normalize(list[index].getAttribute('data-tpl-page-name')) === text) matched = list[index]
-    }
-    if (matched === null && text !== '') {
-      for (var scan = 0; scan < list.length; scan += 1) {
-        var name = normalize(list[scan].getAttribute('data-tpl-page-name'))
-        if (name !== '' && (name.indexOf(text) >= 0 || text.indexOf(name) >= 0)) matched = list[scan]
-      }
-    }
-    var position = navIndexOf(item)
-    if (matched !== null) return show(matched.getAttribute('data-tpl-page-id'), position)
-    if (position < 0) return false
-    var fallback = list[Math.min(position, list.length - 1)]
-    return fallback === undefined ? false : show(fallback.getAttribute('data-tpl-page-id'), position)
-  }
-  function handleClick(event) {
-    var target = event.target
-    if (!(target instanceof Element)) return
-    if (event.altKey === true) return
-    var root = document.documentElement
-    var selectMode = root.dataset === undefined
-      ? root.getAttribute('data-lcoder-select-mode')
-      : root.dataset.lcoderSelectMode
-    if (selectMode === 'true') return
-    var sheet = target.closest('[data-open-sheet]')
-    var modal = target.closest('[data-open-modal]')
-    if (sheet !== null || modal !== null) {
-      event.preventDefault()
-      var opener = sheet !== null ? window.__lcoderOpenSheet : window.__lcoderOpenModal
-      if (typeof opener === 'function') opener(OVERLAY_OPTIONS)
-      return
-    }
-    var go = attributeTarget(target)
-    if (go !== null && showTarget(go)) {
-      event.preventDefault()
-      return
-    }
-    var link = target.closest('a[href^="#tpl-page-"]')
-    if (link !== null && show(String(link.getAttribute('href') || '').slice(1))) {
-      event.preventDefault()
-      return
-    }
-    var nav = target.closest(NAV_SELECTOR)
-    if (nav !== null && jumpByNav(nav)) event.preventDefault()
-  }
-  function setTheme(theme) {
-    var next = theme === 'dark' ? 'dark' : 'light'
-    document.documentElement.setAttribute('data-theme', next)
-    return next
-  }
-  function setAccent(color) {
-    var value = String(color || '').trim()
-    if (!/^#[0-9a-fA-F]{6}$/.test(value)) return false
-    var rootStyle = document.documentElement.style
-    rootStyle.setProperty('--accent', value)
-    rootStyle.setProperty('--accent-soft', 'color-mix(in srgb, ' + value + ' 14%, transparent)')
-    return true
-  }
-  function setPreviewState(state) {
-    var next = state === 'loading' ? 'loading' : 'normal'
-    if (next === 'loading') document.body.setAttribute('data-preview-state', 'loading')
-    else document.body.removeAttribute('data-preview-state')
-    return next
-  }
-  window.__lcoderSwitchTemplatePage = show
-  window.__lcoderSetTheme = setTheme
-  window.__lcoderSetAccent = setAccent
-  window.__lcoderSetPreviewState = setPreviewState
-  document.addEventListener('click', handleClick)
-  window.addEventListener('message', function (event) {
-    var data = event && event.data
-    if (!data || typeof data !== 'object') return
-    if (data.type === 'lcoder-switch-page') {
-      show(String(data.pageId || ''))
-      return
-    }
-    if (data.type === 'lcoder-set-theme') {
-      setTheme(data.theme)
-      return
-    }
-    if (data.type === 'lcoder-set-accent') {
-      setAccent(data.accent)
-      return
-    }
-    if (data.type === 'lcoder-preview-state') setPreviewState(data.state)
-  })
-})()`
-}
-
-/**
- * 主色覆写样式：亮暗两套同步，非法值直接忽略。
- * @param accentOverride - 可选 `#rrggbb` 主色。
- * @returns 追加到画布样式后的覆写规则；没有合法主色时为空串。
- */
-function accentOverrideCss(accentOverride: string | undefined): string {
-  if (accentOverride === undefined || !ACCENT_HEX_PATTERN.test(accentOverride)) return ''
-  return `
-/* 模板精调：主色覆写（亮/暗同步） */
-:root, [data-theme="dark"] {
-  --accent: ${accentOverride};
-  --accent-soft: color-mix(in srgb, ${accentOverride} 14%, transparent);
-}`
-}
-
-/**
- * 把上下文渲染成带设备画框的多页单文件 HTML。
+ * 单页与画布只差 body 上的 data-canvas-layout：同一份文档既能居中精调一页，
+ * 也能把所有页面铺进泳道；页集合、切页脚本与浮层运行时完全不重复。
  * @param context - 模板页与激活页。
  * @param library - 提供令牌与基础层的设计系统。
- * @param t - 取词函数；画布浮层文案走词典。
- * @returns 可直接写进 Studio 画布的单文件 HTML。
+ * @param t - 取词函数；画布浮层与工具条文案走词典。
+ * @param framed - 是否带设备画框；资源库嵌入时传 false。
+ * @param layout - 单页或无限画布；缺省单页。
+ * @param mobileSize - 手机画板尺寸；缺省 390×844。
+ * @returns 可直接写进 Studio 画布或资源库面板的单文件 HTML。
  */
 function renderTemplateStudioHtml(
   context: TemplateStudioContext,
   library: PrototypeLibrary,
   t: Translate,
   framed = true,
+  layout: TemplateCanvasLayout = 'single',
+  mobileSize: TemplateCanvasMobileSize = DEFAULT_CANVAS_MOBILE_SIZE,
 ): string {
-  const activeRules = context.pages
-    .map(page => `body[data-active-page="${page.pageId}"] .lcoder-tpl-page[data-tpl-page-id="${page.pageId}"] { display: block; }`)
-    .join('\n')
-  return `<!doctype html>
-<html lang="zh-CN" data-theme="${context.theme}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeAttribute(context.templateName)}</title>
-<style>
-${library.tokensCss}
-${SHARED_SPECIMEN_BASE_CSS}
-${library.baseCss}
-${accentOverrideCss(context.accentOverride)}
-${PATTERN_PREVIEW_CSS}
-${TEMPLATE_CANVAS_CSS}
-${framed ? '' : TEMPLATE_UNFRAMED_CSS}
-${activeRules}
-</style>
-</head>
-<body data-active-page="${escapeAttribute(context.activePageId)}" data-template-name="${escapeAttribute(context.templateName)}">
-${context.pages.map(pageSectionHtml).join('\n')}
-<script>
-${templatePageScript(t)}
-</script>
-</body>
-</html>`
+  return renderTemplateCanvasHtml({
+    templateName: context.templateName,
+    theme: context.theme,
+    library,
+    t,
+    pages: context.pages,
+    activePageId: context.activePageId,
+    layout,
+    mobileSize,
+    framed,
+    ...(context.accentOverride === undefined ? {} : { accentOverride: context.accentOverride }),
+  })
 }
 
 /**
@@ -681,6 +341,8 @@ export function buildTemplateStudioHtml(input: BuildTemplateStudioHtmlInput): st
     input.library,
     input.t,
     input.framed !== false,
+    input.layout,
+    input.mobileSize,
   )
 }
 
@@ -691,27 +353,43 @@ export interface TemplateStudioDocumentPage {
   readonly portal: 'mobile' | 'desktop'
 }
 
-/** 多页画布文档：一次构造同时给出 HTML 与页面顺序。 */
+/** 多页画布文档：一次构造同时给出 HTML、页面顺序与当前页跳转速览。 */
 export interface TemplateStudioDocument {
   readonly html: string
   readonly pages: readonly TemplateStudioDocumentPage[]
+  /** 全部连线；右侧「当前页跳转与反馈」按 from 过滤。 */
+  readonly links: readonly (TemplateCanvasLink & { readonly from: string })[]
 }
 
 /**
- * 构造可嵌进 `ScaledPatternFrame` 的多页画布：一次生成 HTML 与页面顺序，
+ * 构造可嵌进资源库画布或 Studio 的模板文档：一次生成 HTML、页面顺序与连线。
  * 面板不再为了 pageId 反查单独重建一遍上下文。
- * @param input - 模板、当前页、素材库、主题与是否带设备画框。
- * @returns 画布 HTML 与按文档顺序排列的页面。
+ * @param input - 模板、当前页、素材库、主题、布局与是否带设备画框。
+ * @returns 画布 HTML、按文档顺序排列的页面与连线速览。
  */
 export function buildTemplateStudioDocument(input: BuildTemplateStudioHtmlInput): TemplateStudioDocument {
   const context = buildTemplateStudioContext(input)
+  const html = renderTemplateStudioHtml(
+    context,
+    input.library,
+    input.t,
+    input.framed !== false,
+    input.layout,
+    input.mobileSize,
+  )
+  const manifest = readTemplateCanvasManifest(html)
+  const links = templateCanvasLinks(manifest?.edges ?? []).flatMap((link) => {
+    const edge = manifest?.edges.find(item => item.id === link.id)
+    return edge === undefined ? [] : [{ ...link, from: edge.from }]
+  })
   return {
-    html: renderTemplateStudioHtml(context, input.library, input.t, input.framed !== false),
+    html,
     pages: context.pages.map(page => ({
       pageId: page.pageId,
       pageName: page.pageName,
       portal: page.portal,
     })),
+    links,
   }
 }
 
@@ -884,19 +562,9 @@ export function switchTemplateStudioActivePage(html: string, pageId: string): st
 }
 
 /**
- * 切换画布预览态：加载骨架屏只改 body 上的 `data-preview-state`。
- * @param html - 多页单文件 HTML。
- * @param state - `loading` 铺骨架屏，其余按正常态处理。
- * @returns 切换后的 HTML。
+ * 预览态与布局改写统一由 `infinite-canvas` 运行时实现，这里原样转出以保持旧入口可用。
  */
-export function setTemplateStudioPreviewState(
-  html: string,
-  state: 'normal' | 'loading',
-): string {
-  const cleared = html.replace(/ data-preview-state="[^"]*"/iu, '')
-  if (state !== 'loading') return cleared
-  return cleared.replace(/<body\b/iu, () => '<body data-preview-state="loading"')
-}
+export { setTemplateStudioPreviewState, setTemplateStudioLayout, setTemplateStudioMobileSize }
 
 /**
  * 从多页 HTML 里抽取每一页的正文，供跨页批注与保存回写使用。

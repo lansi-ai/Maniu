@@ -5452,21 +5452,31 @@ button.task-assignee-pill:disabled {
   gap: 14px;
   align-items: stretch;
 }
-/* 左侧纯净画布：只剩画框与一枚悬浮标识，标题与动作全部收进右栏。 */
+/* 左侧纯净画布：满幅 iframe 承载无限画布，标题与动作全部收进右栏。 */
 .proto-tpl-stage {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   min-width: 0;
   min-height: 0;
-  padding: 34px 10px 10px;
+  padding: 0;
   border: 1px solid var(--separator);
   border-radius: 16px;
   background:
     radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--foreground) 8%, transparent) 1px, transparent 0) 0 0 / 20px 20px,
     var(--surface-secondary);
-  overflow: auto;
+  overflow: hidden;
+}
+.proto-tpl-canvas-iframe {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
 }
 .proto-tpl-stage > .proto-frame { margin: 0 auto; }
 /* 右栏综合面板：控制卡 + 双 Tab + 可滚动目录。 */
@@ -5791,6 +5801,33 @@ button.task-assignee-pill:disabled {
 .proto-tpl-page-row.active .proto-tpl-page-name { color: var(--accent); }
 .proto-tpl-page-name { min-width: 0; overflow: hidden; color: var(--foreground); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .proto-tpl-page-code { flex: 0 0 auto; color: var(--accent); font-family: var(--mono, ui-monospace, monospace); font-size: 11px; }
+/* 当前页跳转与反馈速览：与画布同一份连线清单，点击聚焦目标页或演练状态。 */
+.proto-tpl-page-links-empty { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.proto-tpl-link-chips { display: flex; flex-direction: column; gap: 4px; max-height: 132px; overflow: auto; }
+.proto-tpl-link-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 7px;
+  background: var(--surface-secondary);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.proto-tpl-link-chip:hover { border-color: var(--accent); color: var(--accent); }
+.proto-tpl-link-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.proto-tpl-link-chip[data-kind="overlay"] .proto-tpl-link-dot { background: #d97706; }
+.proto-tpl-link-chip[data-kind="success"] .proto-tpl-link-dot { background: #16a34a; }
+.proto-tpl-link-chip[data-kind="error"] .proto-tpl-link-dot { background: #dc2626; }
+.proto-tpl-link-chip[data-kind="nav"] .proto-tpl-link-dot { background: #64748b; }
+.proto-tpl-link-chip[data-kind="admin"] .proto-tpl-link-dot { background: #a855f7; }
+.proto-tpl-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proto-tpl-link-target { margin-left: auto; flex: 0 0 auto; color: var(--muted); font-size: 10px; }
 .proto-tpl-guide { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .proto-tpl-outline { display: flex; flex-wrap: wrap; gap: 6px; }
 .proto-tpl-outline-tag {
@@ -5983,9 +6020,14 @@ button.task-assignee-pill:disabled {
 
 @media (max-width: 1180px) {
   /* 1100×660 最小窗口仍保持「左大画布 + 右窄栏」，只把右栏收到下限。 */
+  .proto-tpl-workspace { gap: 10px; }
   .proto-tpl-workspace { grid-template-columns: minmax(0, 1fr) 264px; }
   .proto-lib-workspace { grid-template-columns: minmax(0, 1fr) 256px; }
   .prototype-regen-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 紧凑窗口：画布悬浮标识与右栏动作收窄，避免顶栏与演练条互相挤压。 */
+  .proto-canvas-float-bar { max-width: calc(100% - 20px); font-size: 10.5px; }
+  .proto-tpl-detail-actions { gap: 4px; }
+  .proto-tpl-link-chips { max-height: 96px; }
 }
 
 /* ── 项目模板向导 ── */

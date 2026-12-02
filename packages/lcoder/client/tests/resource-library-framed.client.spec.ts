@@ -10,7 +10,12 @@ import { resolvePrototypeLibrary } from '../src/prototype/libraries.ts'
 import {
   buildTemplateStudioDocument,
   buildTemplateStudioHtml,
+  extractTemplateStudioPages,
+  setTemplateStudioLayout,
+  setTemplateStudioPreviewState,
 } from '../src/prototype/studio-entry.ts'
+import type { TemplatePreviewState } from '../src/prototype/infinite-canvas.ts'
+import { buildPatternOverlayScript, PATTERN_PREVIEW_CSS } from '../src/prototype/patterns.ts'
 import { BUILTIN_PROTOTYPE_TEMPLATES } from '../src/prototype/templates.ts'
 
 const t: Translate = (key, params) => translate('zh', key, params)
@@ -75,5 +80,211 @@ describe('模板画布文档', () => {
       expect(document.html).toContain(`data-tpl-page-id="${page.pageId}"`)
     }
     expect(document.html).toBe(buildTemplateStudioHtml(input))
+    expect(document.links.length).toBeGreaterThan(0)
+  })
+})
+
+describe('无限画布文档', () => {
+  const canvasInput = (): Parameters<typeof buildTemplateStudioHtml>[0] => ({
+    ...retailInput(),
+    layout: 'canvas',
+    framed: false,
+  })
+
+  it('画布布局一次渲染全部页面，并带连线层、状态泳道与演练工具条', () => {
+    const input = canvasInput()
+    const html = buildTemplateStudioHtml(input)
+    const document = new DOMParser().parseFromString(html, 'text/html')
+    const pageCount = input.template.pages.length
+
+    expect(document.body.dataset['canvasLayout']).toBe('canvas')
+    expect(document.body.dataset['mobileWidth']).toBe('390')
+    expect(document.body.dataset['mobileHeight']).toBe('844')
+    expect(document.querySelectorAll('section[data-tpl-page-id]')).toHaveLength(pageCount)
+    expect(html).toContain('lcoder-inf-stage')
+    expect(html).toContain('lcoder-inf-world')
+    expect(html).toContain('lcoder-inf-edges')
+    expect(html).toContain('lcoder-inf-lane')
+    // 状态规范卡：Sheet / Modal / Loading / 四态提示各一张，且不在页面正文里。
+    expect(document.querySelectorAll('[data-lcoder-overlay-node]')).toHaveLength(4)
+    for (const state of ['loading', 'modal', 'sheet', 'success', 'error', 'info']) {
+      expect(html).toContain(`data-inf-sim="${state}"`)
+    }
+    expect(html).toContain('data-inf-zoom-action="fit"')
+    expect(html).toContain('data-inf-zoom-action="focus"')
+    expect(html).toContain('data-inf-zoom-action="restore"')
+    expect(html).toContain('data-inf-restore')
+    expect(html).toContain('data-inf-edge="selected"')
+    expect(html).toContain('data-inf-toggle="states"')
+    expect(html).toContain('data-inf-toggle="nav"')
+  })
+
+  it('零污染：工具条、连线、状态卡与演练浮层都不进页面正文容器', () => {
+    const html = buildTemplateStudioHtml(canvasInput())
+    const document = new DOMParser().parseFromString(html, 'text/html')
+
+    for (const body of document.querySelectorAll('.lcoder-phone-body, .lcoder-desktop-body')) {
+      expect(body.querySelector('[data-lcoder-canvas-chrome]')).toBeNull()
+      expect(body.querySelector('[data-lcoder-overlay-node]')).toBeNull()
+      expect(body.querySelector('.lcoder-inf-board-head')).toBeNull()
+    }
+    // chrome 自身不带页面身份；页面身份只留给 section[data-tpl-page-id]。
+    for (const chrome of document.querySelectorAll('[data-lcoder-canvas-chrome], [data-lcoder-overlay-node]')) {
+      expect(chrome.hasAttribute('data-tpl-page-id')).toBe(false)
+    }
+  })
+
+  it('single 布局保持单页激活与自然滚动，画布 chrome 由样式隐藏', () => {
+    const html = buildTemplateStudioHtml({ ...retailInput(), layout: 'single' })
+    const document = new DOMParser().parseFromString(html, 'text/html')
+
+    expect(document.body.dataset['canvasLayout']).toBe('single')
+    expect(html).toContain('body[data-canvas-layout="single"] [data-lcoder-canvas-chrome]')
+    expect(html).toContain('body[data-active-page="tpl-page-1"] .lcoder-tpl-page[data-tpl-page-id="tpl-page-1"]')
+    expect(document.querySelectorAll('section[data-tpl-page-id]').length).toBeGreaterThan(1)
+  })
+
+  it('两种布局都只抽取真实页正文，不夹带画布 chrome', () => {
+    const template = retailInput().template
+    for (const layout of ['single', 'canvas'] as const) {
+      const html = buildTemplateStudioHtml({ ...retailInput(), layout })
+      const pages = extractTemplateStudioPages(html)
+      expect(pages).toHaveLength(template.pages.length)
+      expect(pages.every(page => page.html.includes('preview-'))).toBe(true)
+      for (const page of pages) {
+        expect(page.html).not.toContain('lcoder-inf-board-head')
+        expect(page.html).not.toContain('data-lcoder-canvas-chrome')
+        expect(page.html).not.toContain('lcoder-inf-state')
+      }
+    }
+  })
+
+  it('预览态与布局改写覆盖全部状态，并可一键还原', () => {
+    const base = buildTemplateStudioHtml(retailInput())
+    const states: readonly TemplatePreviewState[] = [
+      'loading', 'modal', 'sheet', 'success', 'error', 'warning', 'info',
+    ]
+    for (const state of states) {
+      const next = setTemplateStudioPreviewState(base, state)
+      expect(next).toMatch(new RegExp(`<body[^>]*data-preview-state="${state}"`, 'u'))
+      expect(setTemplateStudioPreviewState(next, 'normal')).not.toMatch(/<body[^>]*data-preview-state/u)
+    }
+
+    const canvas = setTemplateStudioLayout(base, 'canvas')
+    expect(canvas).toContain('data-canvas-layout="canvas"')
+    expect(setTemplateStudioLayout(canvas, 'single')).toContain('data-canvas-layout="single"')
+    // 反复改写不叠加属性：body 上只有一处布局标记。
+    expect((canvas.match(/<body[^>]*data-canvas-layout=/gu) ?? [])).toHaveLength(1)
+  })
+
+  it('连线按语义分色，并给出面板可用的当前页跳转速览', () => {
+    const document = buildTemplateStudioDocument(canvasInput())
+
+    expect(document.html).toContain('lcoder-inf-edge kind-')
+    expect(document.links.some(link => link.kind === 'overlay')).toBe(true)
+    expect(document.links.some(link => link.kind === 'success')).toBe(true)
+    expect(document.links.some(link => link.kind === 'error')).toBe(true)
+    expect(document.links.some(link => link.kind === 'nav')).toBe(true)
+    expect(document.links.filter(link => link.from === 'tpl-page-1').length).toBeGreaterThan(0)
+    expect(document.links.some(link => link.targetState === 'sheet')).toBe(true)
+    expect(document.links.some(link => link.targetPageId === 'tpl-page-2')).toBe(true)
+  })
+
+  it('提示运行时覆盖四态语义色，缺省回落到普通提示', () => {
+    for (const variant of ['success', 'error', 'warning', 'info']) {
+      expect(PATTERN_PREVIEW_CSS).toContain(`[data-variant="${variant}"]`)
+    }
+    const script = buildPatternOverlayScript()
+    expect(script).toContain("variant === 'success'")
+    expect(script).toContain("'info'")
+    // 旧签名保持兼容：打开抽屉/弹窗与关闭浮层仍按原名称注册。
+    expect(script).toContain('window.__lcoderOpenSheet')
+    expect(script).toContain('window.__lcoderOpenModal')
+    expect(script).toContain('window.__lcoderCloseOverlay')
+  })
+})
+
+describe('画布运行时', () => {
+  /** 把画布 HTML 挂进当前文档并执行同一份内联脚本。 */
+  function mountCanvas(): HTMLElement {
+    const input = retailInput()
+    const html = buildTemplateStudioHtml({ ...input, layout: 'canvas', framed: false })
+    const parsed = new DOMParser().parseFromString(html, 'text/html')
+    for (const attribute of [...parsed.body.attributes]) {
+      document.body.setAttribute(attribute.name, attribute.value)
+    }
+    document.body.innerHTML = parsed.body.innerHTML
+    for (const script of document.querySelectorAll<HTMLScriptElement>('script:not([type])')) {
+      const runner = document.createElement('script')
+      runner.textContent = script.textContent
+      document.body.appendChild(runner)
+    }
+    return document.body
+  }
+
+  it('泳道排布、SVG 连线、缩放、选中与一键还原都能实际执行', () => {
+    const body = mountCanvas()
+    const stage = body.querySelector<HTMLElement>('.lcoder-inf-stage')
+    expect(stage).not.toBeNull()
+    const boards = body.querySelectorAll<HTMLElement>('.lcoder-tpl-page[data-lcoder-board]')
+    expect(boards).toHaveLength(14)
+    expect(boards[0]?.style.left).not.toBe('')
+    expect(body.querySelectorAll('.lcoder-inf-edge').length).toBeGreaterThan(0)
+    expect(body.querySelectorAll('.lcoder-inf-edge-label').length).toBeGreaterThan(0)
+    expect(body.querySelector('[data-inf-current]')?.textContent).not.toBe('')
+
+    const sim = body.querySelector<HTMLElement>('[data-inf-sim="loading"]')
+    sim?.click()
+    expect(body.querySelectorAll('.lcoder-inf-loading')).toHaveLength(1)
+    const restoreSim = body.querySelector<HTMLElement>('[data-inf-restore]')
+    expect(restoreSim?.style.display).toBe('')
+    restoreSim?.click()
+    expect(body.querySelectorAll('.lcoder-inf-loading')).toHaveLength(0)
+
+    const zoom = body.querySelector<HTMLElement>('[data-inf-zoom]')
+    const beforeZoom = zoom?.textContent
+    body.querySelector<HTMLElement>('[data-inf-zoom-action="in"]')?.click()
+    expect(zoom?.textContent).not.toBe(beforeZoom)
+
+    const edges = body.querySelector<HTMLElement>('.lcoder-inf-edges')
+    body.querySelector<HTMLElement>('[data-inf-edge="off"]')?.click()
+    expect(edges?.style.display).toBe('none')
+    body.querySelector<HTMLElement>('[data-inf-edge="all"]')?.click()
+    expect(edges?.style.display).toBe('')
+
+    const target = boards[3]
+    if (target === undefined) throw new Error('缺少目标画板')
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(body.getAttribute('data-active-page')).toBe(target.getAttribute('data-tpl-page-id'))
+
+    // 尺寸热更新只改画板，不重建文档。
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'lcoder-set-mobile-size', width: 430, height: 932 },
+    }))
+    const mobileFrame = body.querySelector<HTMLElement>('.lcoder-tpl-page[data-portal="mobile"] .lcoder-inf-frame')
+    expect(mobileFrame?.style.width).toBe('430px')
+    expect(mobileFrame?.style.height).toBe('932px')
+
+    const docBefore = body.innerHTML
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'lcoder-preview-state', state: 'success' },
+    }))
+    expect(body.querySelectorAll('.lcoder-overlay-toast')).toHaveLength(1)
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'lcoder-preview-state', state: 'normal' },
+    }))
+    expect(body.querySelectorAll('.lcoder-overlay-toast')).toHaveLength(0)
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'lcoder-canvas-restore' } }))
+    // 还原回到选中页连线模式；演练浮层全部清空。
+    expect(body.getAttribute('data-canvas-layout')).toBe('canvas')
+    expect(body.querySelectorAll('.lcoder-inf-loading, .lcoder-overlay-backdrop, .lcoder-overlay-toast')).toHaveLength(0)
+    expect(body.querySelectorAll('.lcoder-inf-edge.is-dimmed').length).toBeGreaterThan(0)
+    expect(body.innerHTML).not.toBe('')
+    // 探针跑完清掉宿主，避免影响同文件其它用例。
+    body.innerHTML = ''
+    for (const name of ['data-canvas-layout', 'data-mobile-width', 'data-mobile-height', 'data-active-page', 'data-framed']) {
+      body.removeAttribute(name)
+    }
+    expect(docBefore).not.toBe('')
   })
 })

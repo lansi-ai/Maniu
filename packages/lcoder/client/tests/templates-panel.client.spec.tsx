@@ -111,23 +111,7 @@ async function type(node: HTMLInputElement | null, value: string): Promise<void>
 }
 
 /**
- * 模拟容器尺寸变化：改写画框宿主宽高并触发已登记的 ResizeObserver。
- * @param testId - 画框的 iframe 测试标识。
- * @param width - 宿主容器的实际宽度。
- * @param height - 宿主容器的实际高度；缺省沿用 0（未布局，只按宽度收敛）。
- */
-async function resizeFrame(testId: string, width: number, height = 0): Promise<void> {
-  const host = container.querySelector(`[data-testid="${testId}-frame"]`)
-  expect(host).not.toBeNull()
-  Object.defineProperty(host, 'clientWidth', { configurable: true, value: width })
-  Object.defineProperty(host, 'clientHeight', { configurable: true, value: height })
-  await act(async () => {
-    for (const observer of observers) observer.callback([], observer)
-  })
-}
-
-/**
- * 截获画布 iframe 的 `postMessage`，用于断言零闪烁切页。
+ * 截获画布 iframe 的 `postMessage`，用于断言零闪烁切页与尺寸热更新。
  * @param testId - iframe 的测试标识。
  * @returns 替身函数。
  */
@@ -152,21 +136,6 @@ async function postFramePageChanged(pageId: string): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 0))
   })
   await flush()
-}
-
-/**
- * 取 iframe 的固定宽度与缩放比例。
- * @param testId - iframe 的测试标识。
- * @returns 内联宽度、高度与 transform 文本。
- */
-function frameStyle(testId: string): { readonly width: string; readonly height: string; readonly transform: string } {
-  const iframe = container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
-  expect(iframe).not.toBeNull()
-  return {
-    width: iframe?.style.width ?? '',
-    height: iframe?.style.height ?? '',
-    transform: iframe?.style.transform ?? '',
-  }
 }
 
 beforeEach(() => {
@@ -335,6 +304,28 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc')).toBe(srcDoc)
   })
 
+  it('页面 Tab 的「当前页跳转与反馈」速览点击聚焦目标页', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-rail-tab-pages"]'))
+    const links = container.querySelector('[data-testid="proto-tpl-page-links"]')
+    expect(links).not.toBeNull()
+    expect(links?.textContent).toContain('当前页跳转与反馈')
+    const chips = [...(links?.querySelectorAll<HTMLButtonElement>('.proto-tpl-link-chip') ?? [])]
+    expect(chips.length).toBeGreaterThan(0)
+    // 第一页至少有底部导航跳转；第一条指向同端第二页。
+    expect(chips[0]?.getAttribute('data-kind')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-canvas-bar"]')?.textContent).toContain('1/5')
+
+    await press(chips[0] ?? null)
+    expect(container.querySelector('[data-testid="proto-tpl-canvas-bar"]')?.textContent).toContain('2/5')
+    expect(container.querySelector('[data-testid="proto-tpl-page-1"]')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('右侧窄栏固定控制在 264–288px，左画布在前、控制台在后', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
@@ -354,7 +345,7 @@ describe('行业与我的模板面板', () => {
     expect(css).not.toContain('.proto-tpl-body { grid-template-columns: 1fr; }')
   })
 
-  it('机型图标点开弹层后预设与宽度滑块即时改变画框排版尺寸', async () => {
+  it('机型图标点开弹层后预设与宽度滑块即时热更新手机画板，不重载画布', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
@@ -363,12 +354,17 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-tpl-phone-size-readout"]')).toBeNull()
     const trigger = container.querySelector('[data-testid="proto-tpl-phone-size"]')
     expect(trigger?.getAttribute('aria-label')).toBe('机型尺寸')
+    const srcBefore = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(srcBefore).toContain('data-canvas-layout="canvas"')
+    const postMessage = stubFramePost('proto-tpl-preview-iframe')
+
     await press(trigger)
     expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('390×844')
     await press(document.body.querySelector('[data-testid="proto-tpl-phone-preset-430x932"]'))
     expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('430×932')
-    expect(frameStyle('proto-tpl-preview-iframe').width).toBe('430px')
-    expect(frameStyle('proto-tpl-preview-iframe').height).toBe('932px')
+    expect(postMessage).toHaveBeenCalledWith({ type: 'lcoder-set-mobile-size', width: 430, height: 932 }, '*')
+    // 热更新只发消息：srcDoc 不变，画布不重载、缩放与选中页都保留。
+    expect(container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc')).toBe(srcBefore)
 
     const slider = document.body.querySelector<HTMLInputElement>('[data-testid="proto-tpl-phone-width"]')
     expect(slider?.min).toBe('320')
@@ -383,7 +379,8 @@ describe('行业与我的模板面板', () => {
     })
     await flush()
     expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('360×932')
-    expect(frameStyle('proto-tpl-preview-iframe').width).toBe('360px')
+    expect(postMessage).toHaveBeenCalledWith({ type: 'lcoder-set-mobile-size', width: 360, height: 932 }, '*')
+    expect(container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc')).toBe(srcBefore)
   })
 
   it('漏斗筛选后列表过滤、已选条件胶囊出现，点胶囊清除', async () => {
@@ -452,6 +449,8 @@ describe('行业与我的模板面板', () => {
       document.body.querySelector('[data-testid="proto-tpl-zoom-iframe"]')?.getAttribute('srcdoc') ?? ''
     const first = zoomSrc()
     expect(first).not.toBe('')
+    // 放大预览固定单页布局，不切到画布总览。
+    expect(first).toContain('data-canvas-layout="single"')
 
     await press(document.body.querySelector('[data-testid="proto-tpl-zoom-page-4"]'))
     const second = zoomSrc()
@@ -505,53 +504,42 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-tpl-new-template"]')).toBeNull()
   })
 
-  it('手机画框缺省 390×844：按容器宽等高比缩放，底部不裁切', async () => {
+  it('画布 iframe 满幅：默认 390×844 手机尺寸写进画布文档，不再按容器缩放', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
     await flush()
 
-    const initial = frameStyle('proto-tpl-preview-iframe')
-    expect(initial.width).toBe('390px')
-    expect(initial.height).toBe('844px')
-    expect(initial.transform).toContain('scale(1)')
-
-    await resizeFrame('proto-tpl-preview-iframe', 195, 0)
-    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(0.5)')
-    const frame = container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe-frame"]')
-    expect(frame?.dataset['scale']).toBe('0.5000')
-    expect(frame?.querySelector<HTMLElement>('.proto-frame-canvas')?.style.width).toBe('195px')
-    expect(frame?.querySelector<HTMLElement>('.proto-frame-canvas')?.style.height).toBe('422px')
-
-    // 高度不足时按高度收敛：390×844 在 422px 高宿主里只放到 50%。
-    await resizeFrame('proto-tpl-preview-iframe', 780, 422)
-    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(0.5)')
-    await resizeFrame('proto-tpl-preview-iframe', 780, 844)
-    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(1)')
+    const iframe = container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe"]')
+    expect(iframe).not.toBeNull()
+    expect(iframe?.style.width).toBe('')
+    expect(iframe?.style.height).toBe('')
+    const srcdoc = iframe?.getAttribute('srcdoc') ?? ''
+    expect(srcdoc).toContain('data-canvas-layout="canvas"')
+    expect(srcdoc).toContain('data-mobile-width="390"')
+    expect(srcdoc).toContain('data-mobile-height="844"')
+    expect(srcdoc).toContain('lcoder-inf-stage')
+    expect(srcdoc).toContain('lcoder-inf-world')
+    // 两种布局的正文抽取口径一致：14 页都在 HTML 里，切页不重建文档。
+    expect((srcdoc.match(/<section class="lcoder-tpl-page"/gu) ?? [])).toHaveLength(14)
   })
 
-  it('桌面画框固定 1280×800，窄栏不低于 0.5', async () => {
+  it('画布同时渲染手机与桌面画板，桌面按 1280×800 等比缩放', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
     await flush()
 
     await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
-    await press(container.querySelector('[data-testid="proto-tpl-rail-tab-pages"]'))
-    await press(container.querySelector('[data-testid="proto-tpl-page-4"]'))
-
-    const initial = frameStyle('proto-tpl-preview-iframe')
-    expect(initial.width).toBe('1280px')
-    expect(initial.height).toBe('800px')
-
-    await resizeFrame('proto-tpl-preview-iframe', 640, 0)
-    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(0.5)')
-
-    await resizeFrame('proto-tpl-preview-iframe', 256, 0)
-    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(0.5)')
-
-    await resizeFrame('proto-tpl-preview-iframe', 1280, 800)
-    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(1)')
+    const srcdoc = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
+    expect(srcdoc).toContain('data-tpl-portal="mobile"')
+    expect(srcdoc).toContain('data-tpl-portal="desktop"')
+    // 桌面画板保留设计像素，画布内用 transform 等比缩到 0.5。
+    expect(srcdoc).toContain('data-frame-width="1280"')
+    expect(srcdoc).toContain('data-frame-height="800"')
+    expect(srcdoc).toContain('transform:scale(0.5)')
+    expect(srcdoc).toContain('data-lcoder-overlay-node')
+    expect(srcdoc).toContain('lcoder-inf-edges')
   })
 
   it('放大预览弹窗保持 1:1，不跟随容器缩放', async () => {

@@ -28,6 +28,7 @@ import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameSize } 
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
 import { PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
+import { DEFAULT_CANVAS_MOBILE_SIZE, type TemplatePreviewState } from '../prototype/infinite-canvas.ts'
 import { buildTemplateStudioDocument, openTemplateInStudio } from '../prototype/studio-entry.ts'
 import {
   librarySwatches,
@@ -219,12 +220,14 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       t,
       patterns,
       framed: false,
+      layout: 'canvas',
+      mobileSize: DEFAULT_CANVAS_MOBILE_SIZE,
     })
   }, [activeLibrary, patterns, previewTheme, selected, t])
   const pages = canvas?.pages ?? []
   const zoomOverlay = useOverlayState({ isOpen: zoomOpen, onOpenChange: setZoomOpen })
 
-  /** 放大预览用独立文档：按当前页直接排版，弹窗内切页即重算。 */
+  /** 放大预览用独立文档：单页布局，按当前页直接排版，弹窗内切页即重算。 */
   const zoomCanvas = useMemo(() => {
     if (!zoomOpen || selected === undefined || selected.pages.length === 0) return null
     return buildTemplateStudioDocument({
@@ -234,6 +237,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       theme: previewTheme,
       t,
       patterns,
+      layout: 'single',
     })
   }, [activeLibrary, pageIndex, patterns, previewTheme, selected, t, zoomOpen])
 
@@ -245,6 +249,23 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const postActivePage = useCallback((pageId: string): void => {
     iframeRef.current?.contentWindow?.postMessage({ type: 'lcoder-switch-page', pageId }, '*')
   }, [])
+
+  /** 手机画板尺寸热更新：只发消息，不重建 `srcDoc`。 */
+  const postMobileSize = useCallback((size: PatternFrameSize): void => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'lcoder-set-mobile-size', width: size.width, height: size.height },
+      '*',
+    )
+  }, [])
+
+  /** 在画布里演练一个状态卡动作；页面目标仍走切页消息。 */
+  const postPreviewState = useCallback((state: TemplatePreviewState): void => {
+    iframeRef.current?.contentWindow?.postMessage({ type: 'lcoder-preview-state', state }, '*')
+  }, [])
+
+  useEffect(() => {
+    postMobileSize(phoneSize)
+  }, [canvas?.html, phoneSize, postMobileSize])
 
   useEffect(() => {
     const page = pages[pageIndex]
@@ -403,6 +424,10 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const canvasResolution = activeDevice === 'desktop'
     ? t('protoTpl.canvasDesktopResolution')
     : t('protoTpl.phoneSizeReadout', { width: phoneSize.width, height: phoneSize.height })
+  const currentPageId = pages[pageIndex]?.pageId ?? ''
+  const currentLinks = currentPageId === ''
+    ? []
+    : (canvas?.links ?? []).filter(link => link.from === currentPageId)
 
   const activeFilters: readonly { readonly kind: 'portal' | 'category'; readonly label: string }[] = [
     ...(portalFilter === 'all' ? [] : [{ kind: 'portal' as const, label: portalLabel(portalFilter, t) }]),
@@ -454,25 +479,21 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
               <span className="proto-canvas-float-sep" aria-hidden="true">·</span>
               <span>{canvasResolution}</span>
             </button>
-            {activePageEmpty ? (
-              <div className="proto-tpl-custom-placeholder" data-testid="proto-tpl-custom-placeholder">
-                <strong>{t('protoTpl.customPattern')}</strong>
-                <span>{t('protoTpl.customPatternHint')}</span>
-              </div>
-            ) : canvas === null ? (
+            {canvas === null ? (
               <p className="empty">{t('protoTpl.empty')}</p>
             ) : (
-              <ScaledPatternFrame
-                device={activeDevice}
+              <iframe
+                ref={iframeRef}
                 title={activePageName}
-                html={canvas.html}
-                theme={previewTheme}
-                testId="proto-tpl-preview-iframe"
-                iframeRef={iframeRef}
-                mobileSize={phoneSize}
+                className="proto-tpl-canvas-iframe"
+                data-testid="proto-tpl-preview-iframe"
+                data-theme={previewTheme}
+                sandbox="allow-scripts"
+                srcDoc={canvas.html}
                 onLoad={() => {
                   const page = pages[pageIndex]
                   if (page !== undefined) postActivePage(page.pageId)
+                  postMobileSize(phoneSize)
                 }}
               />
             )}
@@ -745,6 +766,43 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       ))}
                     </div>
                   ))}
+                </div>
+                <div className="proto-tpl-rail-group" data-testid="proto-tpl-page-links">
+                  <div className="proto-tpl-rail-group-title">
+                    <span>{t('protoTpl.canvas.pageLinks')}</span>
+                    <span>{t('protoTpl.canvas.pageLinksCount', { count: currentLinks.length })}</span>
+                  </div>
+                  {currentLinks.length === 0 ? (
+                    <p className="proto-tpl-page-links-empty">{t('protoTpl.canvas.pageLinksEmpty')}</p>
+                  ) : (
+                    <div className="proto-tpl-link-chips">
+                      {currentLinks.map((link) => {
+                        const targetIndex = link.targetPageId === null
+                          ? -1
+                          : pages.findIndex(page => page.pageId === link.targetPageId)
+                        const targetName = targetIndex >= 0
+                          ? pages[targetIndex]?.pageName ?? ''
+                          : t('protoTpl.canvas.linkState')
+                        return (
+                          <button
+                            key={link.id}
+                            type="button"
+                            className="proto-tpl-link-chip"
+                            data-kind={link.kind}
+                            data-testid={`proto-tpl-page-link-${link.id}`}
+                            onClick={() => {
+                              if (targetIndex >= 0) setActivePageIndex(targetIndex)
+                              else if (link.targetState !== null) postPreviewState(link.targetState)
+                            }}
+                          >
+                            <span className="proto-tpl-link-dot" aria-hidden="true" />
+                            <span className="proto-tpl-link-label">{link.label}</span>
+                            <span className="proto-tpl-link-target">{targetName}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
                 <div className="proto-tpl-rail-group">
                   <h4>{t('protoTpl.detailGuide')}</h4>
