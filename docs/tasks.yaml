@@ -4258,6 +4258,18 @@ tracks:
       inferred: false
       note: "A 级 client 工单，来源用户 2026-12-02 工单与原型 template-rail-v2。改了什么：选中胶囊（端/行业/机型预设）改用 --primary-pill-bg/fg 修暗色白底白字；右栏标题行重排为标题单行省略加机型/Studio/主题三枚 28px 圆形图标（lucide Smartphone 与 Wand2、主题沿用 ☾/☀），设备 Chip 改标题下小字副标题并保留 testid，Studio 精调从动作行下沉为图标且条件与 onPress 不变；机型改为图标触发 HeroUI Popover（375/390/430 预设、宽度读数、320–480 滑块），删除适配一屏/1:1 与 fitMode 全链路（PatternFrameFitMode、ScaledPatternFrame 的 fitMode 与 actual 分支、PhoneSizeControls 传参、两个面板 state、zh/en phoneFit 三个 key、失效 CSS），放大预览的 fixed 1:1 保留；行业区删除两排筛选胶囊，改搜索框加漏斗图标 Popover（端与行业两组、已选条件胶囊带清除、有筛选时漏斗加点），模板卡压成一行只留名称/行业/页数、选中才展开简介；中英词典同步并补行为测试。实际命令与结果：实现线 verify-client-ui-i18n 1318 文件 0、fast-check client 0（102 文件 1227 用例）、git diff check 0，专项 templates-panel 20 例通过；主检出合入后 templates-panel 20 例通过，rebuild client 完成并重启。工单要求说明：workbench.css 约 6131 行是 .easy-toast 浮动提示，暗色下 foreground 近白而 surface 为深灰仍可读，未改。fitMode 删除清单：类型、组件属性与 actual 分支、控件属性与适配分段、两个面板状态与传参、双语三个 key、失效 CSS 与旧测试断言，全仓 grep fitMode/FitMode/phoneFit/-fit-* 为 0。偏差：卡片行云端同步 Chip 一并移除（同步状态留在详情 Banner）；漏斗行业组补「我的模板」。未验项：亮暗视觉未真机走查。未 push。"
 
+    - id: T-379
+      title: 右栏弹窗改为左下对齐避免溢出
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-378]
+      inferred: false
+      note: "修复工单：行业模板右栏机型弹窗与筛选弹窗 placement bottom left 向右展开，触发图标贴窗口右缘时被裁。改了什么：phone-size-controls 与 prototype-templates-panel 的筛选弹窗改 bottom right 并加 containerPadding=12（HeroUI 3.2.7 经 react-aria PositionProps 支持）；同类排查后 prototype-templates-panel 素材菜单与 template-editor-modal 最右列素材下拉、talents 卡片模型下拉一并改 bottom right；project-info-editor-modal 两处、save-project-template-modal 两处、prototype-page 与 template-editor-modal 中列因触发器在左/中未动。未加 CSS max-width，禁用 fixed 与手算 left/right。实际命令与结果：实现线 fast-check client 0（102 文件 1227 用例）、verify-client-ui-i18n 0、git diff check 0；主检出合入后 rebuild client 完成并重启。未验项：真机亮暗视觉与最小窗口下弹窗位置未目视。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
