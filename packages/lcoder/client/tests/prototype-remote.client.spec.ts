@@ -296,6 +296,38 @@ describe('原型协作提示词', () => {
     expect(prompt).not.toContain('requirementProposedContent（提案后的需求正文全文）')
     expect(prompt).not.toContain('prototype_draft')
   })
+
+  it('多页模板提示词走三级策略：复杂交互组件用 pageId + pageHtml，并附 CSS 变量速查表', () => {
+    const prompt = buildStudioCoDesignPrompt({
+      requirementId: '__template__',
+      requirementTitle: '__template__',
+      baselineNote: '当前基准：多页模板。',
+      instruction: '首页加轮播，订单页改成抽屉',
+      anchors: [],
+      templatePages: [
+        { pageId: 'tpl-page-1', pageName: '首页', portal: 'mobile' },
+        { pageId: 'tpl-page-2', pageName: '订单', portal: 'desktop' },
+      ],
+      activePageId: 'tpl-page-1',
+    })
+    // 三级策略：静态替换走 patches，复杂交互组件或单页重排走 pageId + pageHtml，跨页才传整份 HTML。
+    expect(prompt).toContain('三级修改策略')
+    expect(prompt).toContain('①')
+    expect(prompt).toContain('pageId + pageHtml')
+    expect(prompt).toContain('轮播')
+    expect(prompt).toContain('严禁为了凑 patches 手写大段内联 style 与 onclick')
+    expect(prompt).toContain('多页同时改动或跨页结构变化')
+    // 组件库不存在的新组件允许基于 CSS 变量在当前页内自包含实现。
+    expect(prompt).toContain('允许基于现有 CSS 变量在当前页内自包含实现')
+    // CSS 变量与跨页跳转速查表。
+    expect(prompt).toContain('--bg-canvas')
+    expect(prompt).toContain('--accent')
+    expect(prompt).toContain('--radius-card')
+    expect(prompt).toContain('data-go-page="<目标 pageId 或页面名>"')
+    // 检索纪律：不要为查找轮播/切页脚本反复读模板源码。
+    expect(prompt).toContain('file_search')
+    expect(prompt).toContain('__template__/index.html')
+  })
 })
 
 describe('getPrototypeSnapshot', () => {

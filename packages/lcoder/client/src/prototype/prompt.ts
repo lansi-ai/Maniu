@@ -1094,8 +1094,8 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
 
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。'
   const wholePageRule = multiPage
-    ? '按三级策略从轻到重：① 局部修改优先用 patches；② 只有某一页整体重排或大范围改版时，才用 prototype_stage 只提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框）；③ 多页同时改动或跨页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
-    : '只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
+    ? '按三级策略从轻到重：① 只改文案、改样式、删元素或简单静态替换时，优先用 patches（1 步完成，不必先读文件）；② 新增或改造带交互的复杂组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时等需要局部样式或脚本），或单页整体重排时，直接用 prototype_stage 的 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框），页内写干净的局部 <style> 与轻量自包含 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 多页同时改动或跨页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
+    : '按三级策略从轻到重：① 只改文案、改样式、删元素或简单静态替换时，优先用 patches（1 步完成，不必先读文件）；② 新增或改造带交互的复杂组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时等需要局部样式或脚本），或整页重排时，直接用 prototype_stage 的 pageId + pageHtml 提交该页，页内写干净的局部 <style> 与轻量自包含 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
   const summaryRule = isTemplate
     ? '暂存条目 requirementId 固定填 "__template__"；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。'
     : `暂存条目 requirementId 填 ${input.requirementId}；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。`
@@ -1106,7 +1106,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const removeRule = '用户对某个选中元素填写「不需要 / 不要 / 去掉 / 删掉」等简短否定词时，代表「将该元素从界面上移除」，请直接删除该元素并暂存，切勿误解为「保持不变」。'
   const reportRule = '最后用简洁 Markdown 汇报：先用 1 句话总括，再按模块用无序列表「- **模块名**：一句话说明核心功能与交互」逐条列出；涉及多个模块或变更点时禁止挤成一大段无换行流水账；不复述工具调用与内部重试过程，也不要提 .spec/prototypes/ 这类内部文件路径或字节数。'
   const noAskRule = '暂存预览不会覆盖正式文件，因此除非指令完全空白，否则直接按最合理的界面设计调用 prototype_stage 产出暂存结果供用户看图确认，严禁调用 ask_user_question 反问打断。'
-  const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系。'
+  const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系；组件库里不存在的新组件（如轮播、抽屉、步骤条）允许基于现有 CSS 变量在当前页内自包含实现，但必须同时适配亮暗主题，保证文字与背景对比清晰可读。'
   const templateScopeBlock = isTemplate
     ? [
       '',
@@ -1129,10 +1129,16 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       ...templatePageList.map(page => `- 【${page.pageName}】data-tpl-page-id=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`),
       '- 每条批注都标注了所属页面；必须在同一份多页源码内同步更新所有涉及的页面 section。',
       '- 页面内跳转按钮/导航项用 data-go-page="<pageId 或页面名>" 标注目标页，点它会按页面 id 或页面名切到对应页面。',
-      '- 三级修改策略：局部修改优先用 prototype_stage 的 patches；单页整体重排时用 prototype_stage 的 pageId + pageHtml 只提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框）；只有多页同时改动或跨页结构变化时，才传完整多页 HTML。',
+      '- 三级修改策略（从轻到重）：',
+      '  · ① 只改文案、改样式、删元素或简单静态替换：优先用 prototype_stage 的 patches（1 步完成，不必先读文件）。',
+      '  · ② 新增或改造带交互的复杂组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时等需要局部样式或脚本），或单页整体重排：直接用 prototype_stage 的 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框），页内写干净的局部 <style> 与轻量自包含 <script>；严禁为了凑 patches 手写大段内联 style 与 onclick。',
+      '  · ③ 多页同时改动或跨页结构变化：才把完整多页 HTML 传给 prototype_stage。',
       '- 保留其余未涉及页面的内容以及 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变。',
       '- 模板源码内不要写设备画框、无限画布节点、连线脚本或 lcoder-inf-manifest；这些由 Studio 现场套壳。',
       '- 不要把模板拆成多个单页文件：单页 pageHtml 与整份 HTML 都必须是同一份多页源码的组成部分。',
+      '- 速查 CSS 变量：--bg-canvas、--bg-surface、--accent、--text-primary、--text-secondary、--border-subtle、--radius-card。',
+      '- 跨页跳转：给按钮/导航项加 data-go-page="<目标 pageId 或页面名>"，由 Studio 负责切页。',
+      '- 检索纪律：模板源码不含外部组件库或预设轮播/切页脚本，不要为查找这类脚本反复 file_search / file_read __template__/index.html。',
     ]
     : []
 
