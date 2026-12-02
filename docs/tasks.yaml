@@ -4516,6 +4516,29 @@ tracks:
       inferred: false
       note: "修复 usePreferences 模块缓存 primed 过期导致切页把主题刷回暗色。改了什么：prefs 改模块级 listeners 与最新快照，hydrate 与 write 换快照后 notify；write 先算 next 立即更新 primed 再 applyPreferences 与持久化；usePreferences 改 useSyncExternalStore 订阅，并监听 storage 按 PREFERENCE_KEYS 过滤后重读通知（Studio 独立窗口可同步）；applyPreferences 只在 hydrate/write/system 变化时调用。实际命令与结果：实现线 prefs spec 13 例 0、client 全量 104 文件 1293 用例通过、build:check 2/2、git diff check 0；主检出合入后 prefs 13 例与 build:check 2/2 通过，rebuild client 完成并重启。偏差：initialPreferences 每次与 localStorage 对齐但相同则复用对象，保留直接写存储后挂载即生效的语义。未验项：真机切页与 Studio 跨窗 storage 同步。未 push。"
 
+    - id: T-401
+      title: 云端模型窗口按真实下发刷新并修压缩阈值
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-400]
+      inferred: false
+      note: "提速工单。改了什么：核实慢牛云 /v1/models 把窗口放在嵌套 lcoder.contextWindow 与 lcoder.maxOutputTokens；CloudModel 增可选 contextWindow/maxTokens，api.ts 解析优先嵌套并兼容顶层 contextWindow/maxTokens 与 snake_case，只收正整数；mergeCloudModels 新增模型优先云端值、已有同 id 云端下发即刷新、未下发保留本机；desktop-profile 的 lcoder-cloud 清单补预置 deepseek-v4.1-flash（1000000/65536/text,image），12 处 compaction-basic 补 headroomTokens 8192 与 maxTokens 4096（ratio 原已存在）。实际命令与结果：claim 141 秒，fast-check kernel 定向 0（13 用例）、git diff check 0、profile-slice check 0；主检出合入后 13 例通过，rebuild kernel 与 client 完成并重启，实测 .dsh-home 合成 profile 中 headroomTokens 12 处、deepseek-v4.1-flash 2 处。偏差：解析实际在 cloud/api.ts，未新建 client.ts。未验项：未连真实云端确认下发字段与压缩真实触发。未 push。"
+    - id: T-402
+      title: 精调提示词放行单页复杂组件并加速查表
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-401]
+      inferred: false
+      note: "提速工单。改了什么：prompt.ts 模板精调改三级策略（改文案/样式/删元素走 patches；新增交互组件或单页重排走 pageId + pageHtml，页内写局部 style 与自包含 script；多页或跨页才整份 html），tokenRule 放行基于现有 CSS 变量的自包含组件，templatePagesBlock 追加 CSS 变量、data-go-page 跳转与检索纪律速查（不要反复 file_search/file_read __template__/index.html）。实际命令与结果：实现线 fast-check client 定向 0（24 用例）、git diff check 0；主检出合入后 prototype-remote 24 例通过，rebuild client 完成并重启。未验项：真实模型在复杂组件场景下的耗时与是否按策略走。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
