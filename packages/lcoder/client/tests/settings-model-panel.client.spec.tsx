@@ -42,6 +42,8 @@ let directoryAnswer: unknown
 let registeredAnswer: unknown
 let catalogAnswer: unknown
 let cloudAnswer: unknown
+/** 面板挂载时注册的事件订阅，用例可以主动推一条宿主事件。 */
+let eventHandlers: Array<(event: { name: string }) => void> = []
 
 beforeEach(() => {
   catalogLoads = 0
@@ -49,6 +51,7 @@ beforeEach(() => {
   registeredAnswer = REGISTERED
   catalogAnswer = CATALOG
   cloudAnswer = CLOUD_MODELS
+  eventHandlers = []
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   Object.defineProperty(window, 'lcoder', {
     configurable: true,
@@ -63,7 +66,10 @@ beforeEach(() => {
         if (namespace === 'lcoderCloud' && method === 'models') return cloudAnswer
         return { ok: false, error: { code: 'unexpected', message: `${namespace}.${method}` } }
       }),
-      onEvent: () => () => {},
+      onEvent: (handler: (event: { name: string }) => void) => {
+        eventHandlers.push(handler)
+        return () => {}
+      },
     },
   })
   container = document.createElement('div')
@@ -153,15 +159,15 @@ describe('模型服务卡刷新', () => {
     expect(refreshButton().getAttribute('aria-label')).toBe('刷新模型列表')
   })
 
-  it('刷新未完成时按钮禁用并旋转，focus 不叠加第二次读取', async () => {
+  it('刷新未完成时按钮禁用并旋转，focus 只排队一次补读而不并发读取', async () => {
     await render()
     const base = window.lcoder.call.bind(window.lcoder)
-    let release: (() => void) | undefined
+    const releases: Array<() => void> = []
     let catalogRequests = 0
     window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object) => {
       if (namespace === 'session' && method === 'modelCatalog') {
         catalogRequests += 1
-        await new Promise<void>((resolve) => { release = resolve })
+        await new Promise<void>((resolve) => { releases.push(resolve) })
       }
       return base(namespace, method, args)
     })
@@ -176,7 +182,12 @@ describe('模型服务卡刷新', () => {
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     expect(catalogRequests).toBe(1)
 
-    await act(async () => { release?.() })
+    // 补读排在在途刷新之后：同一时刻仍只有一次读取，按钮继续显示刷新中。
+    await act(async () => { releases.shift()?.() })
+    expect(catalogRequests).toBe(2)
+    expect(isDisabled(refreshButton())).toBe(true)
+
+    await act(async () => { releases.shift()?.() })
     expect(isDisabled(refreshButton())).toBe(false)
     expect(refreshButton().getAttribute('aria-label')).toBe('刷新模型列表')
     expect(refreshButton().querySelector('svg')?.getAttribute('class')).not.toContain('spinning')
@@ -317,6 +328,72 @@ describe('切换默认模型', () => {
 
     expect(query('settings-select-error')?.textContent).toContain('没有权限')
     expect(query('settings-default-model-chip')?.textContent).toContain('DeepSeek · DeepSeek Chat')
+  })
+
+  it('写入成功但首次重读仍是旧默认时，一次点击即生效、在途事件不丢、展开行不因 revision 折叠', async () => {
+    const models = [
+      { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+      { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+    ]
+    const oldCatalog = { groups: [{ id: 'deepseek-official', models }], default: { provider: 'deepseek-official', model: 'deepseek-chat' } }
+    const newCatalog = { groups: [{ id: 'deepseek-official', models }], default: { provider: 'deepseek-official', model: 'deepseek-reasoner' } }
+    catalogAnswer = oldCatalog
+    await render()
+    const opened = await expandProviderRow('deepseek-official')
+    expect(opened.querySelector('[data-testid="settings-model-deepseek-official-deepseek-reasoner"]')).not.toBeNull()
+
+    const base = window.lcoder.call.bind(window.lcoder)
+    let revision = 0
+    let reloads = 0
+    let releaseOldSnapshot: (() => void) | undefined
+    let releaseNewSnapshot: (() => void) | undefined
+    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+      if (namespace === 'settings' && method === 'describe') {
+        return { ok: true, value: { writable: false, namespaces: [{ ns: 'llm.deepseek', value: {}, revision }] } }
+      }
+      if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'session-1' } }
+      if (namespace === 'session' && method === 'selectModel') {
+        // 宿主落盘会让设置命名空间 revision 自增，provider 行的 key 不能跟着变。
+        revision += 1
+        return { ok: true, value: undefined }
+      }
+      if (namespace === 'session' && method === 'modelCatalog') {
+        reloads += 1
+        const answer = { ok: true, value: reloads === 1 ? oldCatalog : newCatalog }
+        if (reloads === 1) await new Promise<void>((resolve) => { releaseOldSnapshot = resolve })
+        if (reloads === 2) await new Promise<void>((resolve) => { releaseNewSnapshot = resolve })
+        return answer
+      }
+      return base(namespace, method, args)
+    })
+
+    await act(async () => {
+      query('settings-model-deepseek-official-deepseek-reasoner')?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+
+    // 一次点击就显示新默认，不必再点第二次。
+    expect(reloads).toBe(1)
+    expect(query('settings-default-model-chip')?.textContent).toContain('DeepSeek · DeepSeek Reasoner')
+
+    // 第一次重读还在途时宿主又发一条事件：这次重读不能因为撞上在途请求被丢掉。
+    await act(async () => {
+      for (const handler of eventHandlers) handler({ name: 'settings/document-updated' })
+    })
+    await act(async () => { releaseOldSnapshot?.() })
+
+    expect(reloads).toBeGreaterThanOrEqual(2)
+    // 旧快照没有把乐观值倒盖回去，展开的 provider 也没因 revision 自增折叠。
+    expect(query('settings-default-model-chip')?.textContent).toContain('DeepSeek · DeepSeek Reasoner')
+    expect(query('settings-model-deepseek-official-deepseek-reasoner')).not.toBeNull()
+    expect(rows().find(item => item.getAttribute('data-provider') === 'deepseek-official')?.textContent)
+      .toContain('默认 DeepSeek Reasoner')
+
+    // 第二次重读拿到新默认后交回宿主快照，展示保持一致。
+    await act(async () => { releaseNewSnapshot?.() })
+    await act(async () => {})
+    expect(reloads).toBeGreaterThanOrEqual(2)
+    expect(query('settings-default-model-chip')?.textContent).toContain('DeepSeek · DeepSeek Reasoner')
   })
 })
 

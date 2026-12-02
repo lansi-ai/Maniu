@@ -10,6 +10,19 @@ import { loadModelSettings, rowStatus, setDefaultModel, type ModelSnapshot, type
 /** 面板挂载期间的自动重读间隔；云端模型目录可能在面板打开后变化。 */
 const REFRESH_INTERVAL_MS = 60_000
 
+/** 乐观默认值的保留窗口：宿主超过这个时间还没写出新默认，就以宿主快照为准。 */
+const PENDING_SELECTION_TTL_MS = 2_000
+
+/** 宿主尚未写出新默认时的兜底重读延迟。 */
+const PENDING_SELECTION_RETRY_MS = 350
+
+/** 一次已提交但宿主可能还没落盘的默认模型选择。 */
+interface PendingSelection {
+  readonly provider: string
+  readonly model: string
+  readonly at: number
+}
+
 /** 面板属性。 */
 export interface ModelPanelProps {
   readonly t: Translate
@@ -21,6 +34,28 @@ function defaultLabelOf(snapshot: ModelSnapshot): string | undefined {
   const row = snapshot.rows.find(item => item.provider === selection.provider)
   const model = row?.models.find(item => item.id === selection.model)
   return row === undefined ? `${selection.provider} · ${selection.model}` : `${row.displayName} · ${model?.name ?? selection.model}`
+}
+
+/** 复制一行并换成给定的默认模型；undefined 表示这行不是当前默认。 */
+function withDefaultModel(row: ProviderRow, model: string | undefined): ProviderRow {
+  const cleared = { ...row }
+  delete cleared.defaultModel
+  return model === undefined ? cleared : { ...cleared, defaultModel: model }
+}
+
+/**
+ * 把一次默认模型选择合并进快照：命中行标成新默认，其余行清掉旧标记。
+ * @param snapshot - 宿主快照。
+ * @param provider - 目标路线。
+ * @param model - 目标模型。
+ * @returns 新快照；入参不被修改。
+ */
+export function applyDefaultSelection(snapshot: ModelSnapshot, provider: string, model: string): ModelSnapshot {
+  return {
+    ...snapshot,
+    rows: snapshot.rows.map(row => withDefaultModel(row, row.provider === provider ? model : undefined)),
+    defaultSelection: { provider, model },
+  }
 }
 
 /**
@@ -38,16 +73,29 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
   const [selecting, setSelecting] = useState<string | null>(null)
   const [selectError, setSelectError] = useState<string | null>(null)
   const inFlight = useRef(false)
+  const pendingReload = useRef(false)
+  const pendingSelection = useRef<PendingSelection | null>(null)
+  const selectionRetryTimer = useRef<number | null>(null)
   const mounted = useRef(true)
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+      if (selectionRetryTimer.current !== null) {
+        window.clearTimeout(selectionRetryTimer.current)
+        selectionRetryTimer.current = null
+      }
+    }
   }, [])
 
   // 只替换快照与错误；展开状态与本地草稿留在组件里不受影响。
   const reload = useCallback(async (): Promise<void> => {
-    if (inFlight.current) return
+    // 已经在读时只挂标记：这一轮结束后立刻补读，事件不会因为撞上在途请求被丢掉。
+    if (inFlight.current) {
+      pendingReload.current = true
+      return
+    }
     inFlight.current = true
     setRefreshing(true)
     try {
@@ -58,11 +106,39 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
         setLoadError(next.error)
         return
       }
-      setSnapshot(next)
       setLoadError(null)
+      const pending = pendingSelection.current
+      if (pending === null) {
+        setSnapshot(next)
+        return
+      }
+      // 宿主已经写出新默认：乐观值完成使命，交回宿主快照。
+      if (next.defaultSelection?.provider === pending.provider && next.defaultSelection.model === pending.model) {
+        pendingSelection.current = null
+        setSnapshot(next)
+        return
+      }
+      // 宿主还在写：保留乐观值不让旧快照倒盖，并安排一次兜底重读。
+      if (Date.now() - pending.at < PENDING_SELECTION_TTL_MS) {
+        setSnapshot(applyDefaultSelection(next, pending.provider, pending.model))
+        if (selectionRetryTimer.current === null) {
+          selectionRetryTimer.current = window.setTimeout(() => {
+            selectionRetryTimer.current = null
+            void reload()
+          }, PENDING_SELECTION_RETRY_MS)
+        }
+        return
+      }
+      // 超过保留窗口仍不一致：以宿主为准，收起乐观值。
+      pendingSelection.current = null
+      setSnapshot(next)
     } finally {
       inFlight.current = false
       if (mounted.current) setRefreshing(false)
+      if (pendingReload.current) {
+        pendingReload.current = false
+        if (mounted.current) void reload()
+      }
     }
   }, [])
 
@@ -105,6 +181,9 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
         setSelectError(error)
         return
       }
+      // 写入成功后立刻反映到界面：紧跟的重读可能还是旧默认，不能让旧快照把选择倒盖回去。
+      pendingSelection.current = { provider, model, at: Date.now() }
+      setSnapshot(current => current === null ? current : applyDefaultSelection(current, provider, model))
       await reload()
     } finally {
       if (mounted.current) setSelecting(null)
@@ -192,7 +271,7 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
                     <div className="model-group-title">{group.title}</div>
                     {group.rows.map(row => (
                       <ProviderRowView
-                        key={`${row.provider}:${row.revision}`}
+                        key={row.provider}
                         row={row}
                         t={t}
                         busy={selecting !== null}
