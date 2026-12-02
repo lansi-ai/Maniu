@@ -4410,6 +4410,29 @@ tracks:
       inferred: false
       note: "B 级 client 工单。改了什么：内置与自建卡片删会话数与查看详情按钮，整卡点击开抽屉，卡片头去英文 ID、描述两行截断、底部只留模型下拉；DetailDrawer 支持 backdrop 遮罩与 Esc 关闭、宽 420，抽屉改为头像与白话定位加模型绑定卡、职责与边界三卡、中文白话能力短名（补 14 个工具短名）、开发者信息折叠收纳角色 ID/提示词/插件；项目人才库 missing-project 改中性虚线空态与「一键启用项目人才库」，调用 ensureProjectId 带 initIfMissing 生成最小档案并刷新解锁；双语新增 7 键。实际命令与结果：claim 34 秒，实现线 i18n 1318 文件 0、talents-page 24 例与 talents 4 例 0、附 detail-drawer 7 例通过、git diff check 0；主检出合入后三份 spec 35 例通过，rebuild client 完成并重启，pool-slot-1 已 release。偏差：sessions 参数整体移除并同步 app 调用点；旧词典键暂留未删。未验项：真机视觉。未 push。"
 
+    - id: T-392
+      title: 脚本类型校验与模板页 domPath 解耦
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-391]
+      inferred: false
+      note: "B 级 kernel 加 desktop 工单，来源模板精调被画布外壳拖进 compaction 死循环。改了什么：quality 解析 script 时提取 type，可执行 JS（无 type/空/标准 MIME/module）才做安全正则与 vm 语法校验，application/json 系改 JSON.parse 并报 JSON_SCRIPT_SYNTAX_ERROR，text/plain 等跳过；prototype-tools 的 scanElements 对 section[data-tpl-page-id] 固定短路径，locateForPatch 精确匹配优先后同页降级不跨页；prototype_stage 增 pageId+pageHtml 单页替换（仅 __template__，与 html/portal 互斥，pageId 不存在报错）；desktop domPathOf 向上找 section 并跳过手机/桌面 body 与画布 chrome，无 section 时保持 body 路径；补 kernel 两组与 desktop 一组测试。实际命令与结果：claim 37 秒，fast-check kernel 0（86 文件 1079 用例）、desktop 0（19 文件 143 用例）、git diff check 0；主检出合入后 quality 与 stage 62 例通过，rebuild kernel 与 lcoder-desktop 完成，pool-slot-1 已 release。已知取舍：画布真实页元素被画框包裹时走同页唯一降级匹配。未验项：真机点选。未 push。"
+    - id: T-393
+      title: 模板源码与画布解耦并隔离精调会话
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-392]
+      inferred: false
+      note: "B 级 client 工单。改了什么：新增 renderTemplateSourceHtml 只产出设计系统 CSS 与平铺 section 的纯模板源码，openTemplateInStudio/openPatternInStudio/rebuildTemplateStudioHtml 播种落盘全改纯源码，openStudio 首帧仍用画布包装；studio-app 的 loadHtml 在模板模式下把后端纯源码抽页合并进上下文后现场 renderTemplateStudioHtml 再交给 bridge，对比 beforeHtml 同样包装，非模板模式不变；prompt 增三级策略（patches → pageId+pageHtml → 整份 html）；co-design-thread 增查看过程图标与步骤角标、展开复用 feed trail 与 reasoning 并限高 240px；模板精调按 scopeSessionId+templateId 建独立会话并 rename 语义标题，同模板复用换模板新建；双语补文案。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 68 例与 framed 18 例 0、git diff check 0；主检出合入后两份 spec 86 例通过，rebuild client 完成并重启。未验项：真机视觉与旧 staged 带壳文件的自愈需下次 Studio 播种后确认。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
