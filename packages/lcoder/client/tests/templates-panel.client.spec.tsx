@@ -217,21 +217,24 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelectorAll('[data-testid="proto-tpl-card"]')).toHaveLength(6)
     expect(container.querySelector('[data-testid="proto-tpl-rail-note"]')).toBeNull()
     const firstCard = container.querySelector('[data-testid="proto-tpl-card"][data-template-id="retail-dual"]')
-    expect(firstCard?.querySelectorAll('.proto-tpl-badge')).toHaveLength(2)
+    expect(firstCard?.querySelectorAll('.proto-tpl-badge')).toHaveLength(1)
     expect(firstCard?.querySelector('.proto-tpl-card-title')?.textContent).toContain('零售商城')
     expect(firstCard?.querySelector('.proto-tpl-card-summary')?.textContent).not.toBe('')
-    expect(firstCard?.querySelector('.proto-tpl-card-meta')?.textContent).toContain('页')
+    expect(firstCard?.querySelector('.proto-tpl-card-count')?.textContent).toContain('14 页')
+    expect(firstCard?.querySelector('.proto-tpl-card-portal')?.textContent).toContain('双端')
 
-    await press(container.querySelector('[data-testid="proto-tpl-cat-retail"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-filter-trigger"]'))
+    await press(document.body.querySelector('[data-testid="proto-tpl-cat-retail"]'))
     const retailCards = container.querySelectorAll('[data-testid="proto-tpl-card"]')
     expect(retailCards).toHaveLength(1)
     expect(retailCards[0]?.getAttribute('data-template-id')).toBe('retail-dual')
 
-    await press(container.querySelector('[data-testid="proto-tpl-portal-desktop"]'))
+    await press(document.body.querySelector('[data-testid="proto-tpl-portal-desktop"]'))
     expect(container.querySelector('[data-testid="proto-tpl-empty"]')).not.toBeNull()
 
-    await press(container.querySelector('[data-testid="proto-tpl-portal-all"]'))
-    await press(container.querySelector('[data-testid="proto-tpl-cat-all"]'))
+    await press(document.body.querySelector('[data-testid="proto-tpl-portal-all"]'))
+    await press(document.body.querySelector('[data-testid="proto-tpl-cat-all"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-filter-trigger"]'))
     await type(container.querySelector<HTMLInputElement>('[data-testid="proto-tpl-search"]'), 'CRM')
     const searched = container.querySelectorAll('[data-testid="proto-tpl-card"]')
     expect(searched).toHaveLength(1)
@@ -258,6 +261,9 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-pattern-pane"]')).not.toBeNull()
     expect(container.querySelectorAll('[data-testid^="proto-pattern-item-mobile."]')).toHaveLength(6)
     expect(container.querySelector('[data-testid="proto-pattern-iframe"]')).not.toBeNull()
+    // 单页模板没有 Studio 入口，但机型图标与行业模板共用同一份控件。
+    expect(container.querySelector('[data-testid="proto-tpl-open-studio"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-pattern-phone-size"]')).not.toBeNull()
 
     const light = container.querySelector('[data-testid="proto-pattern-iframe"]')?.getAttribute('srcdoc') ?? ''
     expect(light).toContain('data-theme="light"')
@@ -272,6 +278,7 @@ describe('行业与我的模板面板', () => {
     await press(container.querySelector('[data-testid="proto-pattern-device-desktop"]'))
     expect(container.querySelectorAll('[data-testid^="proto-pattern-item-desktop."]')).toHaveLength(4)
     expect(container.querySelector('.proto-frame-desktop')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-pattern-phone-size"]')).toBeNull()
     // 单页模板画框与行业模板共用同一套固定像素画框。
     expect(container.querySelector<HTMLElement>('[data-testid="proto-pattern-iframe"]')?.style.width).toBe('1280px')
   })
@@ -347,19 +354,23 @@ describe('行业与我的模板面板', () => {
     expect(css).not.toContain('.proto-tpl-body { grid-template-columns: 1fr; }')
   })
 
-  it('手机尺寸预设、宽度滑块与适配模式即时改变画框排版尺寸', async () => {
+  it('机型图标点开弹层后预设与宽度滑块即时改变画框排版尺寸', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
     await flush()
 
-    expect(container.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('390×844')
-    await press(container.querySelector('[data-testid="proto-tpl-phone-preset-430x932"]'))
-    expect(container.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('430×932')
+    expect(container.querySelector('[data-testid="proto-tpl-phone-size-readout"]')).toBeNull()
+    const trigger = container.querySelector('[data-testid="proto-tpl-phone-size"]')
+    expect(trigger?.getAttribute('aria-label')).toBe('机型尺寸')
+    await press(trigger)
+    expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('390×844')
+    await press(document.body.querySelector('[data-testid="proto-tpl-phone-preset-430x932"]'))
+    expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('430×932')
     expect(frameStyle('proto-tpl-preview-iframe').width).toBe('430px')
     expect(frameStyle('proto-tpl-preview-iframe').height).toBe('932px')
 
-    const slider = container.querySelector<HTMLInputElement>('[data-testid="proto-tpl-phone-width"]')
+    const slider = document.body.querySelector<HTMLInputElement>('[data-testid="proto-tpl-phone-width"]')
     expect(slider?.min).toBe('320')
     expect(slider?.max).toBe('480')
     expect(slider?.step).toBe('2')
@@ -371,13 +382,60 @@ describe('行业与我的模板面板', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await flush()
-    expect(container.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('360×932')
+    expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('360×932')
     expect(frameStyle('proto-tpl-preview-iframe').width).toBe('360px')
+  })
 
-    await press(container.querySelector('[data-testid="proto-tpl-phone-fit-actual"]'))
-    expect(container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe-frame"]')?.dataset['fitMode'])
-      .toBe('actual')
-    expect(frameStyle('proto-tpl-preview-iframe').transform).toContain('scale(1)')
+  it('漏斗筛选后列表过滤、已选条件胶囊出现，点胶囊清除', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    // 常驻筛选胶囊已删除，搜索框右侧只留漏斗图标。
+    expect(container.querySelector('[data-testid="proto-tpl-portal-all"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-cat-retail"]')).toBeNull()
+    const trigger = container.querySelector('[data-testid="proto-tpl-filter-trigger"]')
+    expect(trigger?.getAttribute('aria-label')).toBe('筛选模板')
+    expect(trigger?.getAttribute('data-filtered')).toBe('false')
+
+    await press(trigger)
+    await press(document.body.querySelector('[data-testid="proto-tpl-portal-mobile"]'))
+    let cards = container.querySelectorAll('[data-testid="proto-tpl-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.getAttribute('data-template-id')).toBe('community-mobile')
+    expect(container.querySelector('[data-testid="proto-tpl-filter-chip-portal"]')?.textContent).toContain('纯手机')
+    expect(trigger?.getAttribute('data-filtered')).toBe('true')
+
+    await press(document.body.querySelector('[data-testid="proto-tpl-cat-community"]'))
+    cards = container.querySelectorAll('[data-testid="proto-tpl-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.getAttribute('data-template-id')).toBe('community-mobile')
+    expect(container.querySelector('[data-testid="proto-tpl-filter-chip-category"]')?.textContent).toContain('内容社区')
+
+    await press(container.querySelector('[data-testid="proto-tpl-filter-chip-portal"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-filter-chip-portal"]')).toBeNull()
+    cards = container.querySelectorAll('[data-testid="proto-tpl-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.getAttribute('data-template-id')).toBe('community-mobile')
+
+    await press(container.querySelector('[data-testid="proto-tpl-filter-chip-category"]'))
+    expect(container.querySelector('[data-testid="proto-tpl-filter-chips"]')).toBeNull()
+    expect(container.querySelectorAll('[data-testid="proto-tpl-card"]')).toHaveLength(6)
+    expect(trigger?.getAttribute('data-filtered')).toBe('false')
+  })
+
+  it('选中胶囊用高对比配色变量，暗色下文字与背景不同', () => {
+    const css = readFileSync('packages/lcoder/client/src/pages/workbench.css', 'utf8')
+    const tokens = readFileSync('packages/lcoder/client/src/index.css', 'utf8')
+    for (const selector of ['.proto-tpl-pill.active', '.proto-phone-size-preset.active']) {
+      const rule = new RegExp(`${selector.replaceAll('.', '\\.')}\\s*\\{[^}]*\\}`, 'u').exec(css)?.[0] ?? ''
+      expect(rule).toContain('background: var(--primary-pill-bg);')
+      expect(rule).toContain('color: var(--primary-pill-fg);')
+      expect(rule).not.toContain('var(--surface)')
+    }
+    const dark = /\.dark,[\s\S]*?--primary-pill-bg:\s*(#[0-9a-f]{6});[\s\S]*?--primary-pill-fg:\s*(#[0-9a-f]{6});/iu.exec(tokens)
+    expect(dark?.[1]?.toLowerCase()).not.toBe(dark?.[2]?.toLowerCase())
   })
 
   it('放大预览弹窗可切换页面与素材并实时重算画布', async () => {
@@ -622,7 +680,8 @@ describe('行业与我的模板面板', () => {
     expect(card).not.toBeNull()
     expect(card?.querySelectorAll('button[data-testid^="cloud-resource-"]')).toHaveLength(0)
     expect(card?.querySelector('[data-testid="proto-tpl-draft-cloud-retail"]')).toBeNull()
-    expect(card?.querySelector('[data-testid="proto-tpl-sync-cloud-retail"]')?.textContent).toBe('已同步')
+    // 列表行只留名称、行业与页数，云端同步状态收进详情栏。
+    expect(card?.querySelector('[data-testid="proto-tpl-sync-cloud-retail"]')).toBeNull()
 
     await press(card?.querySelector('[data-testid="proto-tpl-card-cloud-retail"]') ?? null)
     expect(container.querySelector('[data-testid="proto-tpl-detail-sync"]')?.getAttribute('data-state'))

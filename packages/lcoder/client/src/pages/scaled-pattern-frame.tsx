@@ -27,9 +27,6 @@ export const PATTERN_FRAME_SIZE = {
 /** 画框设备类型。 */
 export type PatternFrameDevice = keyof typeof PATTERN_FRAME_SIZE
 
-/** 缩放模式：`fit` 保证整屏可见，`actual` 按 1:1 让外层自然滚动。 */
-export type PatternFrameFitMode = 'fit' | 'actual'
-
 /** 缩放比例下限：再窄就让舞台横向滚动，避免内容缩到不可读。 */
 const MIN_SCALE = 0.5
 
@@ -71,15 +68,13 @@ export interface ScaledPatternFrameProps {
   readonly iframeStyle?: CSSProperties | undefined
   /** 手机机身尺寸；缺省 390×844，桌面画框不使用。 */
   readonly mobileSize?: PatternFrameSize | undefined
-  /** 缩放模式；缺省 `fit` 保证整屏可见。 */
-  readonly fitMode?: PatternFrameFitMode | undefined
   /** iframe 载入完成后的回调；用于重载后把当前页/主题再同步一次。 */
   readonly onLoad?: (() => void) | undefined
 }
 
 /**
  * 固定像素预览画框：iframe 按设计宽度排版，容器宽度或高度变化时整体等比缩放。
- * @param props - 设备、HTML、亮暗、测试标识、机身尺寸与适配模式。
+ * @param props - 设备、HTML、亮暗、测试标识与机身尺寸。
  * @returns 已缩放的画框。
  */
 export function ScaledPatternFrame(props: ScaledPatternFrameProps): JSX.Element {
@@ -89,8 +84,7 @@ export function ScaledPatternFrame(props: ScaledPatternFrameProps): JSX.Element 
   const hostRef = useRef<HTMLDivElement>(null)
   const [hostSize, setHostSize] = useState({ width: 0, height: 0 })
   const fixed = props.fixed === true
-  const fitMode: PatternFrameFitMode = props.fitMode ?? 'fit'
-  const scaled = !fixed && fitMode === 'fit'
+  const scaled = !fixed
   const scale = scaled
     ? patternFrameScale(hostSize.width, hostSize.height, frame.width, frame.height)
     : 1
@@ -116,7 +110,6 @@ export function ScaledPatternFrame(props: ScaledPatternFrameProps): JSX.Element 
       className={`proto-frame proto-frame-${props.device}`}
       data-testid={`${props.testId}-frame`}
       data-device={props.device}
-      data-fit-mode={fitMode}
       data-scale={scale.toFixed(4)}
     >
       <div

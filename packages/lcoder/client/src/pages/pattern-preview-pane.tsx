@@ -16,7 +16,7 @@ import {
   resolveLibraryCopy,
   type PrototypeLibrary,
 } from '../prototype/libraries.ts'
-import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameFitMode, type PatternFrameSize } from './scaled-pattern-frame.tsx'
+import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameSize } from './scaled-pattern-frame.tsx'
 import { PhoneSizeControls } from './phone-size-controls.tsx'
 import {
   buildPatternPreviewHtml,
@@ -64,7 +64,6 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
   const [skinId, setSkinId] = useState<string>(props.initialLibraryId ?? props.libraries[0]?.id ?? '')
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
-  const [fitMode, setFitMode] = useState<PatternFrameFitMode>('fit')
   const frameRef = useRef<HTMLIFrameElement>(null)
 
   const patternsForDevice = patternsOf(device, patterns)
@@ -139,7 +138,6 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
                 testId={`${prefix}-iframe`}
                 iframeRef={frameRef}
                 mobileSize={phoneSize}
-                fitMode={fitMode}
               />
             )}
           </div>
@@ -151,9 +149,19 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
               <h3 data-testid={`${prefix}-name`}>
                 {active === undefined ? t('protoPattern.stageLabel') : pagePatternName(active, t)}
               </h3>
-              <Chip size="sm" variant="soft" color="default">
-                {t(device === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')}
-              </Chip>
+              <div className="proto-tpl-preview-actions">
+                <Chip size="sm" variant="soft" color="default">
+                  {t(device === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')}
+                </Chip>
+                {device === 'mobile' && (
+                  <PhoneSizeControls
+                    t={t}
+                    size={phoneSize}
+                    onSizeChange={setPhoneSize}
+                    testIdPrefix={`${prefix}-phone`}
+                  />
+                )}
+              </div>
             </header>
 
             <Tabs
@@ -201,18 +209,9 @@ export function PatternPreviewPane(props: PatternPreviewPaneProps): JSX.Element 
               })}
             </div>
 
-            {device === 'mobile'
-              ? (
-                <PhoneSizeControls
-                  t={t}
-                  size={phoneSize}
-                  onSizeChange={setPhoneSize}
-                  fitMode={fitMode}
-                  onFitModeChange={setFitMode}
-                  testIdPrefix={`${prefix}-phone`}
-                />
-              )
-              : <p className="proto-tpl-desktop-note">{t('protoTpl.desktopCanvasNote')}</p>}
+            {device === 'desktop' && (
+              <p className="proto-tpl-desktop-note">{t('protoTpl.desktopCanvasNote')}</p>
+            )}
 
             <div className="proto-pattern-actions">
               <div className="proto-lib-seg" role="group" aria-label={t('protoLib.previewThemeLabel')}>

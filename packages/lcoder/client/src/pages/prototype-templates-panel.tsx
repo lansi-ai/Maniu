@@ -13,19 +13,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
-import { Button, Chip, Dropdown, Modal, useOverlayState } from '@heroui/react'
-import { ChevronDown, Maximize2, Pencil, Trash2, Wand2 } from 'lucide-react'
+import { Button, Chip, Dropdown, Modal, Popover, useOverlayState } from '@heroui/react'
+import { ChevronDown, Filter, Maximize2, Pencil, Trash2, Wand2, X } from 'lucide-react'
 
 import type { MessageKey, Translate } from '../locale.ts'
 import {
   CloudAdminActions,
   CloudSyncBanner,
-  CloudSyncChip,
   type CloudBinding,
 } from '../cloud/resource-actions.tsx'
 import { PatternPreviewPane } from './pattern-preview-pane.tsx'
 import { PhoneSizeControls } from './phone-size-controls.tsx'
-import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameFitMode, type PatternFrameSize } from './scaled-pattern-frame.tsx'
+import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameSize } from './scaled-pattern-frame.tsx'
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
 import { PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
@@ -86,6 +85,23 @@ export interface PrototypeTemplatesPanelProps {
 /** 行业分类筛选项；顺序与原型右栏胶囊一致。 */
 const CATEGORY_FILTERS = ['all', 'retail', 'booking', 'crm', 'community', 'productivity', 'healthcare'] as const
 
+/** 筛选弹层里的端选项；全部排在最前。 */
+const PORTAL_FILTER_ITEMS: readonly { readonly id: PortalFilter; readonly labelKey: MessageKey }[] = [
+  { id: 'all', labelKey: 'protoTpl.portalAll' },
+  { id: 'dual', labelKey: templatePortalLabelKey('dual') },
+  { id: 'mobile', labelKey: templatePortalLabelKey('mobile') },
+  { id: 'desktop', labelKey: templatePortalLabelKey('desktop') },
+]
+
+/** 筛选弹层里的行业选项；全部、我的在前，其余按固定顺序。 */
+const CATEGORY_FILTER_ITEMS: readonly { readonly id: CategoryFilter; readonly labelKey: MessageKey }[] = [
+  { id: 'all', labelKey: 'protoTpl.allTemplates' },
+  { id: 'mine', labelKey: 'protoTpl.myTemplates' },
+  ...CATEGORY_FILTERS
+    .filter(id => id !== 'all')
+    .map(id => ({ id, labelKey: templateCategoryLabelKey(id) })),
+]
+
 function categoryLabel(category: TemplateIndustryCategory, t: Translate): string {
   return t(templateCategoryLabelKey(category))
 }
@@ -142,7 +158,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
-  const [fitMode, setFitMode] = useState<PatternFrameFitMode>('fit')
   const [zoomOpen, setZoomOpen] = useState(false)
   const [editor, setEditor] = useState<{
     readonly mode: TemplateEditorMode
@@ -294,7 +309,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const renderCard = (template: PrototypeTemplate): JSX.Element => {
     const isSelected = selected?.id === template.id
     const isConfirming = confirmDeleteId === template.id
-    const library = resolvePrototypeLibrary(template.libraryId, libraryState)
+    const official = template.builtin || template.cloudId !== undefined
+    const summary = templateSummary(template, t)
     return (
       <article
         key={template.id}
@@ -310,67 +326,58 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
           aria-pressed={isSelected}
           onClick={() => { selectTemplate(template) }}
         >
-          <span className="proto-tpl-card-top">
-            <span className={template.builtin ? 'proto-tpl-badge official' : 'proto-tpl-badge mine'}>
-              {template.builtin ? categoryLabel(template.category, t) : t('protoTpl.badgeMine')}
+          <span className="proto-tpl-card-row">
+            <span className="proto-tpl-card-title">{templateName(template, t)}</span>
+            <span className={official ? 'proto-tpl-badge official' : 'proto-tpl-badge mine'}>
+              {official ? categoryLabel(template.category, t) : t('protoTpl.badgeMine')}
             </span>
-            <span className="proto-tpl-badge">{portalLabel(template.portal, t)}</span>
-            {template.cloudId !== undefined && (
-              <CloudSyncChip
-                t={t}
-                status={props.cloud.statusOf(template.cloudId)}
-                dirty={props.cloud.isDirty(template.cloudId)}
-                revision={props.cloud.revisionOf(template.cloudId)}
-                testId={`proto-tpl-sync-${template.id}`}
-              />
-            )}
+            <span className="proto-tpl-card-count">
+              {t('protoTpl.pageGroupCount', { count: template.pages.length })}
+            </span>
           </span>
-          <span className="proto-tpl-card-title">{templateName(template, t)}</span>
-          <span className="proto-tpl-card-summary">{templateSummary(template, t)}</span>
+          {isSelected && (
+            <span className="proto-tpl-card-expand">
+              {summary === '' ? null : <span className="proto-tpl-card-summary">{summary}</span>}
+              <span className="proto-tpl-card-portal">{portalLabel(template.portal, t)}</span>
+            </span>
+          )}
         </button>
-        <div className="proto-tpl-card-foot">
-          <span className="proto-tpl-card-meta">
-            {t('protoTpl.stylePages', {
-              library: resolveLibraryCopy(library, t).name,
-              count: template.pages.length,
-            })}
-          </span>
-          {isConfirming ? (
-            <div className="proto-lib-delete-confirm-bar" data-testid={`proto-tpl-delete-confirm-bar-${template.id}`}>
-              <span className="proto-lib-delete-hint">{t('protoTpl.deleteHint')}</span>
-              <div className="proto-lib-action-group">
-                <Button
-                  size="sm"
-                  variant="danger"
-                  data-testid={`proto-tpl-delete-confirm-${template.id}`}
-                  onPress={() => { handleDelete(template.id) }}
-                >
-                  {t('protoTpl.deleteConfirm')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid={`proto-tpl-delete-cancel-${template.id}`}
-                  onPress={() => { setConfirmDeleteId(null) }}
-                >
-                  {t('protoTpl.deleteCancel')}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            !template.builtin && (
+        {isConfirming ? (
+          <div className="proto-lib-delete-confirm-bar" data-testid={`proto-tpl-delete-confirm-bar-${template.id}`}>
+            <span className="proto-lib-delete-hint">{t('protoTpl.deleteHint')}</span>
+            <div className="proto-lib-action-group">
+              <Button
+                size="sm"
+                variant="danger"
+                data-testid={`proto-tpl-delete-confirm-${template.id}`}
+                onPress={() => { handleDelete(template.id) }}
+              >
+                {t('protoTpl.deleteConfirm')}
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                data-testid={`proto-tpl-delete-${template.id}`}
-                aria-label={t('protoTpl.delete')}
-                onPress={() => { setConfirmDeleteId(template.id) }}
+                data-testid={`proto-tpl-delete-cancel-${template.id}`}
+                onPress={() => { setConfirmDeleteId(null) }}
               >
-                <Trash2 size={13} aria-hidden="true" />
+                {t('protoTpl.deleteCancel')}
               </Button>
-            )
-          )}
-        </div>
+            </div>
+          </div>
+        ) : (
+          !template.builtin && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="proto-tpl-card-delete"
+              data-testid={`proto-tpl-delete-${template.id}`}
+              aria-label={t('protoTpl.delete')}
+              onPress={() => { setConfirmDeleteId(template.id) }}
+            >
+              <Trash2 size={13} aria-hidden="true" />
+            </Button>
+          )
+        )}
       </article>
     )
   }
@@ -396,6 +403,21 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const canvasResolution = activeDevice === 'desktop'
     ? t('protoTpl.canvasDesktopResolution')
     : t('protoTpl.phoneSizeReadout', { width: phoneSize.width, height: phoneSize.height })
+
+  const activeFilters: readonly { readonly kind: 'portal' | 'category'; readonly label: string }[] = [
+    ...(portalFilter === 'all' ? [] : [{ kind: 'portal' as const, label: portalLabel(portalFilter, t) }]),
+    ...(category === 'all'
+      ? []
+      : [{
+        kind: 'category' as const,
+        label: category === 'mine' ? t('protoTpl.myTemplates') : categoryLabel(category, t),
+      }]),
+  ]
+
+  const clearFilter = (kind: 'portal' | 'category'): void => {
+    if (kind === 'portal') setPortalFilter('all')
+    else setCategory('all')
+  }
 
   return (
     <section className="proto-tpl-panel" data-testid="proto-tpl-panel">
@@ -448,7 +470,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                 testId="proto-tpl-preview-iframe"
                 iframeRef={iframeRef}
                 mobileSize={phoneSize}
-                fitMode={fitMode}
                 onLoad={() => {
                   const page = pages[pageIndex]
                   if (page !== undefined) postActivePage(page.pageId)
@@ -462,37 +483,54 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
               <>
                 <div className="proto-tpl-control">
                   <header className="proto-tpl-inspector-head">
-                    <h3 data-testid="proto-tpl-detail-name" title={templateName(selected, t)}>
-                      {templateName(selected, t)}
-                    </h3>
+                    <div className="proto-tpl-inspector-title">
+                      <h3 data-testid="proto-tpl-detail-name" title={templateName(selected, t)}>
+                        {templateName(selected, t)}
+                      </h3>
+                      <span className="proto-tpl-inspector-sub" data-testid="proto-tpl-active-device">
+                        {t('protoTpl.inspectorSubtitle', {
+                          device: t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop'),
+                          count: pageCount,
+                        })}
+                      </span>
+                    </div>
                     <div className="proto-tpl-preview-actions">
-                      <Chip size="sm" variant="soft" color="default" data-testid="proto-tpl-active-device">
-                        {t(activeDevice === 'mobile' ? 'protoTpl.pageDeviceMobile' : 'protoTpl.pageDeviceDesktop')}
-                      </Chip>
+                      {activeDevice === 'mobile' && (
+                        <PhoneSizeControls
+                          t={t}
+                          size={phoneSize}
+                          onSizeChange={setPhoneSize}
+                          testIdPrefix="proto-tpl-phone"
+                        />
+                      )}
+                      {isOfficial && props.cloud.maintenance && (
+                        <span className="proto-tpl-icon-wrap" title={t('protoTpl.openInStudio')}>
+                          <Button
+                            isIconOnly
+                            variant="ghost"
+                            className="proto-tpl-icon-btn"
+                            data-testid="proto-tpl-open-studio"
+                            aria-label={t('protoTpl.openInStudio')}
+                            onPress={() => { void openStudioForActivePage() }}
+                          >
+                            <Wand2 size={14} aria-hidden="true" />
+                          </Button>
+                        </span>
+                      )}
                       <button
                         type="button"
-                        className="proto-tpl-theme"
+                        className="proto-tpl-icon-btn"
                         data-testid="proto-tpl-preview-theme"
                         aria-label={t('protoTpl.zoomTheme')}
+                        title={t('protoTpl.zoomTheme')}
                         onClick={() => { setPreviewTheme(current => current === 'light' ? 'dark' : 'light') }}
                       >
-                        {previewTheme === 'light' ? '☾' : '☀'}
+                        <span aria-hidden="true">{previewTheme === 'light' ? '☾' : '☀'}</span>
                       </button>
                     </div>
                   </header>
 
                   <div className="proto-tpl-detail-actions" data-testid="proto-tpl-detail-actions">
-                    {isOfficial && props.cloud.maintenance && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="proto-tpl-open-studio"
-                        onPress={() => { void openStudioForActivePage() }}
-                      >
-                        <Wand2 size={12} aria-hidden="true" />
-                        {t('protoTpl.openInStudio')}
-                      </Button>
-                    )}
                     {isOfficial && (
                       <Button
                         size="sm"
@@ -541,16 +579,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                     />
                   )}
 
-                  {activeDevice === 'mobile' ? (
-                    <PhoneSizeControls
-                      t={t}
-                      size={phoneSize}
-                      onSizeChange={setPhoneSize}
-                      fitMode={fitMode}
-                      onFitModeChange={setFitMode}
-                      testIdPrefix="proto-tpl-phone"
-                    />
-                  ) : (
+                  {activeDevice === 'desktop' && (
                     <p className="proto-tpl-desktop-note" data-testid="proto-tpl-desktop-note">
                       {t('protoTpl.desktopCanvasNote')}
                     </p>
@@ -597,51 +626,89 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
             {railTab === 'industry' ? (
               <div className="proto-tpl-rail-scroll" data-testid="proto-tpl-industry-list">
-                <input
-                  className="proto-lib-input proto-tpl-search"
-                  data-testid="proto-tpl-search"
-                  value={query}
-                  aria-label={t('protoTpl.searchPlaceholder')}
-                  placeholder={t('protoTpl.searchPlaceholder')}
-                  onChange={(event) => { setQuery(event.target.value) }}
-                />
-                <div className="proto-tpl-filter-row" role="group" aria-label={t('protoTpl.portalAll')}>
-                  {([{ id: 'all' as const, label: t('protoTpl.portalAll') },
-                    ...(['dual', 'mobile', 'desktop'] as const).map(id => ({
-                      id,
-                      label: portalLabel(id, t),
-                    }))]).map(item => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={portalFilter === item.id ? 'proto-tpl-pill active' : 'proto-tpl-pill'}
-                      data-testid={`proto-tpl-portal-${item.id}`}
-                      aria-pressed={portalFilter === item.id}
-                      onClick={() => { setPortalFilter(item.id) }}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="proto-tpl-filter-row" role="group" aria-label={t('protoTpl.allTemplates')}>
-                  {CATEGORY_FILTERS.map((id) => {
-                    const labelKey: MessageKey = id === 'all'
-                      ? 'protoTpl.allTemplates'
-                      : templateCategoryLabelKey(id)
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        className={category === id ? 'proto-tpl-pill active' : 'proto-tpl-pill'}
-                        data-testid={`proto-tpl-cat-${id}`}
-                        aria-pressed={category === id}
-                        onClick={() => { setCategory(id) }}
+                <div className="proto-tpl-search-row">
+                  <input
+                    className="proto-lib-input proto-tpl-search"
+                    data-testid="proto-tpl-search"
+                    value={query}
+                    aria-label={t('protoTpl.searchPlaceholder')}
+                    placeholder={t('protoTpl.searchPlaceholder')}
+                    onChange={(event) => { setQuery(event.target.value) }}
+                  />
+                  <span className="proto-tpl-icon-wrap" title={t('protoTpl.filterTriggerAria')}>
+                    <Popover>
+                      <Button
+                        isIconOnly
+                        variant="ghost"
+                        className="proto-tpl-icon-btn proto-tpl-filter-btn"
+                        data-testid="proto-tpl-filter-trigger"
+                        data-filtered={activeFilters.length > 0 ? 'true' : 'false'}
+                        aria-label={t('protoTpl.filterTriggerAria')}
                       >
-                        {t(labelKey)}
-                      </button>
-                    )
-                  })}
+                        <Filter size={14} aria-hidden="true" />
+                      </Button>
+                      <Popover.Content placement="bottom left" offset={6}>
+                        <Popover.Dialog className="proto-tpl-filter-pop" aria-label={t('protoTpl.filterTitle')}>
+                          <section className="proto-tpl-filter-section">
+                            <Popover.Heading className="proto-tpl-filter-title">
+                              {t('protoTpl.filterPortal')}
+                            </Popover.Heading>
+                            <div className="proto-tpl-filter-row" role="group" aria-label={t('protoTpl.filterPortal')}>
+                              {PORTAL_FILTER_ITEMS.map(item => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className={portalFilter === item.id ? 'proto-tpl-pill active' : 'proto-tpl-pill'}
+                                  data-testid={`proto-tpl-portal-${item.id}`}
+                                  aria-pressed={portalFilter === item.id}
+                                  onClick={() => { setPortalFilter(item.id) }}
+                                >
+                                  {t(item.labelKey)}
+                                </button>
+                              ))}
+                            </div>
+                          </section>
+                          <section className="proto-tpl-filter-section">
+                            <Popover.Heading className="proto-tpl-filter-title">
+                              {t('protoTpl.filterIndustry')}
+                            </Popover.Heading>
+                            <div className="proto-tpl-filter-row" role="group" aria-label={t('protoTpl.filterIndustry')}>
+                              {CATEGORY_FILTER_ITEMS.map(item => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className={category === item.id ? 'proto-tpl-pill active' : 'proto-tpl-pill'}
+                                  data-testid={`proto-tpl-cat-${item.id}`}
+                                  aria-pressed={category === item.id}
+                                  onClick={() => { setCategory(item.id) }}
+                                >
+                                  {t(item.labelKey)}
+                                </button>
+                              ))}
+                            </div>
+                          </section>
+                        </Popover.Dialog>
+                      </Popover.Content>
+                    </Popover>
+                  </span>
                 </div>
+                {activeFilters.length > 0 && (
+                  <div className="proto-tpl-filter-chips" data-testid="proto-tpl-filter-chips">
+                    {activeFilters.map(item => (
+                      <button
+                        key={item.kind}
+                        type="button"
+                        className="proto-tpl-pill active proto-tpl-filter-chip"
+                        data-testid={`proto-tpl-filter-chip-${item.kind}`}
+                        aria-label={t('protoTpl.filterClear', { name: item.label })}
+                        onClick={() => { clearFilter(item.kind) }}
+                      >
+                        {item.label}
+                        <X size={10} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {visible.length === 0
                   ? <p className="empty" data-testid="proto-tpl-empty">{t('protoTpl.empty')}</p>
                   : <div className="proto-tpl-grid">{visible.map(renderCard)}</div>}
