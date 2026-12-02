@@ -162,12 +162,12 @@ describe('左侧菜单与原型库挂载', () => {
 })
 
 describe('PrototypeLibraryPage', () => {
-  it('展示 7 套内置库、统一展板沙箱预览并支持切库与设为默认', async () => {
+  it('展示 11 套内置库、统一展板沙箱预览并支持切库与设为默认', async () => {
     await act(async () => { root.render(<PrototypeLibraryPage />) })
     await flush()
 
     const cards = [...container.querySelectorAll('[data-testid="proto-lib-card"]')]
-    expect(cards).toHaveLength(7)
+    expect(cards).toHaveLength(11)
     expect(cards[0]?.getAttribute('data-library-id')).toBe('modern-glass')
     expect(cards[0]?.getAttribute('data-selected')).toBe('true')
     expect(cards[0]?.querySelector('[data-testid="proto-lib-edit"]')).toBeNull()

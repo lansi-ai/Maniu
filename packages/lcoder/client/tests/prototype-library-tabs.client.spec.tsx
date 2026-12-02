@@ -51,7 +51,7 @@ describe('资源库页面', () => {
     expect(container.querySelector('[data-testid="proto-lib-section-styles"]')?.getAttribute('data-selected')).toBe('true')
     expect(container.querySelector('[data-testid="proto-lib-section-templates"]')?.getAttribute('aria-selected')).toBe('false')
     expect(container.querySelector('[data-testid="proto-lib-section-projects"]')?.getAttribute('aria-selected')).toBe('false')
-    expect(container.querySelectorAll('[data-testid="proto-lib-card"]')).toHaveLength(7)
+    expect(container.querySelectorAll('[data-testid="proto-lib-card"]')).toHaveLength(11)
     // 风格卡不再渲染长句描述和三个小图标按钮。
     expect(container.querySelector('.proto-lib-card-feature')).toBeNull()
     expect(container.querySelector('[data-testid="proto-lib-set-default"]')).toBeNull()

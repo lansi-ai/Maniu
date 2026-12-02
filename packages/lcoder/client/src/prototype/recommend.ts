@@ -60,21 +60,21 @@ export const PROTOTYPE_SCENE_RULES: readonly PrototypeSceneRule[] = [
     id: 'tool',
     labelKey: 'prototypePage.sceneTool',
     keywords: ['工具', '工作台', '编辑器', '文档', '知识库', '协作', 'SaaS', '效率', '笔记', '项目', '教育', '课程', '学员', '教学', '课堂', '考试', '题库', '作业', '培训', '大模型', '智能体', '对话', '聊天', '提示词', '推理', 'AI 应用', 'AI应用'],
-    userLibraryId: 'modern-glass',
+    userLibraryId: 'bento-pro',
     adminLibraryId: 'crisp-compact',
   },
   {
     id: 'dashboard',
     labelKey: 'prototypePage.sceneDashboard',
     keywords: ['看板', '报表', '数据', '统计', '指标', '图表', '分析', '监控', '增长', '金融', '账务', '会计', '记账', '对账', '资金', '流水', '余额', '发票', '贷款', '理财', 'IoT', '物联网', '设备', '传感器', '告警', '采集', '网关'],
-    userLibraryId: 'modern-glass',
-    adminLibraryId: 'crisp-compact',
+    userLibraryId: 'cyber-dashboard',
+    adminLibraryId: 'fintech-trust',
   },
   {
     id: 'community',
     labelKey: 'prototypePage.sceneCommunity',
     keywords: ['社区', '内容', '帖子', '动态', '关注', '评论', '资讯', '直播', '粉丝', '文章', '短视频', '作者'],
-    userLibraryId: 'soft-card',
+    userLibraryId: 'warm-editorial',
     adminLibraryId: 'crisp-compact',
   },
   {
@@ -110,6 +110,14 @@ const AVOID_TARGETS: Readonly<Record<string, AvoidTarget>> = {
   'protoLib.builtin.pixel-8bit.avoid2': { portals: ['admin'] },
   'protoLib.builtin.rpg-fantasy.avoid1': { portals: ['admin'], scenes: ['dashboard'] },
   'protoLib.builtin.rpg-fantasy.avoid2': { scenes: ['tool', 'dashboard'] },
+  'protoLib.builtin.bento-pro.avoid1': { portals: ['admin'] },
+  'protoLib.builtin.bento-pro.avoid2': { scenes: ['game'] },
+  'protoLib.builtin.fintech-trust.avoid1': { scenes: ['game'] },
+  'protoLib.builtin.fintech-trust.avoid2': { scenes: ['mall'] },
+  'protoLib.builtin.warm-editorial.avoid1': { portals: ['admin'], scenes: ['dashboard'] },
+  'protoLib.builtin.warm-editorial.avoid2': { scenes: ['tool'] },
+  'protoLib.builtin.cyber-dashboard.avoid1': { scenes: ['mall'] },
+  'protoLib.builtin.cyber-dashboard.avoid2': { scenes: ['community'] },
 }
 
 /** 一条需求的推荐输入：标题与正文摘要。 */

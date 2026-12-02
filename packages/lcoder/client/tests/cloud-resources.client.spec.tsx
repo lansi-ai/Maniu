@@ -227,7 +227,7 @@ describe('云端资源合并', () => {
     installCloud({ listError: { code: 'not_found', message: '云端接口尚未实现' } })
     await act(async () => { root.render(<PrototypeLibraryPage t={zh} />) })
     await flush()
-    expect(container.querySelectorAll('[data-testid="proto-lib-card"]')).toHaveLength(7)
+    expect(container.querySelectorAll('[data-testid="proto-lib-card"]')).toHaveLength(11)
     expect(container.querySelector('[data-testid="cloud-refresh-error"]')).toBeNull()
     expect(container.textContent).not.toContain('云端接口尚未实现')
   })

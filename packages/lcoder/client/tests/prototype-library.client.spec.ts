@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-/** T-353：7 套内置设计系统、令牌契约、规范包往返、快速微调与旧标识解析。 */
+/** T-353：11 套内置设计系统、令牌契约、规范包往返、快速微调与旧标识解析。 */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { translate } from '../src/locale.ts'
+import { validateDesignLibraryForCloud } from '../src/cloud/resources.ts'
 import {
   BUILTIN_PROTOTYPE_LIBRARIES,
   buildDesignSystemFiles,
@@ -76,8 +77,8 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('内置 7 套设计系统', () => {
-  it('默认库是 modern-glass，7 套顺序稳定且都是内置库', () => {
+describe('内置 11 套设计系统', () => {
+  it('默认库是 modern-glass，11 套顺序稳定且都是内置库', () => {
     expect(DEFAULT_PROTOTYPE_LIBRARY_ID).toBe('modern-glass')
     expect(DEFAULT_PROTOTYPE_LIBRARY.id).toBe('modern-glass')
     expect(BUILTIN_PROTOTYPE_LIBRARIES.map(lib => lib.id)).toEqual([
@@ -88,7 +89,12 @@ describe('内置 7 套设计系统', () => {
       'retro-winform',
       'pixel-8bit',
       'rpg-fantasy',
+      'bento-pro',
+      'fintech-trust',
+      'warm-editorial',
+      'cyber-dashboard',
     ])
+    expect(BUILTIN_PROTOTYPE_LIBRARIES).toHaveLength(11)
     for (const lib of BUILTIN_PROTOTYPE_LIBRARIES) {
       expect(lib.builtin).toBe(true)
       expect(lib.name.trim().length).toBeGreaterThan(0)
@@ -120,6 +126,36 @@ describe('内置 7 套设计系统', () => {
       expect(lib.designSpec).toContain('### 状态')
       expect(lib.designSpec).toContain('### Do')
       expect(lib.designSpec).toContain("### Don't")
+    }
+  })
+
+  it('新增 4 套商用风格亮暗核心变量齐全、无外链且通过云端校验', () => {
+    const addedIds = ['bento-pro', 'fintech-trust', 'warm-editorial', 'cyber-dashboard']
+    const coreTokens = ['--bg-canvas', '--bg-surface', '--accent', '--radius-card']
+    for (const id of addedIds) {
+      const library = BUILTIN_PROTOTYPE_LIBRARIES.find(lib => lib.id === id)
+      expect(library, `缺少内置风格 ${id}`).toBeDefined()
+      if (library === undefined) continue
+      expect(library.builtin).toBe(true)
+      const blocks = themeBlocks(library.tokensCss)
+      for (const token of coreTokens) {
+        expect(blocks.root, `${id} 的亮色块缺少 ${token}`).toContain(token)
+        expect(blocks.dark, `${id} 的暗色块缺少 ${token}`).toContain(token)
+      }
+      expect(library.tokensCss).not.toMatch(/https?:\/\//u)
+      expect(library.baseCss).not.toMatch(/https?:\/\//u)
+      expect(library.palette.length).toBeGreaterThanOrEqual(5)
+      expect(validateDesignLibraryForCloud(library)).toBeUndefined()
+      const html = buildSpecimenPreviewHtml(library, 'dark')
+      expect(html).not.toMatch(/<script\b/iu)
+      expect(html).not.toMatch(/https?:\/\//iu)
+      expect(html).toContain('data-theme="dark"')
+    }
+  })
+
+  it('11 套内置风格全部通过云端发布校验', () => {
+    for (const library of BUILTIN_PROTOTYPE_LIBRARIES) {
+      expect(validateDesignLibraryForCloud(library), `${library.id} 未通过云端校验`).toBeUndefined()
     }
   })
 
@@ -155,7 +191,7 @@ describe('内置 7 套设计系统', () => {
       expect(html).not.toMatch(/javascript:/i)
       expect(html).not.toMatch(/https?:\/\//i)
       const doc = new DOMParser().parseFromString(html, 'text/html')
-      expect(doc.querySelectorAll('.ui-card').length).toBe(9)
+      expect(doc.querySelectorAll('.ui-card').length).toBe(10)
       expect(doc.querySelector('.ui-btn-primary')).not.toBeNull()
       expect(doc.querySelector('.ui-chip-success')).not.toBeNull()
       expect(doc.querySelector('input.ui-input')).not.toBeNull()
@@ -206,14 +242,14 @@ describe('统一组件展板与主题', () => {
 })
 
 describe('企业级组件矩阵与实时主题色', () => {
-  it('9 块组件卡片覆盖全部语义类名，并复用既有异步状态类', () => {
+  it('10 块组件卡片覆盖全部语义类名，并复用既有异步状态类', () => {
     const library = BUILTIN_PROTOTYPE_LIBRARIES[0]
     if (library === undefined) throw new Error('缺少内置库')
     const html = buildSpecimenPreviewHtml(library, 'light')
     const doc = new DOMParser().parseFromString(html, 'text/html')
-    expect(doc.querySelectorAll('.ui-card')).toHaveLength(9)
-    // 表格与浮层块跨列，其余两列自适应。
-    expect(doc.querySelectorAll('.ui-card.spec-full')).toHaveLength(2)
+    expect(doc.querySelectorAll('.ui-card')).toHaveLength(10)
+    // 表格、浮层与轮播块跨列，其余两列自适应。
+    expect(doc.querySelectorAll('.ui-card.spec-full')).toHaveLength(3)
     const selectors = [
       '.specimen-select',
       '.specimen-menu',
@@ -259,6 +295,20 @@ describe('企业级组件矩阵与实时主题色', () => {
       '.ui-progress',
       '.ui-alert',
       'table.ui-table',
+      '.ui-carousel',
+      '.ui-carousel-track',
+      '.ui-carousel-slide.s0',
+      '.ui-carousel-arrow',
+      '.ui-carousel-dot.active',
+      '.ui-stepper',
+      '.ui-step.done',
+      '.ui-step.active',
+      '.ui-step-line',
+      '.ui-kpi',
+      '.ui-empty',
+      '.ui-empty-ico',
+      '.ui-empty-title',
+      '.ui-empty-sub',
     ]
     for (const selector of selectors) {
       expect(doc.querySelector(selector), `展板缺少 ${selector}`).not.toBeNull()
@@ -287,12 +337,29 @@ describe('企业级组件矩阵与实时主题色', () => {
       '.specimen-timeline {',
       '.specimen-accordion {',
       '.specimen-tree {',
+      '.ui-carousel {',
+      '.ui-carousel-track {',
+      '.ui-carousel-arrow {',
+      '.ui-carousel-dot {',
+      '.ui-stepper {',
+      '.ui-step-num {',
+      '.ui-step-line {',
+      '.ui-empty {',
+      '.ui-empty-ico {',
+      '.ui-empty-title {',
     ]) {
       expect(SHARED_SPECIMEN_BASE_CSS, `基础层缺少 ${rule}`).toContain(rule)
     }
     // 新语义类同样只消费令牌，保持明暗自适应。
     expect(SHARED_SPECIMEN_BASE_CSS).toContain('var(--radius-control)')
     expect(SHARED_SPECIMEN_BASE_CSS).toContain('var(--shadow-card)')
+    // UI/UX 底线：44px 箭头热区、焦点环、减弱动画与等宽数字。
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('width: 44px;')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('outline: 2px solid var(--accent);')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('outline-offset: 2px;')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('transition-duration: 0.01ms !important;')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('.ui-btn-primary { min-height: 44px; }')
+    expect(SHARED_SPECIMEN_BASE_CSS).toContain('font-variant-numeric: tabular-nums;')
   })
 
   it('accentOverride 覆写亮暗主色与柔光，非法值被忽略', () => {
@@ -415,7 +482,7 @@ describe('localStorage 读写与旧标识解析', () => {
 
     const fromBroken = loadPrototypeLibraryState()
     expect(fromBroken.customLibraries).toEqual([])
-    expect(fromBroken.libraries).toHaveLength(7)
+    expect(fromBroken.libraries).toHaveLength(11)
     expect(fromBroken.defaultLibraryId).toBe('modern-glass')
 
     localStorage.setItem(PROTOTYPE_LIBRARIES_STORAGE_KEY, JSON.stringify([
@@ -489,7 +556,7 @@ describe('localStorage 读写与旧标识解析', () => {
       setItem: () => { throw new Error('QuotaExceededError') },
     }
     const state = loadPrototypeLibraryState(throwingStore)
-    expect(state.libraries).toHaveLength(7)
+    expect(state.libraries).toHaveLength(11)
     expect(state.defaultLibraryId).toBe('modern-glass')
     expect(() => saveCustomLibraries([], throwingStore)).not.toThrow()
     expect(setDefaultPrototypeLibraryId('crisp-compact', throwingStore)).toBe('crisp-compact')
@@ -883,7 +950,7 @@ function buildPrototypeProjectPromptForTest(library: (typeof BUILTIN_PROTOTYPE_L
 }
 
 describe('精简组件预览与色点', () => {
-  it('7 套内置库的精简预览只内联令牌与统一基础层，无外链、无脚本、禁止滚动', () => {
+  it('11 套内置库的精简预览只内联令牌与统一基础层，无外链、无脚本、禁止滚动', () => {
     for (const library of BUILTIN_PROTOTYPE_LIBRARIES) {
       const html = buildMiniSpecimenPreviewHtml(library, 'dark')
       expect(html).toContain(library.tokensCss.trim())

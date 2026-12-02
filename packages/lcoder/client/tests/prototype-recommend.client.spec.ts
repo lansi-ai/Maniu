@@ -187,6 +187,7 @@ describe('业务偏向规则、稳定排序与动态错配', () => {
     expect(second).toEqual(first)
     expect(first).toEqual([
       'soft-card', 'modern-glass', 'minimal-linear', 'pixel-8bit',
+      'bento-pro', 'fintech-trust', 'warm-editorial', 'cyber-dashboard',
       'crisp-compact', 'retro-winform', 'rpg-fantasy',
     ])
 

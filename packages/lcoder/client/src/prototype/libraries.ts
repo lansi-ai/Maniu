@@ -1,5 +1,5 @@
 /**
- * 原型组件素材库模型、内置 7 套可执行设计系统包、规范包序列化与本地持久化。
+ * 原型组件素材库模型、内置 11 套可执行设计系统包、规范包序列化与本地持久化。
  *
  * 每套设计系统由四份内容构成：`tokensCss` 是含亮/暗双主题的单一令牌源，
  * `baseCss` 是风格专属补充样式，`designSpec` 是平台无关的 `DESIGN.md` 正文，
@@ -209,6 +209,46 @@ const BUILTIN_COPY_KEYS: Readonly<Record<string, BuiltinCopyKeys>> = {
       'protoLib.builtin.rpg-fantasy.best3',
     ],
   },
+  'bento-pro': {
+    nameKey: 'protoLib.builtin.bento-pro.name',
+    nameEnKey: 'protoLib.builtin.bento-pro.nameEn',
+    summaryKey: 'protoLib.builtin.bento-pro.summary',
+    tagKeys: [
+      'protoLib.builtin.bento-pro.best1',
+      'protoLib.builtin.bento-pro.best2',
+      'protoLib.builtin.bento-pro.best3',
+    ],
+  },
+  'fintech-trust': {
+    nameKey: 'protoLib.builtin.fintech-trust.name',
+    nameEnKey: 'protoLib.builtin.fintech-trust.nameEn',
+    summaryKey: 'protoLib.builtin.fintech-trust.summary',
+    tagKeys: [
+      'protoLib.builtin.fintech-trust.best1',
+      'protoLib.builtin.fintech-trust.best2',
+      'protoLib.builtin.fintech-trust.best3',
+    ],
+  },
+  'warm-editorial': {
+    nameKey: 'protoLib.builtin.warm-editorial.name',
+    nameEnKey: 'protoLib.builtin.warm-editorial.nameEn',
+    summaryKey: 'protoLib.builtin.warm-editorial.summary',
+    tagKeys: [
+      'protoLib.builtin.warm-editorial.best1',
+      'protoLib.builtin.warm-editorial.best2',
+      'protoLib.builtin.warm-editorial.best3',
+    ],
+  },
+  'cyber-dashboard': {
+    nameKey: 'protoLib.builtin.cyber-dashboard.name',
+    nameEnKey: 'protoLib.builtin.cyber-dashboard.nameEn',
+    summaryKey: 'protoLib.builtin.cyber-dashboard.summary',
+    tagKeys: [
+      'protoLib.builtin.cyber-dashboard.best1',
+      'protoLib.builtin.cyber-dashboard.best2',
+      'protoLib.builtin.cyber-dashboard.best3',
+    ],
+  },
 }
 
 /**
@@ -388,8 +428,14 @@ body {
   padding-top: 12px;
   border-top: var(--border-width, 1px) solid var(--border-subtle);
 }
-.ui-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ui-kpi-value { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.ui-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  border-left: var(--kpi-accent-bar, 0 solid transparent);
+}
+.ui-kpi-value { font-size: var(--kpi-size, 16px); font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .ui-kpi-label { font-size: 11.5px; color: var(--fg-muted); }
 .ui-hero-card .ui-kpi-label { color: inherit; opacity: 0.86; }
 .ui-icon-grid {
@@ -1114,17 +1160,238 @@ body {
 .specimen-tree em { margin-right: 5px; color: var(--fg-muted); font-style: normal; }
 .specimen-skeleton-row { display: flex; align-items: center; gap: 10px; }
 .specimen-skeleton-lines { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; }
+/* ── 交互底线：hover/active 反馈 + 键盘焦点环，所有可交互元素统一 2px 强调色描边 ── */
+.ui-btn:hover { filter: brightness(1.06); }
+.ui-btn:active,
+.ui-icon-tile:active,
+.ui-subtab:active { transform: translateY(1px); }
+.ui-icon-tile,
+.ui-subtab,
+.specimen-select-trigger,
+.specimen-menu-item,
+.specimen-pagination button,
+.specimen-stepper button,
+.specimen-multi-x,
+.specimen-popconfirm button,
+.ui-carousel-arrow,
+.ui-carousel-dot,
+.ui-carousel-cta { transition: background 150ms ease, border-color 150ms ease, transform 100ms ease; }
+.ui-carousel-cta:active,
+.ui-carousel-arrow:active,
+.ui-carousel-dot:active { transform: scale(0.96); }
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 金额与指标一律等宽数字，刷新时列宽不跳动 */
+.ui-table td,
+.ui-kpi-value,
+.ui-hero-value,
+.ui-step-num,
+.specimen-kpi-value,
+.specimen-cal-day,
+.specimen-stepper span { font-variant-numeric: tabular-nums; }
+/* ── .ui-carousel：44×44 透明箭头热区 + 扩大热区的指示点 ── */
+.ui-carousel {
+  position: relative;
+  overflow: hidden;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.ui-carousel-track {
+  display: flex;
+  transition: transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.ui-carousel-slide {
+  display: flex;
+  flex: 0 0 100%;
+  min-width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 18px 18px 18px;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.ui-carousel-slide.s1 { background: var(--accent-soft); color: var(--fg); }
+.ui-carousel-slide.s2 { background: var(--bg-subtle); color: var(--fg); }
+.ui-carousel-kicker { font-size: 11px; letter-spacing: 0.03em; opacity: 0.9; }
+.ui-carousel-title {
+  margin: 3px 0 4px;
+  font-family: var(--font-display, var(--font-ui));
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.ui-carousel-sub { font-size: 11.5px; opacity: 0.9; }
+.ui-carousel-cta {
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-carousel-cta:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
+.ui-carousel-arrow {
+  position: absolute;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.ui-carousel-arrow::before {
+  content: attr(data-glyph);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1;
+}
+.ui-carousel-arrow:hover::before { background: var(--bg-surface); }
+.ui-carousel-arrow.prev { left: 2px; }
+.ui-carousel-arrow.next { right: 2px; }
+.ui-carousel-dots {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  transform: translateX(-50%);
+}
+.ui-carousel-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ui-carousel-dot span {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--fg) 40%, transparent);
+  transition: width 200ms ease, background 200ms ease;
+}
+.ui-carousel-dot.active span { width: 18px; background: var(--accent); }
+/* ── .ui-stepper：已完成 / 进行中 / 待开始三步流程 ── */
+.ui-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.ui-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ui-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--fg-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.ui-step.done { color: var(--fg-secondary); }
+.ui-step.done .ui-step-num {
+  border-color: transparent;
+  background: var(--success);
+  color: var(--bg-surface);
+}
+.ui-step.active { color: var(--fg); font-weight: 600; }
+.ui-step.active .ui-step-num {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.ui-step-line { flex: 1 1 auto; min-width: 12px; height: 1px; background: var(--border); }
+/* ── .ui-empty：SVG/字符图标 + 标题 + 说明的空状态 ── */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 34px 16px;
+  text-align: center;
+}
+.ui-empty-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
+  font-size: 20px;
+  line-height: 1;
+}
+.ui-empty-title { color: var(--fg); font-size: 13.5px; font-weight: 600; }
+.ui-empty-sub { color: var(--fg-muted); font-size: 12px; }
 @media (max-width: 720px) {
   .spec-grid { grid-template-columns: minmax(0, 1fr); }
   .spec-full { grid-column: auto; }
   .specimen-layer { grid-template-columns: minmax(0, 1fr); }
+  /* 移动端主按钮热区不低于 44px */
+  .ui-btn-primary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   .skeleton, .spinner { animation: none; }
+  .ui-carousel-track { transition: none; }
 }
 `
 
-/** 统一组件展板的 DOM：9 块企业级组件矩阵，7 套设计系统共用同一份结构。 */
+/** 统一组件展板的 DOM：10 块企业级组件矩阵，11 套设计系统共用同一份结构。 */
 const SPECIMEN_BODY = `<div class="spec-grid">
   <section class="ui-card">
     <h3 class="ui-card-title"><span>① 按钮与语义标签</span><span class="ui-muted">Buttons &amp; Tags</span></h3>
@@ -1349,6 +1616,62 @@ const SPECIMEN_BODY = `<div class="spec-grid">
       <span>还没有素材，先导入一份规范包</span>
     </div>
   </section>
+
+  <section class="ui-card spec-full">
+    <h3 class="ui-card-title"><span>⑩ 轮播、步骤条与空状态</span><span class="ui-muted">Carousel &amp; Flow</span></h3>
+    <div class="ui-carousel">
+      <div class="ui-carousel-track">
+        <div class="ui-carousel-slide s0">
+          <div>
+            <div class="ui-carousel-kicker">今日上新</div>
+            <div class="ui-carousel-title">春季会员专享礼遇</div>
+            <div class="ui-carousel-sub">全场满 299 减 50 · 顺丰直发</div>
+          </div>
+          <button type="button" class="ui-carousel-cta">去逛逛</button>
+        </div>
+        <div class="ui-carousel-slide s1">
+          <div>
+            <div class="ui-carousel-kicker">限时秒杀</div>
+            <div class="ui-carousel-title">爆款好物 5 折起</div>
+            <div class="ui-carousel-sub">每日 10:00 / 20:00 准点开抢</div>
+          </div>
+          <button type="button" class="ui-carousel-cta">立即抢</button>
+        </div>
+        <div class="ui-carousel-slide s2">
+          <div>
+            <div class="ui-carousel-kicker">会员中心</div>
+            <div class="ui-carousel-title">领 88 元无门槛券</div>
+            <div class="ui-carousel-sub">积分翻倍 · 专属客服通道</div>
+          </div>
+          <button type="button" class="ui-carousel-cta">立即领</button>
+        </div>
+      </div>
+      <button type="button" class="ui-carousel-arrow prev" data-glyph="‹" aria-label="上一张"></button>
+      <button type="button" class="ui-carousel-arrow next" data-glyph="›" aria-label="下一张"></button>
+      <div class="ui-carousel-dots">
+        <button type="button" class="ui-carousel-dot active" aria-label="第 1 张"><span></span></button>
+        <button type="button" class="ui-carousel-dot" aria-label="第 2 张"><span></span></button>
+        <button type="button" class="ui-carousel-dot" aria-label="第 3 张"><span></span></button>
+      </div>
+    </div>
+    <div class="ui-stepper">
+      <div class="ui-step done"><span class="ui-step-num">✓</span>商品上架</div>
+      <div class="ui-step-line"></div>
+      <div class="ui-step active"><span class="ui-step-num">2</span>活动排期</div>
+      <div class="ui-step-line"></div>
+      <div class="ui-step"><span class="ui-step-num">3</span>灰度发布</div>
+    </div>
+    <div class="ui-kpi-strip">
+      <div class="ui-kpi"><span class="ui-kpi-label">今日成交额</span><span class="ui-kpi-value">¥128,460</span></div>
+      <div class="ui-kpi"><span class="ui-kpi-label">有效订单数</span><span class="ui-kpi-value">1,426</span></div>
+      <div class="ui-kpi"><span class="ui-kpi-label">支付转化率</span><span class="ui-kpi-value">6.84%</span></div>
+    </div>
+    <div class="ui-empty">
+      <span class="ui-empty-ico">◇</span>
+      <span class="ui-empty-title">暂无符合条件的订单</span>
+      <span class="ui-empty-sub">调整筛选条件或新建一条演示记录后即可查看</span>
+    </div>
+  </section>
 </div>`
 
 /** 展板只需令牌与补充样式，不必构造完整库对象。 */
@@ -1371,15 +1694,15 @@ const MODERN_GLASS: BuiltinDefinition = {
   densityLabel: 'library.density.balanced',
   palette: ['#006FEE', '#7828C8', '#F4F7FB', '#18181B', '#17C964'],
   tokensCss: `:root {
-  --bg-canvas: linear-gradient(135deg, #f3f6fc 0%, #eef2ff 50%, #f8fafc 100%);
-  --bg-surface: rgba(255, 255, 255, 0.84);
+  --bg-canvas: radial-gradient(circle at 15% 20%, rgba(59, 130, 246, 0.20), transparent 45%), radial-gradient(circle at 85% 80%, rgba(139, 92, 246, 0.18), transparent 45%), linear-gradient(135deg, #f3f6fc 0%, #eef2ff 50%, #f8fafc 100%);
+  --bg-surface: rgba(255, 255, 255, 0.72);
   --bg-subtle: rgba(15, 23, 42, 0.045);
-  --bg-input: rgba(255, 255, 255, 0.92);
+  --bg-input: rgba(255, 255, 255, 0.86);
   --fg: #11181c;
   --fg-secondary: #3f3f46;
-  --fg-muted: #71717a;
-  --border: rgba(17, 24, 28, 0.1);
-  --border-subtle: rgba(17, 24, 28, 0.06);
+  --fg-muted: #52525b;
+  --border: rgba(37, 99, 235, 0.22);
+  --border-subtle: rgba(37, 99, 235, 0.12);
   --accent: #006fee;
   --accent-fg: #ffffff;
   --accent-soft: rgba(0, 111, 238, 0.12);
@@ -1398,15 +1721,15 @@ const MODERN_GLASS: BuiltinDefinition = {
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 [data-theme="dark"] {
-  --bg-canvas: radial-gradient(circle at 12% 8%, rgba(0, 111, 238, 0.22), transparent 40%), #090b10;
-  --bg-surface: rgba(24, 24, 30, 0.78);
+  --bg-canvas: radial-gradient(circle at 18% 18%, rgba(59, 130, 246, 0.26), transparent 44%), radial-gradient(circle at 84% 78%, rgba(139, 92, 246, 0.24), transparent 44%), #090b10;
+  --bg-surface: rgba(20, 30, 56, 0.66);
   --bg-subtle: rgba(255, 255, 255, 0.06);
   --bg-input: rgba(255, 255, 255, 0.04);
   --fg: #ecedee;
   --fg-secondary: #d4d4d8;
-  --fg-muted: #8e8e98;
-  --border: rgba(255, 255, 255, 0.12);
-  --border-subtle: rgba(255, 255, 255, 0.07);
+  --fg-muted: #a1a1aa;
+  --border: rgba(147, 197, 253, 0.24);
+  --border-subtle: rgba(147, 197, 253, 0.12);
   --accent: #338ef7;
   --accent-fg: #090b10;
   --accent-soft: rgba(51, 142, 247, 0.18);
@@ -1416,9 +1739,17 @@ const MODERN_GLASS: BuiltinDefinition = {
   --warning-soft: rgba(247, 185, 85, 0.16);
   --danger: #f7558b;
   --danger-soft: rgba(247, 85, 139, 0.16);
+  --radius-card: 16px;
+  --radius-control: 11px;
+  --radius-pill: 999px;
+  --control-h: 36px;
   --shadow-card: 0 16px 36px -16px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }`,
-  baseCss: `.ui-card { backdrop-filter: blur(14px); }
+  baseCss: `.ui-card, .ui-kpi, .ui-stepper {
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+.ui-card { border-color: var(--border); }
 .ui-btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }`,
   designSpec: `# 现代微光 Modern Glass
 
@@ -1465,13 +1796,13 @@ const CRISP_COMPACT: BuiltinDefinition = {
   densityLabel: 'library.density.compact',
   palette: ['#1D4ED8', '#0F172A', '#F3F6FB', '#CBD5E1', '#047857'],
   tokensCss: `:root {
-  --bg-canvas: #f3f6fb;
+  --bg-canvas: #f1f5f9;
   --bg-surface: #ffffff;
   --bg-subtle: #f8fafc;
   --bg-input: #ffffff;
   --fg: #0f172a;
   --fg-secondary: #334155;
-  --fg-muted: #64748b;
+  --fg-muted: #52637a;
   --border: #d6dfec;
   --border-subtle: #e5ebf4;
   --accent: #1d4ed8;
@@ -1483,37 +1814,46 @@ const CRISP_COMPACT: BuiltinDefinition = {
   --warning-soft: #fffbeb;
   --danger: #dc2626;
   --danger-soft: #fef2f2;
-  --radius-card: 6px;
-  --radius-control: 4px;
+  --radius-card: 8px;
+  --radius-control: 6px;
   --radius-pill: 4px;
-  --control-h: 30px;
-  --table-py: 7px;
+  --control-h: 28px;
+  --table-py: 6px;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 [data-theme="dark"] {
-  --bg-canvas: #0f141e;
-  --bg-surface: #161d2b;
-  --bg-subtle: #1d2638;
+  --bg-canvas: #0d1117;
+  --bg-surface: #161b22;
+  --bg-subtle: #1c232c;
   --bg-input: #111722;
   --fg: #e2e8f0;
   --fg-secondary: #cbd5e1;
-  --fg-muted: #94a3b8;
+  --fg-muted: #9ea7b3;
   --border: #2b364d;
   --border-subtle: #222b3e;
-  --accent: #3b82f6;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent: #60a5fa;
+  --accent-fg: #0b1220;
+  --accent-soft: rgba(96, 165, 250, 0.18);
   --success: #34d399;
   --success-soft: rgba(52, 211, 153, 0.14);
   --warning: #fbbf24;
   --warning-soft: rgba(251, 191, 36, 0.14);
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-pill: 4px;
+  --control-h: 28px;
+  --table-py: 6px;
   --shadow-card: none;
 }`,
-  baseCss: `.ui-table td { font-variant-numeric: tabular-nums; }
+  baseCss: `.ui-card { gap: 10px; padding: 12px 14px; }
+.ui-btn { font-size: 12.5px; }
+.ui-input { font-size: 12.5px; }
+.ui-table { font-size: 12px; }
+.ui-table th, .ui-table td { border-bottom: 1px solid var(--border-subtle); }
 .ui-table th { border-bottom-color: var(--border); }`,
   designSpec: `# 经典规整 Crisp Compact
 
@@ -1566,7 +1906,7 @@ const MINIMAL_LINEAR: BuiltinDefinition = {
   --bg-input: #fafaf9;
   --fg: #18181b;
   --fg-secondary: #3f3f46;
-  --fg-muted: #71717a;
+  --fg-muted: #52525b;
   --border: #e4e4e7;
   --border-subtle: #f0f0f2;
   --accent: #18181b;
@@ -1606,10 +1946,18 @@ const MINIMAL_LINEAR: BuiltinDefinition = {
   --warning-soft: rgba(250, 204, 21, 0.14);
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-pill: 999px;
+  --control-h: 32px;
+  --heading-track: -0.02em;
   --shadow-card: none;
 }`,
-  baseCss: `.ui-chip-accent { color: #7c3aed; }
-.ui-btn-secondary:hover { border-color: var(--fg-muted); }`,
+  baseCss: `.ui-card { box-shadow: none; }
+.ui-btn { box-shadow: none; }
+.ui-chip-accent { color: var(--accent); border: 1px solid var(--border); }
+.ui-btn-secondary:hover { border-color: var(--fg-muted); }
+.ui-table th, .ui-table td { border-bottom: 1px solid var(--border-subtle); }`,
   designSpec: `# 极简线性 Minimal Linear
 
 ## 设计原则与定位
@@ -1655,55 +2003,62 @@ const SOFT_CARD: BuiltinDefinition = {
   densityLabel: 'library.density.roomy',
   palette: ['#E1251B', '#F97316', '#F5F5F7', '#FFFFFF', '#10B981'],
   tokensCss: `:root {
-  --bg-canvas: #f4f5f7;
+  --bg-canvas: #f3f4f8;
   --bg-surface: #ffffff;
-  --bg-subtle: #f5f5f7;
-  --bg-input: #f5f5f7;
+  --bg-subtle: #f8f9fc;
+  --bg-input: #f7f8fb;
   --fg: #111827;
   --fg-secondary: #374151;
-  --fg-muted: #6b7280;
-  --border: transparent;
-  --border-subtle: #f0f1f4;
+  --fg-muted: #5b6472;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.05);
   --accent: #e1251b;
   --accent-fg: #ffffff;
   --accent-soft: rgba(225, 37, 27, 0.1);
-  --success: #059669;
+  --success: #047857;
   --success-soft: #ecfdf5;
-  --warning: #ea580c;
+  --warning: #b45309;
   --warning-soft: #fff7ed;
-  --danger: #e11d48;
+  --danger: #be123c;
   --danger-soft: #fff1f2;
   --radius-card: 18px;
   --radius-control: 999px;
   --radius-pill: 999px;
   --control-h: 40px;
-  --shadow-card: 0 4px 18px rgba(15, 23, 42, 0.05);
+  --kpi-size: 22px;
+  --shadow-card: 0 4px 14px rgba(15, 23, 42, 0.05), 0 12px 32px rgba(15, 23, 42, 0.06);
   --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 [data-theme="dark"] {
-  --bg-canvas: #0d0e11;
-  --bg-surface: #181a20;
-  --bg-subtle: #22252e;
-  --bg-input: #22252e;
-  --fg: #f9fafb;
-  --fg-secondary: #d1d5db;
-  --fg-muted: #9ca3af;
-  --border: rgba(255, 255, 255, 0.06);
+  --bg-canvas: #0f1016;
+  --bg-surface: #181a24;
+  --bg-subtle: #212432;
+  --bg-input: #212432;
+  --fg: #f4f4f5;
+  --fg-secondary: #d4d4d8;
+  --fg-muted: #a1a1aa;
+  --border: rgba(255, 255, 255, 0.09);
   --border-subtle: rgba(255, 255, 255, 0.06);
-  --accent: #f43f5e;
+  --accent: #e11d48;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(244, 63, 94, 0.16);
+  --accent-soft: rgba(244, 63, 94, 0.18);
   --success: #34d399;
   --success-soft: rgba(52, 211, 153, 0.14);
   --warning: #fb923c;
   --warning-soft: rgba(251, 146, 60, 0.16);
   --danger: #fb7185;
   --danger-soft: rgba(251, 113, 133, 0.16);
-  --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --radius-card: 18px;
+  --radius-control: 999px;
+  --radius-pill: 999px;
+  --control-h: 40px;
+  --kpi-size: 22px;
+  --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.28);
 }`,
   baseCss: `.ui-input { border-radius: 14px; }
-.ui-card { border-color: transparent; }`,
+.ui-card { border-color: transparent; }
+.ui-kpi { border-radius: calc(var(--radius-card) - 4px); background: var(--bg-surface); }`,
   designSpec: `# 柔和卡片 Soft Card
 
 ## 设计原则与定位
@@ -1741,6 +2096,429 @@ const SOFT_CARD: BuiltinDefinition = {
   avoidKeys: [
     'protoLib.builtin.soft-card.avoid1',
     'protoLib.builtin.soft-card.avoid2',
+  ],
+}
+
+const BENTO_PRO: BuiltinDefinition = {
+  id: 'bento-pro',
+  densityLabel: 'library.density.roomy',
+  palette: ['#6D28D9', '#DB2777', '#F2F2F7', '#14141C', '#0284C7'],
+  tokensCss: `:root {
+  --bg-canvas: #f2f2f7;
+  --bg-surface: #ffffff;
+  --bg-subtle: #ebebf0;
+  --bg-input: #ffffff;
+  --fg: #1d1d1f;
+  --fg-secondary: #414144;
+  --fg-muted: #56565b;
+  --border: rgba(0, 0, 0, 0.08);
+  --border-subtle: rgba(0, 0, 0, 0.05);
+  --accent: #6d28d9;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(109, 40, 217, 0.11);
+  --success: #047857;
+  --success-soft: rgba(4, 120, 87, 0.12);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.13);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.12);
+  --radius-card: 22px;
+  --radius-control: 13px;
+  --radius-pill: 999px;
+  --control-h: 38px;
+  --kpi-size: 26px;
+  --kpi-accent-bar: 0 solid transparent;
+  --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.08);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #0a0a0e;
+  --bg-surface: #14141c;
+  --bg-subtle: #1e1e2a;
+  --bg-input: #101018;
+  --fg: #f5f5f7;
+  --fg-secondary: #d4d4d8;
+  --fg-muted: #a1a1b5;
+  --border: rgba(255, 255, 255, 0.10);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --accent: #a78bfa;
+  --accent-fg: #14141c;
+  --accent-soft: rgba(167, 139, 250, 0.20);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.15);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.15);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.15);
+  --radius-card: 22px;
+  --radius-control: 13px;
+  --radius-pill: 999px;
+  --control-h: 38px;
+  --kpi-size: 26px;
+  --kpi-accent-bar: 0 solid transparent;
+  --shadow-card: 0 22px 52px rgba(0, 0, 0, 0.65);
+}`,
+  baseCss: `.ui-btn-primary {
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.ui-card, .ui-kpi, .ui-stepper { border-radius: var(--radius-card); }
+.ui-kpi-value { letter-spacing: -0.02em; }`,
+  designSpec: `# 便当格 Bento Pro
+
+## 设计原则与定位
+现代 AI 产品与 SaaS 首页的便当格布局：22px 大圆角、26px 强数字焦点、紫粉与青蓝的活力配色，把信息切成互不重叠的模块卡片。适合 AI 应用、SaaS 产品页与产品运营看板。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用紫罗兰实色承载唯一主行动，青蓝只作次级信息与图表点缀。
+- 卡片无硬边框，靠 22px 大圆角和柔和投影分区，模块之间保持 14px 以上呼吸感。
+- KPI 数字是页面视觉锚点，数值必须大于标题字重与字号。
+
+### 尺寸
+- 卡片圆角 22px，控件圆角 13px，控件高度 38px，KPI 字号 26px。
+- 卡片内边距 16–20px，移动端模块单列堆叠。
+
+### 状态
+- hover 只提高表面不透明度或加深投影；focus 用 2px 强调色描边外扩 2px。
+- 金额与指标统一 tabular-nums，避免实时刷新时数字抖动。
+
+## 反模式禁令
+
+### Do
+- 用大圆角模块卡片组织信息，一屏最多 3 种强调色。
+- 把数值、标签、趋势拆成三层，保持对齐。
+
+### Don't
+- 禁止在便当格内再套多层卡片或堆叠阴影。
+- 禁止把紫粉渐变用于正文与表格底色。`,
+  bestKeys: [
+    'protoLib.builtin.bento-pro.best1',
+    'protoLib.builtin.bento-pro.best2',
+    'protoLib.builtin.bento-pro.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.bento-pro.avoid1',
+    'protoLib.builtin.bento-pro.avoid2',
+  ],
+}
+
+const FINTECH_TRUST: BuiltinDefinition = {
+  id: 'fintech-trust',
+  densityLabel: 'library.density.balanced',
+  palette: ['#1D4ED8', '#047857', '#F2F6FB', '#0A1220', '#B45309'],
+  tokensCss: `:root {
+  --bg-canvas: #f2f6fb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eaf1fa;
+  --bg-input: #ffffff;
+  --fg: #0f2342;
+  --fg-secondary: #33486b;
+  --fg-muted: #52678a;
+  --border: rgba(15, 35, 66, 0.14);
+  --border-subtle: rgba(15, 35, 66, 0.08);
+  --accent: #1d4ed8;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(29, 78, 216, 0.10);
+  --success: #047857;
+  --success-soft: rgba(4, 120, 87, 0.12);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.12);
+  --danger: #b91c1c;
+  --danger-soft: rgba(185, 28, 28, 0.11);
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --control-h: 34px;
+  --kpi-size: 22px;
+  --kpi-accent-bar: 3px solid var(--accent);
+  --shadow-card: 0 8px 22px rgba(15, 35, 66, 0.08);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #0a1220;
+  --bg-surface: #111d32;
+  --bg-subtle: #182844;
+  --bg-input: #0e1930;
+  --fg: #f0f5ff;
+  --fg-secondary: #cddcf2;
+  --fg-muted: #9db2d1;
+  --border: rgba(148, 184, 235, 0.18);
+  --border-subtle: rgba(148, 184, 235, 0.10);
+  --accent: #60a5fa;
+  --accent-fg: #08111f;
+  --accent-soft: rgba(96, 165, 250, 0.18);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.16);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #fca5a5;
+  --danger-soft: rgba(252, 165, 165, 0.14);
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --control-h: 34px;
+  --kpi-size: 22px;
+  --kpi-accent-bar: 3px solid var(--accent);
+  --shadow-card: 0 10px 26px rgba(0, 0, 0, 0.46);
+}`,
+  baseCss: `.ui-kpi { padding-left: 12px; border-radius: 4px; }
+.ui-kpi-value { font-feature-settings: "tnum" 1; }
+.ui-table th, .ui-table td { border-bottom: 1px solid var(--border-subtle); }
+.ui-chip-success { font-weight: 600; }`,
+  designSpec: `# 稳健商务蓝 Fintech Trust
+
+## 设计原则与定位
+高信任的深蓝基调配翡翠绿状态色，KPI 用 3px 左侧强调条强化"可核对"的专业感。信息密度中等、圆角克制，适合金融、医疗、政务与企业 B 端控制台。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用深蓝实色承载提交、放款、审核等不可逆主行动。
+- KPI 左侧 3px 强调条是唯一的强烈描边，其余分隔一律 1px 低对比线。
+- 成功、警示、危险严格对应语义色，绝不用翡翠绿装饰普通按钮。
+
+### 尺寸
+- 卡片圆角 10px，控件圆角 8px，控件高度 34px。
+- KPI 数值 22px 并启用 tabular-nums，金额与比率右对齐。
+
+### 状态
+- hover 只加深边框或提高底色；focus 用 2px 强调色描边。
+- 状态标签使用低饱和 soft 底色 + 深色文字，保证 AA 对比度。
+
+## 反模式禁令
+
+### Do
+- 用左色条、等宽数字与克制圆角建立可信的账务秩序。
+- 关键金额同时给出单位与更新时间。
+
+### Don't
+- 禁止霓虹渐变、卡通插画与大圆角气泡破坏严肃感。
+- 禁止用红绿同时表达非状态语义。`,
+  bestKeys: [
+    'protoLib.builtin.fintech-trust.best1',
+    'protoLib.builtin.fintech-trust.best2',
+    'protoLib.builtin.fintech-trust.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.fintech-trust.avoid1',
+    'protoLib.builtin.fintech-trust.avoid2',
+  ],
+}
+
+const WARM_EDITORIAL: BuiltinDefinition = {
+  id: 'warm-editorial',
+  densityLabel: 'library.density.airy',
+  palette: ['#166534', '#C2410C', '#F5F1E8', '#1E1B16', '#6B5D4F'],
+  tokensCss: `:root {
+  --bg-canvas: #f5f1e8;
+  --bg-surface: #fffdf8;
+  --bg-subtle: #ede6d8;
+  --bg-input: #fffdf8;
+  --fg: #241e18;
+  --fg-secondary: #4a4038;
+  --fg-muted: #6b5d4f;
+  --border: rgba(68, 54, 39, 0.16);
+  --border-subtle: rgba(68, 54, 39, 0.10);
+  --accent: #166534;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(22, 101, 52, 0.11);
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.12);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.12);
+  --danger: #9a3412;
+  --danger-soft: rgba(154, 52, 18, 0.11);
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --control-h: 36px;
+  --kpi-size: 23px;
+  --shadow-card: 0 10px 26px rgba(68, 54, 39, 0.09);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: "Songti SC", "Noto Serif SC", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #14120f;
+  --bg-surface: #1e1b16;
+  --bg-subtle: #29251f;
+  --bg-input: #191612;
+  --fg: #f5efe6;
+  --fg-secondary: #d9cdbb;
+  --fg-muted: #b5a999;
+  --border: rgba(235, 222, 202, 0.16);
+  --border-subtle: rgba(235, 222, 202, 0.09);
+  --accent: #4ade80;
+  --accent-fg: #10231a;
+  --accent-soft: rgba(74, 222, 128, 0.16);
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.15);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #fdba74;
+  --danger-soft: rgba(253, 186, 116, 0.14);
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --control-h: 36px;
+  --kpi-size: 23px;
+  --shadow-card: 0 10px 26px rgba(0, 0, 0, 0.48);
+}`,
+  baseCss: `.ui-card-title, .ui-hero-title, .ui-carousel-title { font-family: var(--font-display, var(--font-ui)); letter-spacing: 0.01em; }
+.ui-card-title { font-size: 15.5px; }
+.ui-card { background: var(--bg-surface); }
+.ui-table th { text-transform: none; }`,
+  designSpec: `# 暖调美学 Warm Editorial
+
+## 设计原则与定位
+暖米纸底、衬线标题与墨绿/陶土双主色的杂志编辑感。留白充足、线条细腻，让内容本身成为焦点，适合精品零售、内容资讯、预约到店与餐饮品牌。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用墨绿实色承载预约、购买等主行动；陶土色只作点缀与提示。
+- 标题统一使用衬线字体，正文保持无衬线以保证屏幕可读性。
+- 卡片依靠暖白表面与 1px 暖灰描边界定边界，不堆叠阴影。
+
+### 尺寸
+- 卡片圆角 14px，控件圆角 10px，控件高度 36px；标题与正文行高 1.5 以上。
+- 页面外边距 24–32px，段落之间留出明显呼吸感。
+
+### 状态
+- hover 只改变文字对比或底色明度；focus 用 2px 墨绿描边外扩 2px。
+- 金额使用 tabular-nums 并保留货币符号，不用花哨的渐变数字。
+
+## 反模式禁令
+
+### Do
+- 用衬线标题 + 暖米纸 + 墨绿建立克制的编辑气质。
+- 图片与文字比例稳定，单屏只讲一个故事。
+
+### Don't
+- 禁止高饱和霓虹色、玻璃拟态与像素硬投影。
+- 禁止在正文使用衬线字体或过小的 11px 字号。`,
+  bestKeys: [
+    'protoLib.builtin.warm-editorial.best1',
+    'protoLib.builtin.warm-editorial.best2',
+    'protoLib.builtin.warm-editorial.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.warm-editorial.avoid1',
+    'protoLib.builtin.warm-editorial.avoid2',
+  ],
+}
+
+const CYBER_DASHBOARD: BuiltinDefinition = {
+  id: 'cyber-dashboard',
+  densityLabel: 'library.density.compact',
+  palette: ['#0E7490', '#22D3EE', '#ECF5F9', '#060E16', '#8FB5C9'],
+  tokensCss: `:root {
+  --bg-canvas: #ecf5f9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #e2f1f7;
+  --bg-input: #ffffff;
+  --fg: #0c2233;
+  --fg-secondary: #2c4a5e;
+  --fg-muted: #47667c;
+  --border: rgba(8, 145, 178, 0.24);
+  --border-subtle: rgba(8, 145, 178, 0.14);
+  --accent: #0e7490;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(14, 116, 144, 0.12);
+  --success: #047857;
+  --success-soft: rgba(4, 120, 87, 0.12);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.12);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.11);
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --control-h: 32px;
+  --kpi-size: 23px;
+  --kpi-accent-bar: 2px solid var(--accent);
+  --shadow-card: 0 8px 24px rgba(8, 145, 178, 0.11);
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg-canvas: #060e16;
+  --bg-surface: #0d1a27;
+  --bg-subtle: #132638;
+  --bg-input: #0a1521;
+  --fg: #ecfeff;
+  --fg-secondary: #b7d5e4;
+  --fg-muted: #8fb5c9;
+  --border: rgba(34, 211, 238, 0.24);
+  --border-subtle: rgba(34, 211, 238, 0.13);
+  --accent: #22d3ee;
+  --accent-fg: #04131a;
+  --accent-soft: rgba(34, 211, 238, 0.18);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.16);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.15);
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --control-h: 32px;
+  --kpi-size: 23px;
+  --kpi-accent-bar: 2px solid var(--accent);
+  --shadow-card: 0 0 14px rgba(34, 211, 238, 0.10), 0 10px 28px rgba(0, 0, 0, 0.52);
+}`,
+  baseCss: `body {
+  background-image: radial-gradient(rgba(8, 145, 178, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+[data-theme="dark"] body {
+  background-image: radial-gradient(rgba(34, 211, 238, 0.14) 1px, transparent 1px);
+}
+.ui-card, .ui-kpi, .ui-stepper { border-color: var(--border); }
+.ui-kpi { padding-left: 10px; }
+.ui-kpi-value { color: var(--fg); text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 30%, transparent); }
+.ui-table th { letter-spacing: 0.06em; }`,
+  designSpec: `# 深空数据 Cyber Dashboard
+
+## 设计原则与定位
+深空底色配点阵网格与青蓝微光描边，像一块常亮的监控大屏。信息密度紧凑、数据优先，适合 BI 看板、IoT 设备监控、运维告警与实时指标大屏。
+
+## 核心组件契约
+
+### 语义层级
+- primary 用青蓝实色承载筛选、刷新等操作，微光只描边不铺满。
+- 卡片以 1px 青蓝描边和点阵底纹取代阴影层级，保持大屏的锐利感。
+- 告警、离线、正常分别对应危险、警示、成功语义色，并配图标。
+
+### 尺寸
+- 卡片圆角 10px，控件圆角 8px，控件高度 32px，KPI 字号 23px。
+- 表格行高紧凑，数值列统一右对齐并启用 tabular-nums。
+
+### 状态
+- hover 提高描边亮度而非放大元素；focus 用 2px 青蓝描边外扩 2px。
+- 实时刷新时只更新数值，不产生位移或闪烁动画。
+
+## 反模式禁令
+
+### Do
+- 用点阵底纹、等宽数字与青蓝描边建立监控大屏秩序。
+- 为每个实时指标提供单位与采样时间。
+
+### Don't
+- 禁止大面积霓虹渐变填充与跑马灯式动效。
+- 禁止用低对比的深灰字压在深空底上。`,
+  bestKeys: [
+    'protoLib.builtin.cyber-dashboard.best1',
+    'protoLib.builtin.cyber-dashboard.best2',
+    'protoLib.builtin.cyber-dashboard.best3',
+  ],
+  avoidKeys: [
+    'protoLib.builtin.cyber-dashboard.avoid1',
+    'protoLib.builtin.cyber-dashboard.avoid2',
   ],
 }
 
@@ -2055,6 +2833,10 @@ const BUILTIN_DEFINITIONS: readonly BuiltinDefinition[] = [
   RETRO_WINFORM,
   PIXEL_8BIT,
   RPG_FANTASY,
+  BENTO_PRO,
+  FINTECH_TRUST,
+  WARM_EDITORIAL,
+  CYBER_DASHBOARD,
 ]
 
 /**
@@ -2326,7 +3108,7 @@ function builtinLibrary(definition: BuiltinDefinition): PrototypeLibrary {
   }
 }
 
-/** 内置 7 套设计系统；第一套 modern-glass 为默认库。 */
+/** 内置 11 套设计系统；第一套 modern-glass 为默认库。 */
 export const BUILTIN_PROTOTYPE_LIBRARIES: readonly PrototypeLibrary[] =
   BUILTIN_DEFINITIONS.map(builtinLibrary)
 

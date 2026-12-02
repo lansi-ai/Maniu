@@ -276,7 +276,7 @@ afterEach(() => {
 describe('builtin cloud resource round trip', () => {
   it('三类内置资源都能按客户端反序列化契约读回，slug 等于内置 id 且中文正确', () => {
     const resources = buildBuiltinResources()
-    expect(resources.filter(item => item.kind === 'design-system')).toHaveLength(7)
+    expect(resources.filter(item => item.kind === 'design-system')).toHaveLength(11)
     expect(resources.filter(item => item.kind === 'page-pattern')).toHaveLength(10)
     expect(resources.filter(item => item.kind === 'prototype-template')).toHaveLength(6)
 
@@ -364,7 +364,7 @@ describe('sync-builtin-to-cloud runSync', () => {
 
     const { report, logs } = await run({ dryRun: true })
 
-    expect(report.counts.create).toBe(23)
+    expect(report.counts.create).toBe(27)
     expect(report.counts.diff).toBe(0)
     expect(cloud.calls.filter(call => call.method !== 'GET')).toEqual([])
     expect(cloud.calls.some(call => call.method === 'GET' && call.path === '/v1/resources?includeDrafts=true')).toBe(true)
@@ -382,17 +382,17 @@ describe('sync-builtin-to-cloud runSync', () => {
     vi.stubGlobal('fetch', cloud.fetch)
 
     const first = await run()
-    expect(first.report.counts.create).toBe(23)
+    expect(first.report.counts.create).toBe(27)
     expect(first.report.counts.failed).toBe(0)
-    expect(cloud.resources.size).toBe(23)
+    expect(cloud.resources.size).toBe(27)
     const createsAfterFirst = cloud.calls.filter(call => call.method === 'POST').length
 
     const second = await run()
     expect(second.report.counts.create).toBe(0)
-    expect(second.report.counts.unchanged).toBe(23)
+    expect(second.report.counts.unchanged).toBe(27)
     expect(second.report.counts.diff).toBe(0)
     expect(second.report.counts.failed).toBe(0)
-    expect(cloud.resources.size).toBe(23)
+    expect(cloud.resources.size).toBe(27)
     expect(cloud.calls.filter(call => call.method === 'POST').length).toBe(createsAfterFirst)
     expect([...cloud.resources.values()].every(item => item.revision === 1)).toBe(true)
     expect(second.logs.join('\n')).toContain('UNCHANGED')
@@ -481,7 +481,7 @@ describe('sync-builtin-to-cloud runSync', () => {
     const { report, logs } = await run({ dryRun: true, kinds: ['design-system'] })
 
     expect(report.counts.unchanged).toBe(1)
-    expect(report.counts.create).toBe(6)
+    expect(report.counts.create).toBe(10)
     expect(report.counts.remoteOnly).toBe(0)
     expect(report.entries.some(entry => entry.slug === 'retail-starter')).toBe(false)
     expect(logs.join('\n')).toContain('已忽略 1 条非托管资源')
