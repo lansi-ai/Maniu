@@ -1596,6 +1596,99 @@ describe('原型岗位专属模型', () => {
   })
 })
 
+describe('Studio 模型透明切换', () => {
+  /** 一份可读的模型目录：同组两个模型，默认项由调用方指定。 */
+  function catalogWith(defaultModel: string): unknown {
+    return {
+      default: { provider: 'lcoder-cloud', model: defaultModel },
+      routableProviders: ['lcoder-cloud'],
+      groups: [{
+        id: 'lcoder-cloud',
+        name: '慢牛云',
+        models: [
+          { id: 'hy4-flash-free', name: 'HY4-Flash-Free' },
+          { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+        ],
+      }],
+      failures: [],
+    }
+  }
+
+  it('旧会话默认模型改为合法模型后，发送必须显式切到新默认，芯片显示模型与来源', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    modelCatalogValue = catalogWith('deepseek-v4.1-flash')
+    await renderApp(makeBridge(), 'scope-url')
+
+    const chip = element('studio-model-chip')
+    expect(chip?.textContent).toContain('慢牛云 · DeepSeek V4.1 Flash')
+    expect(chip?.textContent).toContain('默认模型')
+    expect(chip?.getAttribute('data-source')).toBe('default')
+
+    await sendAnchorNote('改成主色')
+    const selected = calls.filter(call => call.namespace === 'session' && call.method === 'selectModel').at(-1)
+    expect(selected?.args.request).toEqual({
+      sessionId: 'chat-old', provider: 'lcoder-cloud', model: 'deepseek-v4.1-flash',
+    })
+    const promptCall = calls.find(call => call.namespace === 'session' && call.method === 'prompt')
+    expect(isRecord(promptCall?.args.request) && promptCall?.args.request.sessionId).toBe('chat-old')
+  })
+
+  it('岗位绑定优先时芯片来源标「岗位绑定」', async () => {
+    localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
+      'maniu-prototype': { provider: 'lcoder-cloud', model: 'hy4-flash-free' },
+    }))
+    modelCatalogValue = catalogWith('deepseek-v4.1-flash')
+    await renderApp(makeBridge(), 'scope-url')
+
+    const chip = element('studio-model-chip')
+    expect(chip?.textContent).toContain('慢牛云 · HY4-Flash-Free')
+    expect(chip?.textContent).toContain('岗位绑定')
+    expect(chip?.getAttribute('data-source')).toBe('role')
+  })
+
+  it('设置变更导致有效模型变化时出现可关闭提示', async () => {
+    modelCatalogValue = catalogWith('hy4-flash-free')
+    await renderApp(makeStreamBridge(), 'scope-url')
+    expect(element('studio-model-chip')?.textContent).toContain('HY4-Flash-Free')
+    expect(element('studio-model-change-notice')).toBeNull()
+
+    modelCatalogValue = catalogWith('deepseek-v4.1-flash')
+    emitEvent('settings/document-updated')
+    await flush()
+
+    expect(element('studio-model-change-notice')?.textContent).toContain('DeepSeek V4.1 Flash')
+    expect(element('studio-model-chip')?.textContent).toContain('DeepSeek V4.1 Flash')
+    await click('studio-model-notice-close')
+    expect(element('studio-model-change-notice')).toBeNull()
+  })
+
+  it('手动选择模型后立即同步当前会话，后续目录刷新也不会被静默改回', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    modelCatalogValue = catalogWith('hy4-flash-free')
+    await renderApp(makeStreamBridge(), 'scope-url')
+
+    await click('studio-model-chip')
+    await clickSelector('[data-testid="studio-model-option"][data-model="deepseek-v4.1-flash"]')
+    expect(element('studio-model-chip')?.textContent).toContain('DeepSeek V4.1 Flash')
+    expect(element('studio-model-chip')?.textContent).toContain('手动选择')
+    const synced = calls.filter(call => call.namespace === 'session' && call.method === 'selectModel').at(-1)
+    expect(synced?.args.request).toEqual({
+      sessionId: 'chat-old', provider: 'lcoder-cloud', model: 'deepseek-v4.1-flash',
+    })
+
+    // 目录默认仍是 hy4：设置刷新后发送前仍必须切到用户手选的模型。
+    modelCatalogValue = catalogWith('hy4-flash-free')
+    emitEvent('settings/document-updated')
+    await flush()
+    expect(element('studio-model-chip')?.textContent).toContain('DeepSeek V4.1 Flash')
+
+    await sendAnchorNote('改成主色')
+    const selected = calls.filter(call => call.namespace === 'session' && call.method === 'selectModel').at(-1)
+    expect(selected?.args.request).toEqual({
+      sessionId: 'chat-old', provider: 'lcoder-cloud', model: 'deepseek-v4.1-flash',
+    })
+  })
+})
 /** 带跟随流的宿主替身：开流顺序进 order，帧与事件交给测试触发。 */
 function makeStreamBridge(order?: string[]): StudioBridge {
   return {
@@ -1656,7 +1749,8 @@ describe('发送时序', () => {
     await click('studio-send-instruction')
 
     // 会话、模型对齐与跟随流都先于 prompt 就绪，宿主那次 running=true 才不会被漏掉。
-    expect(order).toEqual(['session/create', 'session/modelCatalog', 'openStream', 'session/prompt'])
+    // 挂载时先读一次目录供模型芯片展示；发送时目录已空，只能在建会话后复用这份快照。
+    expect(order).toEqual(['session/modelCatalog', 'session/create', 'openStream', 'session/prompt'])
     expect(element('studio-turn-running')).not.toBeNull()
   })
 })

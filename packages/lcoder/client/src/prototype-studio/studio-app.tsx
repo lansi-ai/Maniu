@@ -6,12 +6,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
-import { GitCompareArrows, Maximize2, Minimize2, Palette, PanelRightClose, Pencil } from 'lucide-react'
+import { GitCompareArrows, Maximize2, Minimize2, Palette, PanelRightClose, Pencil, ChevronDown } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
 import { cloudFace } from '../account/cloud.ts'
-import { modelCatalogOf, reconcileChatModel } from '../chat/composer.ts'
+import { modelCatalogOf, type ChatModelCatalog, type ChatModelOption } from '../chat/composer.ts'
 import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
 import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
 import { resolvePrototypeLibrary, usePrototypeLibraryState } from '../prototype/libraries.ts'
@@ -38,7 +38,8 @@ import {
   type PrototypeTemplateDraft,
   type TemplateIndustryCategory,
 } from '../prototype/templates.ts'
-import { resolveRoleModel } from '../talents/role-models.ts'
+import { ROLE_MODELS_STORAGE_KEY, useRoleModels, type RoleModelBinding } from '../talents/role-models.ts'
+import { currentPresetId } from '../talents/model.ts'
 import {
   cloudWriteFailure,
   overrideFailureText,
@@ -250,23 +251,93 @@ async function readStudioModelCatalog(invoke: UnaryCall): Promise<unknown> {
   }
 }
 
+/** Studio 岗位固定使用的 preset id。 */
+const STUDIO_ROLE_PRESET = 'maniu-prototype'
+
+/** 有效模型的来源：手动切换、岗位绑定或目录默认。 */
+export type StudioModelSource = 'manual' | 'role' | 'default'
+
+/** Studio 当前有效模型。 */
+export interface StudioModelResolution {
+  readonly provider: string
+  readonly model: string
+  readonly providerName: string
+  readonly modelName: string
+  readonly source: StudioModelSource
+}
+
 /**
- * 发送前把协作会话对齐到一个能跑的模型。
+ * 解析 Studio 的有效模型。
  *
- * 岗位绑定优先；未绑定或宿主拒收时按当前目录校正：目录默认已不在可选集合
- * （例如残留 `lcoder-cloud/deepseek-flash`）就切到第一条可用模型。目录读不到
- * 时保持原样，不阻断本轮发送。
+ * 用户手动切换过的模型永远优先；其次是人才库给「原型」岗位的绑定；最后按目录
+ * 默认项校正，默认项已下线时退到第一条可用模型。目录为空时返回 null，发送保持原样。
+ * @param manual - 本次 Studio 会话内手动选过的模型。
+ * @param role - 岗位绑定；没有绑定时 null。
+ * @param catalog - 当前模型目录。
+ * @returns 有效模型；没有任何可用目标时 null。
+ */
+export function resolveStudioModel(
+  manual: ChatModelOption | null,
+  role: RoleModelBinding | null,
+  catalog: ChatModelCatalog,
+): StudioModelResolution | null {
+  if (manual !== null) {
+    return {
+      provider: manual.provider,
+      model: manual.model,
+      providerName: manual.providerName,
+      modelName: manual.modelName,
+      source: 'manual',
+    }
+  }
+  if (role !== null) {
+    const option = catalog.options.find(item => item.provider === role.provider && item.model === role.model)
+    return {
+      provider: role.provider,
+      model: role.model,
+      providerName: option?.providerName ?? role.provider,
+      modelName: option?.modelName ?? role.label ?? role.model,
+      source: 'role',
+    }
+  }
+  const defaultChoice = catalog.defaultChoice
+  const preferred = defaultChoice === undefined
+    ? undefined
+    : catalog.options.find(item => item.provider === defaultChoice.provider && item.model === defaultChoice.model)
+  const option = preferred ?? catalog.options[0]
+  if (option === undefined) return null
+  return {
+    provider: option.provider,
+    model: option.model,
+    providerName: option.providerName,
+    modelName: option.modelName,
+    source: 'default',
+  }
+}
+
+/**
+ * 发送前把协作会话对齐到当前有效模型。
+ *
+ * 每次发送都显式切换，避免旧会话死锁在已经下线的默认模型上；切换失败不阻断本轮发送。
  * @param invoke - 一元调用。
  * @param sid - 协作会话号。
+ * @param target - 当前有效模型；null 时不切换。
+ * @returns 是否成功切到目标模型。
  */
-async function ensureSessionModel(invoke: UnaryCall, sid: string): Promise<void> {
-  const roleModel = resolveRoleModel('maniu-prototype')
-  if (roleModel !== null
-    && await selectStudioSessionModel(invoke, sid, roleModel.provider, roleModel.model)) return
-  const catalog = modelCatalogOf(await readStudioModelCatalog(invoke))
-  const target = reconcileChatModel(catalog.defaultChoice ?? null, catalog.options).select
-  if (target === null) return
-  await selectStudioSessionModel(invoke, sid, target.provider, target.model)
+async function ensureSessionModel(
+  invoke: UnaryCall,
+  sid: string,
+  target: StudioModelResolution | null,
+): Promise<boolean> {
+  if (target === null) return false
+  return selectStudioSessionModel(invoke, sid, target.provider, target.model)
+}
+
+/** 把模型来源映射成词典键。 */
+function modelSourceKey(source: StudioModelSource): MessageKey {
+  if (source === 'manual') return 'studio.modelSourceManual'
+  if (source === 'role') return 'studio.modelSourceRole'
+  return 'studio.modelSourceDefault'
 }
 
 /**
@@ -297,6 +368,66 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   )
   const chatSessionIdRef = useRef(chatSessionId)
   chatSessionIdRef.current = chatSessionId
+
+  const roleModels = useRoleModels()
+  const roleBinding = roleModels.map[currentPresetId(STUDIO_ROLE_PRESET)] ?? null
+  /** 模型目录：发送前对齐与输入区芯片共用这一份。 */
+  const [modelCatalog, setModelCatalog] = useState<ChatModelCatalog>({ options: [], failures: [] })
+  const [modelCatalogLoaded, setModelCatalogLoaded] = useState(false)
+  /** 本 Studio 会话内手动选过的模型：永远优先，不被目录刷新或岗位绑定静默覆盖。 */
+  const [manualModel, setManualModel] = useState<ChatModelOption | null>(null)
+  const [modelPickerOpen, setModelPickerOpen] = useState(false)
+  const [modelNotice, setModelNotice] = useState<string | null>(null)
+  const effectiveModel = useMemo(
+    () => resolveStudioModel(manualModel, roleBinding, modelCatalog),
+    [manualModel, modelCatalog, roleBinding],
+  )
+  const effectiveModelRef = useRef<StudioModelResolution | null>(effectiveModel)
+  effectiveModelRef.current = effectiveModel
+  /** 上一次用于提示比较的有效模型键；首帧只记基线，不弹「已切换」。 */
+  const previousModelKeyRef = useRef<string | null>(null)
+
+  /** 重读模型目录；设置、目录事件与 storage 变化都走这里。 */
+  const refreshModelCatalog = useCallback(async (): Promise<void> => {
+    const parsed = modelCatalogOf(await readStudioModelCatalog(invoke))
+    setModelCatalog(parsed)
+    setModelCatalogLoaded(true)
+  }, [invoke])
+
+  useEffect(() => {
+    void refreshModelCatalog()
+  }, [refreshModelCatalog])
+
+  // 岗位绑定由 useRoleModels 覆盖同窗口事件与 storage；这里再补设置/目录事件的重读。
+  useEffect(() => {
+    const subscribe = bridge?.onEvent
+    if (subscribe === undefined) return
+    return subscribe((event) => {
+      if (event.name === 'settings/document-updated' || event.name === 'llm/models-updated') {
+        void refreshModelCatalog()
+      }
+    })
+  }, [bridge, refreshModelCatalog])
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === ROLE_MODELS_STORAGE_KEY) void refreshModelCatalog()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => { window.removeEventListener('storage', onStorage) }
+  }, [refreshModelCatalog])
+
+  // 有效模型变化时给一次可关闭提示；用户刚手动切换的那次不再重复提醒。
+  useEffect(() => {
+    if (effectiveModel === null) return
+    const key = `${effectiveModel.provider}/${effectiveModel.model}`
+    const previous = previousModelKeyRef.current
+    previousModelKeyRef.current = key
+    if (previous === null || previous === key || effectiveModel.source === 'manual') return
+    setModelNotice(t('studio.modelChangedNotice', {
+      model: `${effectiveModel.providerName} · ${effectiveModel.modelName}`,
+    }))
+  }, [effectiveModel, t])
 
   /**
    * 用实际可用的会话号执行一次 prototype/* 调用。
@@ -1382,8 +1513,9 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     // 反过来的话宿主会在流打开前就报 running=true，界面收不到那次回执，永远等不到结束。
     const sid = await ensureChatSession()
     if (sid === null) return false
-    // 复用旧会话时也要再对齐一次：上一轮之后岗位绑定可能刚改过，旧会话也可能还记着已下线模型。
-    await ensureSessionModel(invoke, sid)
+    // 复用旧会话时也要再对齐一次：上一轮之后岗位绑定或目录默认可能刚改过，
+    // 旧会话也可能还记着已下线模型；每次发送都显式切到当前有效模型。
+    await ensureSessionModel(invoke, sid, effectiveModelRef.current)
     await openFollowStream(sid)
     setNotice(undefined)
     // 发出时刻取在发消息之前：此后的运行态回执与实时帧才属于本轮。
@@ -1408,6 +1540,18 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       setNotice(cause instanceof Error ? cause.message : String(cause))
     })
   }, [refreshStaged, showStagedView])
+
+  /**
+   * 手动切换模型：记为本 Studio 会话的选择，并立刻同步到当前协作会话。
+   * @param option - 目录里的模型项。
+   */
+  const chooseModel = (option: ChatModelOption): void => {
+    setManualModel(option)
+    setModelPickerOpen(false)
+    setModelNotice(null)
+    const sid = chatSessionIdRef.current
+    if (sid !== null && sid !== '') void selectStudioSessionModel(invoke, sid, option.provider, option.model)
+  }
 
   const modeLabel = isFullscreen ? t('studio.exitFullscreen') : t('studio.enterFullscreen')
   const compareLabel = staged === null
@@ -1988,6 +2132,77 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               />
             )}
         />
+        <div className="studio-model-bar" data-testid="studio-model-bar">
+          <div className="studio-model-picker">
+            <button
+              type="button"
+              className="studio-model-chip"
+              data-testid="studio-model-chip"
+              data-source={effectiveModel?.source ?? 'none'}
+              aria-expanded={modelPickerOpen}
+              aria-label={t('studio.modelChipAria')}
+              onClick={() => { setModelPickerOpen(open => !open) }}
+            >
+              <span className="studio-model-chip-name">
+                {effectiveModel === null
+                  ? t(modelCatalogLoaded ? 'studio.modelNoOptions' : 'studio.modelUnavailable')
+                  : `${effectiveModel.providerName} · ${effectiveModel.modelName}`}
+              </span>
+              {effectiveModel !== null && (
+                <span className="studio-model-chip-source">{t(modelSourceKey(effectiveModel.source))}</span>
+              )}
+              <ChevronDown size={12} aria-hidden="true" className="studio-model-chip-icon" />
+            </button>
+            {modelPickerOpen && (
+              <div
+                className="studio-model-options"
+                data-testid="studio-model-options"
+                role="listbox"
+                aria-label={t('studio.modelPickerTitle')}
+              >
+                {modelCatalog.options.length === 0
+                  ? <p className="studio-model-options-empty">{t('studio.modelUnavailable')}</p>
+                  : modelCatalog.options.map((option) => {
+                    const selected = effectiveModel !== null
+                      && effectiveModel.provider === option.provider
+                      && effectiveModel.model === option.model
+                    return (
+                      <button
+                        key={`${option.provider}/${option.model}`}
+                        type="button"
+                        role="option"
+                        className={selected ? 'studio-model-option studio-model-option-on' : 'studio-model-option'}
+                        data-testid="studio-model-option"
+                        data-provider={option.provider}
+                        data-model={option.model}
+                        aria-selected={selected}
+                        onClick={() => { chooseModel(option) }}
+                      >
+                        <span>{option.providerName} · {option.modelName}</span>
+                        {selected && (
+                          <span className="studio-model-option-tag">{t(modelSourceKey(effectiveModel.source))}</span>
+                        )}
+                      </button>
+                    )
+                  })}
+              </div>
+            )}
+          </div>
+          {modelNotice !== null && (
+            <div className="studio-model-change-notice" data-testid="studio-model-change-notice" role="status">
+              <span>{modelNotice}</span>
+              <button
+                type="button"
+                className="studio-model-notice-close"
+                data-testid="studio-model-notice-close"
+                aria-label={t('studio.modelNoticeClose')}
+                onClick={() => { setModelNotice(null) }}
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
         <AnchorComposer
           t={t}
           bridge={bridge}

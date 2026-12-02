@@ -124,6 +124,8 @@ export interface PrototypeLibraryPageProps {
   readonly project?: ResourceProjectContext | null | undefined
   /** 工作区作用域会话号；模板「在 Studio 中精调」只用它定位规格库。 */
   readonly scopeSessionId?: string | null | undefined
+  /** Studio 窗口是否开着；打开时切模板要先确认，避免静默覆盖当前精调。 */
+  readonly studioOpen?: boolean | undefined
   /** 项目栏创建成功后的打开流程；与项目页共用同一个 App 回调。 */
   readonly onProjectCreated?: ((created: TemplateCreatedProject) => Promise<TemplateCreatedResult>) | undefined
   /** 打开「将当前项目存为模板」弹窗。 */
@@ -986,6 +988,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
           createOpen={templateCreateOpen}
           onCreateOpenChange={setTemplateCreateOpen}
           scopeSessionId={studioScopeSessionId}
+          studioOpen={props.studioOpen === true}
           cloudTemplates={cloud.templates.filter(template => template.cloudId !== undefined)}
           cloud={cloudBinding}
           pagePatterns={pagePatterns.patterns}

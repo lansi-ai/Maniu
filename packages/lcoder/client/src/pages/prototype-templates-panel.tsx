@@ -30,12 +30,16 @@ import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-mod
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
 import { PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
 import { DEFAULT_CANVAS_MOBILE_SIZE, type TemplatePreviewState } from '../prototype/infinite-canvas.ts'
-import { buildTemplateStudioDocument, openTemplateInStudio } from '../prototype/studio-entry.ts'
+import { buildTemplateStudioDocument, loadTemplateStudioContext, openTemplateInStudio } from '../prototype/studio-entry.ts'
+import { studioDockApi } from '../prototype-studio/dock-api.ts'
+import { chatSessionStorageKey } from '../prototype-studio/studio-app.tsx'
+import { TEMPLATE_SCOPE_ID } from '../prototype/remote.ts'
 import {
   librarySwatches,
   resolveLibraryCopy,
   resolvePrototypeLibrary,
   usePrototypeLibraryState,
+  type PrototypeLibrary,
 } from '../prototype/libraries.ts'
 import {
   deleteUserTemplate,
@@ -63,6 +67,13 @@ type RailTab = 'industry' | 'pages'
 /** 模板库二级分组：行业模板或单页模板。 */
 export type TemplatePanelGroup = 'industry' | 'patterns'
 
+/** 等待用户确认的 Studio 换模板请求；确认前不写任何存储。 */
+interface PendingStudioSwitch {
+  readonly template: PrototypeTemplate
+  readonly activePageIndex: number
+  readonly library: PrototypeLibrary
+}
+
 /** 模板库面板属性。 */
 export interface PrototypeTemplatesPanelProps {
   readonly t: Translate
@@ -74,6 +85,8 @@ export interface PrototypeTemplatesPanelProps {
   readonly onCreateOpenChange?: ((open: boolean) => void) | undefined
   /** 工作区作用域会话号；「在 Studio 中精调」只用它定位规格库，不借用需求编号。 */
   readonly scopeSessionId?: string | null | undefined
+  /** Studio 窗口当前是否开着；开着时切模板要先确认，避免静默覆盖正在精调的会话。 */
+  readonly studioOpen?: boolean | undefined
   /** 云端官方模板；同 id 覆盖内置模板。 */
   readonly cloudTemplates?: readonly PrototypeTemplate[] | undefined
   /** 云端同步状态、管理员动作与取词；缺省按没有云端维护能力处理。 */
@@ -177,6 +190,12 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     readonly source?: PrototypePagePattern
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** Studio 开着时换模板的待确认目标；null 表示没有弹窗。 */
+  const [switchStudioTarget, setSwitchStudioTarget] = useState<PendingStudioSwitch | null>(null)
+  const switchStudioOverlay = useOverlayState({
+    isOpen: switchStudioTarget !== null,
+    onOpenChange: (open) => { if (!open) setSwitchStudioTarget(null) },
+  })
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const zoomIframeRef = useRef<HTMLIFrameElement>(null)
   const patterns = props.pagePatterns ?? PROTOTYPE_PAGE_PATTERNS
@@ -361,11 +380,48 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
       setNotice(t('protoTpl.studioNeedsPage'))
       return
     }
+    const currentContext = loadTemplateStudioContext(props.scopeSessionId)
+    if (props.studioOpen === true && currentContext !== null) {
+      // 同一模板：只把原窗口唤到眼前，不重种、不覆盖正在精调的会话。
+      if (currentContext.templateId === selected.id) {
+        void studioDockApi()?.controlPrototypeStudioDock?.('restore')
+        return
+      }
+      // 不同模板：先确认，替换时才清掉旧模板会话并把新模板种进 Studio。
+      setSwitchStudioTarget({ template: selected, activePageIndex: pageIndex, library: activeLibrary })
+      return
+    }
     const result = await openTemplateInStudio({
       scopeSessionId: props.scopeSessionId,
       template: selected,
       activePageIndex: pageIndex,
       library: activeLibrary,
+      theme: effectivePreviewTheme,
+      stageTheme: appTheme,
+      t,
+      patterns,
+    })
+    if (!result.ok) setNotice(result.reason)
+  }
+
+  /** 用户确认替换：先清掉旧模板的协作会话键，再种新模板并打开 Studio。 */
+  const confirmSwitchStudio = async (): Promise<void> => {
+    const target = switchStudioTarget
+    if (target === null) return
+    const scope = props.scopeSessionId?.trim() ?? ''
+    if (scope !== '') {
+      try {
+        localStorage.removeItem(chatSessionStorageKey(TEMPLATE_SCOPE_ID, scope))
+      } catch {
+        // 存储不可用时只影响旧会话复用；新模板仍按作用域重新播种。
+      }
+    }
+    setSwitchStudioTarget(null)
+    const result = await openTemplateInStudio({
+      scopeSessionId: props.scopeSessionId,
+      template: target.template,
+      activePageIndex: target.activePageIndex,
+      library: target.library,
       theme: effectivePreviewTheme,
       stageTheme: appTheme,
       t,
@@ -952,6 +1008,48 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
           </Modal.Backdrop>
         </Modal.Root>
       )}
+      <Modal.Root state={switchStudioOverlay}>
+        <Modal.Backdrop isDismissable variant="transparent" className="glass-modal-backdrop">
+          <Modal.Container placement="center" size="sm" className="glass-modal">
+            <Modal.Dialog
+              className="glass-modal-panel proto-tpl-switch-studio"
+              data-testid="proto-tpl-switch-studio-modal"
+            >
+              <Modal.Header>
+                <Modal.Heading>{t('protoTpl.switchStudioTitle')}</Modal.Heading>
+              </Modal.Header>
+              <Modal.Body>
+                <p className="proto-tpl-switch-studio-body" data-testid="proto-tpl-switch-studio-body">
+                  {t('protoTpl.switchStudioBody', {
+                    name: switchStudioTarget === null ? '' : templateName(switchStudioTarget.template, t),
+                  })}
+                </p>
+              </Modal.Body>
+              <Modal.Footer>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-testid="proto-tpl-switch-studio-back"
+                  onPress={() => {
+                    setSwitchStudioTarget(null)
+                    void studioDockApi()?.controlPrototypeStudioDock?.('restore')
+                  }}
+                >
+                  {t('protoTpl.switchStudioBack')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  data-testid="proto-tpl-switch-studio-confirm"
+                  onPress={() => { void confirmSwitchStudio() }}
+                >
+                  {t('protoTpl.switchStudioConfirm')}
+                </Button>
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
+      </Modal.Root>
       <TemplateEditorModal
         t={t}
         isOpen={activeEditor !== null}

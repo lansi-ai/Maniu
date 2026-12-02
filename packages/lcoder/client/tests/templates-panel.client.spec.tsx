@@ -11,6 +11,8 @@ import { translate, type Translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
 import type { StudioOpenRequest } from '../src/prototype-studio/bridge.ts'
 import { BUILTIN_PROTOTYPE_TEMPLATES, createUserTemplate } from '../src/prototype/templates.ts'
+import { chatSessionStorageKey } from '../src/prototype-studio/studio-app.tsx'
+import { TEMPLATE_SCOPE_ID } from '../src/prototype/remote.ts'
 
 const zh: Translate = (key, params) => translate('zh', key, params)
 
@@ -45,6 +47,7 @@ function installHost(options: {
   readonly canManage?: boolean
   readonly items?: readonly Record<string, unknown>[]
   readonly openStudio?: ((request: StudioOpenRequest) => Promise<void>) | undefined
+  readonly controlDock?: ((action: 'restore' | 'close') => Promise<void>) | undefined
 } = {}): ReturnType<typeof vi.fn> {
   const items = options.items ?? []
   const call = vi.fn(async (namespace: string, method: string) => {
@@ -78,6 +81,7 @@ function installHost(options: {
       call,
       pickDirectory: async () => null,
       ...(options.openStudio === undefined ? {} : { openPrototypeStudio: options.openStudio }),
+      ...(options.controlDock === undefined ? {} : { controlPrototypeStudioDock: options.controlDock }),
     },
   })
   return call
@@ -902,5 +906,86 @@ describe('行业与我的模板面板', () => {
       .toContain('在工作室中编辑')
     expect(actions?.querySelector('[data-testid="proto-tpl-copy-official"]')).toBeNull()
     expect(actions?.querySelector('[data-testid="proto-tpl-edit-mine"]')).toBeNull()
+  })
+})
+
+describe('Studio 换模板防覆盖', () => {
+  type OpenStudio = (request: StudioOpenRequest) => Promise<void>
+
+  /** 渲染已打开工作区的模板面板，并把宿主替身带回来统计播种次数。 */
+  async function renderPanel(
+    openStudio: OpenStudio,
+    controlDock: (action: 'restore' | 'close') => Promise<void>,
+  ): Promise<ReturnType<typeof vi.fn>> {
+    const call = installHost({ canManage: true, openStudio, controlDock })
+    await act(async () => {
+      root.render(
+        <PrototypeLibraryPage
+          t={zh}
+          initialSection="templates"
+          project={{ path: 'E:\\demo', title: '会员商城' }}
+          scopeSessionId="scope-1"
+          studioOpen
+        />,
+      )
+    })
+    await flush()
+    return call
+  }
+
+  function seedCount(call: ReturnType<typeof vi.fn>): number {
+    return call.mock.calls.filter(entry => entry[0] === 'prototype' && entry[1] === 'seedTemplateStage').length
+  }
+
+  it('Studio 已开模板 A 时再点 A 只唤起原窗，不重种模板也不覆盖', async () => {
+    const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
+    const controlDock = vi.fn(async (action: 'restore' | 'close') => { void action })
+    const call = await renderPanel(openStudio, controlDock)
+
+    await press(container.querySelector('[data-testid="proto-tpl-open-studio"]'))
+    expect(openStudio).toHaveBeenCalledTimes(1)
+    expect(seedCount(call)).toBe(1)
+
+    await press(container.querySelector('[data-testid="proto-tpl-open-studio"]'))
+    expect(controlDock).toHaveBeenCalledWith('restore')
+    expect(openStudio).toHaveBeenCalledTimes(1)
+    expect(seedCount(call)).toBe(1)
+    expect(document.body.querySelector('[data-testid="proto-tpl-switch-studio-modal"]')).toBeNull()
+  })
+
+  it('换模板先弹确认：回到当前只唤起，替换并切换才清旧会话键并打开新模板', async () => {
+    const sessionKey = chatSessionStorageKey(TEMPLATE_SCOPE_ID, 'scope-1')
+    localStorage.setItem(sessionKey, 'chat-old')
+    const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
+    const controlDock = vi.fn(async (action: 'restore' | 'close') => { void action })
+    const call = await renderPanel(openStudio, controlDock)
+
+    // 先打开模板 A（零售商城），让 Studio 上下文落在作用域里。
+    await press(container.querySelector('[data-testid="proto-tpl-open-studio"]'))
+    expect(openStudio).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(sessionKey)).toBe('chat-old')
+
+    // 换成模板 B 再点精调：弹确认，不动任何存储。
+    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-open-studio"]'))
+    expect(document.body.querySelector('[data-testid="proto-tpl-switch-studio-modal"]')).not.toBeNull()
+    expect(openStudio).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(sessionKey)).toBe('chat-old')
+
+    // 回到当前工作室：只唤起原窗，不清会话键。
+    await press(document.body.querySelector('[data-testid="proto-tpl-switch-studio-back"]'))
+    expect(document.body.querySelector('[data-testid="proto-tpl-switch-studio-modal"]')).toBeNull()
+    expect(controlDock).toHaveBeenCalledWith('restore')
+    expect(openStudio).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(sessionKey)).toBe('chat-old')
+
+    // 替换并切换：先清旧会话键，再种模板 B 并打开 Studio。
+    await press(container.querySelector('[data-testid="proto-tpl-open-studio"]'))
+    await press(document.body.querySelector('[data-testid="proto-tpl-switch-studio-confirm"]'))
+    expect(localStorage.getItem(sessionKey)).toBeNull()
+    expect(openStudio).toHaveBeenCalledTimes(2)
+    expect(seedCount(call)).toBe(2)
+    const lastSeed = call.mock.calls.filter(entry => entry[0] === 'prototype' && entry[1] === 'seedTemplateStage').at(-1)
+    expect(lastSeed?.[2]).toMatchObject({ input: { sessionId: 'scope-1' } })
   })
 })

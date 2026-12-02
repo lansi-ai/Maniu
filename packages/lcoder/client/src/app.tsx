@@ -42,6 +42,7 @@ import { GateChrome } from './shell/gate-chrome.tsx'
 import { GateView } from './shell/gate-view.tsx'
 import { QuitConfirm } from './shell/quit-confirm.tsx'
 import { Titlebar } from './shell/titlebar.tsx'
+import { ActiveSessionsPopover } from './shell/active-sessions-popover.tsx'
 import { useWindowState } from './shell/use-window-state.ts'
 import { ensureScopeSession, openWorkspace, useWorkspaceList, type ProjectScope, type WorkspaceRow } from './workspace/use-workspaces.ts'
 import { useProjection } from './workspace/use-projection.ts'
@@ -60,7 +61,6 @@ import { createFrameBatcher, type FrameBatcher } from './chat/stream-batch.ts'
 import { useTalents } from './talents/use-talents.ts'
 import { resolveRoleModel } from './talents/role-models.ts'
 import { studioDockApi } from './prototype-studio/dock-api.ts'
-import { StudioDock } from './prototype-studio/studio-dock.tsx'
 import { INTAKE_PRESET_ID, isIntakePreset } from './talents/model.ts'
 import { hasIntakeWork } from './intake/eligibility.ts'
 import { INTAKE_CONFIRM_PROMPT } from './intake/prompts.ts'
@@ -265,8 +265,10 @@ export function App(): JSX.Element {
   // 作答弹窗的打开状态提升到 App：任务卡入口与中性兜底入口都经这里打开同一个弹窗。
   const [answerIds, setAnswerIds] = useState<readonly string[] | null>(null)
   const [closeRequest, setCloseRequest] = useState<CloseRequest | null>(null)
-  /** 最小化到主窗的工作台；非 null 时右下角显示停靠胶囊。 */
+  /** 已打开的工作室窗口；只要窗口开着就纳入 Titlebar 活动会话中心。 */
   const [studioDock, setStudioDock] = useState<PrototypeStudioDockState | null>(null)
+  /** 刚从运行中结束的会话号（新的在前）；给「最近动态」补普通会话。 */
+  const [finishedSessionIds, setFinishedSessionIds] = useState<readonly string[]>([])
   const [titles, setTitles] = useState<Readonly<Record<string, string>>>({})
   const [sessionLabels, setSessionLabels] = useState<Readonly<Record<string, string>>>({})
   const [catalog, setCatalog] = useState<{ readonly value: unknown; readonly error: string | null }>({
@@ -393,7 +395,7 @@ export function App(): JSX.Element {
   useEffect(() => {
     // 工作台最小化后由主进程推状态；主窗重载时主进程会补发一次当前值。
     const off = studioDockApi()?.onPrototypeStudioDockState?.((state) => {
-      setStudioDock(state.open && state.minimized ? state : null)
+      setStudioDock(state.open ? state : null)
     })
     return () => { off?.() }
   }, [])
@@ -493,6 +495,14 @@ export function App(): JSX.Element {
     const current = new Set(sessions.filter(item => item.running).map(item => item.sessionId))
     const previous = runningSessionsRef.current
     runningSessionsRef.current = current
+    const ended = previous === null ? [] : [...previous].filter(sessionId => !current.has(sessionId))
+    // 刚结束的会话进入「最近动态」；重新跑起来的会话立刻从这份清单里退出。
+    if (ended.length > 0) {
+      setFinishedSessionIds(list => [...ended, ...list.filter(id => !ended.includes(id))].slice(0, 8))
+    }
+    if (current.size > 0) {
+      setFinishedSessionIds(list => (list.some(id => current.has(id)) ? list.filter(id => !current.has(id)) : list))
+    }
     if (previous === null) return
     if (![...previous].some(sessionId => !current.has(sessionId))) return
     for (const sessionId of previous) {
@@ -1648,6 +1658,26 @@ export function App(): JSX.Element {
                   <PanelLeftOpen size={14} aria-hidden="true" />
                 </Button>
               ) : undefined}
+              trailing={(
+                <ActiveSessionsPopover
+                  t={t}
+                  studio={studioDock}
+                  sessions={sessions}
+                  titles={titles}
+                  runs={taskRuns}
+                  finishedSessionIds={finishedSessionIds}
+                  onSelectSession={(sessionId) => {
+                    setPage('chat')
+                    selectSession(sessionId)
+                  }}
+                  onOpenHistory={openHistory}
+                  onRestoreStudio={() => { void studioDockApi()?.controlPrototypeStudioDock?.('restore') }}
+                  onCloseStudio={() => {
+                    setStudioDock(null)
+                    void studioDockApi()?.controlPrototypeStudioDock?.('close')
+                  }}
+                />
+              )}
             />
 
             <div className="shell-body">
@@ -1919,6 +1949,7 @@ export function App(): JSX.Element {
                   initialSection={librarySection}
                   project={project === null ? null : { path: project.path, title: project.title }}
                   scopeSessionId={project?.scopeSessionId ?? null}
+                  studioOpen={studioDock !== null}
                   onProjectCreated={openCreatedProject}
                   onSaveCurrentProjectTemplate={() => { setSaveTemplateOpen(true) }}
                 />
@@ -1951,18 +1982,6 @@ export function App(): JSX.Element {
               onAnswer={answer}
               onClose={() => { setAnswerIds(null) }}
             />
-
-            {studioDock !== null && (
-              <StudioDock
-                t={t}
-                requirementId={studioDock.requirementId}
-                onRestore={() => { void studioDockApi()?.controlPrototypeStudioDock?.('restore') }}
-                onClose={() => {
-                  setStudioDock(null)
-                  void studioDockApi()?.controlPrototypeStudioDock?.('close')
-                }}
-              />
-            )}
           </div>
         </main>
       )}
