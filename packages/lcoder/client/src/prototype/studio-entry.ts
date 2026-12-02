@@ -14,10 +14,11 @@
  */
 
 import type { Translate } from '../locale.ts'
-import type { PrototypeLibrary } from './libraries.ts'
+import { SHARED_SPECIMEN_BASE_CSS, type PrototypeLibrary } from './libraries.ts'
 import { causeText, lcoderBridge, openStudio } from './open.ts'
 import { buildPatternPreviewHtml, pagePatternName, type PrototypePagePattern } from './patterns.ts'
 import {
+  canvasAccentOverrideCss,
   DEFAULT_CANVAS_MOBILE_SIZE,
   renderTemplateCanvasHtml,
   setTemplateStudioLayout,
@@ -259,6 +260,23 @@ function escapeText(value: string): string {
     .replaceAll('>', '&gt;')
 }
 
+/** 转义 HTML 属性值，避免页面名里的引号截断平铺 section 的属性。 */
+function escapeAttribute(value: string): string {
+  return escapeText(value).replaceAll('"', '&quot;')
+}
+
+/**
+ * 纯模板源码的基础排版：只保留平铺页面与激活页显隐。
+ *
+ * 设备画框、泳道、连线与画布脚本都属于 Studio 现场套壳，不能写进模板源码；
+ * 这里只让源码单独打开时按页面自然铺排。
+ */
+const TEMPLATE_SOURCE_CSS = `html, body { min-height: 100%; }
+body { margin: 0; padding: 0; background: var(--bg-canvas, #ffffff); color: var(--fg, #18181b); }
+body[data-active-page] .lcoder-tpl-page { display: none; }
+.lcoder-tpl-page { min-height: 100vh; }
+`
+
 /**
  * 把整套模板折成 Studio 上下文；写入本地存储前也走同一份归一化。
  * @param input - 模板、当前页、素材库与作用域会话号。
@@ -300,6 +318,46 @@ export function buildTemplateStudioContext(input: BuildTemplateStudioHtmlInput):
 }
 
 /**
+ * 渲染纯模板源码：只产出设计系统变量、`.ui-*` 基础样式与平铺页面正文。
+ *
+ * 这份 HTML 是播种与 AI 精调的基线，绝不带设备画框、无限画布、连线脚本或清单；
+ * Studio 需要展示时再现场套上画布壳，模板数据本身保持与画布实现解耦。
+ * @param context - 模板页与激活页。
+ * @param library - 提供令牌与基础层的设计系统。
+ * @returns 可直接种进 `__template__` 的纯模板单文件 HTML。
+ */
+export function renderTemplateSourceHtml(
+  context: TemplateStudioContext,
+  library: PrototypeLibrary,
+): string {
+  const activeRules = context.pages
+    .map(page => `body[data-active-page="${escapeAttribute(page.pageId)}"] .lcoder-tpl-page[data-tpl-page-id="${escapeAttribute(page.pageId)}"] { display: block; }`)
+    .join('\n')
+  const sections = context.pages.map(page => `<section class="lcoder-tpl-page" data-tpl-page-id="${escapeAttribute(page.pageId)}" data-tpl-page-name="${escapeAttribute(page.pageName)}" data-tpl-portal="${page.portal}">
+${page.html}
+</section>`).join('\n')
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="${context.theme}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeText(context.templateName)}</title>
+<style>
+${library.tokensCss}
+${SHARED_SPECIMEN_BASE_CSS}
+${library.baseCss}
+${canvasAccentOverrideCss(context.accentOverride)}
+${TEMPLATE_SOURCE_CSS}
+${activeRules}
+</style>
+</head>
+<body data-active-page="${escapeAttribute(context.activePageId)}">
+${sections}
+</body>
+</html>`
+}
+
+/**
  * 把上下文渲染成可嵌入 iframe 的模板画布文档。
  *
  * 单页与画布只差 body 上的 data-canvas-layout：同一份文档既能居中精调一页，
@@ -313,7 +371,7 @@ export function buildTemplateStudioContext(input: BuildTemplateStudioHtmlInput):
  * @param stageTheme - 画布外壳亮暗；缺省跟随页面主题。
  * @returns 可直接写进 Studio 画布或资源库面板的单文件 HTML。
  */
-function renderTemplateStudioHtml(
+export function renderTemplateStudioHtml(
   context: TemplateStudioContext,
   library: PrototypeLibrary,
   t: Translate,
@@ -693,10 +751,10 @@ export interface RebuildTemplateStudioHtmlInput {
 /**
  * 用当前已精调的各页正文重建整套多页 HTML。
  *
- * 增删页后既要保留设备画框壳与切页脚本，也要把已精调正文折叠进新基线，
- * 因此逐页优先取 `currentPages` 里的正文；`currentPages` 缺页时退回上下文正文。
+ * 增删页后要把已精调正文折叠进新基线，因此逐页优先取 `currentPages` 里的正文；
+ * `currentPages` 缺页时退回上下文正文。返回值是纯模板源码，画布壳由 Studio 现场套。
  * @param input - 上下文、设计系统、目标激活页与当前页正文。
- * @returns 可直接写回 Studio 画布与模板基线的多页单文件 HTML。
+ * @returns 可直接播种回模板基线的纯模板单文件 HTML。
  */
 export function rebuildTemplateStudioHtml(input: RebuildTemplateStudioHtmlInput): string {
   const currentById = new Map((input.currentPages ?? []).map(page => [page.pageId, page] as const))
@@ -710,15 +768,7 @@ export function rebuildTemplateStudioHtml(input: RebuildTemplateStudioHtmlInput)
   const activePageId = pages.some(page => page.pageId === requested)
     ? requested
     : pages[0]?.pageId ?? input.context.activePageId
-  return renderTemplateStudioHtml(
-    { ...input.context, pages, activePageId },
-    input.library,
-    input.t,
-    true,
-    'single',
-    DEFAULT_CANVAS_MOBILE_SIZE,
-    input.stageTheme,
-  )
+  return renderTemplateSourceHtml({ ...input.context, pages, activePageId }, input.library)
 }
 
 /**
@@ -745,10 +795,13 @@ export async function openPatternInStudio(input: OpenPatternStudioInput): Promis
   if (typeof host?.openPrototypeStudio !== 'function') {
     return { ok: false, reason: input.t('protoTpl.studioUnavailable') }
   }
-  const html = renderTemplateStudioHtml(singlePageContext(input), input.library, input.t)
+  const context = singlePageContext(input)
+  // 播种只落纯模板源码；Studio 首帧再用同一份上下文现场套画布壳。
+  const sourceHtml = renderTemplateSourceHtml(context, input.library)
+  const studioHtml = renderTemplateStudioHtml(context, input.library, input.t)
   try {
-    await seedTemplateStage(sessionId, html)
-    await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html, beforeHtml: html })
+    await seedTemplateStage(sessionId, sourceHtml)
+    await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html: studioHtml, beforeHtml: studioHtml })
     return { ok: true }
   } catch (cause: unknown) {
     return { ok: false, reason: input.t('prototypePage.openFailed', { detail: causeText(cause) }) }
@@ -781,7 +834,9 @@ export async function openTemplateInStudio(input: OpenTemplateStudioInput): Prom
     scopeSessionId: sessionId,
   })
   saveTemplateStudioContext(context)
-  const html = renderTemplateStudioHtml(
+  // 红线：播种进 __template__ 的必须是纯模板源码，不得出现画布 stage/world/manifest。
+  const sourceHtml = renderTemplateSourceHtml(context, input.library)
+  const studioHtml = renderTemplateStudioHtml(
     context,
     input.library,
     input.t,
@@ -791,8 +846,8 @@ export async function openTemplateInStudio(input: OpenTemplateStudioInput): Prom
     input.stageTheme,
   )
   try {
-    await seedTemplateStage(sessionId, html)
-    await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html, beforeHtml: html })
+    await seedTemplateStage(sessionId, sourceHtml)
+    await openStudio({ requirementId: TEMPLATE_SCOPE_ID, sessionId, html: studioHtml, beforeHtml: studioHtml })
     return { ok: true }
   } catch (cause: unknown) {
     return { ok: false, reason: input.t('prototypePage.openFailed', { detail: causeText(cause) }) }

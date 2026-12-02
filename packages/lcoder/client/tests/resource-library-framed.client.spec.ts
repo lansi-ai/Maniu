@@ -8,9 +8,11 @@ import { translate, type Translate } from '../src/locale.ts'
 import { patternFrameScale } from '../src/pages/scaled-pattern-frame.tsx'
 import { resolvePrototypeLibrary } from '../src/prototype/libraries.ts'
 import {
+  buildTemplateStudioContext,
   buildTemplateStudioDocument,
   buildTemplateStudioHtml,
   extractTemplateStudioPages,
+  renderTemplateSourceHtml,
   setTemplateStudioLayout,
   setTemplateStudioPreviewState,
 } from '../src/prototype/studio-entry.ts'
@@ -66,6 +68,34 @@ describe('模板画布文档', () => {
     expect(embedded).toContain('window.parent === window')
     // 宿主已有的消息通道不被破坏：切页、主题与主色仍按原协议命中。
     expect(embedded).toContain("data.type === 'lcoder-switch-page'")
+  })
+
+  it('纯模板源码只含设计系统与平铺页面，绝不带设备框、画布或清单', () => {
+    const input = retailInput()
+    const context = buildTemplateStudioContext(input)
+    const html = renderTemplateSourceHtml(context, input.library)
+    const parsed = new DOMParser().parseFromString(html, 'text/html')
+
+    expect(parsed.documentElement.getAttribute('lang')).toBe('zh-CN')
+    expect(parsed.documentElement.getAttribute('data-theme')).toBe(context.theme)
+    expect(parsed.body.getAttribute('data-active-page')).toBe(context.activePageId)
+    expect(html).toContain(input.library.tokensCss)
+    expect(html).toContain('ui-')
+
+    const sections = [...parsed.querySelectorAll('section.lcoder-tpl-page')]
+    expect(sections).toHaveLength(context.pages.length)
+    for (const page of context.pages) {
+      const section = sections.find(node => node.getAttribute('data-tpl-page-id') === page.pageId)
+      expect(section?.getAttribute('data-tpl-page-name')).toBe(page.pageName)
+      expect(section?.getAttribute('data-tpl-portal')).toBe(page.portal)
+      // section 内只放页面正文，不再套手机/宽屏画框。
+      expect(section?.querySelector('.lcoder-phone, .lcoder-desktop, .lcoder-canvas')).toBeNull()
+      expect(section?.innerHTML.trim()).toBe(page.html)
+    }
+
+    for (const forbidden of ['lcoder-inf-stage', 'lcoder-inf-world', 'lcoder-inf-manifest', 'lcoder-phone-body']) {
+      expect(html).not.toContain(forbidden)
+    }
   })
 
   it('轻量构造器同时给出 HTML 与按文档顺序排列的 pageId', () => {

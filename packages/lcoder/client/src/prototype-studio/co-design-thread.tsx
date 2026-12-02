@@ -6,11 +6,12 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import type { HostEvent, StreamFrame } from '@maniu/desktop/contract'
+import { ListTree } from 'lucide-react'
 import type { EventOutcome } from '../contract.ts'
 import { interactionOf, pendingForSession, type PendingInteraction, type QuestionDrafts } from '../chat/pending.ts'
 import type { Translate } from '../locale.ts'
 import { QuestionCard, type AnswerResult } from '../shell/pending-cards.tsx'
-import { emptyOpLiveFeed, foldOpLiveFrame, type OpLiveFeed } from '../shell/op-live-feed.ts'
+import { emptyOpLiveFeed, foldOpLiveFrame, type OpLiveFeed, type OpLiveTrailItem } from '../shell/op-live-feed.ts'
 import { actionOfFrame, chatReducer, emptyChat, type ChatRow } from '../store.ts'
 import type { StudioAnchorDraft } from './anchor-composer.tsx'
 import type { StudioBridge } from './bridge.ts'
@@ -43,6 +44,10 @@ export interface StudioSettledRound {
   readonly reply: string
   /** 本轮失败原因；只有模型/宿主报错时存在，存在即不再显示「已完成」。 */
   readonly error?: string
+  /** 本轮的工具步骤轨迹；结束后仍可展开查看。 */
+  readonly trail?: readonly OpLiveTrailItem[] | undefined
+  /** 本轮思考过程；结束后仍可展开查看。 */
+  readonly reasoning?: string | undefined
 }
 
 /** 补放缓冲帧时的选项：历史帧只重建对话，不参与本轮起止判定。 */
@@ -131,7 +136,8 @@ export function activityOf(feed: OpLiveFeed, t: Translate): string {
     return t('studio.turnTool', { tool })
   }
   if (feed.phase === 'thinking') {
-    const text = oneLineOf(humanTextOf(feed.snippet))
+    // 思考增量只落在 reasoning 上；正文片段为空时用它撑起单行实时状态。
+    const text = oneLineOf(humanTextOf(feed.snippet !== '' ? feed.snippet : feed.reasoning ?? ''))
     if (text !== '') return t('studio.turnThinking', { text })
   }
   return ''
@@ -141,6 +147,76 @@ export function activityOf(feed: OpLiveFeed, t: Translate): string {
 function streamingTextOf(feed: OpLiveFeed): string {
   if (feed.phase !== 'streaming') return ''
   return humanTextOf(feed.snippet)
+}
+
+/** 过程角标步数：工具轨迹各算一步，思考过程有内容时再算一步。 */
+function processStepCountOf(trail: readonly OpLiveTrailItem[] | undefined, reasoning: string): number {
+  return (trail?.length ?? 0) + (reasoning.trim() === '' ? 0 : 1)
+}
+
+/**
+ * 本轮过程面板：完整工具轨迹与思考过程，独立滚动，不再挤进单行实时状态。
+ * @param props - 工具轨迹、思考正文与词典。
+ * @returns 展开后的过程面板。
+ */
+function TurnProcessPanel(props: {
+  readonly trail: readonly OpLiveTrailItem[] | undefined
+  readonly reasoning: string
+  readonly t: Translate
+}): JSX.Element {
+  const trail = props.trail ?? []
+  return (
+    <div className="studio-turn-process" data-testid="studio-turn-process-panel">
+      {trail.length > 0 && (
+        <ol className="studio-turn-process-trail" data-testid="studio-turn-process-trail">
+          {trail.map((item, index) => (
+            <li key={`${item.toolName ?? 'step'}-${String(index)}`} data-done={item.done ? 'true' : 'false'}>
+              <span className="studio-turn-process-tool">{item.toolName ?? props.t('studio.turnProcessUnknownTool')}</span>
+              {item.detail !== undefined && item.detail !== '' && (
+                <span className="studio-turn-process-detail">{item.detail}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {props.reasoning.trim() !== '' && (
+        <div className="studio-turn-process-reasoning" data-testid="studio-turn-process-reasoning">
+          <span className="studio-turn-process-label">{props.t('studio.turnProcessReasoning')}</span>
+          <p>{props.reasoning}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * 「查看过程」图标按钮：右侧角标显示本轮步数，点击展开/收起过程面板。
+ * @param props - 步数、展开态、切换回调与词典。
+ * @returns 过程开关按钮。
+ */
+function ProcessToggle(props: {
+  readonly count: number
+  readonly open: boolean
+  readonly onToggle: () => void
+  readonly t: Translate
+}): JSX.Element {
+  const label = props.t(props.open ? 'studio.turnProcessHide' : 'studio.turnProcessShow')
+  const count = props.t('studio.turnProcessCount', { count: props.count })
+  return (
+    <button
+      type="button"
+      className="studio-turn-process-toggle"
+      data-testid="studio-turn-process-toggle"
+      data-open={props.open ? 'true' : 'false'}
+      aria-expanded={props.open}
+      aria-label={`${label} · ${count}`}
+      title={`${label} · ${count}`}
+      onClick={props.onToggle}
+    >
+      <ListTree size={14} aria-hidden="true" />
+      <span className="studio-turn-process-count">{props.count}</span>
+    </button>
+  )
 }
 
 /** 一条流里是否是活着的回合事件（不是开场快照里的历史回合）。 */
@@ -207,6 +283,11 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   const { t, bridge, sessionId, streamId, onStageComplete, turn } = props
   const [chat, dispatch] = useReducer(chatReducer, emptyChat)
   const [feed, setFeed] = useState<OpLiveFeed>(() => emptyOpLiveFeed())
+  /** 结算时读最新过程快照：settle 在效果里触发，渲染期同步 ref 才能拿到本轮工具轨迹。 */
+  const feedRef = useRef(feed)
+  feedRef.current = feed
+  /** 展开中的过程面板：`running` 表示本轮正在跑，其余键是已收束轮次的 sentAt。 */
+  const [processOpen, setProcessOpen] = useState<string | null>(null)
   const [pending, setPending] = useState<readonly PendingInteraction[]>([])
   /** 草稿按交互 id 存在流组件里：流每帧重渲染（计时、进度）也不会丢用户填了一半的答案。 */
   const [drafts, setDrafts] = useState<Readonly<Record<string, QuestionDrafts>>>({})
@@ -261,6 +342,9 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     // chat 行要等下一帧才落行；回复优先取已落行的摘要，否则用本轮流式正文。
     const reply = briefRef.current !== '' ? briefRef.current : liveReplyRef.current.trim()
     const error = turnErrorRef.current
+    const snapshot = feedRef.current
+    const trail = snapshot.trail ?? []
+    const reasoning = snapshot.reasoning ?? ''
     setSettledAt(active.sentAt)
     setRounds(current => [
       ...current.filter(round => round.sentAt !== active.sentAt),
@@ -271,6 +355,8 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
         seconds,
         reply,
         ...(error === '' ? {} : { error }),
+        ...(trail.length === 0 ? {} : { trail }),
+        ...(reasoning === '' ? {} : { reasoning }),
       },
     ])
     stageCompleteRef.current()
@@ -345,6 +431,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     setTurnEndAt(0)
     // 新的一轮不继承上一轮的过程快照：活动行与流式正文都从空白开始。
     setFeed(emptyOpLiveFeed())
+    setProcessOpen(null)
   }, [turn])
 
   useEffect(() => {
@@ -431,6 +518,8 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   const hasTurn = turn !== undefined && (turn.instruction.trim() !== '' || turnAnchors.length > 0)
   const activity = applying ? activityOf(feed, t) : ''
   const streamText = applying ? streamingTextOf(feed) : ''
+  const runningProcessCount = applying ? processStepCountOf(feed.trail, feed.reasoning ?? '') : 0
+  const runningProcessOpen = processOpen === 'running'
 
   const answer = async (interaction: PendingInteraction, outcome: EventOutcome): Promise<AnswerResult> => {
     if (bridge?.eventResult === undefined) return { ok: false, message: t('studio.answerUnavailable') }
@@ -463,17 +552,33 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
         const hasChangeCard = isLatest && props.changeCard !== undefined && props.changeCard !== null
         // 既没有错误、也没有助手正文与暂存改动，耗时还是 0s：多半是没跑到模型就结束了。
         const emptyResult = !failed && round.reply === '' && round.seconds === 0 && !hasChangeCard
+        const processKey = String(round.sentAt)
+        const processCount = processStepCountOf(round.trail, round.reasoning ?? '')
+        const processExpanded = processOpen === processKey
         return (
           <div key={round.sentAt} className="studio-round" data-testid="studio-round" data-sent-at={round.sentAt}>
             <UserTurn instruction={round.instruction} anchors={round.anchors} />
             <div className="studio-turn-done" data-testid="studio-turn-done" data-failed={failed ? 'true' : undefined}>
-              <span
-                className="studio-turn-badge"
-                data-testid={failed ? 'studio-turn-error-badge' : 'studio-turn-collapsed'}
-                style={failed ? { color: 'var(--danger)' } : undefined}
-              >
-                {failed ? t('studio.turnFailed') : t('studio.turnDone', { seconds: round.seconds })}
-              </span>
+              <div className="studio-turn-done-head">
+                <span
+                  className="studio-turn-badge"
+                  data-testid={failed ? 'studio-turn-error-badge' : 'studio-turn-collapsed'}
+                  style={failed ? { color: 'var(--danger)' } : undefined}
+                >
+                  {failed ? t('studio.turnFailed') : t('studio.turnDone', { seconds: round.seconds })}
+                </span>
+                {processCount > 0 && (
+                  <ProcessToggle
+                    count={processCount}
+                    open={processExpanded}
+                    t={t}
+                    onToggle={() => { setProcessOpen(current => (current === processKey ? null : processKey)) }}
+                  />
+                )}
+              </div>
+              {processExpanded && (
+                <TurnProcessPanel trail={round.trail} reasoning={round.reasoning ?? ''} t={t} />
+              )}
               {failed && (
                 <p className="studio-turn-brief" data-testid="studio-turn-error-detail" style={{ color: 'var(--danger)' }}>
                   {round.error}
@@ -500,8 +605,21 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
           <div className="studio-turn-progress" data-testid="studio-turn-running" role="status">
             <span className="studio-turn-progress-bar" aria-hidden="true" />
             <span className="studio-turn-progress-text">{t('studio.turnApplying')}</span>
-            {activity !== '' && (
-              <span className="studio-turn-activity" data-testid="studio-turn-activity">{activity}</span>
+            {(activity !== '' || runningProcessCount > 0) && (
+              <div className="studio-turn-activity-row">
+                <span className="studio-turn-activity" data-testid="studio-turn-activity">{activity}</span>
+                {runningProcessCount > 0 && (
+                  <ProcessToggle
+                    count={runningProcessCount}
+                    open={runningProcessOpen}
+                    t={t}
+                    onToggle={() => { setProcessOpen(current => (current === 'running' ? null : 'running')) }}
+                  />
+                )}
+              </div>
+            )}
+            {runningProcessOpen && (
+              <TurnProcessPanel trail={feed.trail} reasoning={feed.reasoning ?? ''} t={t} />
             )}
             {streamText !== '' && (
               <p className="studio-turn-live-text" data-testid="studio-turn-live-text">{streamText}</p>
