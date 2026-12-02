@@ -254,6 +254,16 @@ async function clickSelector(selector: string): Promise<void> {
   await flush()
 }
 
+/** 页面下拉是弹层：未展开时先点触发按钮。 */
+async function openPagePicker(): Promise<void> {
+  if (element('studio-page-bar') === null) await click('studio-page-picker-trigger')
+}
+
+/** 外观弹层同样按需展开。 */
+async function openStylePanel(): Promise<void> {
+  if (element('studio-theme-bar') === null) await click('studio-style-trigger')
+}
+
 async function render(node: JSX.Element): Promise<void> {
   await act(async () => { root.render(node) })
   await flush()
@@ -794,6 +804,7 @@ describe('多页模板联合精调', () => {
   }
 
   async function openPage(pageId: string): Promise<void> {
+    await openPagePicker()
     const pill = elements('studio-page-pill').find(node => node.dataset.pageId === pageId)
     expect(pill).toBeDefined()
     await act(async () => { pill?.click() })
@@ -840,13 +851,17 @@ describe('多页模板联合精调', () => {
     expect(extracted.some(page => page.html.includes('preview-desktop'))).toBe(true)
   })
 
-  it('主题工具条切亮暗、素材、主色与预览态都会重载画布并写回上下文', async () => {
+  it('外观弹层切亮暗、素材与主色都会重载画布并写回上下文', async () => {
     const { context, html } = multiPageFixture()
     state.committedHtml = html
     state.staged = null
     await renderMultiTemplate(makeBridge())
 
+    // 外观弹层默认收起，图标按钮点开后才有主题控件。
+    expect(element('studio-theme-bar')).toBeNull()
+    await openStylePanel()
     expect(element('studio-theme-bar')).not.toBeNull()
+
     await click('studio-theme-dark')
     expect(element('studio-theme-dark')?.getAttribute('aria-pressed')).toBe('true')
     const darkHtml = loadCalls.at(-1)?.html ?? ''
@@ -869,10 +884,11 @@ describe('多页模板联合精调', () => {
     expect(loadTemplateStudioContext('scope-template')?.libraryId).toBe('pixel-8bit')
     expect(loadCalls.at(-1)?.html).toContain(resolvePrototypeLibrary('pixel-8bit').tokensCss)
 
-    await click('studio-preview-loading')
-    expect(loadCalls.at(-1)?.html ?? '').toMatch(/<body[^>]*data-preview-state="loading"/u)
-    await click('studio-preview-normal')
-    expect(loadCalls.at(-1)?.html ?? '').not.toMatch(/<body[^>]*data-preview-state="loading"/u)
+    // Esc 关闭弹层：不再渲染主题控件，布局分段仍在顶栏。
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    await flush()
+    expect(element('studio-theme-bar')).toBeNull()
+    expect(element('studio-layout')).not.toBeNull()
   })
 
   it('页面胶囊切换激活页并保留跨页批注计数与卡片', async () => {
@@ -883,8 +899,11 @@ describe('多页模板联合精调', () => {
 
     const mobilePages = context.pages.filter(page => page.portal === 'mobile')
     const desktopPages = context.pages.filter(page => page.portal === 'desktop')
-    expect(element('studio-page-bar')).not.toBeNull()
+    // 页面下拉收起时只显示当前页名，展开后才有页面弹层。
+    expect(element('studio-page-bar')).toBeNull()
     expect(element('studio-current-page')?.textContent).toBe(context.pages[2]?.pageName)
+    await openPagePicker()
+    expect(element('studio-page-bar')).not.toBeNull()
     // 双端模板先分段：默认只显示当前端的页面胶囊。
     expect(element('studio-page-portal-mobile')?.getAttribute('aria-pressed')).toBe('true')
     expect(elements('studio-page-pill')).toHaveLength(mobilePages.length)
@@ -919,6 +938,7 @@ describe('多页模板联合精调', () => {
     emitPageChange(target.pageId)
 
     // 右端分段与高亮跟着画布走：切到 PC 端并只显示 PC 页胶囊。
+    await openPagePicker()
     expect(element('studio-current-page')?.textContent).toBe(target.pageName)
     expect(element('studio-page-portal-desktop')?.getAttribute('aria-pressed')).toBe('true')
     expect(elements('studio-page-pill')).toHaveLength(context.pages.filter(page => page.portal === 'desktop').length)
@@ -936,6 +956,7 @@ describe('多页模板联合精调', () => {
     await renderMultiTemplate(makeStreamBridge())
 
     emitSelection('body > div.hero', '核心数值卡')
+    await openPagePicker()
     await click('studio-page-portal-desktop')
     // 卡片头部页面胶囊点回批注所属页。
     await click('studio-anchor-page')
@@ -967,6 +988,7 @@ describe('多页模板联合精调', () => {
     expect(element('studio-head-actions')?.querySelector('[data-testid="studio-save-official-pattern"]')).toBeNull()
     expect(element('studio-template-save')).not.toBeNull()
     expect(element('studio-template-save-info')?.textContent).toContain('已精调 1 个页面')
+    await openPagePicker()
     expect(element('studio-page-refined')).not.toBeNull()
     expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
     // 内置模板没有云端 id：只提供本机保存。
@@ -1016,6 +1038,7 @@ describe('多页模板联合精调', () => {
     state.staged = null
     await renderMultiTemplate(makeBridge())
 
+    await openPagePicker()
     const before = elements('studio-page-pill').length
     await click('studio-page-add-toggle')
     expect(element('studio-page-add-panel')).not.toBeNull()
@@ -1048,6 +1071,7 @@ describe('多页模板联合精调', () => {
     state.staged = null
     await renderMultiTemplate(makeBridge())
 
+    await openPagePicker()
     const before = elements('studio-page-pill').length
     const removed = context.pages[2]
     // 删除角标只挂在当前激活胶囊上。
@@ -1155,35 +1179,6 @@ describe('多页模板联合精调', () => {
     expect(element('studio-layout-single')?.getAttribute('aria-pressed')).toBe('true')
     expect(loadCalls.at(-1)?.html).toContain('data-canvas-layout="single"')
     expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${target.pageId}"`)
-  })
-
-  it('侧栏六态演练与还原都重载画布，还原后回到正常单页', async () => {
-    const { html } = multiPageFixture()
-    state.committedHtml = html
-    state.staged = null
-    await renderMultiTemplate(makeBridge())
-
-    const before = loadCalls.length
-    const states = [
-      ['studio-preview-loading', 'loading'],
-      ['studio-preview-modal', 'modal'],
-      ['studio-preview-sheet', 'sheet'],
-      ['studio-preview-success', 'success'],
-      ['studio-preview-error', 'error'],
-      ['studio-preview-info', 'info'],
-    ] as const
-    for (const [testId, state] of states) {
-      await click(testId)
-      expect(element(testId)?.getAttribute('aria-pressed')).toBe('true')
-      expect(loadCalls.at(-1)?.html ?? '').toMatch(new RegExp(`<body[^>]*data-preview-state="${state}"`, 'u'))
-    }
-    expect(loadCalls.length).toBe(before + states.length)
-
-    await click('studio-canvas-restore')
-    const restored = loadCalls.at(-1)?.html ?? ''
-    expect(restored).not.toMatch(/<body[^>]*data-preview-state/u)
-    expect(restored).toContain('data-canvas-layout="single"')
-    expect(element('studio-preview-normal')?.getAttribute('aria-pressed')).toBe('true')
   })
 
   it('画布选择模式与 Alt 点击直接放行，双击回单页走宿主消息', () => {

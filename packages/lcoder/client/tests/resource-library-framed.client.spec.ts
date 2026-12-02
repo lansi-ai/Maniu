@@ -92,7 +92,7 @@ describe('无限画布文档', () => {
     framed: false,
   })
 
-  it('画布布局一次渲染全部页面，并带连线层、状态泳道与演练工具条', () => {
+  it('画布布局一次渲染全部页面，并带连线层、状态泳道与底部工具条', () => {
     const input = canvasInput()
     const html = buildTemplateStudioHtml(input)
     const document = new DOMParser().parseFromString(html, 'text/html')
@@ -108,16 +108,20 @@ describe('无限画布文档', () => {
     expect(html).toContain('lcoder-inf-lane')
     // 状态规范卡：Sheet / Modal / Loading / 四态提示各一张，且不在页面正文里。
     expect(document.querySelectorAll('[data-lcoder-overlay-node]')).toHaveLength(4)
-    for (const state of ['loading', 'modal', 'sheet', 'success', 'error', 'info']) {
-      expect(html).toContain(`data-inf-sim="${state}"`)
-    }
+    // 右上演练条与卡片内演练按钮已移除，只留纯视觉规范展板。
+    expect(html).not.toContain('lcoder-inf-simbar')
+    expect(html).not.toContain('data-inf-sim=')
+    expect(html).not.toContain('data-inf-drill')
+    expect(html).not.toContain('data-inf-restore')
     expect(html).toContain('data-inf-zoom-action="fit"')
     expect(html).toContain('data-inf-zoom-action="focus"')
     expect(html).toContain('data-inf-zoom-action="restore"')
-    expect(html).toContain('data-inf-restore')
     expect(html).toContain('data-inf-edge="selected"')
     expect(html).toContain('data-inf-toggle="states"')
     expect(html).toContain('data-inf-toggle="nav"')
+    // 画板标题带 6 点拖拽把手，且拖拽提示走词典。
+    expect(document.querySelectorAll('.lcoder-inf-board-head .lcoder-inf-board-grip[aria-hidden="true"]')).toHaveLength(pageCount)
+    expect(document.querySelector('.lcoder-inf-board-head')?.getAttribute('title')).not.toBe('')
   })
 
   it('零污染：工具条、连线、状态卡与演练浮层都不进页面正文容器', () => {
@@ -159,7 +163,12 @@ describe('无限画布文档', () => {
 
     expect(document.body.dataset['canvasLayout']).toBe('single')
     expect(html).toContain('body[data-canvas-layout="single"] [data-lcoder-canvas-chrome]')
-    expect(html).toContain('body[data-active-page="tpl-page-1"] .lcoder-tpl-page[data-tpl-page-id="tpl-page-1"]')
+    // 单页画板不再被内联宽度锁死，撑满容器后由画布容器居中。
+    expect(html).toContain('width: 100% !important; height: auto !important;')
+    // 暗夜单页：点阵底与深色设备壳都有专门补丁。
+    expect(html).toContain('html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-phone')
+    expect(html).toContain('html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-desktop')
+    expect(html).toContain('data-active-page="tpl-page-1"] .lcoder-tpl-page[data-tpl-page-id="tpl-page-1"]')
     expect(document.querySelectorAll('section[data-tpl-page-id]').length).toBeGreaterThan(1)
   })
 
@@ -302,14 +311,19 @@ describe('画布运行时', () => {
     expect(body.querySelectorAll('.lcoder-inf-edge').length).toBeGreaterThan(0)
     expect(body.querySelectorAll('.lcoder-inf-edge-label').length).toBeGreaterThan(0)
     expect(body.querySelector('[data-inf-current]')?.textContent).not.toBe('')
+    expect(body.querySelector('.lcoder-inf-simbar')).toBeNull()
+    expect(body.querySelector('[data-inf-drill]')).toBeNull()
 
-    const sim = body.querySelector<HTMLElement>('[data-inf-sim="loading"]')
-    sim?.click()
-    expect(body.querySelectorAll('.lcoder-inf-loading')).toHaveLength(1)
-    const restoreSim = body.querySelector<HTMLElement>('[data-inf-restore]')
-    expect(restoreSim?.style.display).toBe('')
-    restoreSim?.click()
-    expect(body.querySelectorAll('.lcoder-inf-loading')).toHaveLength(0)
+    // 顶部画板标题不会被 chrome 拦截：按住把手拖动会实时改画板坐标并重绘连线。
+    const head = body.querySelector<HTMLElement>('.lcoder-tpl-page[data-lcoder-board] .lcoder-inf-board-head')
+    expect(head?.querySelector('.lcoder-inf-board-grip')?.getAttribute('aria-hidden')).toBe('true')
+    const dragged = head?.closest<HTMLElement>('.lcoder-tpl-page[data-lcoder-board]')
+    if (head === null || head === undefined || dragged === null || dragged === undefined) throw new Error('缺少画板标题')
+    const beforeLeft = dragged.style.left
+    head.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }))
+    stage.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 160, clientY: 140 }))
+    stage.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+    expect(dragged.style.left).not.toBe(beforeLeft)
 
     const zoom = body.querySelector<HTMLElement>('[data-inf-zoom]')
     const beforeZoom = zoom?.textContent

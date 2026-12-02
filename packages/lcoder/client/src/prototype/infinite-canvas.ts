@@ -229,10 +229,29 @@ body[data-canvas-layout="single"] .lcoder-inf-grid,
 body[data-canvas-layout="single"] [data-lcoder-canvas-chrome],
 body[data-canvas-layout="single"] [data-lcoder-overlay-node] { display: none !important; }
 body[data-canvas-layout="single"] .lcoder-inf-world { position: static; transform: none !important; width: auto !important; height: auto !important; }
-body[data-canvas-layout="single"] .lcoder-tpl-page[data-lcoder-board] { position: static !important; left: auto !important; top: auto !important; margin: 0; }
+body[data-canvas-layout="single"] .lcoder-tpl-page[data-lcoder-board] {
+  position: static !important; left: auto !important; top: auto !important; margin: 0;
+  width: 100% !important; height: auto !important;
+}
 body[data-canvas-layout="single"] .lcoder-inf-board-head { display: none; }
 body[data-canvas-layout="single"] .lcoder-inf-frame { display: contents; }
 body[data-canvas-layout="single"] .lcoder-inf-scaler { width: auto !important; height: auto !important; transform: none !important; }
+
+/* ── 单页暗夜补丁：点阵底铺满，手机/宽屏画框换成深色设备壳 ── */
+html[data-theme="dark"] body[data-canvas-layout="single"] { background: #0f1014; }
+html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-canvas-mobile,
+html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-canvas-desktop {
+  background-color: #0f1014;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.08) 1.2px, transparent 1.2px);
+  background-size: 20px 20px;
+}
+html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-phone {
+  border-color: #1e1e24; background: #141418;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] body[data-canvas-layout="single"] .lcoder-desktop {
+  border-color: rgba(255, 255, 255, 0.12); background: #141418;
+}
 
 /* ── 画布模式：点阵底 + 世界层 ── */
 body[data-canvas-layout="canvas"] { overflow: hidden; background: #eef0f4; }
@@ -280,13 +299,19 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
 
 .lcoder-tpl-page[data-lcoder-board] { display: flex; flex-direction: column; gap: 6px; }
 .lcoder-inf-board-head {
-  display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 9px;
-  border: 1px solid rgba(15, 23, 42, 0.14); background: rgba(255, 255, 255, 0.94); color: #18181b;
+  display: inline-flex; align-items: center; gap: 5px;
+  width: fit-content; max-width: 100%;
+  padding: 3px 9px 3px 6px; border-radius: 7px;
+  border: 1px solid rgba(15, 23, 42, 0.14); background: rgba(255, 255, 255, 0.94); color: #64748b;
   font-size: 11px; cursor: grab; user-select: none; touch-action: none;
 }
-[data-theme="dark"] .lcoder-inf-board-head { border-color: #33333d; background: rgba(26, 26, 32, 0.94); color: #f4f4f6; }
+[data-theme="dark"] .lcoder-inf-board-head { border-color: #33333d; background: rgba(26, 26, 32, 0.94); color: #a1a1aa; }
+.lcoder-inf-board-head:hover { border-color: rgba(15, 23, 42, 0.28); color: #18181b; }
+[data-theme="dark"] .lcoder-inf-board-head:hover { border-color: #4a4a58; color: #f4f4f6; }
 .lcoder-inf-board-head:active { cursor: grabbing; }
-.lcoder-inf-board-title { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lcoder-inf-board-grip { opacity: 0.6; font-weight: 700; letter-spacing: -1px; cursor: grab; }
+.lcoder-inf-board-head:hover .lcoder-inf-board-grip { opacity: 1; }
+.lcoder-inf-board-title { min-width: 0; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lcoder-inf-board-idx {
   display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: 999px; background: rgba(15, 23, 42, 0.08); color: #64748b; font-size: 10px; font-weight: 700;
@@ -296,6 +321,7 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
 [data-theme="dark"] .lcoder-inf-board-meta { color: #9898a6; }
 .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-head { border-color: #3b82f6; color: #1d4ed8; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.24); }
 [data-theme="dark"] .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-head { color: #93c5fd; }
+.lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-grip { opacity: 1; }
 .lcoder-tpl-page[data-lcoder-board][data-selected="true"] .lcoder-inf-board-idx { background: #3b82f6; color: #fff; }
 .lcoder-inf-frame {
   position: relative; overflow: hidden; border-radius: 22px; background: #fff;
@@ -386,11 +412,6 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
 }
 [data-theme="dark"] .lcoder-inf-state { background: rgba(26, 26, 32, 0.96); }
 .lcoder-inf-state-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 700; }
-.lcoder-inf-state-head button {
-  padding: 2px 8px; border: 1px solid rgba(217, 119, 6, 0.5); border-radius: 999px;
-  background: rgba(217, 119, 6, 0.12); color: #b45309; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
-}
-[data-theme="dark"] .lcoder-inf-state-head button { color: #fbbf24; }
 .lcoder-inf-state-body { position: relative; flex: 1; border-radius: 9px; overflow: hidden; background: #f8fafc; border: 1px solid rgba(15, 23, 42, 0.08); }
 [data-theme="dark"] .lcoder-inf-state-body { background: #14141a; border-color: #2e2e38; }
 .lcoder-inf-state-skeleton { display: flex; flex-direction: column; gap: 7px; padding: 10px; }
@@ -404,7 +425,6 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
 [data-theme="dark"] .lcoder-inf-state-toast.error { color: #f87171; }
 [data-theme="dark"] .lcoder-inf-state-toast.warning { color: #fbbf24; }
 [data-theme="dark"] .lcoder-inf-state-toast.info { color: #93c5fd; }
-.lcoder-inf-state-toast button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer; }
 .lcoder-inf-state-sheet {
   position: absolute; left: 8px; right: 8px; bottom: 0; padding: 10px;
   border-radius: 10px 10px 0 0; background: #fff; border: 1px solid rgba(15, 23, 42, 0.1);
@@ -422,15 +442,15 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
 .lcoder-inf-state-actions span { flex: 1; text-align: center; padding: 3px 0; border-radius: 6px; background: rgba(15, 23, 42, 0.08); font-size: 10px; }
 .lcoder-inf-state-actions span.primary { background: #3b82f6; color: #fff; }
 
-/* 悬浮工具条：顶部状态演练、底部缩放与连线开关。 */
-.lcoder-inf-float, .lcoder-inf-simbar, .lcoder-inf-bar {
+/* 悬浮工具条：顶部当前页与底部缩放、连线开关。 */
+.lcoder-inf-float, .lcoder-inf-bar {
   position: absolute; z-index: 10; display: inline-flex; align-items: center; gap: 4px;
   border-radius: 999px; border: 1px solid rgba(15, 23, 42, 0.16);
   background: rgba(255, 255, 255, 0.94); color: #334155;
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14); backdrop-filter: blur(8px);
   font-size: 11px; white-space: nowrap;
 }
-[data-theme="dark"] .lcoder-inf-float, [data-theme="dark"] .lcoder-inf-simbar, [data-theme="dark"] .lcoder-inf-bar {
+[data-theme="dark"] .lcoder-inf-float, [data-theme="dark"] .lcoder-inf-bar {
   border-color: #3a3a46; background: rgba(20, 20, 25, 0.9); color: #cbd5e1;
 }
 .lcoder-inf-float { top: 10px; left: 12px; padding: 4px 11px; max-width: calc(100% - 24px); }
@@ -440,7 +460,6 @@ body[data-framed="false"][data-canvas-layout="canvas"] .lcoder-inf-float { displ
 [data-theme="dark"] .lcoder-inf-float strong { color: #fafafa; }
 .lcoder-inf-float span { color: #64748b; font-size: 10.5px; }
 [data-theme="dark"] .lcoder-inf-float span { color: #9898a6; }
-.lcoder-inf-simbar { top: 10px; right: 12px; padding: 3px 5px; }
 .lcoder-inf-bar { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 4px 7px; max-width: calc(100% - 16px); }
 .lcoder-inf-pill {
   padding: 3px 8px; border: 0; border-radius: 999px; background: transparent;
@@ -450,22 +469,17 @@ body[data-framed="false"][data-canvas-layout="canvas"] .lcoder-inf-float { displ
 [data-theme="dark"] .lcoder-inf-pill:hover { background: rgba(255, 255, 255, 0.1); }
 .lcoder-inf-pill.is-on { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; }
 [data-theme="dark"] .lcoder-inf-pill.is-on { color: #93c5fd; }
-.lcoder-inf-pill[data-inf-sim="success"].is-on { background: rgba(22, 163, 74, 0.16); color: #15803d; }
-.lcoder-inf-pill[data-inf-sim="error"].is-on { background: rgba(220, 38, 38, 0.16); color: #b91c1c; }
-.lcoder-inf-pill[data-inf-sim="warning"].is-on { background: rgba(217, 119, 6, 0.16); color: #b45309; }
 .lcoder-inf-label { padding: 0 4px; color: #64748b; font-size: 10.5px; }
 [data-theme="dark"] .lcoder-inf-label { color: #9898a6; }
 .lcoder-inf-sep { width: 1px; height: 14px; margin: 0 2px; background: rgba(15, 23, 42, 0.18); }
 [data-theme="dark"] .lcoder-inf-sep { background: #3a3a46; }
 .lcoder-inf-zoom { min-width: 36px; text-align: center; color: #0f172a; font-weight: 700; font-variant-numeric: tabular-nums; }
 [data-theme="dark"] .lcoder-inf-zoom { color: #fafafa; }
-.lcoder-inf-restore { border: 1px solid rgba(15, 23, 42, 0.2); }
-[data-theme="dark"] .lcoder-inf-restore { border-color: #4a4a58; }
 
 /* 窄窗口（1100×660）压缩工具条，保证不换行不溢出。 */
 @media (max-width: 980px) {
-  .lcoder-inf-simbar .lcoder-inf-label, .lcoder-inf-bar .lcoder-inf-label { display: none; }
-  .lcoder-inf-float { max-width: calc(100% - 260px); }
+  .lcoder-inf-bar .lcoder-inf-label { display: none; }
+  .lcoder-inf-float { max-width: calc(100% - 24px); }
 }
 @media (max-width: 860px) {
   .lcoder-inf-float { display: none; }
@@ -476,9 +490,8 @@ body[data-framed="false"][data-canvas-layout="canvas"] .lcoder-inf-float { displ
 @keyframes lcoder-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 `
 
-/** 状态卡标题与提示文案全部走词典。 */
+/** 状态卡标题与提示文案全部走词典；只作视觉规范展板，不再挂演练按钮。 */
 function stateCardsHtml(t: Translate): string {
-  const drill = escapeCanvasAttribute(t('protoPattern.overlay.drill'))
   const sheetLabel = escapeCanvasText(t('protoPattern.sheet.title'))
   const sheetHint = escapeCanvasText(t('protoPattern.sheet.subtitle'))
   const sheetPrimary = escapeCanvasText(t('protoPattern.sheet.primary'))
@@ -494,33 +507,33 @@ function stateCardsHtml(t: Translate): string {
   const toastInfo = escapeCanvasText(t('protoPattern.toast.info'))
   return `<div class="lcoder-inf-states" data-lcoder-canvas-chrome>
   <article class="lcoder-inf-state" data-lcoder-overlay-node data-state-id="${CANVAS_STATE_SHEET}" data-state-kind="sheet" data-state-width="300" data-state-height="250">
-    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateSheet'))}</span><button type="button" data-inf-drill="sheet">${drill}</button></header>
+    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateSheet'))}</span></header>
     <div class="lcoder-inf-state-body">
       <div class="lcoder-inf-state-skeleton"><div class="lcoder-inf-loading-bar"></div><div class="lcoder-inf-loading-bar wide"></div><div class="lcoder-inf-loading-bar short"></div></div>
       <div class="lcoder-inf-state-sheet"><b>${sheetLabel}</b><span>${sheetHint}</span><div class="lcoder-inf-state-actions"><span>${sheetSecondary}</span><span class="primary">${sheetPrimary}</span></div></div>
     </div>
   </article>
   <article class="lcoder-inf-state" data-lcoder-overlay-node data-state-id="${CANVAS_STATE_MODAL}" data-state-kind="modal" data-state-width="300" data-state-height="250">
-    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateModal'))}</span><button type="button" data-inf-drill="modal">${drill}</button></header>
+    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateModal'))}</span></header>
     <div class="lcoder-inf-state-body" style="background: rgba(15, 23, 42, 0.08);">
       <div class="lcoder-inf-state-modal"><b>${modalTitle}</b><span>${modalHint}</span><div class="lcoder-inf-state-actions"><span>${modalSecondary}</span><span class="primary">${modalPrimary}</span></div></div>
     </div>
   </article>
   <article class="lcoder-inf-state" data-lcoder-overlay-node data-state-id="${CANVAS_STATE_LOADING}" data-state-kind="loading" data-state-width="300" data-state-height="250">
-    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateLoading'))}</span><button type="button" data-inf-drill="loading">${drill}</button></header>
+    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateLoading'))}</span></header>
     <div class="lcoder-inf-state-body">
       <div class="lcoder-inf-state-skeleton"><div class="lcoder-inf-loading-bar wide"></div><div class="lcoder-inf-loading-bar"></div><div class="lcoder-inf-loading-bar short"></div><div class="lcoder-inf-loading-bar wide"></div></div>
       <div class="lcoder-inf-spinner-pill"><span class="lcoder-inf-spinner"></span>${submitting}</div>
     </div>
   </article>
   <article class="lcoder-inf-state" data-lcoder-overlay-node data-state-id="${CANVAS_STATE_TOASTS}" data-state-kind="toasts" data-state-width="340" data-state-height="250">
-    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateToasts'))}</span><button type="button" data-inf-drill="success">${drill}</button></header>
+    <header class="lcoder-inf-state-head"><span>${escapeCanvasText(t('protoTpl.canvas.stateToasts'))}</span></header>
     <div class="lcoder-inf-state-body">
       <div class="lcoder-inf-state-toasts">
-        <div class="lcoder-inf-state-toast success"><span>${toastSuccess}</span><button type="button" data-inf-drill="success">${drill}</button></div>
-        <div class="lcoder-inf-state-toast error"><span>${toastError}</span><button type="button" data-inf-drill="error">${drill}</button></div>
-        <div class="lcoder-inf-state-toast warning"><span>${toastWarning}</span><button type="button" data-inf-drill="warning">${drill}</button></div>
-        <div class="lcoder-inf-state-toast info"><span>${toastInfo}</span><button type="button" data-inf-drill="info">${drill}</button></div>
+        <div class="lcoder-inf-state-toast success"><span>${toastSuccess}</span></div>
+        <div class="lcoder-inf-state-toast error"><span>${toastError}</span></div>
+        <div class="lcoder-inf-state-toast warning"><span>${toastWarning}</span></div>
+        <div class="lcoder-inf-state-toast info"><span>${toastInfo}</span></div>
       </div>
     </div>
   </article>
@@ -816,6 +829,7 @@ function pageSectionHtml(
   page: RenderTemplateCanvasInput['pages'][number],
   index: number,
   mobileSize: TemplateCanvasMobileSize,
+  t: Translate,
 ): string {
   const desktop = page.portal === 'desktop'
   const naturalWidth = desktop ? DESKTOP_CANVAS_SIZE.width : mobileSize.width
@@ -837,7 +851,7 @@ function pageSectionHtml(
     ? `<div class="lcoder-canvas lcoder-canvas-desktop"><div class="lcoder-desktop"><div class="lcoder-desktop-body">${page.html}</div></div></div>`
     : `<div class="lcoder-canvas lcoder-canvas-mobile"><div class="lcoder-phone"><div class="lcoder-phone-body">${page.html}</div></div></div>`
   return `<section ${attributes}>
-  <header class="lcoder-inf-board-head" data-lcoder-canvas-chrome><span class="lcoder-inf-board-idx">${String(index + 1)}</span><span class="lcoder-inf-board-title">${escapeCanvasText(page.pageName)}</span><span class="lcoder-inf-board-meta" data-lcoder-board-meta>${desktop ? '1280×800' : `${String(mobileSize.width)}×${String(mobileSize.height)}`}</span></header>
+  <header class="lcoder-inf-board-head" data-lcoder-canvas-chrome title="${escapeCanvasAttribute(t('protoTpl.canvas.boardDragHint'))}"><span class="lcoder-inf-board-grip" aria-hidden="true">⋮⋮</span><span class="lcoder-inf-board-idx">${String(index + 1)}</span><span class="lcoder-inf-board-title">${escapeCanvasText(page.pageName)}</span><span class="lcoder-inf-board-meta" data-lcoder-board-meta>${desktop ? '1280×800' : `${String(mobileSize.width)}×${String(mobileSize.height)}`}</span></header>
   <div class="lcoder-inf-frame" style="width:${String(frameWidth)}px;height:${String(frameHeight)}px">
     <div class="lcoder-inf-scaler" style="width:${String(naturalWidth)}px;height:${String(naturalHeight)}px;transform:scale(${String(cellScale)})">${canvas}</div>
   </div>
@@ -1172,7 +1186,7 @@ function canvasRuntimeScript(t: Translate): string {
     return { w: state.mobile.width, h: state.mobile.height };
   }
   function layout() {
-    var pad = 70, gapX = 120, gapY = 116, laneGap = 128;
+    var pad = 76, gapX = 120, gapY = 116, laneGap = 140;
     var mobile = boards().filter(function (board) { return board.getAttribute('data-portal') === 'mobile'; });
     var desktop = boards().filter(function (board) { return board.getAttribute('data-portal') === 'desktop'; });
     var mobileSize = { w: state.mobile.width, h: state.mobile.height };
@@ -1192,7 +1206,7 @@ function canvasRuntimeScript(t: Translate): string {
     var laneMobile = laneOf('mobile');
     if (laneMobile !== null) {
       laneMobile.style.left = pad + 'px';
-      laneMobile.style.top = (y - 30) + 'px';
+      laneMobile.style.top = (y - 56) + 'px';
     }
     var desktopTop = mobileBottom + laneGap;
     var desktopColumns = 3;
@@ -1208,7 +1222,7 @@ function canvasRuntimeScript(t: Translate): string {
     var laneDesktop = laneOf('desktop');
     if (laneDesktop !== null) {
       laneDesktop.style.left = pad + 'px';
-      laneDesktop.style.top = (desktopTop - 30) + 'px';
+      laneDesktop.style.top = (desktopTop - 56) + 'px';
     }
     var statesTop = desktopBottom + laneGap;
     var stateNodes = Array.prototype.slice.call(stage.querySelectorAll('[data-lcoder-overlay-node]'));
@@ -1224,7 +1238,7 @@ function canvasRuntimeScript(t: Translate): string {
     var laneStates = laneOf('states');
     if (laneStates !== null) {
       laneStates.style.left = pad + 'px';
-      laneStates.style.top = (statesTop - 30) + 'px';
+      laneStates.style.top = (statesTop - 56) + 'px';
     }
     var maxBottom = statesTop + 250;
     world.style.width = (maxRight + pad) + 'px';
@@ -1593,12 +1607,6 @@ function canvasRuntimeScript(t: Translate): string {
     state.sim = next;
     document.body.removeAttribute('data-preview-state');
     closeSim();
-    var restore = stage.querySelector('[data-inf-restore]');
-    if (restore !== null) restore.style.display = next === 'normal' ? 'none' : '';
-    var pills = stage.querySelectorAll('[data-inf-sim]');
-    for (var index = 0; index < pills.length; index += 1) {
-      pills[index].classList.toggle('is-on', pills[index].getAttribute('data-inf-sim') === next);
-    }
     if (next === 'normal') return;
     if (next === 'loading') {
       if (!isCanvas()) { document.body.setAttribute('data-preview-state', 'loading'); return; }
@@ -1688,15 +1696,6 @@ function canvasRuntimeScript(t: Translate): string {
     if (!(target instanceof Element)) return;
     var board = target.closest('.lcoder-tpl-page[data-lcoder-board]');
     if (board !== null) selectPage(board.getAttribute('data-tpl-page-id') || '');
-    var drill = target.closest('[data-inf-drill]');
-    if (drill !== null) {
-      setPreviewState(drill.getAttribute('data-inf-drill') || 'normal');
-      return;
-    }
-    var sim = target.closest('[data-inf-sim]');
-    if (sim !== null) { setPreviewState(sim.getAttribute('data-inf-sim') || 'normal'); return; }
-    var restore = target.closest('[data-inf-restore]');
-    if (restore !== null) { setPreviewState('normal'); return; }
     var zoomButton = target.closest('[data-inf-zoom-action]');
     if (zoomButton !== null) {
       var action = zoomButton.getAttribute('data-inf-zoom-action');
@@ -1740,7 +1739,6 @@ function canvasRuntimeScript(t: Translate): string {
     world.style.transition = 'none';
     var target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.closest('[data-lcoder-canvas-chrome]') !== null) return;
     var head = target.closest('.lcoder-inf-board-head');
     if (head !== null) {
       var board = head.closest('.lcoder-tpl-page[data-lcoder-board]');
@@ -1752,6 +1750,7 @@ function canvasRuntimeScript(t: Translate): string {
       event.preventDefault();
       return;
     }
+    if (target.closest('[data-lcoder-canvas-chrome]') !== null) return;
     if (target.closest('.lcoder-tpl-page[data-lcoder-board]') !== null) return;
     state.pan = { startX: event.clientX, startY: event.clientY, originX: state.x, originY: state.y };
     stage.classList.add('is-panning');
@@ -1902,20 +1901,10 @@ ${activeRules}
     <div class="lcoder-inf-lane" data-lane="desktop" data-lcoder-canvas-chrome><span class="lcoder-inf-lane-dot desktop"></span><span>${escapeCanvasText(input.t('protoTpl.canvas.laneDesktop'))}</span><span class="lcoder-inf-lane-meta">1280×800</span></div>
     <div class="lcoder-inf-lane" data-lane="states" data-lcoder-canvas-chrome><span class="lcoder-inf-lane-dot states"></span><span>${escapeCanvasText(input.t('protoTpl.canvas.laneStates'))}</span></div>
     <svg class="lcoder-inf-edges" data-lcoder-canvas-chrome xmlns="http://www.w3.org/2000/svg"><g data-inf-edges></g></svg>
-${input.pages.map((page, index) => pageSectionHtml(page, index, mobileSize)).join('\n')}
+${input.pages.map((page, index) => pageSectionHtml(page, index, mobileSize, input.t)).join('\n')}
 ${stateCardsHtml(input.t)}
   </div>
   <div class="lcoder-inf-float" data-lcoder-canvas-chrome><strong data-inf-current></strong><span data-inf-meta></span></div>
-  <div class="lcoder-inf-simbar" data-lcoder-canvas-chrome>
-    <span class="lcoder-inf-label">${escapeCanvasText(input.t('protoTpl.canvas.simLabel'))}</span>
-    <button type="button" class="lcoder-inf-pill" data-inf-sim="loading">${escapeCanvasText(input.t('protoTpl.canvas.simLoading'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-sim="modal">${escapeCanvasText(input.t('protoTpl.canvas.simModal'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-sim="sheet">${escapeCanvasText(input.t('protoTpl.canvas.simSheet'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-sim="success">${escapeCanvasText(input.t('protoTpl.canvas.simSuccess'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-sim="error">${escapeCanvasText(input.t('protoTpl.canvas.simError'))}</button>
-    <button type="button" class="lcoder-inf-pill" data-inf-sim="info">${escapeCanvasText(input.t('protoTpl.canvas.simInfo'))}</button>
-    <button type="button" class="lcoder-inf-pill lcoder-inf-restore" data-inf-restore style="display:none">${escapeCanvasText(input.t('protoTpl.canvas.restoreSim'))}</button>
-  </div>
   <div class="lcoder-inf-bar" data-lcoder-canvas-chrome>
     <button type="button" class="lcoder-inf-pill" data-inf-zoom-action="out" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.zoomOut'))}">−</button>
     <span class="lcoder-inf-zoom" data-inf-zoom>100%</span>

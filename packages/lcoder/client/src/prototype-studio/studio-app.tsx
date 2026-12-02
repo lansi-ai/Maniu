@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
-import { GitCompareArrows, Maximize2, Minimize2, PanelRightClose } from 'lucide-react'
+import { GitCompareArrows, Maximize2, Minimize2, Palette, PanelRightClose } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { usePreferences } from '../prefs.ts'
@@ -25,11 +25,9 @@ import {
   loadTemplateStudioContext,
   rebuildTemplateStudioHtml,
   setTemplateStudioLayout,
-  setTemplateStudioPreviewState,
   switchTemplateStudioActivePage,
   writeTemplateStudioContext,
   type TemplateCanvasLayout,
-  type TemplatePreviewState,
   type TemplateStudioContext,
   type TemplateStudioPage,
 } from '../prototype/studio-entry.ts'
@@ -354,14 +352,14 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [activePageId, setActivePageId] = useState<string | null>(() => loadedTemplateContext?.activePageId ?? null)
   const activePageIdRef = useRef(activePageId)
   activePageIdRef.current = activePageId
-  /** 画布预览态：正常、加载、弹窗、抽屉与四态提示；切换后随每次载入重新写入 body。 */
-  const [canvasPreviewState, setCanvasPreviewState] = useState<TemplatePreviewState>('normal')
-  const canvasPreviewStateRef = useRef<TemplatePreviewState>(canvasPreviewState)
-  canvasPreviewStateRef.current = canvasPreviewState
   /** 画布布局：默认单页精调；对比模式强制单页，画布总览只作查看。 */
   const [canvasLayout, setCanvasLayout] = useState<TemplateCanvasLayout>('single')
   const canvasLayoutRef = useRef<TemplateCanvasLayout>(canvasLayout)
   canvasLayoutRef.current = canvasLayout
+  /** 顶栏页面下拉与外观弹层：同一时间只开一层，点外部或 Esc 关闭。 */
+  const [pagePickerOpen, setPagePickerOpen] = useState(false)
+  const [stylePanelOpen, setStylePanelOpen] = useState(false)
+  const compactBarRef = useRef<HTMLDivElement | null>(null)
   const activePage = templateContext?.pages.find(page => page.pageId === activePageId) ?? templateContext?.pages[0]
   const [pagePortalTab, setPagePortalTab] = useState<'mobile' | 'desktop'>(activePage?.portal ?? 'mobile')
   /** 新增页面面板；打开时原地展开在页面条下方。 */
@@ -430,12 +428,9 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     // 多页模板：无论载入暂存还是正式版，都保持当前激活页，不因重载跳回第一页。
     const pageId = templateModeRef.current ? activePageIdRef.current : null
     const applyShape = (source: string): string => {
-      const previewed = setTemplateStudioPreviewState(
-        pageId === null ? source : switchTemplateStudioActivePage(source, pageId),
-        canvasPreviewStateRef.current,
-      )
+      const activated = pageId === null ? source : switchTemplateStudioActivePage(source, pageId)
       // 普通原型文档没有画布壳：布局只写进模板文档，避免改动非模板载荷。
-      return templateModeRef.current ? setTemplateStudioLayout(previewed, canvasLayoutRef.current) : previewed
+      return templateModeRef.current ? setTemplateStudioLayout(activated, canvasLayoutRef.current) : activated
     }
     const next = applyShape(html)
     const previous = beforeHtml === null ? null : applyShape(beforeHtml)
@@ -462,14 +457,26 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
   }, [committedHtml, isComparing, loadHtml, showingBefore, staged?.html])
 
-  /** 还原画布：清掉演练态并回到单页布局，再按当前激活页重载一次。 */
-  const restoreCanvasPreview = useCallback((): void => {
-    canvasPreviewStateRef.current = 'normal'
-    setCanvasPreviewState('normal')
-    canvasLayoutRef.current = 'single'
-    setCanvasLayout('single')
-    loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
-  }, [committedHtml, loadHtml, showingBefore, staged?.html])
+  useEffect(() => {
+    if (!pagePickerOpen && !stylePanelOpen) return
+    const closeOnOutside = (event: MouseEvent): void => {
+      const node = event.target
+      if (node instanceof Node && compactBarRef.current?.contains(node) === true) return
+      setPagePickerOpen(false)
+      setStylePanelOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      setPagePickerOpen(false)
+      setStylePanelOpen(false)
+    }
+    document.addEventListener('mousedown', closeOnOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [pagePickerOpen, stylePanelOpen])
 
   const refreshStaged = useCallback(async (): Promise<PrototypeStagedView> => {
     const view = await withRemoteSession(sessionId => getStagedPrototype(sessionId, requirementId, invoke))
@@ -493,6 +500,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const hasDesktopPages = templatePages.some(page => page.portal === 'desktop')
   const bothPortals = hasMobilePages && hasDesktopPages
   const visiblePagePills = bothPortals ? templatePages.filter(page => page.portal === pagePortalTab) : templatePages
+  const activePageIndex = templatePages.findIndex(page => page.pageId === activePage?.pageId)
 
   /** 暂存 HTML 里的每页正文；用它和打开时的上下文比对哪些页面已被精调。 */
   const stagedTemplatePages = useMemo(
@@ -740,17 +748,16 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   }
 
   /**
-   * 应用主题工具条的一次外观调整：同步上下文、写回存储并重建画布。
+   * 应用外观弹层的一次调整：同步上下文、写回存储并重建画布。
    *
-   * 只改主题、素材库、主色或预览态；页集合与已精调正文沿用当前画布，
+   * 只改主题、素材库或主色；页集合与已精调正文沿用当前画布，
    * 因此切换时不会丢失激活页、暂存与跨页批注。
-   * @param patch - 主题、素材库 id、主色（null 表示重置）或预览态。
+   * @param patch - 主题、素材库 id 或主色（null 表示重置）。
    */
   const applyTemplateAppearance = (patch: {
     readonly theme?: 'light' | 'dark'
     readonly libraryId?: string
     readonly accentOverride?: string | null
-    readonly previewState?: TemplatePreviewState
   }): void => {
     const context = templateContext
     if (context === null) return
@@ -764,10 +771,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         ? {}
         : { accentOverride: patch.accentOverride }),
       updatedAt: new Date().toISOString(),
-    }
-    if (patch.previewState !== undefined) {
-      canvasPreviewStateRef.current = patch.previewState
-      setCanvasPreviewState(patch.previewState)
     }
     const library = resolvePrototypeLibrary(nextContext.libraryId, libraryState)
     const html = rebuildTemplateStudioHtml({
@@ -1376,9 +1379,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               ? t(isTemplateMode ? 'studio.templateTitle' : 'studio.title', { id: requirementId })
               : templateContext.templateName}
           </span>
-          {templateContext !== null && activePage !== undefined && (
-            <span className="studio-current-page" data-testid="studio-current-page">{activePage.pageName}</span>
-          )}
           <div className="studio-head-actions" data-testid="studio-head-actions">
             {templateContext === null && maintenance && !isTemplateMode && (
               <Button
@@ -1439,329 +1439,293 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         </header>
 
         {templateContext !== null && (
-          <div className="studio-page-bar" data-testid="studio-page-bar">
-            <div className="studio-page-bar-head">
-              <span className="studio-page-label" data-testid="studio-page-label">
-                {t('studio.templatePagesLabel')}
-              </span>
-              {bothPortals && (
-                <div className="studio-page-segments" role="group" aria-label={t('studio.templatePagesLabel')}>
-                  <button
-                    type="button"
-                    className={pagePortalTab === 'mobile' ? 'studio-page-segment studio-page-segment-on' : 'studio-page-segment'}
-                    data-testid="studio-page-portal-mobile"
-                    aria-pressed={pagePortalTab === 'mobile'}
-                    onClick={() => { selectPortal('mobile') }}
-                  >
-                    {t('studio.pagePortalMobile', { count: templatePages.filter(page => page.portal === 'mobile').length })}
-                  </button>
-                  <button
-                    type="button"
-                    className={pagePortalTab === 'desktop' ? 'studio-page-segment studio-page-segment-on' : 'studio-page-segment'}
-                    data-testid="studio-page-portal-desktop"
-                    aria-pressed={pagePortalTab === 'desktop'}
-                    onClick={() => { selectPortal('desktop') }}
-                  >
-                    {t('studio.pagePortalDesktop', { count: templatePages.filter(page => page.portal === 'desktop').length })}
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="studio-page-pills" data-testid="studio-page-pills">
-              {visiblePagePills.map((page) => {
-                const pending = pendingByPage.get(page.pageId) ?? 0
-                const active = page.pageId === activePage?.pageId
-                const deletable = active && templatePages.length > 1
-                const pillClass = [
-                  'studio-page-pill',
-                  active ? 'studio-page-pill-on' : '',
-                  deletable ? 'studio-page-pill-deletable' : '',
-                ].filter(token => token !== '').join(' ')
-                return (
-                  <span key={page.pageId} className="studio-page-pill-wrap" data-page-id={page.pageId}>
-                    <button
-                      type="button"
-                      className={pillClass}
-                      data-testid="studio-page-pill"
-                      data-page-id={page.pageId}
-                      data-active={active ? 'true' : 'false'}
-                      aria-pressed={active}
-                      onClick={() => { switchPage(page.pageId) }}
-                    >
-                      {refinedPageIds.has(page.pageId) && (
-                        <span className="studio-page-dot" data-testid="studio-page-refined" aria-label={t('studio.pageRefined')} />
-                      )}
-                      <span>{page.pageName}</span>
-                      {pending > 0 && (
-                        <span
-                          className="studio-page-count"
-                          data-testid="studio-page-notes"
-                          title={t('studio.pagePendingNotes', { count: pending })}
-                        >
-                          {pending}
-                        </span>
-                      )}
-                    </button>
-                    {deletable && (
-                      <button
-                        type="button"
-                        className="studio-page-pill-del"
-                        data-testid="studio-page-delete"
-                        data-page-id={page.pageId}
-                        aria-label={t('studio.pageDelete')}
-                        title={t('studio.pageDelete')}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          deletePage(page.pageId)
-                        }}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </span>
-                )
+          <div className="studio-compact-bar" data-testid="studio-compact-bar" ref={compactBarRef}>
+            <button
+              type="button"
+              className={pagePickerOpen ? 'studio-page-picker-trigger studio-page-picker-trigger-open' : 'studio-page-picker-trigger'}
+              data-testid="studio-page-picker-trigger"
+              aria-expanded={pagePickerOpen}
+              aria-haspopup="dialog"
+              aria-label={t('studio.pagePickerAria', {
+                name: activePage?.pageName ?? '',
+                index: activePageIndex + 1,
+                total: templatePages.length,
               })}
+              title={t('studio.pagePickerTooltip')}
+              onClick={() => {
+                setStylePanelOpen(false)
+                setPagePickerOpen(open => !open)
+              }}
+            >
+              <span className="studio-current-page" data-testid="studio-current-page">{activePage?.pageName}</span>
+              <span className="studio-page-picker-meta">{`${String(activePageIndex + 1)}/${String(templatePages.length)} ▾`}</span>
+            </button>
+            <div className="studio-layout-seg" data-testid="studio-layout" role="group" aria-label={t('studio.layoutLabel')}>
               <button
                 type="button"
-                className={addingPage ? 'studio-page-pill-add studio-page-pill-add-on' : 'studio-page-pill-add'}
-                data-testid="studio-page-add-toggle"
-                aria-expanded={addingPage}
-                onClick={toggleAddPagePanel}
+                className={canvasLayout === 'single' ? 'studio-layout-btn studio-layout-btn-on' : 'studio-layout-btn'}
+                data-testid="studio-layout-single"
+                aria-pressed={canvasLayout === 'single'}
+                onClick={() => { selectCanvasLayout('single') }}
               >
-                {t('studio.pageAddToggle')}
+                {t('studio.layoutSingle')}
+              </button>
+              <button
+                type="button"
+                className={canvasLayout === 'canvas' ? 'studio-layout-btn studio-layout-btn-on' : 'studio-layout-btn'}
+                data-testid="studio-layout-canvas"
+                aria-pressed={canvasLayout === 'canvas'}
+                aria-disabled={isComparing}
+                disabled={isComparing}
+                title={isComparing ? t('studio.compareLayoutLocked') : undefined}
+                onClick={() => { selectCanvasLayout('canvas') }}
+              >
+                {t('studio.layoutCanvas')}
               </button>
             </div>
-            {addingPage && (
-              <div className="studio-page-add-panel" data-testid="studio-page-add-panel">
-                <input
-                  className="studio-page-add-name"
-                  data-testid="studio-page-add-name"
-                  value={newPageName}
-                  placeholder={t('studio.pageAddNamePlaceholder')}
-                  aria-label={t('studio.pageAddNamePlaceholder')}
-                  onChange={(event) => { setNewPageName(event.target.value) }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                    event.preventDefault()
-                    confirmAddPage()
-                  }}
-                />
-                <span className="studio-page-add-hint">{t('studio.pageAddPatternLabel')}</span>
-                <div className="studio-pattern-pills" data-testid="studio-page-add-patterns">
-                  {patternChoices.map(choice => (
-                    <button
-                      key={choice.id}
-                      type="button"
-                      className={choice.id === patternChoiceId
-                        ? 'studio-pattern-pill studio-pattern-pill-on'
-                        : 'studio-pattern-pill'}
-                      data-testid="studio-pattern-pill"
-                      data-pattern-id={choice.id}
-                      aria-pressed={choice.id === patternChoiceId}
-                      onClick={() => { setNewPagePattern(choice.id) }}
-                    >
-                      {choice.label}
-                    </button>
-                  ))}
+            <button
+              type="button"
+              className={stylePanelOpen ? 'studio-style-trigger studio-style-trigger-open' : 'studio-style-trigger'}
+              data-testid="studio-style-trigger"
+              aria-expanded={stylePanelOpen}
+              aria-haspopup="dialog"
+              aria-label={t('studio.styleTriggerTooltip')}
+              title={t('studio.styleTriggerTooltip')}
+              onClick={() => {
+                setPagePickerOpen(false)
+                setStylePanelOpen(open => !open)
+              }}
+            >
+              <Palette aria-hidden="true" size={15} />
+            </button>
+            {pagePickerOpen && (
+              <div
+                className="studio-popover studio-page-popover"
+                data-testid="studio-page-bar"
+                role="dialog"
+                aria-label={t('studio.templatePagesLabel')}
+              >
+                <div className="studio-page-bar-head">
+                  <span className="studio-page-label" data-testid="studio-page-label">
+                    {t('studio.templatePagesLabel')}
+                  </span>
+                  {bothPortals && (
+                    <div className="studio-page-segments" role="group" aria-label={t('studio.templatePagesLabel')}>
+                      <button
+                        type="button"
+                        className={pagePortalTab === 'mobile' ? 'studio-page-segment studio-page-segment-on' : 'studio-page-segment'}
+                        data-testid="studio-page-portal-mobile"
+                        aria-pressed={pagePortalTab === 'mobile'}
+                        onClick={() => { selectPortal('mobile') }}
+                      >
+                        {t('studio.pagePortalMobile', { count: templatePages.filter(page => page.portal === 'mobile').length })}
+                      </button>
+                      <button
+                        type="button"
+                        className={pagePortalTab === 'desktop' ? 'studio-page-segment studio-page-segment-on' : 'studio-page-segment'}
+                        data-testid="studio-page-portal-desktop"
+                        aria-pressed={pagePortalTab === 'desktop'}
+                        onClick={() => { selectPortal('desktop') }}
+                      >
+                        {t('studio.pagePortalDesktop', { count: templatePages.filter(page => page.portal === 'desktop').length })}
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="studio-page-add-actions">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    data-testid="studio-page-add-cancel"
-                    onPress={() => { setAddingPage(false) }}
+                <div className="studio-page-pills" data-testid="studio-page-pills">
+                  {visiblePagePills.map((page) => {
+                    const pending = pendingByPage.get(page.pageId) ?? 0
+                    const active = page.pageId === activePage?.pageId
+                    const deletable = active && templatePages.length > 1
+                    const pillClass = [
+                      'studio-page-pill',
+                      active ? 'studio-page-pill-on' : '',
+                      deletable ? 'studio-page-pill-deletable' : '',
+                    ].filter(token => token !== '').join(' ')
+                    return (
+                      <span key={page.pageId} className="studio-page-pill-wrap" data-page-id={page.pageId}>
+                        <button
+                          type="button"
+                          className={pillClass}
+                          data-testid="studio-page-pill"
+                          data-page-id={page.pageId}
+                          data-active={active ? 'true' : 'false'}
+                          aria-pressed={active}
+                          onClick={() => { switchPage(page.pageId) }}
+                        >
+                          {refinedPageIds.has(page.pageId) && (
+                            <span className="studio-page-dot" data-testid="studio-page-refined" aria-label={t('studio.pageRefined')} />
+                          )}
+                          <span>{page.pageName}</span>
+                          {pending > 0 && (
+                            <span
+                              className="studio-page-count"
+                              data-testid="studio-page-notes"
+                              title={t('studio.pagePendingNotes', { count: pending })}
+                            >
+                              {pending}
+                            </span>
+                          )}
+                        </button>
+                        {deletable && (
+                          <button
+                            type="button"
+                            className="studio-page-pill-del"
+                            data-testid="studio-page-delete"
+                            data-page-id={page.pageId}
+                            aria-label={t('studio.pageDelete')}
+                            title={t('studio.pageDelete')}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              deletePage(page.pageId)
+                            }}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    className={addingPage ? 'studio-page-pill-add studio-page-pill-add-on' : 'studio-page-pill-add'}
+                    data-testid="studio-page-add-toggle"
+                    aria-expanded={addingPage}
+                    onClick={toggleAddPagePanel}
                   >
-                    {t('studio.pageAddCancel')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    data-testid="studio-page-add-confirm"
-                    onPress={confirmAddPage}
-                  >
-                    {t('studio.pageAddConfirm')}
-                  </Button>
+                    {t('studio.pageAddToggle')}
+                  </button>
+                </div>
+                {addingPage && (
+                  <div className="studio-page-add-panel" data-testid="studio-page-add-panel">
+                    <input
+                      className="studio-page-add-name"
+                      data-testid="studio-page-add-name"
+                      value={newPageName}
+                      placeholder={t('studio.pageAddNamePlaceholder')}
+                      aria-label={t('studio.pageAddNamePlaceholder')}
+                      onChange={(event) => { setNewPageName(event.target.value) }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                        event.preventDefault()
+                        confirmAddPage()
+                      }}
+                    />
+                    <span className="studio-page-add-hint">{t('studio.pageAddPatternLabel')}</span>
+                    <div className="studio-pattern-pills" data-testid="studio-page-add-patterns">
+                      {patternChoices.map(choice => (
+                        <button
+                          key={choice.id}
+                          type="button"
+                          className={choice.id === patternChoiceId
+                            ? 'studio-pattern-pill studio-pattern-pill-on'
+                            : 'studio-pattern-pill'}
+                          data-testid="studio-pattern-pill"
+                          data-pattern-id={choice.id}
+                          aria-pressed={choice.id === patternChoiceId}
+                          onClick={() => { setNewPagePattern(choice.id) }}
+                        >
+                          {choice.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="studio-page-add-actions">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="studio-page-add-cancel"
+                        onPress={() => { setAddingPage(false) }}
+                      >
+                        {t('studio.pageAddCancel')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        data-testid="studio-page-add-confirm"
+                        onPress={confirmAddPage}
+                      >
+                        {t('studio.pageAddConfirm')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            {stylePanelOpen && (
+              <div className="studio-popover studio-style-popover" data-testid="studio-theme-bar" role="group" aria-label={t('studio.stylePanelLabel')}>
+                <div className="studio-theme-row" data-testid="studio-theme-mode">
+                  <span className="studio-theme-label">{t('studio.themeModeLabel')}</span>
+                  <div className="studio-theme-segments">
+                    <button
+                      type="button"
+                      className={templateContext.theme === 'light' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                      data-testid="studio-theme-light"
+                      aria-pressed={templateContext.theme === 'light'}
+                      onClick={() => { applyTemplateAppearance({ theme: 'light' }) }}
+                    >
+                      {t('studio.themeLight')}
+                    </button>
+                    <button
+                      type="button"
+                      className={templateContext.theme === 'dark' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
+                      data-testid="studio-theme-dark"
+                      aria-pressed={templateContext.theme === 'dark'}
+                      onClick={() => { applyTemplateAppearance({ theme: 'dark' }) }}
+                    >
+                      {t('studio.themeDark')}
+                    </button>
+                  </div>
+                </div>
+                <div className="studio-theme-row" data-testid="studio-theme-libraries">
+                  <span className="studio-theme-label">{t('studio.themeLibraryLabel')}</span>
+                  <div className="studio-theme-pills">
+                    {libraryState.libraries.map(library => (
+                      <button
+                        key={library.id}
+                        type="button"
+                        className={library.id === templateContext.libraryId
+                          ? 'studio-theme-pill studio-theme-pill-on'
+                          : 'studio-theme-pill'}
+                        data-testid="studio-theme-library"
+                        data-library-id={library.id}
+                        aria-pressed={library.id === templateContext.libraryId}
+                        onClick={() => { applyTemplateAppearance({ libraryId: library.id }) }}
+                      >
+                        {library.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="studio-theme-row" data-testid="studio-theme-accents">
+                  <span className="studio-theme-label">{t('studio.themeAccentLabel')}</span>
+                  <div className="studio-theme-accents">
+                    {STUDIO_ACCENT_CHOICES.map(color => (
+                      <button
+                        key={color}
+                        type="button"
+                        className={templateContext.accentOverride === color
+                          ? 'studio-theme-accent studio-theme-accent-on'
+                          : 'studio-theme-accent'}
+                        style={{ background: color }}
+                        data-testid="studio-theme-accent"
+                        data-accent={color}
+                        aria-label={color}
+                        aria-pressed={templateContext.accentOverride === color}
+                        onClick={() => { applyTemplateAppearance({ accentOverride: color }) }}
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      className="studio-theme-accent-reset"
+                      data-testid="studio-theme-accent-reset"
+                      onClick={() => { applyTemplateAppearance({ accentOverride: null }) }}
+                    >
+                      {t('studio.themeAccentReset')}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
-          </div>
-        )}
-
-        {templateContext !== null && (
-          <div className="studio-theme-bar" data-testid="studio-theme-bar" role="group" aria-label={t('studio.themeBarLabel')}>
-            <div className="studio-theme-row" data-testid="studio-theme-mode">
-              <span className="studio-theme-label">{t('studio.themeModeLabel')}</span>
-              <div className="studio-theme-segments">
-                <button
-                  type="button"
-                  className={templateContext.theme === 'light' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-theme-light"
-                  aria-pressed={templateContext.theme === 'light'}
-                  onClick={() => { applyTemplateAppearance({ theme: 'light' }) }}
-                >
-                  {t('studio.themeLight')}
-                </button>
-                <button
-                  type="button"
-                  className={templateContext.theme === 'dark' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-theme-dark"
-                  aria-pressed={templateContext.theme === 'dark'}
-                  onClick={() => { applyTemplateAppearance({ theme: 'dark' }) }}
-                >
-                  {t('studio.themeDark')}
-                </button>
-              </div>
-            </div>
-            <div className="studio-theme-row" data-testid="studio-theme-libraries">
-              <span className="studio-theme-label">{t('studio.themeLibraryLabel')}</span>
-              <div className="studio-theme-pills">
-                {libraryState.libraries.map(library => (
-                  <button
-                    key={library.id}
-                    type="button"
-                    className={library.id === templateContext.libraryId
-                      ? 'studio-theme-pill studio-theme-pill-on'
-                      : 'studio-theme-pill'}
-                    data-testid="studio-theme-library"
-                    data-library-id={library.id}
-                    aria-pressed={library.id === templateContext.libraryId}
-                    onClick={() => { applyTemplateAppearance({ libraryId: library.id }) }}
-                  >
-                    {library.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="studio-theme-row" data-testid="studio-theme-accents">
-              <span className="studio-theme-label">{t('studio.themeAccentLabel')}</span>
-              <div className="studio-theme-accents">
-                {STUDIO_ACCENT_CHOICES.map(color => (
-                  <button
-                    key={color}
-                    type="button"
-                    className={templateContext.accentOverride === color
-                      ? 'studio-theme-accent studio-theme-accent-on'
-                      : 'studio-theme-accent'}
-                    style={{ background: color }}
-                    data-testid="studio-theme-accent"
-                    data-accent={color}
-                    aria-label={color}
-                    aria-pressed={templateContext.accentOverride === color}
-                    onClick={() => { applyTemplateAppearance({ accentOverride: color }) }}
-                  />
-                ))}
-                <button
-                  type="button"
-                  className="studio-theme-accent-reset"
-                  data-testid="studio-theme-accent-reset"
-                  onClick={() => { applyTemplateAppearance({ accentOverride: null }) }}
-                >
-                  {t('studio.themeAccentReset')}
-                </button>
-              </div>
-            </div>
-            <div className="studio-theme-row" data-testid="studio-layout">
-              <span className="studio-theme-label">{t('studio.layoutLabel')}</span>
-              <div className="studio-theme-segments">
-                <button
-                  type="button"
-                  className={canvasLayout === 'single' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-layout-single"
-                  aria-pressed={canvasLayout === 'single'}
-                  onClick={() => { selectCanvasLayout('single') }}
-                >
-                  {t('studio.layoutSingle')}
-                </button>
-                <button
-                  type="button"
-                  className={canvasLayout === 'canvas' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-layout-canvas"
-                  aria-pressed={canvasLayout === 'canvas'}
-                  aria-disabled={isComparing}
-                  disabled={isComparing}
-                  title={isComparing ? t('studio.compareLayoutLocked') : undefined}
-                  onClick={() => { selectCanvasLayout('canvas') }}
-                >
-                  {t('studio.layoutCanvas')}
-                </button>
-              </div>
-            </div>
-            <div className="studio-theme-row" data-testid="studio-preview-state">
-              <span className="studio-theme-label">{t('studio.previewStateLabel')}</span>
-              <div className="studio-theme-segments">
-                <button
-                  type="button"
-                  className={canvasPreviewState === 'normal' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-preview-normal"
-                  aria-pressed={canvasPreviewState === 'normal'}
-                  onClick={() => { applyTemplateAppearance({ previewState: 'normal' }) }}
-                >
-                  {t('studio.previewNormal')}
-                </button>
-                <button
-                  type="button"
-                  className={canvasPreviewState === 'loading' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-preview-loading"
-                  aria-pressed={canvasPreviewState === 'loading'}
-                  onClick={() => { applyTemplateAppearance({ previewState: 'loading' }) }}
-                >
-                  {t('studio.previewLoading')}
-                </button>
-                <button
-                  type="button"
-                  className={canvasPreviewState === 'modal' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-preview-modal"
-                  aria-pressed={canvasPreviewState === 'modal'}
-                  onClick={() => { applyTemplateAppearance({ previewState: 'modal' }) }}
-                >
-                  {t('studio.previewModal')}
-                </button>
-                <button
-                  type="button"
-                  className={canvasPreviewState === 'sheet' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-preview-sheet"
-                  aria-pressed={canvasPreviewState === 'sheet'}
-                  onClick={() => { applyTemplateAppearance({ previewState: 'sheet' }) }}
-                >
-                  {t('studio.previewSheet')}
-                </button>
-                <button
-                  type="button"
-                  className={canvasPreviewState === 'success' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-preview-success"
-                  aria-pressed={canvasPreviewState === 'success'}
-                  onClick={() => { applyTemplateAppearance({ previewState: 'success' }) }}
-                >
-                  {t('studio.previewSuccess')}
-                </button>
-                <button
-                  type="button"
-                  className={canvasPreviewState === 'error' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-preview-error"
-                  aria-pressed={canvasPreviewState === 'error'}
-                  onClick={() => { applyTemplateAppearance({ previewState: 'error' }) }}
-                >
-                  {t('studio.previewError')}
-                </button>
-                <button
-                  type="button"
-                  className={canvasPreviewState === 'info' ? 'studio-theme-segment studio-theme-segment-on' : 'studio-theme-segment'}
-                  data-testid="studio-preview-info"
-                  aria-pressed={canvasPreviewState === 'info'}
-                  onClick={() => { applyTemplateAppearance({ previewState: 'info' }) }}
-                >
-                  {t('studio.previewInfo')}
-                </button>
-                <button
-                  type="button"
-                  className="studio-theme-segment studio-theme-restore"
-                  data-testid="studio-canvas-restore"
-                  onClick={restoreCanvasPreview}
-                >
-                  {t('studio.canvasRestore')}
-                </button>
-              </div>
-            </div>
           </div>
         )}
 

@@ -73,10 +73,9 @@ body:has(.studio-app) #root {
   flex-shrink: 0;
 }
 
-/* 顶栏、页面条、主题工具条、暂存条、输入区与保存栏都不参与收缩：只有对话流滚动。 */
+/* 顶栏、单行工具条、暂存条、输入区与保存栏都不参与收缩：只有对话流滚动。 */
 .studio-head,
-.studio-page-bar,
-.studio-theme-bar,
+.studio-compact-bar,
 .studio-staged-bar,
 .studio-composer,
 .studio-template-save {
@@ -126,16 +125,150 @@ body:has(.studio-app) #root {
   font-weight: 600;
 }
 
-/* 多页模板页面切换区：双端分段在上，页面胶囊自动换行，不出现横向滚动。 */
-.studio-page-bar {
+/* 顶栏单行工具条：页面下拉 + 单页|画布 + 外观图标；1280 与 1100 宽都不换行。 */
+.studio-compact-bar {
+  position: relative;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  flex-wrap: nowrap;
   flex-shrink: 0;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
   border: 1px solid var(--glass-outline);
   border-radius: 12px;
   background: var(--glass-inset-soft);
+}
+
+/* 左侧页面下拉触发：当前页名 + 序号/总页数，超长靠省略号。 */
+.studio-page-picker-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 9px;
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.studio-page-picker-trigger:hover,
+.studio-page-picker-trigger-open {
+  border-color: var(--glass-slot-active-bg, #006fee);
+}
+
+.studio-page-picker-trigger .studio-current-page {
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.studio-page-picker-meta {
+  flex: none;
+  color: var(--muted-foreground, #64748b);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 中间布局紧凑分段：单页 / 画布，保持原 testid。 */
+.studio-layout-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 8px;
+  background: var(--glass-slot);
+}
+
+.studio-layout-btn {
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground, var(--foreground));
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.studio-layout-btn-on {
+  background: var(--glass-slot-active-bg);
+  color: var(--glass-slot-active-fg);
+  box-shadow: var(--glass-slot-active-shadow);
+}
+
+.studio-layout-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 右侧外观图标：弹出主题、素材与主色。 */
+.studio-style-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--glass-outline);
+  border-radius: 8px;
+  background: var(--glass-surface-elevated);
+  color: var(--muted-foreground, var(--foreground));
+  cursor: pointer;
+}
+
+.studio-style-trigger:hover,
+.studio-style-trigger-open {
+  border-color: var(--glass-slot-active-bg, #006fee);
+  background: rgba(0, 111, 238, 0.10);
+  color: var(--foreground);
+}
+
+/* 顶栏弹层：贴着工具条下方浮出，限高滚动，避免被面板裁切。 */
+.studio-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 12px;
+  background: var(--glass-surface-elevated);
+  box-shadow: var(--glass-card-shadow);
+}
+
+.studio-page-popover {
+  left: 0;
+  right: 0;
+  max-height: min(60vh, 340px);
+  overflow: auto;
+}
+
+.studio-style-popover {
+  right: 0;
+  width: min(300px, 100%);
+  max-height: min(60vh, 340px);
+  overflow: auto;
 }
 
 .studio-page-bar-head {
@@ -365,17 +498,7 @@ body:has(.studio-app) #root {
   gap: 6px;
 }
 
-/* 模板主题工具条：亮暗、素材、主色与预览态四行紧凑排布，全部可折行，不出现横向滚动。 */
-.studio-theme-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 12px;
-  background: var(--glass-inset-soft);
-}
-
+/* 外观弹层：亮暗、素材与主色三行紧凑排布，全部可折行，不出现横向滚动。 */
 .studio-theme-row {
   display: flex;
   align-items: center;
@@ -419,20 +542,9 @@ body:has(.studio-app) #root {
   box-shadow: var(--glass-slot-active-shadow);
 }
 
-/* 布局与演练两行分段较多：允许折行，窄浮窗里也不溢出。 */
-.studio-theme-row[data-testid="studio-preview-state"] .studio-theme-segments,
-.studio-theme-row[data-testid="studio-layout"] .studio-theme-segments {
-  flex-wrap: wrap;
-  border-radius: 12px;
-}
-
 .studio-theme-segment:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.studio-theme-restore {
-  border-color: var(--glass-border, currentColor);
 }
 
 .studio-theme-pills {
