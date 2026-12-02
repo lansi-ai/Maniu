@@ -1,6 +1,7 @@
 /** 云端模型清单同步进 `llm-pi-ai` 的 `lcoder-cloud` 目录：保留旧字段、幂等与静默降级。 */
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
+import { CloudApi } from '../src/cloud/api.ts'
 import { CloudController } from '../src/cloud/controller.ts'
 import { mergeCloudModels, syncCloudModelsToSettings } from '../src/cloud/model-sync.ts'
 import type { CloudSettingsDescriptor, CloudSettingsForms, CloudSettingsSetOp } from '../src/cloud/model-sync.ts'
@@ -77,6 +78,14 @@ const MODELS = [
   { id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）' },
 ] as const
 
+/** 记下请求并回一个 JSON 响应；测试不碰网络。 */
+function stubFetch(body: unknown) {
+  return vi.fn<typeof fetch>(async () => new Response(
+    JSON.stringify(body),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  ))
+}
+
 describe('mergeCloudModels', () => {
   it('同 id 保留容量字段，新 id 补安全默认', () => {
     const next = mergeCloudModels(CURRENT.providers['lcoder-cloud'].models, MODELS)
@@ -93,6 +102,119 @@ describe('mergeCloudModels', () => {
     )
     expect(next.map(entry => entry.id)).toEqual(['deepseek-v4.1-flash', 'hy4-flash-free', 'legacy-model'])
     expect(next[2]).toEqual({ id: 'legacy-model', name: 'Legacy', contextWindow: 4096 })
+  })
+})
+
+describe('云端下发的模型窗口', () => {
+  it('嵌套 lcoder 窗口让新增与已有模型都刷新，不滞留 128000', async () => {
+    const api = new CloudApi({
+      baseUrl: 'https://cloud.test/v1',
+      fetchImpl: stubFetch({
+        object: 'list',
+        data: [
+          {
+            id: 'deepseek-v4.1-flash',
+            object: 'model',
+            lcoder: { displayName: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxOutputTokens: 65536 },
+          },
+          {
+            id: 'hy4-flash-free',
+            object: 'model',
+            lcoder: { displayName: 'HY4 Flash（免费）', contextWindow: 1000000, maxOutputTokens: 65536 },
+          },
+        ],
+      }),
+    })
+    const { models } = await api.models('access-1')
+    expect(models).toEqual([
+      { id: 'deepseek-v4.1-flash', displayName: 'DeepSeek V4.1 Flash', contextWindow: 1000000, maxTokens: 65536 },
+      { id: 'hy4-flash-free', displayName: 'HY4 Flash（免费）', contextWindow: 1000000, maxTokens: 65536 },
+    ])
+
+    const stale = [{
+      id: 'hy4-flash-free',
+      name: 'HY4-Flash-Free',
+      contextWindow: 128000,
+      maxTokens: 32768,
+      input: ['text', 'image'],
+    }]
+    const next = mergeCloudModels(stale, models)
+    expect(next).toEqual([
+      {
+        id: 'deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        contextWindow: 1000000,
+        maxTokens: 65536,
+        input: ['text', 'image'],
+      },
+      {
+        id: 'hy4-flash-free',
+        name: 'HY4 Flash（免费）',
+        contextWindow: 1000000,
+        maxTokens: 65536,
+        input: ['text', 'image'],
+      },
+    ])
+    expect(next.some(entry => entry.contextWindow === 128000)).toBe(false)
+  })
+
+  it('云端未下发窗口时新增回退默认、已有条目保留本机值', () => {
+    const next = mergeCloudModels([
+      { id: 'hy4-flash-free', name: 'HY4-Flash-Free', contextWindow: 200000, maxTokens: 16384, input: ['text'] },
+    ], MODELS)
+    expect(next).toEqual([
+      {
+        id: 'deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        contextWindow: 128000,
+        maxTokens: 32768,
+        input: ['text', 'image'],
+      },
+      { id: 'hy4-flash-free', name: 'HY4 Flash（免费）', contextWindow: 200000, maxTokens: 16384, input: ['text'] },
+    ])
+  })
+
+  it('顶层 contextWindow / max_tokens 与 context_window / maxTokens 也兼容，非法值忽略', async () => {
+    const api = new CloudApi({
+      baseUrl: 'https://cloud.test/v1',
+      fetchImpl: stubFetch({
+        object: 'list',
+        data: [
+          { id: 'legacy-camel', contextWindow: 200000, maxTokens: 8192 },
+          { id: 'legacy-snake', context_window: 400000, max_tokens: 16384 },
+          {
+            id: 'broken',
+            contextWindow: 0,
+            max_tokens: -1,
+            lcoder: { contextWindow: '1000000', maxOutputTokens: 2.5 },
+          },
+        ],
+      }),
+    })
+    const { models } = await api.models('access-1')
+    expect(models).toEqual([
+      { id: 'legacy-camel', displayName: 'legacy-camel', contextWindow: 200000, maxTokens: 8192 },
+      { id: 'legacy-snake', displayName: 'legacy-snake', contextWindow: 400000, maxTokens: 16384 },
+      { id: 'broken', displayName: 'broken' },
+    ])
+  })
+
+  it('嵌套 lcoder 元数据优先于顶层同名字段', async () => {
+    const api = new CloudApi({
+      baseUrl: 'https://cloud.test/v1',
+      fetchImpl: stubFetch({
+        object: 'list',
+        data: [{
+          id: 'both',
+          contextWindow: 128000,
+          max_tokens: 32768,
+          lcoder: { displayName: 'Both', contextWindow: 1000000, maxOutputTokens: 65536 },
+        }],
+      }),
+    })
+    expect((await api.models('access-1')).models).toEqual([
+      { id: 'both', displayName: 'Both', contextWindow: 1000000, maxTokens: 65536 },
+    ])
   })
 })
 

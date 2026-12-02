@@ -19,12 +19,24 @@ export const CLOUD_GUEST_ROUTE = 'lcoder-cloud-guest'
  */
 export const CLOUD_MODEL = 'deepseek-flash'
 
-/** 云端一条已发布且启用的模型；展示名来自 `lcoder.displayName`。 */
+/** 云端一条已发布且启用的模型；展示名与容量都来自嵌套的 `lcoder` 元数据。 */
 export interface CloudModel {
   /** `POST /v1/chat/completions` 接受的模型 id。 */
   readonly id: string
   /** 选择器展示名；云端未配置或为空时等于 `id`。 */
   readonly displayName: string
+  /**
+   * 云端下发的上下文窗口（token）；未下发或不是正整数时缺省，由调用方回退默认。
+   *
+   * 真实契约放在 `lcoder.contextWindow`，顶层 `contextWindow` / `context_window` 只作兼容。
+   */
+  readonly contextWindow?: number
+  /**
+   * 云端下发的输出上限（token）；未下发或不是正整数时缺省，由调用方回退默认。
+   *
+   * 真实契约放在 `lcoder.maxOutputTokens`，顶层 `maxTokens` / `max_tokens` 只作兼容。
+   */
+  readonly maxTokens?: number
 }
 
 /** `GET /v1/models` 的结果；空数组表示云端没有已发布模型。 */

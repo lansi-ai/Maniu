@@ -33,6 +33,11 @@
         api: openai-completions
         baseURL: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
         models:
+          - id: deepseek-v4.1-flash
+            name: DeepSeek-V4.1-Flash
+            contextWindow: 1000000
+            maxTokens: 65536
+            input: [text, image]
           - id: hy4-flash-free
             name: HY4-Flash-Free
             contextWindow: 1000000
@@ -93,6 +98,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -193,6 +200,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -239,6 +248,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -293,6 +304,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -347,6 +360,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -395,6 +410,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -447,6 +464,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -489,6 +508,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -531,6 +552,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -586,6 +609,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -630,6 +655,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
@@ -685,6 +712,8 @@
                 config:
                   thresholdRatio: 0.8
                   retainRatio: 0.16
+                  headroomTokens: 8192
+                  maxTokens: 4096
           - id: maniu
             name: '@maniu/kernel'
             config:
