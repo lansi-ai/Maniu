@@ -4376,6 +4376,40 @@ tracks:
       inferred: false
       note: "B 级 client 工单：设置页切换默认模型要点两次。改了什么：ModelPanel reload 改合并排队（pendingReload，在途请求不丢后续刷新）；新增 applyDefaultSelection 并在 setDefaultModel 返回后乐观更新快照，记录 pendingSelection 在 2 秒窗口内防旧快照倒盖并 350ms 兜底重读，超时以宿主为准；ProviderRowView key 改 provider 防 revision 自增折叠列表；补竞态单测（旧实现下 2 例失败）。实际命令与结果：claim 119 秒，实现线 i18n 1318 文件 0、settings-model-panel 16 例 0、git diff check 0；主检出合入后 16 例通过，rebuild client 完成并重启，pool-slot-1 已 release。已知调整：focus 用例改为只排队一次补读不并发读取。未验项：真机手点验收。未 push。"
 
+    - id: T-389
+      title: Titlebar 会话中心与 Studio 模型可见切换
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-388]
+      inferred: false
+      note: "B 级 client 工单，三块。改了什么：Titlebar 增 trailing 插槽与 no-drag 安全边距，新增 ActiveSessionsPopover（运行/待查看/空闲三态、已开工作室与运行会话、最近动态、清除已读、查看历史），app 放宽 studioDock 为 open 即纳入并移除右下浮窗渲染；Studio 有效模型改为 manual→role→default 解析，每次发送显式 selectModel 修旧会话死锁，输入框上方模型芯片含来源并可切换，监听设置/目录/岗位绑定事件并给可关闭变更提示；切模板防覆盖：同模板只 restore，异模板弹确认可回原工作室或清旧会话键后替换。实际命令与结果：实现线 i18n 1318 文件 0，titlebar-active-sessions 5 例、prototype-studio 64 例、templates-panel 28 例全 0，附 titlebar 9 例与 9 个 App spec 106 例通过；主检出合入后三份 spec 97 例通过。偏差：trailing 用 144px 右留白加负边距抵消原 138px 净空；最近动态普通会话来自新增刚结束会话状态。未验项：真机视觉；locale-dictionary-parity 失败于 workspace 缺多语言属既有问题。未 push。"
+    - id: T-390
+      title: 支持最小项目初始化并按角色过滤工具面
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-388]
+      inferred: false
+      note: "B 级 kernel 加配置工单。改了什么：project-store 新增 initMinimalProject（缺 .spec/project.yaml 时生成最小档案与 UUID，已有则只补 projectId 不覆盖）；talents service 的 ensureProjectId 支持 initIfMissing；presetTools 对挂 @maniu/kernel 且已知 config.role 的内置角色按 ROLE_TOOLS ∪ 通用工具与实际工具面求交，只读角色不再返回 file_edit/git_commit/prototype_draft；desktop-profile.patch.yml 12 个角色描述去「（实验）」并改单句白话，运行副本同步。实际命令与结果：claim 35 秒，fast-check kernel 0（86 文件 1070 用例），git diff check 0；主检出合入后 talents-service 与 project-store 32 例通过，rebuild kernel 完成，pool-slot-1 已 release。偏差：ProjectInfo schema 无 name 字段，basename 由 repo.url 末段承载；initIfMissing 放进 TalentProjectInput 保持旧调用兼容。未验项：真机运行时工具面未核对。未 push。"
+    - id: T-391
+      title: 人才库卡片抽屉重构与一键启用项目库
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-390]
+      inferred: false
+      note: "B 级 client 工单。改了什么：内置与自建卡片删会话数与查看详情按钮，整卡点击开抽屉，卡片头去英文 ID、描述两行截断、底部只留模型下拉；DetailDrawer 支持 backdrop 遮罩与 Esc 关闭、宽 420，抽屉改为头像与白话定位加模型绑定卡、职责与边界三卡、中文白话能力短名（补 14 个工具短名）、开发者信息折叠收纳角色 ID/提示词/插件；项目人才库 missing-project 改中性虚线空态与「一键启用项目人才库」，调用 ensureProjectId 带 initIfMissing 生成最小档案并刷新解锁；双语新增 7 键。实际命令与结果：claim 34 秒，实现线 i18n 1318 文件 0、talents-page 24 例与 talents 4 例 0、附 detail-drawer 7 例通过、git diff check 0；主检出合入后三份 spec 35 例通过，rebuild client 完成并重启，pool-slot-1 已 release。偏差：sessions 参数整体移除并同步 app 调用点；旧词典键暂留未删。未验项：真机视觉。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
