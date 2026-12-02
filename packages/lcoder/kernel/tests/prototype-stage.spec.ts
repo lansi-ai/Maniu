@@ -629,3 +629,150 @@ describe('prototype_stage 按落盘的设计系统包追加质量门禁', () => 
     expect(result.ok).toBe(true)
   })
 })
+
+/** 模板精调的页正文：第一页套完整画框，第二页是直接正文（用于精确路径命中）。 */
+const TEMPLATE_PAGE_2_INNER = '<nav>详情导航</nav><ul><li>第二页正文</li></ul>'
+const TEMPLATE_PAGE_1_INNER = '<header class="lcoder-inf-board-head" data-lcoder-canvas-chrome>首页</header>'
+  + '<div class="lcoder-inf-frame"><div class="lcoder-inf-scaler"><div class="lcoder-canvas lcoder-canvas-mobile">'
+  + '<div class="lcoder-phone"><div class="lcoder-phone-body"><div class="preview-mobile"><nav>导航</nav><ul><li>旧正文</li></ul></div></div></div>'
+  + '</div></div></div>'
+const TEMPLATE_HTML = '<!doctype html><html><head><meta charset="utf-8"><title>模板精调</title>'
+  + '<style>body{color:#111111}</style></head><body>'
+  + `<section class="lcoder-tpl-page" data-tpl-page-id="tpl-page-1" data-tpl-page-name="首页">${TEMPLATE_PAGE_1_INNER}</section>`
+  + `<section class='lcoder-tpl-page' data-tpl-page-id='tpl-page-2' data-tpl-page-name='详情'>${TEMPLATE_PAGE_2_INNER}</section>`
+  + '</body></html>'
+
+describe('模板页 section 的 domPath 与按页替换正文', () => {
+  it('section 路径 patch 精确命中，只改目标页字节', async () => {
+    const { spec } = makeSpec()
+    writeCommitted(spec, '__template__', TEMPLATE_HTML)
+    const replacement = '<ul><li>精确命中后的正文</li></ul>'
+
+    const result = await callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['改第二页列表正文'],
+      patches: [{
+        domPath: 'section[data-tpl-page-id="tpl-page-2"] > ul:nth-child(2)',
+        action: 'replace',
+        newHtml: replacement,
+      }],
+    })
+
+    expect(result.ok).toBe(true)
+    const expected = TEMPLATE_HTML.replace(TEMPLATE_PAGE_2_INNER, `<nav>详情导航</nav>${replacement}`)
+    expect(readStagedPrototype(spec, '__template__')?.html).toBe(injectPrototypeRuntimeShell(expected))
+    // 单引号写的页 id 同样被识别成固定 section 路径，第一页零改动。
+    expect(readStagedPrototype(spec, '__template__')?.html).toContain(TEMPLATE_PAGE_1_INNER)
+  })
+
+  it('降级匹配限定同 pageId 作用域，不跨页误改', async () => {
+    const { spec } = makeSpec()
+    writeCommitted(spec, '__template__', TEMPLATE_HTML)
+    const result = await callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['删掉首页那条旧正文'],
+      patches: [{ domPath: 'section[data-tpl-page-id="tpl-page-1"] > li:nth-child(1)', action: 'remove' }],
+    })
+
+    expect(result.ok).toBe(true)
+    const html = readStagedPrototype(spec, '__template__')?.html ?? ''
+    expect(html).not.toContain('旧正文')
+    expect(html).toContain('<li>第二页正文</li>')
+  })
+
+  it('不带 section 前缀的同名元素仍按全文档降级，多命中时报错', async () => {
+    const { spec } = makeSpec()
+    writeCommitted(spec, '__template__', TEMPLATE_HTML)
+    await expect(callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['删掉列表项'],
+      patches: [{ domPath: 'li:nth-child(1)', action: 'remove' }],
+    })).rejects.toThrow(/降级匹配到 2 个元素/)
+    expect(existsSync(join(spec, 'prototypes', '__template__', 'staged.json'))).toBe(false)
+  })
+
+  it('pageId + pageHtml 只替换该页正文，保留 section 属性与其它页', async () => {
+    const { spec } = makeSpec()
+    writeCommitted(spec, '__template__', TEMPLATE_HTML)
+    const newInner = '<nav>详情导航</nav><ul><li>改后第二页正文</li></ul>'
+
+    const result = await callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['改详情页正文'],
+      pageId: 'tpl-page-2',
+      pageHtml: newInner,
+    })
+
+    expect(result).toMatchObject({ ok: true, scope: 'template', page_id: 'tpl-page-2' })
+    const stored = readStagedPrototype(spec, '__template__')
+    expect(stored?.html).toBe(injectPrototypeRuntimeShell(TEMPLATE_HTML.replace(TEMPLATE_PAGE_2_INNER, newInner)))
+    expect(stored?.html).toContain("data-tpl-page-id='tpl-page-2' data-tpl-page-name='详情'")
+    expect(stored?.html).toContain(TEMPLATE_PAGE_1_INNER)
+    expect(stored?.changedDomPaths).toContain('section[data-tpl-page-id="tpl-page-2"]')
+  })
+
+  it('带画框的页只换 .lcoder-phone-body 内部正文，chrome 头与画框原样保留', async () => {
+    const { spec } = makeSpec()
+    writeCommitted(spec, '__template__', TEMPLATE_HTML)
+    const newInner = '<div class="preview-mobile"><nav>新导航</nav><ul><li>新首页正文</li></ul></div>'
+
+    const result = await callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['改首页正文'],
+      pageId: 'tpl-page-1',
+      pageHtml: newInner,
+    })
+
+    expect(result.ok).toBe(true)
+    const expected = TEMPLATE_HTML.replace(
+      '<div class="preview-mobile"><nav>导航</nav><ul><li>旧正文</li></ul></div>',
+      newInner,
+    )
+    expect(readStagedPrototype(spec, '__template__')?.html).toBe(injectPrototypeRuntimeShell(expected))
+    expect(readStagedPrototype(spec, '__template__')?.html).toContain('data-lcoder-canvas-chrome')
+  })
+
+  it('pageId 不存在、只传一半、与 html/portal/patches 混用或非模板作用域都明确报错', async () => {
+    const { spec, id } = makeSpec()
+    writeCommitted(spec, '__template__', TEMPLATE_HTML)
+
+    await expect(callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['改不存在的页'],
+      pageId: 'tpl-page-9',
+      pageHtml: '<nav>x</nav>',
+    })).rejects.toThrow(/找不到 pageId 为「tpl-page-9」/)
+
+    await expect(callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['只给页 id'],
+      pageId: 'tpl-page-2',
+    })).rejects.toThrow(/必须同时传/)
+
+    await expect(callStage(spec, {
+      requirementId: '__template__',
+      html: TEMPLATE_HTML,
+      changeKind: 'visual',
+      summary: ['混用完整 html'],
+      pageId: 'tpl-page-2',
+      pageHtml: TEMPLATE_PAGE_2_INNER,
+    })).rejects.toThrow(/不能同时传 html、portal 或 patches/)
+
+    await expect(callStage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['非模板作用域'],
+      pageId: 'tpl-page-2',
+      pageHtml: TEMPLATE_PAGE_2_INNER,
+    })).rejects.toThrow(/只用于模板精调/)
+
+    expect(existsSync(join(spec, 'prototypes', '__template__', 'staged.json'))).toBe(false)
+  })
+})

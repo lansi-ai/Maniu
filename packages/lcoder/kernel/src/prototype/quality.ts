@@ -106,14 +106,77 @@ function renderedText(html: string): string {
     .replace(/<[^>]*>/g, ' ')
 }
 
-/** 提取全部内联 `<script>` 标签体内容，用于安全与语法门禁检查。 */
-function extractInlineScripts(html: string): string[] {
-  const bodies: string[] = []
-  for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
-    const body = match[1] ?? ''
-    if (body.trim() !== '') bodies.push(body)
+/** 内联脚本块的类别：可执行 JS、结构化 JSON、无需校验的非执行块。 */
+type InlineScriptKind = 'js' | 'json' | 'skip'
+
+/** 可执行 JS 的 type 标记；空 type 与 module 都按 JS 处理。 */
+const EXECUTABLE_SCRIPT_TYPES = new Set([
+  'text/javascript', 'application/javascript', 'text/ecmascript', 'application/ecmascript', 'module',
+])
+
+/** 需要用 JSON.parse 校验的结构化脚本类型。 */
+const JSON_SCRIPT_TYPES = new Set(['application/json', 'application/ld+json', 'importmap', 'speculationrules'])
+
+/** 一个内联脚本块：归一后的 type、正文与校验类别。 */
+interface InlineScriptBlock {
+  readonly type: string
+  readonly body: string
+  readonly kind: InlineScriptKind
+}
+
+/**
+ * 读取 `<script>` 开标签上的 type 标记：不区分大小写，兼容单双引号与无引号，忽略 `;charset=` 参数。
+ * @param attributes - 开标签里标签名之后的属性原文。
+ * @returns 小写 type 值；未声明时为空串。
+ */
+function scriptTypeOf(attributes: string): string {
+  const match = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attributes)
+  const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').split(';')[0] ?? ''
+  return value.trim().toLowerCase()
+}
+
+/**
+ * 判定脚本块属于哪类校验：可执行 JS、结构化 JSON，或直接跳过的非执行块。
+ * @param type - 归一后的 type 值。
+ * @returns 校验类别。
+ */
+function scriptKindOf(type: string): InlineScriptKind {
+  if (type === '' || EXECUTABLE_SCRIPT_TYPES.has(type)) return 'js'
+  if (JSON_SCRIPT_TYPES.has(type)) return 'json'
+  return 'skip'
+}
+
+/** 提取全部非空内联 `<script>` 块，按 type 分类后交给各自的校验。 */
+function extractInlineScripts(html: string): InlineScriptBlock[] {
+  const blocks: InlineScriptBlock[] = []
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const type = scriptTypeOf(match[1] ?? '')
+    const body = match[2] ?? ''
+    if (body.trim() === '') continue
+    blocks.push({ type, body, kind: scriptKindOf(type) })
   }
-  return bodies
+  return blocks
+}
+
+/**
+ * 用 JSON.parse 校验结构化脚本块（JSON、JSON-LD、importmap、speculationrules）。
+ * @param blocks - 归为 JSON 类别的脚本块。
+ * @returns 语法失败项；全部合格时为空数组。
+ */
+function checkJsonScripts(blocks: readonly InlineScriptBlock[]): QualityIssue[] {
+  const issues: QualityIssue[] = []
+  for (const [index, block] of blocks.entries()) {
+    try {
+      JSON.parse(block.body)
+    } catch (cause: unknown) {
+      const detail = cause instanceof Error ? cause.message : String(cause)
+      issues.push({
+        code: 'JSON_SCRIPT_SYNTAX_ERROR',
+        message: `内联 <script type="${block.type}"> 第 ${String(index + 1)} 个 JSON 块语法错误：${detail}`,
+      })
+    }
+  }
+  return issues
 }
 
 /**
@@ -320,7 +383,8 @@ export function validatePrototypeHtml(
   if (/\b(?:href|src)\s*=\s*["']\s*https?:\/\//i.test(html)) forbidden.push('http(s) 外链')
   if (/@import\b|<link\b[^>]*rel\s*=\s*["']stylesheet/i.test(html)) forbidden.push('外部样式')
   if (/url\(\s*["']?\s*https?:\/\//i.test(html)) forbidden.push('外链资源')
-  const scripts = extractInlineScripts(html)
+  const scriptBlocks = extractInlineScripts(html)
+  const scripts = scriptBlocks.filter(block => block.kind === 'js').map(block => block.body)
   const scriptBody = scripts.join('\n')
   if (/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b/i.test(scriptBody)) {
     forbidden.push('网络请求 API')
@@ -334,6 +398,12 @@ export function validatePrototypeHtml(
   })
 
   const scriptIssues = checkInlineScripts(html, scripts)
+  const jsonScripts = scriptBlocks.filter(block => block.kind === 'json')
+  if (jsonScripts.length > 0) {
+    const jsonIssues = checkJsonScripts(jsonScripts)
+    if (jsonIssues.length === 0) passed.push('json-script-valid')
+    else failed.push(...jsonIssues)
+  }
   if (scriptIssues.length === 0) {
     passed.push('script-valid')
   } else {

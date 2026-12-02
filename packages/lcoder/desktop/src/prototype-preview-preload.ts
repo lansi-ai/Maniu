@@ -71,8 +71,72 @@ function segmentOf(element: Element): string {
   return `${tag}${id === '' ? '' : `#${id}`}${firstClass === '' ? '' : `.${firstClass}`}:nth-child(${String(nth)})`
 }
 
+/** 模板画布的设备外壳与画框：它们只是预览容器，不进元素路径。 */
+const CANVAS_WRAPPER_CLASSES = new Set([
+  'lcoder-phone', 'lcoder-desktop', 'lcoder-canvas', 'lcoder-inf-scaler', 'lcoder-inf-frame',
+])
+/** 设备正文容器：元素走到这里就停，路径从正文容器内部起算。 */
+const CANVAS_BODY_CLASSES = new Set(['lcoder-phone-body', 'lcoder-desktop-body'])
+
+/** 元素是否带模板画布外壳的类名或 chrome 标记。 */
+function isCanvasWrapper(element: Element): boolean {
+  if (element.hasAttribute('data-lcoder-canvas-chrome')) return true
+  for (const name of element.classList) {
+    if (CANVAS_WRAPPER_CLASSES.has(name)) return true
+  }
+  return false
+}
+
+/** 元素是否是设备正文容器（手机/宽屏正文），路径到这里截止。 */
+function isCanvasBody(element: Element): boolean {
+  for (const name of element.classList) {
+    if (CANVAS_BODY_CLASSES.has(name)) return true
+  }
+  return false
+}
+
+/** 元素向上最近的模板页 section；元素本身是 section 时返回自身。 */
+function templateSectionOf(element: Element): Element | null {
+  let current: Element | null = element
+  while (current !== null) {
+    const tag = current.tagName.toLowerCase()
+    if (tag === 'section' && current.hasAttribute('data-tpl-page-id')) return current
+    if (tag === 'body' || tag === 'html') return null
+    current = current.parentElement
+  }
+  return null
+}
+
+/**
+ * section 内部的短路径：从元素往上走到设备正文容器为止，跳过画框与 chrome 容器。
+ * @param element - 目标元素（不含 section 本身）。
+ * @param section - 所在模板页 section。
+ * @returns 以 ` > ` 连接的子路径；没有可表达的内容时为空串。
+ */
+function sectionInnerPath(element: Element, section: Element): string {
+  const parts: string[] = []
+  let current: Element | null = element
+  while (current !== null && current !== section) {
+    if (isCanvasBody(current)) break
+    if (!isCanvasWrapper(current)) parts.unshift(segmentOf(current))
+    current = current.parentElement
+  }
+  return parts.join(' > ')
+}
+
 /** 从 body（不含 html）到元素的 DOM 路径。 */
 function domPathOf(element: Element): string {
+  // 模板壳：页根固定成 section 选择器，页内元素只带正文容器内的短路径。
+  const section = templateSectionOf(element)
+  if (section !== null) {
+    const pageId = (section.getAttribute('data-tpl-page-id') ?? '').trim()
+    if (pageId !== '') {
+      const root = `section[data-tpl-page-id="${pageId}"]`
+      if (element === section) return root
+      const inner = sectionInnerPath(element, section)
+      return inner === '' ? root : `${root} > ${inner}`
+    }
+  }
   const parts: string[] = []
   let current: Element | null = element
   while (current !== null) {

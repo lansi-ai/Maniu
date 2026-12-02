@@ -350,3 +350,58 @@ describe('hasFeatureModule 模块声明形态', () => {
     )).toBe(false)
   })
 })
+
+describe('内联脚本按 type 分派校验', () => {
+  /** 在合格原型尾部插入一段脚本块。 */
+  const withScript = (openTag: string, body: string): string => GOOD.replace('</body>', `<script ${openTag}>${body}</script></body>`)
+
+  it('合法 JSON、JSON-LD、importmap 与 speculationrules 按 JSON 校验并通过', () => {
+    const html = GOOD.replace('</body>', '<script type="application/json">{"rows":[1,2]}</script>'
+      + "<script TYPE='APPLICATION/LD+JSON'>{\"@context\":\"https://schema.org\"}</script>"
+      + '<script type=importmap>{"imports":{"x":"/x.js"}}</script>'
+      + '<script type="speculationrules">{"prerender":[{"source":"list","urls":["/a"]}]}</script>'
+      + '</body>')
+    const report = validatePrototypeHtml(html, REQ)
+    expect(report.failed).toEqual([])
+    expect(report.ok).toBe(true)
+    expect(report.passed).toContain('json-script-valid')
+  })
+
+  it('损坏的 JSON 报 JSON_SCRIPT_SYNTAX_ERROR，并给出中文可读原因', () => {
+    const report = validatePrototypeHtml(withScript('type="application/json"', '{"rows":[1,2}'), REQ)
+    const issue = report.failed.find(item => item.code === 'JSON_SCRIPT_SYNTAX_ERROR')
+    expect(issue).toBeDefined()
+    expect(issue?.message).toContain('JSON')
+    expect(issue?.message).toContain('语法错误')
+    expect(report.ok).toBe(false)
+
+    const brokenImportmap = validatePrototypeHtml(withScript("TYPE='IMPORTMAP'", '{"imports":{}}}'), REQ)
+    expect(brokenImportmap.failed.map(item => item.code)).toContain('JSON_SCRIPT_SYNTAX_ERROR')
+  })
+
+  it('非执行块（text/plain、text/template）跳过 JS 语法与危险调用检查', () => {
+    const textPlain = validatePrototypeHtml(withScript('type="text/plain"', 'function broken( {'), REQ)
+    expect(textPlain.failed.map(item => item.code)).not.toContain('SCRIPT_SYNTAX_ERROR')
+    expect(textPlain.ok).toBe(true)
+
+    const template = validatePrototypeHtml(withScript("type='text/template'", '<div>{{ broken( }}</div>'), REQ)
+    expect(template.failed.map(item => item.code)).not.toContain('SCRIPT_SYNTAX_ERROR')
+    expect(template.ok).toBe(true)
+
+    // text/plain 不会执行，里面的 fetch 也不该按网络请求拦截。
+    const innocent = validatePrototypeHtml(withScript('type="text/plain"', 'fetch("/api/x")'), REQ)
+    expect(innocent.failed.map(item => item.code)).not.toContain('UNSAFE_MARKUP')
+    expect(innocent.ok).toBe(true)
+  })
+
+  it('可执行 JS 与 module 行为不变：合法放行、语法错误仍报 SCRIPT_SYNTAX_ERROR', () => {
+    for (const openTag of ['type="text/javascript"', "TYPE='TEXT/JAVASCRIPT'", 'type=application/javascript']) {
+      expect(validatePrototypeHtml(withScript(openTag, 'const answer = 1;'), REQ).ok).toBe(true)
+      expect(validatePrototypeHtml(withScript(openTag, 'function broken( {'), REQ).failed.map(item => item.code))
+        .toContain('SCRIPT_SYNTAX_ERROR')
+    }
+    expect(validatePrototypeHtml(withScript('type=module', 'const answer = 1;'), REQ).ok).toBe(true)
+    expect(validatePrototypeHtml(withScript('type="module"', 'function broken( {'), REQ).failed.map(item => item.code))
+      .toContain('SCRIPT_SYNTAX_ERROR')
+  })
+})

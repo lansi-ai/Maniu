@@ -141,6 +141,17 @@ function identifySegment(segment: string): { readonly tag: string; readonly id: 
 }
 
 /**
+ * 读取开标签上的 `data-tpl-page-id`：兼容单双引号与无引号。
+ * @param openTag - 开标签原文。
+ * @returns 页面 id；没有该属性或值为空时返回 undefined。
+ */
+function templatePageIdOf(openTag: string): string | undefined {
+  const match = /(?:^|\s)data-tpl-page-id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(openTag)
+  const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim()
+  return value === '' ? undefined : value
+}
+
+/**
  * 扫描 HTML 里每个元素的路径、标识与区间，按文档顺序。
  * @param html - 单文件 HTML。
  * @returns 元素条目；嵌套元素按闭合顺序出现。
@@ -174,10 +185,15 @@ function scanElements(html: string): ElementEntry[] {
     if (parent !== undefined) parent.children += 1
     const nth = parent === undefined ? 1 : parent.children
     const segment = segmentOf(token.raw, token.tag, nth)
+    // 模板页 section 是画布的页根：路径固定为 section 选择器，不拼 body 与画框父级；
+    // 页内元素在它后面顺延自己的段，画布与内核的 domPath 才能对齐。
+    const pageId = token.tag === 'section' ? templatePageIdOf(token.raw) : undefined
     // html 段不进路径：路径从 body 起算，空父段不产生多余的 ' > '。
-    const path = token.tag === 'html' ? '' : parent?.path === '' || parent === undefined
-      ? segment
-      : `${parent.path} > ${segment}`
+    const path = token.tag === 'html' ? '' : pageId !== undefined
+      ? `section[data-tpl-page-id="${pageId}"]`
+      : parent?.path === '' || parent === undefined
+        ? segment
+        : `${parent.path} > ${segment}`
     const identity = identifySegment(segment)
     const frame: Frame = {
       path,
@@ -208,7 +224,33 @@ function locateByDomPath(html: string, domPath: string): ElementSpan | undefined
 }
 
 /**
+ * 从 domPath 里读出模板页 section 标识；兼容单双引号，属性名不区分大小写。
+ * @param domPath - 画布上报的 DOM 路径。
+ * @returns section 选择器与页面 id；不含模板页标识时返回 undefined。
+ */
+function templateSectionSelectorOf(domPath: string): { readonly selector: string; readonly pageId: string } | undefined {
+  const match = /(?:^|>)\s*section\s*\[\s*data-tpl-page-id\s*=\s*(?:"([^"]*)"|'([^']*)')\s*\]/i.exec(domPath)
+  if (match === null) return undefined
+  const pageId = (match[1] ?? match[2] ?? '').trim()
+  if (pageId === '') return undefined
+  return { selector: `section[data-tpl-page-id="${pageId}"]`, pageId }
+}
+
+/**
+ * 只保留模板页 section 范围内的元素条目；section 本身缺失时返回空数组。
+ * @param entries - 全文档元素条目。
+ * @param selector - 模板页 section 选择器。
+ * @returns 该页作用域内的条目。
+ */
+function entriesInsideSection(entries: readonly ElementEntry[], selector: string): ElementEntry[] {
+  const section = entries.find(entry => entry.path === selector)
+  if (section === undefined) return []
+  return entries.filter(entry => entry.start >= section.start && entry.end <= section.end)
+}
+
+/**
  * 按 domPath 定位要改的元素：先整条路径精确匹配，未命中时按末段的标签/id/class 唯一匹配。
+ * domPath 里带模板页 section 标识时，降级匹配只在该页作用域内进行，绝不跨页误改。
  * 降级匹配不到唯一元素就报错，绝不猜、也不静默跳过。
  * @param html - 当前 HTML。
  * @param domPath - 画布上报的 DOM 路径。
@@ -218,12 +260,17 @@ function locateForPatch(html: string, domPath: string): ElementSpan {
   const entries = scanElements(html)
   const exact = entries.find(entry => entry.path === domPath)
   if (exact !== undefined) return { start: exact.start, end: exact.end }
+  const scoped = templateSectionSelectorOf(domPath)
+  const pool = scoped === undefined ? entries : entriesInsideSection(entries, scoped.selector)
   const segments = domPath.split('>')
   const wanted = identifySegment(segments[segments.length - 1] ?? '')
   if (wanted === undefined) {
     throw new Error(`prototype_stage：domPath「${domPath}」缺少元素标签，无法定位`)
   }
-  const candidates = entries.filter(entry => entry.tag === wanted.tag
+  if (scoped !== undefined && pool.length === 0) {
+    throw new Error(`prototype_stage：原型里找不到模板页「${scoped.pageId}」的 section，请先在画布重新点选`)
+  }
+  const candidates = pool.filter(entry => entry.tag === wanted.tag
     && (wanted.id === '' || entry.id === wanted.id)
     && (wanted.firstClass === '' || entry.firstClass === wanted.firstClass))
   const [only] = candidates
@@ -232,6 +279,83 @@ function locateForPatch(html: string, domPath: string): ElementSpan {
     throw new Error(`prototype_stage：原型里找不到元素「${domPath}」，请先在画布重新点选`)
   }
   throw new Error(`prototype_stage：domPath「${domPath}」没有精确命中，按末段标识降级匹配到 ${String(candidates.length)} 个元素；请先在画布重新点选该元素`)
+}
+
+/** 模板页 section 的字符区间，以及要被替换掉的正文区间。 */
+interface TemplatePageSpan {
+  readonly sectionStart: number
+  readonly sectionEnd: number
+  readonly bodyStart: number
+  readonly bodyEnd: number
+}
+
+/**
+ * 找开标签配对的闭标签下标；自闭合或缺少闭合标签时返回 undefined。
+ * @param tokens - 结构标签序列。
+ * @param openIndex - 开标签下标。
+ * @returns 闭标签下标。
+ */
+function matchingCloseIndex(tokens: readonly TagToken[], openIndex: number): number | undefined {
+  const open = tokens[openIndex]
+  if (open === undefined || open.closing) return undefined
+  let depth = 0
+  for (let index = openIndex + 1; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    if (token === undefined || token.tag !== open.tag) continue
+    if (token.closing) {
+      if (depth === 0) return index
+      depth -= 1
+    } else {
+      depth += 1
+    }
+  }
+  return undefined
+}
+
+/**
+ * 按 pageId 找模板页 section：正文区间优先落在 `.lcoder-phone-body` / `.lcoder-desktop-body`，
+ * 没有设备正文容器时退回 section 内部，section 属性与其它页一律不动。
+ * @param html - 当前模板基准 HTML。
+ * @param pageId - 模板页 id。
+ * @returns 页区间；找不到 section 时返回 undefined。
+ */
+function templatePageSpanOf(html: string, pageId: string): TemplatePageSpan | undefined {
+  const tokens = scanTags(html)
+  const openIndex = tokens.findIndex(token => !token.closing && token.tag === 'section'
+    && templatePageIdOf(token.raw) === pageId)
+  if (openIndex < 0) return undefined
+  const open = tokens[openIndex]
+  if (open === undefined) return undefined
+  const closeIndex = matchingCloseIndex(tokens, openIndex)
+  if (closeIndex === undefined) return undefined
+  const close = tokens[closeIndex]
+  if (close === undefined) return undefined
+  for (let index = openIndex + 1; index < closeIndex; index += 1) {
+    const token = tokens[index]
+    if (token === undefined || token.closing) continue
+    if (!/\bclass\s*=\s*["'][^"']*\b(?:lcoder-phone-body|lcoder-desktop-body)\b/i.test(token.raw)) continue
+    const innerCloseIndex = matchingCloseIndex(tokens, index)
+    const innerClose = innerCloseIndex === undefined ? undefined : tokens[innerCloseIndex]
+    if (innerClose === undefined || innerCloseIndex === undefined || innerCloseIndex > closeIndex) continue
+    return { sectionStart: open.start, sectionEnd: close.end, bodyStart: token.end, bodyEnd: innerClose.start }
+  }
+  return { sectionStart: open.start, sectionEnd: close.end, bodyStart: open.end, bodyEnd: close.start }
+}
+
+/**
+ * 只替换模板页 section 的正文，保留 section 属性、画框与其它页。
+ * @param html - 当前模板基准 HTML。
+ * @param pageId - 目标模板页 id。
+ * @param pageHtml - 该页新的正文 HTML。
+ * @returns 替换后的完整模板 HTML。
+ * @throws 模板里没有该 pageId 的 section。
+ */
+function replaceTemplatePageSection(html: string, pageId: string, pageHtml: string): string {
+  const span = templatePageSpanOf(html, pageId)
+  if (span === undefined) {
+    throw new Error(`prototype_stage：模板里找不到 pageId 为「${pageId}」的页面 section，请先在画布确认页面后重试`)
+  }
+  return html.slice(0, span.bodyStart) + pageHtml + html.slice(span.bodyEnd)
 }
 
 /** 校验模型给出的新元素片段：单个成对闭合的根元素，且无脚本与外链。 */
@@ -737,7 +861,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_stage',
       description:
-        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
+        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；传 portal 时只收完整 html。模板精调支持按页替换正文：传 pageId 与 pageHtml 时只替换该模板页的内部正文（保留 section 属性与其它页），两者必须同时传，且不能与 html、portal、patches 混用。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
       parameters: {
         requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型，传 "__template__" 表示模板精调作用域' },
         portal: {
@@ -746,6 +870,8 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           description: '本次只提交的一端：user 用户端或 admin 管理端；可选，不传表示提交完整单端或双端页面。传了它只写该端完整 html，宿主自动装配双端',
         },
         html: { type: 'string', description: '大范围改版时的完整单文件 HTML，内联 CSS、无脚本外链；与 patches 至少给一个，≤512KB' },
+        pageId: { type: 'string', description: '模板精调专用：要替换正文的模板页 id（画布上 section 的 data-tpl-page-id），必须与 pageHtml 同时传，且 requirementId 只能是 "__template__"' },
+        pageHtml: { type: 'string', description: '模板精调专用：该页新的正文 HTML，只替换这一页的内部正文，保留 section 属性与其它页；与 pageId 同时传，不能和 html、portal、patches 混用' },
         patches: {
           type: 'array',
           description: '局部修改，按顺序应用；每项给 domPath 与 action：remove 删除该元素，replace 配 newHtml 换掉它，style 配 newCss 只改它的内联样式。目标元素必须命中，不静默跳过',
@@ -785,8 +911,23 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         const rawHtml = typeof args.html === 'string' ? args.html : ''
         const patches = stagePatchesOf(args.patches)
         const hasHtml = rawHtml.trim() !== ''
-        if (!hasHtml && patches.length === 0) {
-          throw new Error('prototype_stage 需要 html 或至少一条 patches：大范围改版传完整 html，局部修改用 patches 在现有原型上改')
+        const rawPageId = typeof args.pageId === 'string' ? args.pageId.trim() : ''
+        const rawPageHtml = typeof args.pageHtml === 'string' ? args.pageHtml : ''
+        const hasPageHtml = rawPageHtml.trim() !== ''
+        const hasPage = rawPageId !== '' || hasPageHtml
+        if (hasPage) {
+          if (rawPageId === '' || !hasPageHtml) {
+            throw new Error('prototype_stage：pageId 与 pageHtml 必须同时传，否则不知道改哪一页、改成什么')
+          }
+          if (!isTemplate) {
+            throw new Error('prototype_stage：pageId/pageHtml 只用于模板精调作用域（requirementId 传 "__template__"）')
+          }
+          if (hasHtml || portal !== undefined || patches.length > 0) {
+            throw new Error('prototype_stage：传 pageId/pageHtml 时只替换该页正文，不能同时传 html、portal 或 patches')
+          }
+        }
+        if (!hasHtml && patches.length === 0 && !hasPage) {
+          throw new Error('prototype_stage 需要 html 或至少一条 patches：大范围改版传完整 html，模板单页改正文传 pageId + pageHtml，局部修改用 patches 在现有原型上改')
         }
         // changeKind 的取值由工具参数的 enum 约束，execute 不再重复判定。
         const changeKind = args.changeKind
@@ -806,6 +947,47 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
 
         // 正文基线只认磁盘当前值：模型既不能指定旧正文，也不能借暂存改写已确认需求。
         const baseContent = prototypeScopeText(root, scopeDir)
+
+        if (hasPage) {
+          // 模板单页改正文：基准是当前暂存版或正式模板，只替换这一页内部正文。
+          const pageBase = stageBaseHtml(root, scopeDir)
+          const pageHtml = assertHtml(rawPageHtml, 'prototype_stage')
+          const html = assertHtml(replaceTemplatePageSection(pageBase, rawPageId, pageHtml), 'prototype_stage')
+          const stagedHtml = injectPrototypeRuntimeShell(html)
+          const pageQuality = validatePrototypeHtml(stagedHtml, baseContent, {})
+          if (!pageQuality.ok) {
+            return {
+              ok: false,
+              scope: 'template',
+              page_id: rawPageId,
+              failed: pageQuality.failed.map(issue => ({ code: issue.code, message: issue.message })),
+              retry: '按 failed 里的失败项修正该页正文后重试 1 到 2 次；本次没有写入任何文件。',
+              reason: describeFailures(pageQuality),
+            }
+          }
+          const pagePaths: string[] = [...new Set([`section[data-tpl-page-id="${rawPageId}"]`, ...explicitPaths])]
+          const staged: StagedPrototype = {
+            requirementId: scopeDir,
+            html: stagedHtml,
+            changeKind,
+            summary,
+            changedDomPaths: pagePaths,
+            createdAt: new Date().toISOString(),
+          }
+          writeStagedPrototype(root, scopeDir, staged)
+          return {
+            ok: true,
+            scope: 'template',
+            page_id: rawPageId,
+            change_kind: changeKind,
+            summary,
+            changed_dom_paths: pagePaths,
+            patch_count: 0,
+            created_at: staged.createdAt,
+            staged_path: `.spec/prototypes/${scopeDir}/staged.json`,
+            note: '该页正文已替换并暂存到 staged.json；模板正式版、section 属性与其它页未改动，确认后由宿主受控提交。',
+          }
+        }
 
         if (portal !== undefined) {
           if (id !== undefined) {

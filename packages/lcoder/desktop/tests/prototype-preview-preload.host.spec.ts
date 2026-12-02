@@ -90,6 +90,35 @@ describe('prototype-preview-preload', () => {
     expect(typeof info.css).toBe('string')
   })
 
+  it('模板壳里的元素只报 section 短路径；普通原型仍保持 body 起的完整路径', () => {
+    document.body.innerHTML = '<section class="lcoder-tpl-page" data-tpl-page-id="tpl-page-1" data-tpl-page-name="首页">'
+      + '<header class="lcoder-inf-board-head" data-lcoder-canvas-chrome>首页</header>'
+      + '<div class="lcoder-inf-frame"><div class="lcoder-inf-scaler"><div class="lcoder-canvas lcoder-canvas-mobile">'
+      + '<div class="lcoder-phone"><div class="lcoder-phone-body"><div class="preview-mobile"><nav>导航</nav><button id="go">Go</button></div></div></div>'
+      + '</div></div></div></section>'
+    const page = document.querySelector<HTMLElement>('section[data-tpl-page-id]')
+    const button = document.querySelector<HTMLElement>('#go')
+    if (page === null || button === null) throw new Error('missing template shell')
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    // 画框、缩放层、手机壳与 chrome 头都不进路径，正文容器本身也不进路径。
+    expect((electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo).domPath)
+      .toBe('section[data-tpl-page-id="tpl-page-1"] > div.preview-mobile:nth-child(1) > button#go:nth-child(2)')
+
+    electron.invoke.mockClear()
+    page.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    expect((electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo).domPath)
+      .toBe('section[data-tpl-page-id="tpl-page-1"]')
+
+    electron.invoke.mockClear()
+    document.body.innerHTML = '<div id="app"><section class="hero"><button id="go">Go</button></section></div>'
+    const plain = document.querySelector<HTMLElement>('#go')
+    if (plain === null) throw new Error('missing plain button')
+    plain.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    expect((electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo).domPath)
+      .toBe('body:nth-child(2) > div#app:nth-child(1) > section.hero:nth-child(1) > button#go:nth-child(1)')
+  })
+
   it('注入可见悬浮提示条；点开关本身不上报，开启后普通点击选中，关闭后恢复可交互', () => {
     const bar = document.querySelector<HTMLElement>('[data-testid="prototype-preview-hint"]')
     if (bar === null) throw new Error('没有悬浮提示条')
