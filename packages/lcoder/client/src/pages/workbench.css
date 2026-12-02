@@ -7127,18 +7127,32 @@ button.task-assignee-pill:disabled {
   flex-direction: column;
   overflow: hidden;
 }
-.proto-tpl-zoom-head {
+/* 顶栏锁定单行：HeroUI 的 modal__header 默认纵向、关闭键绝对定位，这里一并覆盖。 */
+.glass-modal .proto-tpl-zoom-head {
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 18px;
+  min-width: 0;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--glass-border);
 }
-.proto-tpl-zoom-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.proto-tpl-zoom-title {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.proto-tpl-zoom-title > * { flex: 0 0 auto; white-space: nowrap; }
 .proto-tpl-zoom-title h2 {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   color: var(--foreground);
@@ -7147,7 +7161,23 @@ button.task-assignee-pill:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.proto-tpl-zoom-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.proto-tpl-zoom-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+/* 关闭键回到顶栏右侧同一行，不再绝对浮在右上角压住素材下拉。 */
+.glass-modal .proto-tpl-zoom-head .proto-tpl-zoom-actions .modal__close-trigger,
+.glass-modal .proto-tpl-zoom-head .proto-tpl-zoom-actions [data-slot='modal-close-trigger'] {
+  position: static;
+  inset: auto;
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0;
+}
 .proto-tpl-material-trigger {
   display: inline-flex;
   align-items: center;
@@ -7209,8 +7239,8 @@ button.task-assignee-pill:disabled {
 .proto-tpl-zoom-page.active { border-color: var(--accent); background: var(--accent-soft); }
 .proto-tpl-zoom-canvas {
   display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -7218,8 +7248,9 @@ button.task-assignee-pill:disabled {
   border-radius: 14px;
   background: var(--surface-secondary);
 }
-/* auto 外边距居中：内容比画布大时不会像 center 对齐那样裁掉起始边。 */
-.proto-tpl-zoom-canvas > .proto-frame { margin: auto; }
+/* auto 外边距居中：内容比画布大时不会像 center 对齐那样裁掉起始边；
+   画框撑满右区高度，等比缩放后整机完整落在可视区。 */
+.proto-tpl-zoom-canvas > .proto-frame { align-items: center; height: 100%; margin: auto; }
 @media (max-width: 900px) {
   .proto-tpl-zoom-body { grid-template-columns: minmax(0, 1fr); }
   .proto-tpl-zoom-pages { flex-direction: row; flex-wrap: wrap; overflow-x: visible; }

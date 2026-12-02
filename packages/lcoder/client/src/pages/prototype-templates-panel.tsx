@@ -164,6 +164,10 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
   const [zoomOpen, setZoomOpen] = useState(false)
+  // 放大预览自持一份页面 / 素材 / 亮暗：弹窗内怎么调都不回写主画布。
+  const [zoomPageIndex, setZoomPageIndex] = useState(0)
+  const [zoomLibraryId, setZoomLibraryId] = useState<string | null>(null)
+  const [zoomTheme, setZoomTheme] = useState<'light' | 'dark'>(appTheme)
   const [editor, setEditor] = useState<{
     readonly mode: TemplateEditorMode
     readonly source?: PrototypeTemplate
@@ -174,6 +178,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const zoomIframeRef = useRef<HTMLIFrameElement>(null)
   const patterns = props.pagePatterns ?? PROTOTYPE_PAGE_PATTERNS
 
   const allTemplates = useMemo(() => {
@@ -204,8 +209,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const activeDevice: 'mobile' | 'desktop' = selected === undefined || activePage === undefined
     ? 'mobile'
     : pageDeviceOf(selected, activePage)
-  const activePageCustomHtml = activePage?.customHtml?.trim() ?? ''
-  const activePageEmpty = activePage !== undefined && activePage.pattern === 'custom' && activePageCustomHtml === ''
   const activePageName = selected === undefined || activePage === undefined
     ? t('protoTpl.empty')
     : templatePageName(activePage, selected, t)
@@ -232,20 +235,41 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const pages = canvas?.pages ?? []
   const zoomOverlay = useOverlayState({ isOpen: zoomOpen, onOpenChange: setZoomOpen })
 
-  /** 放大预览用独立文档：单页布局，按当前页直接排版，弹窗内切页即重算。 */
+  /** 放大预览用独立文档：单页布局、无内层设备壳，弹窗内切页即重算。 */
+  const zoomPageCount = selected?.pages.length ?? 0
+  const zoomPageSafeIndex = zoomPageCount === 0 ? 0 : Math.min(zoomPageIndex, zoomPageCount - 1)
+  const zoomPage = selected?.pages[zoomPageSafeIndex]
+  const zoomLibrary = resolvePrototypeLibrary(zoomLibraryId ?? selected?.libraryId, libraryState)
+  const zoomDevice: 'mobile' | 'desktop' = selected === undefined || zoomPage === undefined
+    ? 'mobile'
+    : pageDeviceOf(selected, zoomPage)
+  const zoomPageCustomHtml = zoomPage?.customHtml?.trim() ?? ''
+  const zoomPageEmpty = zoomPage !== undefined && zoomPage.pattern === 'custom' && zoomPageCustomHtml === ''
+  const zoomPageName = selected === undefined || zoomPage === undefined
+    ? t('protoTpl.empty')
+    : templatePageName(zoomPage, selected, t)
   const zoomCanvas = useMemo(() => {
     if (!zoomOpen || selected === undefined || selected.pages.length === 0) return null
     return buildTemplateStudioDocument({
       template: selected,
-      activePageIndex: pageIndex,
-      library: activeLibrary,
-      theme: effectivePreviewTheme,
+      activePageIndex: zoomPageSafeIndex,
+      library: zoomLibrary,
+      theme: zoomTheme,
       stageTheme: appTheme,
       t,
       patterns,
       layout: 'single',
+      framed: false,
     })
-  }, [activeLibrary, appTheme, effectivePreviewTheme, pageIndex, patterns, selected, t, zoomOpen])
+  }, [appTheme, patterns, selected, t, zoomLibrary, zoomOpen, zoomPageSafeIndex, zoomTheme])
+
+  /** 打开放大预览：用主面板当前快照初始化，之后两边互不牵连。 */
+  const openZoomModal = (): void => {
+    setZoomPageIndex(pageIndex)
+    setZoomLibraryId(previewLibraryId ?? selected?.libraryId ?? null)
+    setZoomTheme(effectivePreviewTheme)
+    setZoomOpen(true)
+  }
 
   useEffect(() => {
     setActivePageIndex(0)
@@ -288,18 +312,25 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     if (page !== undefined) postActivePage(page.pageId)
   }, [pages, pageIndex, postActivePage])
 
-  // 画布内导航切页后回传 pageId：右栏页面列表跟着高亮，不重建画布。
+  // 画布内导航切页后回传 pageId：按 `event.source` 分流，主画布与放大预览各写各的状态。
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       const data: unknown = event.data
       if (typeof data !== 'object' || data === null) return
       if (Reflect.get(data, 'type') !== 'lcoder-template-page-changed') return
-      const frameWindow = iframeRef.current?.contentWindow
-      if (event.source !== null && frameWindow !== undefined && event.source !== frameWindow) return
+      const zoomWindow = zoomIframeRef.current?.contentWindow
+      const mainWindow = iframeRef.current?.contentWindow
+      const fromZoom = event.source !== null && zoomWindow !== undefined && event.source === zoomWindow
+      // `event.source` 缺失时按主画布处理，兼容非浏览器环境下的同窗消息。
+      const fromMain = event.source === null
+        || (mainWindow !== undefined && event.source === mainWindow)
+      if (!fromZoom && !fromMain) return
       const pageId: unknown = Reflect.get(data, 'pageId')
       if (typeof pageId !== 'string') return
       const index = pages.findIndex(page => page.pageId === pageId)
-      if (index >= 0) setActivePageIndex(index)
+      if (index < 0) return
+      if (fromZoom) setZoomPageIndex(index)
+      else setActivePageIndex(index)
     }
     window.addEventListener('message', onMessage)
     return () => { window.removeEventListener('message', onMessage) }
@@ -569,7 +600,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       variant="secondary"
                       data-testid="proto-tpl-zoom-open"
                       isDisabled={activePage === undefined}
-                      onPress={() => { setZoomOpen(true) }}
+                      onPress={() => { openZoomModal() }}
                     >
                       <Maximize2 size={13} aria-hidden="true" />
                       {t('protoTpl.zoomPreview')}
@@ -816,12 +847,12 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                 <Modal.Header className="proto-tpl-zoom-head">
                   <div className="proto-tpl-zoom-title">
                     <Modal.Heading>{templateName(selected, t)}</Modal.Heading>
-                    {activePage !== undefined && (
+                    {zoomPage !== undefined && (
                       <>
                         <Chip size="sm" variant="soft" color="default">
-                          {templatePageName(activePage, selected, t)}
+                          {zoomPageName}
                         </Chip>
-                        <Chip size="sm" variant="soft" color="accent">{activePage.pattern}</Chip>
+                        <Chip size="sm" variant="soft" color="accent">{zoomPage.pattern}</Chip>
                       </>
                     )}
                   </div>
@@ -833,11 +864,11 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       >
                         <span
                           className="proto-tpl-material-dot"
-                          style={{ background: librarySwatches(activeLibrary)[0] ?? '#94A3B8' }}
+                          style={{ background: librarySwatches(zoomLibrary)[0] ?? '#94A3B8' }}
                           aria-hidden="true"
                         />
                         <span>
-                          {t('protoTpl.previewStyle', { name: resolveLibraryCopy(activeLibrary, t).name })}
+                          {t('protoTpl.previewStyle', { name: resolveLibraryCopy(zoomLibrary, t).name })}
                         </span>
                         <ChevronDown size={12} aria-hidden="true" />
                       </Dropdown.Trigger>
@@ -845,8 +876,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         <Dropdown.Menu
                           aria-label={t('protoTpl.previewStyleAria')}
                           selectionMode="single"
-                          selectedKeys={[activeLibrary.id]}
-                          onAction={(key) => { setPreviewLibraryId(String(key)) }}
+                          selectedKeys={[zoomLibrary.id]}
+                          onAction={(key) => { setZoomLibraryId(String(key)) }}
                         >
                           {libraryState.libraries.map(library => (
                             <Dropdown.Item
@@ -872,9 +903,9 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       className="proto-tpl-theme"
                       data-testid="proto-tpl-zoom-theme"
                       aria-label={t('protoTpl.zoomTheme')}
-                      onClick={() => { togglePreviewTheme() }}
+                      onClick={() => { setZoomTheme(current => (current === 'light' ? 'dark' : 'light')) }}
                     >
-                      {effectivePreviewTheme === 'light' ? '☾' : '☀'}
+                      {zoomTheme === 'light' ? '☾' : '☀'}
                     </button>
                     <Modal.CloseTrigger data-testid="proto-tpl-zoom-close" aria-label={t('protoLib.modalClose')} />
                   </div>
@@ -885,10 +916,10 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       <button
                         key={`${page.pattern}-${String(index)}`}
                         type="button"
-                        className={index === pageIndex ? 'proto-tpl-zoom-page active' : 'proto-tpl-zoom-page'}
+                        className={index === zoomPageSafeIndex ? 'proto-tpl-zoom-page active' : 'proto-tpl-zoom-page'}
                         data-testid={`proto-tpl-zoom-page-${index}`}
-                        aria-pressed={index === pageIndex}
-                        onClick={() => { setActivePageIndex(index) }}
+                        aria-pressed={index === zoomPageSafeIndex}
+                        onClick={() => { setZoomPageIndex(index) }}
                       >
                         <span>{templatePageName(page, selected, t)}</span>
                         <small>{page.pattern}</small>
@@ -896,7 +927,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                     ))}
                   </nav>
                   <div className="proto-tpl-zoom-canvas">
-                    {activePageEmpty ? (
+                    {zoomPageEmpty ? (
                       <div className="proto-tpl-custom-placeholder">
                         <strong>{t('protoTpl.customPattern')}</strong>
                         <span>{t('protoTpl.customPatternHint')}</span>
@@ -905,13 +936,13 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       <p className="empty">{t('protoTpl.empty')}</p>
                     ) : (
                       <ScaledPatternFrame
-                        device={activeDevice}
-                        title={activePageName}
+                        iframeRef={zoomIframeRef}
+                        device={zoomDevice}
+                        title={zoomPageName}
                         html={zoomCanvas.html}
-                        theme={effectivePreviewTheme}
+                        theme={zoomTheme}
                         testId="proto-tpl-zoom-iframe"
                         mobileSize={phoneSize}
-                        fixed
                       />
                     )}
                   </div>

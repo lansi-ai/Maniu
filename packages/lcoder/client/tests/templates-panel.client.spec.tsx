@@ -510,6 +510,60 @@ describe('行业与我的模板面板', () => {
     expect(zoomSrc()).not.toBe(second)
   })
 
+  it('放大预览单页无内层手机壳，且弹窗内切页/亮暗/素材不回写主画布', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+
+    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
+    // 主画布先切到第 3 页并翻一次亮暗，作为打开弹窗前的快照。
+    await press(container.querySelector('[data-testid="proto-tpl-rail-tab-pages"]'))
+    await press(container.querySelector('[data-testid="proto-tpl-page-2"]'))
+    const mainFrame = (): Element | null =>
+      container.querySelector('[data-testid="proto-tpl-preview-iframe"]')
+    const initialTheme = mainFrame()?.getAttribute('data-theme') ?? ''
+    await press(container.querySelector('[data-testid="proto-tpl-preview-theme"]'))
+    const mainTheme = mainFrame()?.getAttribute('data-theme') ?? ''
+    expect(mainTheme).not.toBe(initialTheme)
+    const beforeTitle = mainFrame()?.getAttribute('title') ?? ''
+    const beforeSrc = mainFrame()?.getAttribute('srcdoc') ?? ''
+    expect(container.querySelector('[data-testid="proto-tpl-page-2"]')?.getAttribute('aria-pressed')).toBe('true')
+
+    await press(container.querySelector('[data-testid="proto-tpl-zoom-open"]'))
+    const zoomFrame = (): Element | null =>
+      document.body.querySelector('[data-testid="proto-tpl-zoom-iframe"]')
+    const zoomSrc = (): string => zoomFrame()?.getAttribute('srcdoc') ?? ''
+    const firstZoom = zoomSrc()
+    expect(firstZoom).not.toBe('')
+    // 去掉内层设备壳：文档自带 framed=false，外层 ScaledPatternFrame 是唯一手机框。
+    expect(firstZoom).toContain('data-framed="false"')
+    expect(firstZoom).toContain('data-canvas-layout="single"')
+    // 弹窗从主画布当前页与亮暗起步。
+    expect(zoomFrame()?.getAttribute('data-theme')).toBe(mainTheme)
+    expect(document.body.querySelector('[data-testid="proto-tpl-zoom-page-2"]')?.getAttribute('aria-pressed')).toBe('true')
+
+    // 弹窗内换页、切亮暗、换素材：只改自己那份快照。
+    await press(document.body.querySelector('[data-testid="proto-tpl-zoom-page-0"]'))
+    expect(zoomSrc()).not.toBe(firstZoom)
+    await press(document.body.querySelector('[data-testid="proto-tpl-zoom-theme"]'))
+    const zoomDoc = new DOMParser().parseFromString(zoomSrc(), 'text/html')
+    expect(zoomDoc.documentElement.getAttribute('data-theme')).toBe(mainTheme === 'light' ? 'dark' : 'light')
+    const afterThemeZoom = zoomSrc()
+    await press(document.body.querySelector('[data-testid="proto-tpl-material-trigger"]'))
+    await press(document.body.querySelector('[data-testid="proto-tpl-material-minimal-linear"]'))
+    expect(zoomSrc()).not.toBe(afterThemeZoom)
+
+    await press(document.body.querySelector('[data-testid="proto-tpl-zoom-close"]'))
+    expect(document.body.querySelector('[data-testid="proto-tpl-zoom-modal"]')).toBeNull()
+    // 关闭后主画布页面、亮暗与素材风格仍是打开前的原值。
+    expect(mainFrame()?.getAttribute('title')).toBe(beforeTitle)
+    expect(mainFrame()?.getAttribute('data-theme')).toBe(mainTheme)
+    expect(mainFrame()?.getAttribute('srcdoc')).toBe(beforeSrc)
+    expect(container.querySelector('[data-testid="proto-tpl-page-2"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-testid="proto-tpl-canvas-bar"]')?.textContent).toContain('3/')
+  })
+
   it('顶栏合成一行：二级胶囊与操作按钮同一 header，没有任何维护开关', async () => {
     installHost({ canManage: true })
     await act(async () => {
