@@ -31,6 +31,8 @@ export interface CloudBinding {
   readonly upload: (cloudId: string) => void
   /** 用户点了「下架 / 上线」。 */
   readonly archive: (cloudId: string) => void
+  /** 用户点了「放弃本地修改」：清掉本机覆盖，恢复云端版本。 */
+  readonly clearOverride: (cloudId: string) => void
 }
 
 /** 卡片状态 Chip 的属性。 */

@@ -140,6 +140,7 @@ export function ProjectTemplatePicker(props: ProjectTemplatePickerProps): JSX.El
     upgrade: () => undefined,
     upload: () => undefined,
     archive: () => undefined,
+    clearOverride: () => undefined,
   }
   const libraryState = usePrototypeLibraryState()
   const [templates, setTemplates] = useState<readonly ProjectTemplateMeta[]>([])

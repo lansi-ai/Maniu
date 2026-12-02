@@ -11,6 +11,7 @@ import { translate, type Translate } from '../src/locale.ts'
 import { PrototypeLibraryPage } from '../src/pages/prototype-library.tsx'
 import type { StudioOpenRequest } from '../src/prototype-studio/bridge.ts'
 import { BUILTIN_PROTOTYPE_TEMPLATES, createUserTemplate } from '../src/prototype/templates.ts'
+import { CLOUD_OVERRIDES_STORAGE_KEY, readCloudOverrides } from '../src/cloud/resources.ts'
 import { chatSessionStorageKey } from '../src/prototype-studio/studio-app.tsx'
 import { TEMPLATE_SCOPE_ID } from '../src/prototype/remote.ts'
 
@@ -37,6 +38,10 @@ class TestResizeObserver implements ResizeObserver {
 
 function cloudOk(value: unknown): unknown {
   return { ok: true, value: { ok: true, value } }
+}
+
+function isRecordLike(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
@@ -870,6 +875,105 @@ describe('行业与我的模板面板', () => {
     expect(mineActions?.querySelector('[data-testid="proto-tpl-edit-mine"]')).toBeNull()
     await press(mineButton)
     expect(openStudio).toHaveBeenCalledTimes(2)
+  })
+
+  /** 直接写一份本机覆盖并派发 storage 事件，模拟 Studio 在另一窗口保存。 */
+  async function pushStoredOverride(id: string): Promise<void> {
+    localStorage.setItem(CLOUD_OVERRIDES_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      items: [{
+        id,
+        kind: 'prototype-template',
+        revision: 1,
+        name: '本地改过的零售模板',
+        summary: '工作室本地修改',
+        manifest: { libraryId: 'soft-card', pages: [], designGuide: '规范' },
+        payload: {},
+        updatedAt: '2026-12-02T00:00:00.000Z',
+      }],
+    }))
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: CLOUD_OVERRIDES_STORAGE_KEY }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+  }
+
+  it('Studio 另窗保存覆盖后详情变 dirty，可上传覆盖或放弃本地修改恢复云端', async () => {
+    installHost({
+      canManage: true,
+      items: [{
+        id: 'res_tpl',
+        slug: 'cloud-retail',
+        kind: 'prototype-template',
+        scope: 'official',
+        status: 'published',
+        name: '云端零售模板',
+        category: 'retail',
+        summary: '云端模板',
+        portal: 'dual',
+        manifest: { libraryId: 'soft-card', pages: [], designGuide: '规范' },
+        revision: 1,
+        installedRevision: 1,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }],
+    })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+    await press(container.querySelector('[data-testid="proto-tpl-card-cloud-retail"]'))
+
+    await pushStoredOverride('res_tpl')
+    const banner = container.querySelector('[data-testid="proto-tpl-detail-sync"]')
+    expect(banner?.getAttribute('data-state')).toBe('edited')
+    expect(banner?.querySelector('[data-testid="proto-tpl-detail-sync-upload"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-detail-name"]')?.textContent)
+      .toBe('本地改过的零售模板')
+    const discard = container.querySelector('[data-testid="proto-tpl-detail-discard-override"]')
+    expect(discard).not.toBeNull()
+
+    await press(discard)
+    expect(readCloudOverrides()).toHaveLength(0)
+    expect(container.querySelector('[data-testid="proto-tpl-detail-discard-override"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-detail-sync"]')?.getAttribute('data-state'))
+      .toBe('up_to_date')
+    expect(container.querySelector('[data-testid="proto-tpl-detail-name"]')?.textContent)
+      .toBe('云端零售模板')
+    expect(container.querySelector('[data-testid="proto-tpl-notice"]')?.textContent)
+      .toContain('已放弃本地修改')
+  })
+
+  it('管理员可把自建模板发布为官方模板，成功后刷新云端列表', async () => {
+    const call = installHost({ canManage: true })
+    const created = createUserTemplate({
+      name: '我的发布模板',
+      category: 'retail',
+      portal: 'mobile',
+      libraryId: 'soft-card',
+      summary: '准备发布的自建模板',
+      pages: [{ name: '首页', pattern: 'mobile.home', portal: 'single' }],
+      designGuide: '保持卡片层级。',
+    })
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+    await press(container.querySelector(`[data-testid="proto-tpl-card-${created.created.id}"]`))
+
+    const publish = container.querySelector('[data-testid="proto-tpl-publish-official"]')
+    expect(publish).not.toBeNull()
+    await press(publish)
+
+    const createdResource = call.mock.calls.find(entry => entry[1] === 'createResource')
+    const input = isRecordLike(createdResource?.[2]) && isRecordLike(createdResource[2].input)
+      ? createdResource[2].input
+      : undefined
+    expect(input?.kind).toBe('prototype-template')
+    expect(input?.status).toBe('published')
+    expect(input?.name).toBe('我的发布模板')
+    expect(container.querySelector('[data-testid="proto-tpl-notice"]')?.textContent)
+      .toContain('我的发布模板')
   })
 
   it('维护者仍保留「+ 新建模板」与云端维护动作，工作室入口仍对所有模板开放', async () => {

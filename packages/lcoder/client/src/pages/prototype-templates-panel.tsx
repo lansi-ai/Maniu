@@ -23,6 +23,11 @@ import {
   CloudSyncBanner,
   type CloudBinding,
 } from '../cloud/resource-actions.tsx'
+import {
+  CLOUD_RESOURCES_CHANGED_EVENT,
+  createCloudResource,
+  validatePrototypeTemplateForCloud,
+} from '../cloud/resources.ts'
 import { PatternPreviewPane } from './pattern-preview-pane.tsx'
 import { PhoneSizeControls } from './phone-size-controls.tsx'
 import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameSize } from './scaled-pattern-frame.tsx'
@@ -190,6 +195,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     readonly source?: PrototypePagePattern
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** 发布自建模板到云端期间禁用入口，避免重复创建资源。 */
+  const [publishBusy, setPublishBusy] = useState(false)
   /** Studio 开着时换模板的待确认目标；null 表示没有弹窗。 */
   const [switchStudioTarget, setSwitchStudioTarget] = useState<PendingStudioSwitch | null>(null)
   const switchStudioOverlay = useOverlayState({
@@ -373,6 +380,61 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
 
   const createEditorOpen = props.createOpen === true
   const activeEditor = createEditorOpen ? { mode: 'create' as const } : editor
+
+  /** 放弃云端官方模板的本机覆盖：清掉覆盖后画布回到云端已安装正文。 */
+  const discardOverride = (): void => {
+    if (selected?.cloudId === undefined) return
+    props.cloud.clearOverride(selected.cloudId)
+    setNotice(t('cloudResources.discardOverrideDone'))
+  }
+
+  /** 把自建模板发布为云端官方模板：先质检，通过后按 published 新建资源。 */
+  const publishOfficialTemplate = async (): Promise<void> => {
+    if (selected === undefined || publishBusy) return
+    const invalid = validatePrototypeTemplateForCloud(selected)
+    if (invalid !== undefined) {
+      setNotice(t(invalid.key, invalid.params))
+      return
+    }
+    setPublishBusy(true)
+    setNotice(null)
+    try {
+      const displayName = templateName(selected, t)
+      const slug = displayName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
+        || `template-${Date.now().toString(36)}`
+      const result = await createCloudResource({
+        slug,
+        kind: 'prototype-template',
+        status: 'published',
+        name: displayName,
+        category: selected.category,
+        summary: selected.summary,
+        portal: selected.portal,
+        manifest: {
+          libraryId: selected.libraryId,
+          pages: selected.pages.map(page => ({
+            name: templatePageName(page, selected, t),
+            pattern: page.pattern,
+            portal: page.portal,
+            ...(page.layoutNote === undefined ? {} : { layoutNote: page.layoutNote }),
+            ...(page.customHtml === undefined ? {} : { customHtml: page.customHtml }),
+          })),
+          designGuide: selected.designGuide,
+        },
+        payload: {},
+      })
+      if (!result.ok) {
+        setNotice(t('cloudResources.publishFailed', {
+          detail: `${result.error.code}: ${result.error.message}`,
+        }))
+        return
+      }
+      window.dispatchEvent(new Event(CLOUD_RESOURCES_CHANGED_EVENT))
+      setNotice(t('cloudEditor.savedCloud', { name: displayName }))
+    } finally {
+      setPublishBusy(false)
+    }
+  }
 
   const openStudioForActivePage = async (): Promise<void> => {
     setNotice(null)
@@ -661,6 +723,17 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       <Maximize2 size={13} aria-hidden="true" />
                       {t('protoTpl.zoomPreview')}
                     </Button>
+                    {props.cloud.maintenance && !selected.builtin && selected.cloudId === undefined && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        data-testid="proto-tpl-publish-official"
+                        isDisabled={publishBusy || selected.pages.length === 0}
+                        onPress={() => { void publishOfficialTemplate() }}
+                      >
+                        {t('protoTpl.publishOfficial')}
+                      </Button>
+                    )}
                   </div>
 
                   {selected.cloudId !== undefined && (
@@ -676,6 +749,20 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         : undefined}
                       testId="proto-tpl-detail-sync"
                     />
+                  )}
+
+                  {selected.cloudId !== undefined && props.cloud.maintenance
+                    && props.cloud.isDirty(selected.cloudId) && (
+                    <div className="proto-tpl-override-actions">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        data-testid="proto-tpl-detail-discard-override"
+                        onPress={discardOverride}
+                      >
+                        {t('cloudResources.discardOverride')}
+                      </Button>
+                    </div>
                   )}
 
                   {activeDevice === 'desktop' && (

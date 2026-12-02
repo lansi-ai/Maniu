@@ -43,10 +43,8 @@ import {
 import { ROLE_MODELS_STORAGE_KEY, useRoleModels, type RoleModelBinding } from '../talents/role-models.ts'
 import { currentPresetId } from '../talents/model.ts'
 import {
-  cloudWriteFailure,
   overrideFailureText,
   saveCloudOverride,
-  uploadCloudOverride,
   useCloudPagePatterns,
 } from '../cloud/resources.ts'
 import { PatternEditorModal } from '../pages/pattern-editor-modal.tsx'
@@ -502,6 +500,10 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   /** 官方或云端模板：保存时先另存为本地副本，自建模板才原地更新。 */
   const officialTemplate = templateContext !== null
     && (templateContext.builtin || templateContext.cloudId !== undefined)
+  /** 管理员编辑云端官方模板：保存只落本机覆盖，等资源库发布；不另存副本。 */
+  const cloudManagedTemplate = maintenance
+    && templateContext !== null
+    && templateContext.cloudId !== undefined
   const [activePageId, setActivePageId] = useState<string | null>(() => loadedTemplateContext?.activePageId ?? null)
   const activePageIdRef = useRef(activePageId)
   activePageIdRef.current = activePageId
@@ -539,7 +541,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     : patternChoices[0]?.id ?? 'custom'
   /** 当前待发锚点；由输入区回传，页面胶囊用它显示待发批注数。 */
   const [anchors, setAnchors] = useState<readonly StudioAnchorDraft[]>([])
-  const [cloudConflict, setCloudConflict] = useState(false)
   const [saveBusy, setSaveBusy] = useState(false)
   /** 模板元信息弹层：名称、分类、简介与设计规范。 */
   const [templateMetaOpen, setTemplateMetaOpen] = useState(false)
@@ -1066,7 +1067,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         setEditedTemplateContext(nextContext)
         writeTemplateStudioContext(nextContext)
       }
-      setCloudConflict(false)
       setTemplateDirty(false)
       setTemplateMetaDirty(false)
       setNotice(t('studio.templateSavedLocal', { name: saved.name }))
@@ -1078,16 +1078,15 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   }
 
   /**
-   * 上传覆盖云端：先写本机覆盖，再走云端更新。
-   * @param forceOverwrite - 409 冲突后用户确认覆盖云端最新版本。
+   * 管理员编辑云端官方模板：只写本机覆盖，保留 cloudId，等资源库确认后再发布。
+   *
+   * Studio 不直接改云端，也不建孤立副本；覆盖落盘后资源库卡片即变为「已编辑 · 待上传」。
    */
-  const uploadTemplateToCloud = async (forceOverwrite = false): Promise<void> => {
+  const saveTemplateOverride = (): void => {
     const context = templateContext
-    if (context === null || context.cloudId === undefined || !maintenance || saveBusy) return
     const draft = templateDraftOfContext()
-    if (draft === null) return
+    if (context === null || context.cloudId === undefined || draft === null || saveBusy) return
     setSaveBusy(true)
-    setNotice(undefined)
     try {
       const saved = saveCloudOverride({
         id: context.cloudId,
@@ -1111,28 +1110,27 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         setNotice(overrideFailureText(t, saved))
         return
       }
-      const result = await uploadCloudOverride(
-        context.cloudId,
-        forceOverwrite ? { forceOverwrite: true } : {},
-        invoke,
-      )
-      if (!result.ok) {
-        const conflict = result.error.code === 'conflict' || result.error.code === 'idempotency_conflict'
-        setCloudConflict(conflict)
-        setNotice(conflict
-          ? t('studio.templateCloudConflict')
-          : cloudWriteFailure(t, result.error, context.cloudRevision ?? 1).text)
-        return
-      }
-      setCloudConflict(false)
       setTemplateDirty(false)
       setTemplateMetaDirty(false)
-      setNotice(t('studio.templateCloudSaved', { name: draft.name }))
+      setNotice(t('studio.templateSavedCloudOverride', { name: draft.name }))
     } catch (cause: unknown) {
       setNotice(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setSaveBusy(false)
     }
+  }
+
+  /**
+   * 保存入口按来源分流：管理员编辑云端官方模板只落本机覆盖；
+   * 其余官方/内置模板另存为我的模板；自建模板原地更新。
+   */
+  const saveTemplateChanges = (): void => {
+    if (templateContext === null || saveBusy) return
+    if (cloudManagedTemplate) {
+      saveTemplateOverride()
+      return
+    }
+    saveTemplateLocally()
   }
 
   // 首帧读取放在 openFollowStream 定义之后：冷会话要先激活，否则会被当成「没有工作区」。
@@ -2283,13 +2281,15 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
             <span className="studio-template-save-info" data-testid="studio-template-save-info">
               {templateMetaDirty || (templateDirty && refinedCount === 0)
                 ? t('studio.metaDirtyHint')
-                : officialTemplate && refinedCount === 0
-                  ? t('studio.officialHint')
-                  : refinedPageIds.size === 0 && removedPageCount > 0
-                    ? t('studio.saveBarStructure')
-                    : refinedCount === 0
-                      ? t('studio.saveBarUntouched')
-                      : t('studio.saveBarRefined', { count: refinedCount })}
+                : cloudManagedTemplate && refinedCount === 0
+                  ? t('studio.officialHintOverride')
+                  : officialTemplate && refinedCount === 0
+                    ? t('studio.officialHint')
+                    : refinedPageIds.size === 0 && removedPageCount > 0
+                      ? t('studio.saveBarStructure')
+                      : refinedCount === 0
+                        ? t('studio.saveBarUntouched')
+                        : t('studio.saveBarRefined', { count: refinedCount })}
             </span>
             <div className="studio-template-save-actions">
               {templateContext === null ? (
@@ -2308,35 +2308,17 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 <>
                   <Button
                     size="sm"
-                    variant="secondary"
+                    variant={cloudManagedTemplate ? 'primary' : 'secondary'}
                     data-testid="studio-template-save-local"
                     isDisabled={(refinedCount === 0 && !templateDirty) || saveBusy || busy}
-                    onPress={saveTemplateLocally}
+                    onPress={saveTemplateChanges}
                   >
-                    {officialTemplate ? t('studio.saveAsMine') : t('studio.saveMineChanges')}
+                    {cloudManagedTemplate
+                      ? t('studio.saveLocalOverride')
+                      : officialTemplate
+                        ? t('studio.saveAsMine')
+                        : t('studio.saveMineChanges')}
                   </Button>
-                  {maintenance && templateContext.cloudId !== undefined && (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      data-testid="studio-template-upload-cloud"
-                      isDisabled={(refinedCount === 0 && !templateDirty) || saveBusy || busy}
-                      onPress={() => { void uploadTemplateToCloud(false) }}
-                    >
-                      {t('studio.uploadCloud')}
-                    </Button>
-                  )}
-                  {maintenance && templateContext.cloudId !== undefined && cloudConflict && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      data-testid="studio-template-force-cloud"
-                      isDisabled={saveBusy || busy}
-                      onPress={() => { void uploadTemplateToCloud(true) }}
-                    >
-                      {t('studio.forceOverwrite')}
-                    </Button>
-                  )}
                 </>
               )}
             </div>

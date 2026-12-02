@@ -732,6 +732,7 @@ export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Elem
     upgrade: (cloudId: string): void => { void upgradeResource(cloudId) },
     upload: (cloudId: string): void => { void uploadResource(cloudId, false) },
     archive: (cloudId: string): void => { void changeCloudStatus(cloudId, 'archived') },
+    clearOverride: (cloudId: string): void => { cloud.clearLocalOverride(cloudId) },
   }
 
   const renderCard = (library: PrototypeLibrary): JSX.Element => {

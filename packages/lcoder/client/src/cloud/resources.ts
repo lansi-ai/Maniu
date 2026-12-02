@@ -851,8 +851,16 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
 
   useEffect(() => {
     const changed = (): void => { setOverrides(readCloudOverrides()) }
+    // Studio 在另一窗口保存覆盖后不会共享内存状态：storage 事件把覆盖层同步回来。
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === CLOUD_OVERRIDES_STORAGE_KEY) changed()
+    }
     window.addEventListener(CLOUD_OVERRIDES_CHANGED_EVENT, changed)
-    return () => { window.removeEventListener(CLOUD_OVERRIDES_CHANGED_EVENT, changed) }
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(CLOUD_OVERRIDES_CHANGED_EVENT, changed)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [])
 
   /**

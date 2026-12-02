@@ -15,6 +15,7 @@ import {
   loadPrototypeTemplates,
 } from '../src/prototype/templates.ts'
 import { resolvePrototypeLibrary } from '../src/prototype/libraries.ts'
+import { readCloudOverrides } from '../src/cloud/resources.ts'
 import { buildPatternPreviewHtml } from '../src/prototype/patterns.ts'
 import {
   buildTemplateStudioContext,
@@ -105,8 +106,6 @@ let selectionListeners: Array<(info: StudioSelectionInfo) => void>
 let pageChangeListeners: Array<(info: StudioPageChangeInfo) => void>
 let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
 let eventListeners: Array<(event: HostEvent) => void>
-/** 云端更新是否返回 409，用于验证强制覆盖入口。 */
-let cloudUpdateConflict: boolean
 /** 岗位绑定后的 selectModel 是否失败，用于验证失败不阻断发送。 */
 let selectModelFails: boolean
 /** `session/modelCatalog` 的返回值；默认读不到任何可选模型。 */
@@ -157,11 +156,6 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
     return { ok: true, value: { selected: { provider: request.provider, model: request.model } } }
   }
   if (namespace === 'session' && method === 'prompt') return { ok: true, value: {} }
-  if (namespace === 'lcoderCloud' && method === 'updateResource') {
-    return cloudUpdateConflict
-      ? { ok: false, error: { code: 'conflict', message: '云端已有更新版本' } }
-      : { ok: true, value: {} }
-  }
   return { ok: true, value: {} }
 }
 
@@ -216,7 +210,6 @@ beforeEach(() => {
   pageChangeListeners = []
   frameListeners = []
   eventListeners = []
-  cloudUpdateConflict = false
   selectModelFails = false
   modelCatalogValue = {}
   localStorage.clear()
@@ -784,8 +777,8 @@ describe('多页模板联合精调', () => {
     return { template, context, html: buildTemplateStudioHtml(input) }
   }
 
-  function renderMultiTemplate(bridge: StudioBridge): Promise<void> {
-    return renderTemplateStudioApp(bridge)
+  function renderMultiTemplate(bridge: StudioBridge, canManage = true): Promise<void> {
+    return renderTemplateStudioApp(bridge, canManage)
   }
 
   async function typeNote(value: string): Promise<void> {
@@ -1140,7 +1133,7 @@ describe('多页模板联合精调', () => {
     expect(after[0]?.summary).toBe('更新后的简介')
   })
 
-  it('云端模板可上传覆盖；409 冲突后出现强制覆盖入口', async () => {
+  it('管理员编辑云端官方模板只保存本地覆盖，提示回资源库发布', async () => {
     const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
     if (base === undefined) throw new Error('缺少内置零售模板')
     const cloudTemplate: PrototypeTemplate = {
@@ -1156,19 +1149,62 @@ describe('多页模板联合精调', () => {
       requirementId: '__template__',
       html: html.replace('class="preview-mobile-body"', 'class="preview-mobile-body refined"'),
     }
-    cloudUpdateConflict = true
     await renderMultiTemplate(makeBridge())
 
-    expect(element('studio-template-upload-cloud')).not.toBeNull()
-    await click('studio-template-upload-cloud')
-    expect(element('studio-template-force-cloud')).not.toBeNull()
-    expect(element('studio-notice')?.textContent).toContain('强制覆盖')
+    // Studio 只负责本地保存：上传与强制覆盖入口都已移除。
+    expect(element('studio-template-upload-cloud')).toBeNull()
+    expect(element('studio-template-force-cloud')).toBeNull()
+    expect(element('studio-template-save-local')?.textContent).toContain('保存本地修改')
 
-    cloudUpdateConflict = false
-    await click('studio-template-force-cloud')
-    const updated = calls.filter(call => call.namespace === 'lcoderCloud' && call.method === 'updateResource').at(-1)
-    expect(isRecord(updated?.args.input) && updated?.args.input.forceOverwrite).toBe(true)
-    expect(element('studio-notice')?.textContent).toContain('已上传覆盖云端模板')
+    await click('studio-template-save-local')
+    const override = readCloudOverrides().find(item => item.id === 'res_tpl')
+    expect(override).toBeDefined()
+    expect(override?.kind).toBe('prototype-template')
+    expect(Array.isArray(override?.manifest.pages)).toBe(true)
+    // 不脱离 cloudId、不建孤立副本，也不直接写云端。
+    expect(loadTemplateStudioContext('scope-template')?.cloudId).toBe('res_tpl')
+    expect(loadPrototypeTemplates().userTemplates).toHaveLength(0)
+    expect(calls.filter(call => call.namespace === 'lcoderCloud' && call.method === 'updateResource')).toHaveLength(0)
+    expect(element('studio-notice')?.textContent).toContain('回到资源库上传覆盖')
+  })
+
+  it('普通用户编辑云端官方模板时另存为我的模板，随后保存更新同一份', async () => {
+    const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (base === undefined) throw new Error('缺少内置零售模板')
+    const cloudTemplate: PrototypeTemplate = {
+      ...base,
+      cloudId: 'res_tpl',
+      cloudRevision: 2,
+      cloudStatus: 'published',
+    }
+    const { html } = multiPageFixture(cloudTemplate)
+    state.committedHtml = html
+    state.staged = {
+      ...VISUAL,
+      requirementId: '__template__',
+      html: html.replace('class="preview-mobile-body"', 'class="preview-mobile-body refined"'),
+    }
+    await renderMultiTemplate(makeBridge(), false)
+
+    expect(element('studio-template-save-local')?.textContent).toContain('另存为我的模板')
+    await click('studio-template-save-local')
+
+    const created = loadPrototypeTemplates().userTemplates
+    expect(created).toHaveLength(1)
+    expect(readCloudOverrides()).toHaveLength(0)
+    const context = loadTemplateStudioContext('scope-template')
+    expect(context?.templateId).toBe(created[0]?.id)
+    expect(context?.cloudId).toBeUndefined()
+    expect(element('studio-template-save-local')?.textContent).toContain('保存修改')
+
+    await click('studio-template-meta-trigger')
+    await typeMetaField('studio-template-meta-summary', '普通用户改过的简介')
+    await click('studio-template-meta-apply')
+    await click('studio-template-save-local')
+    const after = loadPrototypeTemplates().userTemplates
+    expect(after).toHaveLength(1)
+    expect(after[0]?.id).toBe(created[0]?.id)
+    expect(after[0]?.summary).toBe('普通用户改过的简介')
   })
 
   it('新增页面后胶囊 +1、自动切到新页并启用保存', async () => {
