@@ -4330,6 +4330,18 @@ tracks:
       inferred: false
       note: "B 级 client 工单，来源切程序主题后无限画布外壳不跟随、且点页面亮暗会把整块舞台闪白。改了什么：prefs 导出 resolveAppearance 并让 applyPreferences 复用（行为不变）；studio-entry 与 infinite-canvas 增 stageTheme（缺省回退 theme），body 写 data-stage-theme，画布外壳暗夜选择器全部由 [data-theme=dark] 改成 body[data-stage-theme=dark]（舞台/点阵/泳道/标题条/连线标签/状态卡/悬浮条与单页外壳），画板内部继续由 html[data-theme] 控制；新增 lcoder-set-stage-theme 消息与 window.__lcoderSetStageTheme 热更新；资源库面板 previewTheme 改 null 跟随程序主题、点 proto-tpl-preview-theme 才覆写，页面换亮暗不再影响舞台；Studio 重建与打开时传 appTheme。实际命令与结果：实现线 i18n 1318 文件 0、framed 17 例、templates-panel 22 例、prototype-studio 58 例全 0、git diff check 0；主检出合入后三份 spec 97 例通过，rebuild client 完成并重启。偏差：清单里的 .lcoder-inf-restore 当前不存在（还原按钮走 .lcoder-inf-pill），无对应选择器可改。未验项：系统外观实时切换下的重渲染与真机视觉未验。未 push。"
 
+    - id: T-385
+      title: 模板入口收敛至工作室并补模板信息弹层
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-384]
+      inferred: false
+      note: "B 级 client 工单，来源模板编辑入口分散与保存语义不清。改了什么：资源库右栏删除维护者魔棒与重复的复制并编辑/编辑按钮，动作区只保留「在工作室中编辑」（对所有用户与官方/自建模板开放）与放大预览，新建模板与云端维护动作不变；Studio 模板名旁加 Pencil 弹层编辑名称/行业分类/自定义分类/简介/设计规范，名称必填，应用后写回上下文与存储并置 metaDirty；保存启用条件改为 refinedCount 大于 0 或 templateDirty（覆盖元信息、增删页、主题/风格/主色），保存成功复位；官方/云端显示另存为我的模板、自建显示保存修改，官方首次另存后上下文切本地（builtin false、更新 templateId、清 cloudId），再保存走 updateUserTemplate 不重复建副本；双语新增 13 键并删除已无引用的 copyOfficial/editMine。实际命令与结果：实现线 i18n 1318 文件 0、templates-panel 24 例与 prototype-studio 60 例全 0、git diff check 0；主检出合入后两份 spec 84 例通过，rebuild client 完成并重启。偏差：官方另存未改名不加自动后缀（交给重名规则）；模板改名未重建 iframe 内 data-template-name。未验项：真机窗口视觉与交互未验。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
