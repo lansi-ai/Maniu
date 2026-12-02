@@ -579,7 +579,7 @@ async function fetchRemoteList(
   fetchImpl: typeof fetch,
   baseUrl: string,
   token: string,
-): Promise<readonly CloudResourceSummary[]> {
+): Promise<{ readonly items: readonly CloudResourceSummary[]; readonly ignoredNonManaged: number }> {
   const { status, body } = await requestJson(
     fetchImpl,
     `${baseUrl}/resources?includeDrafts=true`,
@@ -590,14 +590,25 @@ async function fetchRemoteList(
     throw new SyncError('http', '云端资源目录响应不完整：缺少 items 数组。')
   }
   const items: CloudResourceSummary[] = []
+  let ignoredNonManaged = 0
   for (const raw of body['items']) {
+    if (!isRecord(raw)) {
+      throw new SyncError('http', '云端资源目录返回了无法识别的条目（不是 JSON 对象）。')
+    }
+    const kind = raw['kind']
+    if (!isManagedKind(kind)) {
+      // project-starter 等其它官方资源由其它链路维护；这里只跳过，不参与同步与 remote-only。
+      ignoredNonManaged += 1
+      continue
+    }
     const item = parseRemoteSummary(raw)
     if (item === undefined) {
-      throw new SyncError('http', '云端资源目录返回了无法识别的条目（字段缺失或枚举未知）。')
+      const slug = typeof raw['slug'] === 'string' ? raw['slug'] : '<unknown>'
+      throw new SyncError('http', `云端资源目录条目字段缺失或枚举未知（${kind}/${slug}）。`)
     }
     items.push(item)
   }
-  return items
+  return { items, ignoredNonManaged }
 }
 
 async function fetchRemoteDetail(
@@ -667,7 +678,11 @@ const STATE_LABELS: Readonly<Record<SyncState, string>> = {
   failed: 'FAILED',
 }
 
-function emitReport(report: SyncReport, log: (line: string) => void): void {
+function emitReport(
+  report: SyncReport,
+  log: (line: string) => void,
+  ignoredNonManaged: number,
+): void {
   const kinds = MANAGED_KINDS.filter(kind => report.entries.some(entry => entry.kind === kind))
   for (const kind of kinds) {
     log(`[${kind}]`)
@@ -675,6 +690,9 @@ function emitReport(report: SyncReport, log: (line: string) => void): void {
       const suffix = entry.detail === undefined ? '' : `  — ${entry.detail}`
       log(`  ${STATE_LABELS[entry.state].padEnd(14)} ${entry.slug.padEnd(28)} ${entry.name}${suffix}`)
     }
+  }
+  if (ignoredNonManaged > 0) {
+    log(`已忽略 ${String(ignoredNonManaged)} 条非托管资源`)
   }
   const { counts } = report
   log(
@@ -709,7 +727,8 @@ export async function runSync(options: RunSyncOptions): Promise<SyncReport> {
   log(`同步内置资源 → ${baseUrl}${dryRun ? '（dry-run，不写云端）' : ''}`)
 
   await assertAdmin(fetchImpl, baseUrl, token)
-  const remoteItems = await fetchRemoteList(fetchImpl, baseUrl, token)
+  const remote = await fetchRemoteList(fetchImpl, baseUrl, token)
+  const remoteItems = remote.items
 
   const desiredByKey = new Map(desired.map(resource => [resourceKey(resource.kind, resource.slug), resource]))
   const remoteByKey = new Map(
@@ -834,6 +853,6 @@ export async function runSync(options: RunSyncOptions): Promise<SyncReport> {
     elapsedMs: (options.now ?? Date.now)() - started,
     baseUrl,
   }
-  emitReport(report, log)
+  emitReport(report, log, remote.ignoredNonManaged)
   return report
 }
