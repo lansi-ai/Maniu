@@ -4492,6 +4492,18 @@ tracks:
       inferred: false
       note: "B 级 client 工单。改了什么：版本号并入 proto-tpl-active-device 副标题（同步 vN、dirty 加已改、outdated 显示 vA → vB、本机、纯内置不显示版本），常态隐藏 CloudSyncBanner 与禁用上传，仅有待处理变更时渲染紧凑变更卡（dirty 琥珀卡含覆盖云端/放弃，outdated 蓝色卡含更新到 vN，管理员自建中性卡含发布为官方）；删除右栏 CloudAdminActions 平铺行，右上新增 ⋯ 菜单 proto-tpl-more-btn/menu 收纳放弃、下架官方模板、删除模板，主动作只留工作室与放大预览；右栏图标 Tooltip 右对齐防越界且打开弹层时隐藏；双语补键。实际命令与结果：实现线 i18n 1318 文件 0、templates-panel 30 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 30 例与 build:check 2/2 通过，rebuild client 完成并重启。偏差：not_installed 也收敛为蓝色变更卡保留获取入口；非管理员 dirty 只显示放弃。未验项：真机 1280×800 与 1100×660 的 Tooltip 与菜单视觉。未 push。"
 
+    - id: T-399
+      title: 资源库双栏可收起并支持右栏拖拽调宽
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-398]
+      inferred: false
+      note: "B 级 client 工单。改了什么：左栏品牌行加 app-sidebar-toggle，展开 168/小窗 152、收起 54px 图标轨道并持久化 lcoder.ui.leftNavCollapsed，收起态悬停图标右侧弹 Tooltip；资源库顶栏检查更新改 RefreshCw（加载旋转）、导入改 Upload、新建改紧凑 + 新建，并加行业模板页 rail-toggle（PanelRightClose 高亮对应展开，dirty 且收起时 6px 琥珀点）；右栏由 toggle 控制收起/展开并持久化 lcoder.ui.tplRightRailCollapsed，左缘 resizer 240–480 拖动、双击复位 272、持久化 lcoder.ui.tplRightRailWidth，拖拽中 iframe pointer-events none；放大预览收为 32×32 Maximize2 图标；无限画布底部工具条全面图标化（缩放/全览/自动排布/连线三态循环/两个开关）并保证 1100×660 单行；双语补键。实际命令与结果：实现线 i18n 1318 文件 0、templates-panel 34 例与 framed 19 例 0、build:check 2/2、git diff check 0；主检出合入后三份 spec 59 例通过（顺带修掉 T-386 遗留的预览初始主题断言），build:check 2/2，rebuild client 完成并重启。偏差：左栏宽按工单 168/152 对齐；右栏默认改 272 以匹配双击复位；底部移除聚焦当前页按钮（行为保留）；新建模板缩为新建。未验项：真机视觉与拖拽手感。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
