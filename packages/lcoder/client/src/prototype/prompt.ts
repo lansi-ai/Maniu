@@ -17,6 +17,7 @@ import {
   templatePageName,
   type PrototypeTemplate,
 } from './templates.ts'
+import { formatUxComponentTip, formatUxGuidanceBlock, retrieveUxGuidance } from './ux-knowledge.ts'
 
 /** 一端原型生成配置：素材库、业务偏向、参考摘要、设备与主题。 */
 export interface PrototypePortalPromptConfig {
@@ -472,6 +473,25 @@ function behaviorRules(resolved: ResolvedPortals): string[] {
 }
 
 /**
+ * 按需求标题与正文摘要检索离线 UX 知识，未命中时不占提示词预算。
+ * @param query - 需求标题与正文摘要。
+ * @param config - 首个端配置，用于设备与端推断。
+ * @returns 命中时的标题与紧凑参考块；未命中为空数组。
+ */
+function uxGuidanceLines(
+  query: string,
+  config: PrototypePortalPromptConfig | undefined,
+): string[] {
+  const bundle = retrieveUxGuidance({
+    query,
+    device: config?.device,
+    portal: config?.portal,
+  })
+  const block = formatUxGuidanceBlock(bundle)
+  return block === '' ? [] : ['', '【行业与 UX 设计参考】', block]
+}
+
+/**
  * 拼一条原型提示词。带 patch 时改走元素级修改，
  * 要求模型调用 prototype_patch 做受控替换。
  * @param input - 需求、摘要、参考图、可选端配置或选中元素上下文。
@@ -528,6 +548,10 @@ export function buildPrototypePrompt(input: PrototypePromptInput): string {
     ...styleBlocks(resolved),
     '',
     ...designSystemRules(resolved),
+    ...uxGuidanceLines(
+      `${input.requirementTitle}\n${input.requirementText.slice(0, 800)}`,
+      resolved.configs[0],
+    ),
     '',
     '【网页样式摘要（仅摘要，不含网页原文）】',
     styleSummaryText(input.summary),
@@ -1091,6 +1115,8 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       .map(item => `#${String(item.index + 1)} ${item.anchor.pageName === undefined ? '' : `【${item.anchor.pageName}】`}${item.anchor.label ?? item.anchor.domPath}：${item.note}`)
       .join('\n')
   const instructionBlock = collected === '' ? '（未填写整体修改意见，按点选锚点与各自要求处理）' : collected
+  // 只有命中具体组件模式才附一条要点；普通改字、改色与删元素不注入知识库。
+  const uxTip = formatUxComponentTip(retrieveUxGuidance({ query: instructionBlock, maxComponents: 1 }))
 
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。'
   const wholePageRule = multiPage
@@ -1186,6 +1212,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     '',
     '【修改意见】',
     instructionBlock,
+    ...(uxTip === '' ? [] : ['', '【UX 组件要点】', uxTip]),
     '',
     '【交付要求】',
     ...requirementLines,

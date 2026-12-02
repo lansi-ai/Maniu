@@ -111,6 +111,28 @@ describe('原型提示词', () => {
     expect(styleSummaryText(undefined)).toContain('没有网页样式参考')
   })
 
+  it('需求含轮播图时附带行业与组件要点，普通登录需求不注入知识块', () => {
+    const carousel = buildPrototypePrompt({
+      requirementId: 'REQ-02',
+      requirementTitle: '商城首页顶部改成轮播图',
+      requirementText: '商城首页顶部改成轮播图，展示促销商品。',
+      summary: undefined,
+      refs: [],
+    })
+    expect(carousel).toContain('【行业与 UX 设计参考】')
+    expect(carousel).toContain('电商零售')
+    expect(carousel).toContain('轮播')
+
+    const login = buildPrototypePrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '登录改造',
+      requirementText: '邮箱登录与验证码入口。',
+      summary: undefined,
+      refs: [],
+    })
+    expect(login).not.toContain('【行业与 UX 设计参考】')
+  })
+
   it('超长需求文档附 file_outline 分段读取提示', () => {
     const prompt = buildPrototypePrompt({
       requirementId: 'REQ-01',
@@ -278,6 +300,27 @@ describe('原型协作提示词', () => {
     expect(prompt).toContain('patches')
     expect(prompt).toContain('只有大范围跨区块改版')
     expect(prompt).not.toContain('prototype_draft')
+  })
+
+  it('修改意见命中轮播时附一条组件要点，普通改字改分类时不附', () => {
+    const carousel = buildStudioCoDesignPrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '商城首页',
+      baselineNote: '当前基准：暂存版 HTML。',
+      instruction: '首页顶部加一个轮播图',
+      anchors: [],
+    })
+    expect(carousel).toContain('【UX 组件要点】')
+    expect(carousel).toContain('轮播')
+
+    const plain = buildStudioCoDesignPrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '商城首页',
+      baselineNote: '当前基准：暂存版 HTML。',
+      instruction: '把浏览改成分类',
+      anchors: [],
+    })
+    expect(plain).not.toContain('【UX 组件要点】')
   })
 
   it('模板精调作用域固定要求 prototype_stage 传 __template__，只动表现且不碰需求正文', () => {
