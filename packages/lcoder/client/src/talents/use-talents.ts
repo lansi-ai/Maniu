@@ -63,6 +63,8 @@ export interface TalentsHandle {
   checkRefs(id: string): Promise<TalentSessionRefs>
   /** 第一次打开某个内置角色时读它的详情；已读过的不再重复调用。 */
   inspectBuiltin(presetId: string): void
+  /** 为当前项目生成最小档案并绑定 projectId；成功后刷新两库。 */
+  initProject(): Promise<string | null>
 }
 
 /** 删除前查引用的结果。 */
@@ -335,6 +337,27 @@ export function useTalents(options: TalentsOptions): TalentsHandle {
     return answer.ok ? { ok: true, sessionIds: answer.value } : { ok: false, message: `${answer.code}: ${answer.message}` }
   }, [])
 
+  const initProject = useCallback(async (): Promise<string | null> => {
+    if (projectPath === null) return 'talents/project-missing'
+    setBusy(true)
+    try {
+      const answer = await ensureProjectIdentity(projectPath, { initIfMissing: true })
+      if (!answer.ok) {
+        const message = `${answer.code}: ${answer.message}`
+        setProjectError(message)
+        return message
+      }
+      // 档案已生成或补全：记下路径，读身份时不再重复尝试补写。
+      fixedPathsRef.current.add(projectPath)
+      setProject(answer.value)
+      setProjectError(null)
+      reload()
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }, [projectPath, reload])
+
   const inspectBuiltin = useCallback((presetId: string): void => {
     if (inspectedRef.current.has(presetId)) return
     inspectedRef.current.add(presetId)
@@ -371,6 +394,6 @@ export function useTalents(options: TalentsOptions): TalentsHandle {
   return {
     catalog, catalogError, project, projectError, global, projectTalents, builtins, builtinsLoading, builtinsError,
     builtinDetails, loading, error, applyErrors, applied, busy, presetNames, reload, create, update, remove,
-    checkRefs, inspectBuiltin,
+    checkRefs, inspectBuiltin, initProject,
   }
 }

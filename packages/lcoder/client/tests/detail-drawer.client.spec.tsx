@@ -38,6 +38,7 @@ interface RenderOptions {
   readonly actions?: JSX.Element
   readonly defaultExpanded?: boolean
   readonly expandable?: boolean
+  readonly backdrop?: boolean
 }
 
 function render(options: RenderOptions = {}): void {
@@ -59,6 +60,7 @@ function render(options: RenderOptions = {}): void {
           {...options.actions === undefined ? {} : { actions: options.actions }}
           {...options.defaultExpanded === undefined ? {} : { defaultExpanded: options.defaultExpanded }}
           {...options.expandable === undefined ? {} : { expandable: options.expandable }}
+          {...options.backdrop === undefined ? {} : { backdrop: options.backdrop }}
           attributes={{ 'data-sample': 'yes' }}
         >
           <input data-testid="sample-input" />
@@ -155,6 +157,23 @@ describe('DetailDrawer', () => {
     expect(aside?.style.position).toBe('')
     expect(aside?.querySelector('[data-testid="sample-close"]')).not.toBeNull()
     expect(aside?.querySelector('[data-testid="sample-input"]')).not.toBeNull()
+  })
+
+  it('backdrop=true 渲染半透明遮罩，点遮罩或按 Esc 关闭；默认不渲染遮罩', () => {
+    const onClose = vi.fn()
+    render({ backdrop: true, onClose })
+    const mask = container.querySelector<HTMLElement>('[data-testid="sample-drawer-backdrop"]')
+    expect(mask).not.toBeNull()
+    expect(mask?.querySelector('[data-testid="sample-drawer"]')).not.toBeNull()
+    act(() => { mask?.click() })
+    expect(onClose).toHaveBeenCalledTimes(1)
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(onClose).toHaveBeenCalledTimes(2)
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    render()
+    expect(container.querySelector('[data-testid="sample-drawer-backdrop"]')).toBeNull()
   })
 
   it('关闭后再次打开是收起的，词典与英文按钮文案齐全', () => {

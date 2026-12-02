@@ -196,12 +196,17 @@ export async function loadProjectIdentity(path: string): Promise<TalentCall<Tale
 }
 
 /**
- * 为已登记的项目补出 projectId；读到老项目缺字段时自动调用一次。
+ * 为项目补出 projectId；读到老项目缺字段时自动调用一次，用户点「一键启用」时可连带生成最小档案。
  * @param path - 项目根目录。
+ * @param options - `initIfMissing` 为 true 时，缺少 `.spec/project.yaml` 就生成最小档案。
  * @returns 写回后的项目身份。
  */
-export async function ensureProjectIdentity(path: string): Promise<TalentCall<TalentProjectView>> {
-  const answer = await remote('agentTalents', 'ensureProjectId', { input: { path } })
+export async function ensureProjectIdentity(
+  path: string,
+  options: { readonly initIfMissing?: boolean } = {},
+): Promise<TalentCall<TalentProjectView>> {
+  const input = { path, ...options.initIfMissing === true ? { initIfMissing: true } : {} }
+  const answer = await remote('agentTalents', 'ensureProjectId', { input })
   if (!answer.ok) return answer
   const project = projectViewOf(answer.value, path)
   return project === undefined

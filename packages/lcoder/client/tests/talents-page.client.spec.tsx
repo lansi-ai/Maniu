@@ -5,7 +5,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate, type MessageKey } from '../src/locale.ts'
 import { TalentsPage } from '../src/pages/talents.tsx'
-import type { SessionSummary } from '../src/store.ts'
 import type { BuiltinPresetView, TalentRow } from '../src/talents/model.ts'
 import { useTalents, type BuiltinDetailState, type TalentsHandle } from '../src/talents/use-talents.ts'
 import type { ProjectScope } from '../src/workspace/use-workspaces.ts'
@@ -42,10 +41,6 @@ function builtin(id: string, overrides: Partial<BuiltinPresetView> = {}): Builti
   return { id, name: `角色 ${id}`, description: '一句话说明', isDefault: false, ...overrides }
 }
 
-function session(sessionId: string, agentPreset: string): SessionSummary {
-  return { sessionId, updatedAt: 1, running: false, blank: false, agentPreset }
-}
-
 /** 点卡片本身（不是卡片里的按钮）打开内置详情。 */
 async function openCard(builtinId: string): Promise<void> {
   const card = container.querySelector<HTMLElement>(`[data-builtin-id="${builtinId}"]`)
@@ -80,6 +75,7 @@ function handleOf(overrides: Partial<TalentsHandle> = {}): TalentsHandle {
     remove: vi.fn(async () => null),
     checkRefs: vi.fn(async () => ({ ok: true as const, sessionIds: [] })),
     inspectBuiltin: vi.fn(),
+    initProject: vi.fn(async () => null),
     ...overrides,
   }
 }
@@ -108,7 +104,7 @@ async function press(testId: string): Promise<void> {
   })
 }
 
-function render(talents: TalentsHandle, project: ProjectScope | null = null, sessions: readonly SessionSummary[] = []): void {
+function render(talents: TalentsHandle, project: ProjectScope | null = null): void {
   act(() => {
     root.render(
       <TalentsPage
@@ -116,7 +112,6 @@ function render(talents: TalentsHandle, project: ProjectScope | null = null, ses
         signedIn
         userId="u1"
         project={project}
-        sessions={sessions}
         talents={talents}
       />,
     )
@@ -188,6 +183,33 @@ describe('人才库页', () => {
     expect(container.querySelector('[data-testid="talent-project-enable"]')).toBeNull()
   })
 
+  it('项目未登记时给中性引导卡，点一键启用后解锁项目人才', async () => {
+    const initProject = vi.fn(async () => null)
+    render(handleOf({
+      project: { path: 'E:/repo', projectId: null, state: 'missing-project', detail: 'E:/repo' },
+      initProject,
+    }), PROJECT)
+    const empty = container.querySelector('[data-testid="talent-project-unregistered"]')
+    expect(empty).not.toBeNull()
+    expect(empty?.classList.contains('talent-project-empty')).toBe(true)
+    expect(empty?.classList.contains('problem')).toBe(false)
+    expect(empty?.textContent).toContain('启用项目人才库')
+    expect(container.querySelector('[data-testid="talent-project-init"]')?.textContent).toContain('一键启用项目人才库')
+    await press('talent-project-init')
+    expect(initProject).toHaveBeenCalledTimes(1)
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    render(handleOf({
+      project: { path: 'E:/repo', projectId: 'project-1', state: 'ready' },
+      projectTalents: [talent('p1', { scope: 'project', projectId: 'project-1' })],
+      applied: new Set(['p1']),
+    }), PROJECT)
+    expect(container.querySelector('[data-testid="talent-list-project"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="talent-project-init"]')).toBeNull()
+    expect(container.querySelector('[data-testid="talent-create-project"]')).not.toBeNull()
+  })
+
   it('没有项目时项目库只提示先选项目', () => {
     render(handleOf())
     expect(container.querySelector('[data-testid="talent-project-missing"]')?.textContent).toContain('先选择一个项目')
@@ -230,7 +252,7 @@ describe('人才库页', () => {
 })
 
 describe('内置人才并入全局库', () => {
-  it('内置卡片排在全局库开头，保留内置标、默认标与会话数', () => {
+  it('内置卡片排在全局库开头，保留内置标与默认标，不再显示内部 ID 和会话数', () => {
     render(
       handleOf({
         builtins: [
@@ -239,8 +261,6 @@ describe('内置人才并入全局库', () => {
         ],
         global: [talent('a', { name: '云端全局人才' })],
       }),
-      null,
-      [session('s1', 'maniu-pm'), session('s2', 'lcoder-pm'), session('s3', 'talent-cloud-1')],
     )
     expect(container.querySelector('[data-testid="talent-group-builtin"]')).toBeNull()
     const globalGroup = container.querySelector('[data-testid="talent-group-global"]')
@@ -254,7 +274,9 @@ describe('内置人才并入全局库', () => {
     expect(pm?.textContent).toContain('谈需求、拆任务')
     expect(pm?.querySelector('[data-testid="builtin-source"]')?.textContent).toBe('慢牛内置')
     expect(pm?.textContent).toContain('默认')
-    expect(pm?.querySelector('[data-testid="builtin-sessions"]')?.textContent).toBe('2')
+    expect(pm?.querySelector('[data-testid="builtin-sessions"]')).toBeNull()
+    expect(pm?.querySelector('.talent-role')).toBeNull()
+    expect(pm?.textContent).not.toContain('maniu-pm')
     expect(container.querySelector('[data-testid="talent-empty"]')).toBeNull()
   })
 
@@ -272,12 +294,14 @@ describe('内置人才并入全局库', () => {
     expect(container.querySelectorAll('[data-testid="talent-card"]')).toHaveLength(1)
   })
 
-  it('激活失败的内置角色标出原因，详情入口保留', () => {
+  it('激活失败的内置角色标出原因，整卡仍可点开详情', async () => {
     render(handleOf({ builtins: [builtin('maniu-ops', { broken: 'unknown plugin @x/y' })] }))
     const card = container.querySelector('[data-builtin-id="maniu-ops"]')
     expect(card?.querySelector('[data-testid="builtin-broken"]')?.textContent).toContain('unknown plugin @x/y')
-    expect(card?.querySelector('[data-testid="builtin-detail-open"]')).not.toBeNull()
+    expect(card?.querySelector('[data-testid="builtin-detail-open"]')).toBeNull()
     expect(card?.querySelector('[data-testid="builtin-start"]')).toBeNull()
+    await openCard('maniu-ops')
+    expect(container.querySelector('[data-testid="builtin-detail"]')).not.toBeNull()
   })
 
   it('内置读取的加载、空态与宿主失败都在全局库里有可读提示', () => {
@@ -300,7 +324,7 @@ describe('内置人才并入全局库', () => {
     expect(container.querySelector('[data-testid="talent-group-global"]')).not.toBeNull()
   })
 
-  it('点卡片打开详情：人设、插件组合、工具面、会话数与只读标识', async () => {
+  it('点卡片打开遮罩详情：职责边界、中文能力短名与默认收起的开发者信息', async () => {
     const detail: BuiltinDetailState = {
       loading: false,
       error: null,
@@ -323,21 +347,46 @@ describe('内置人才并入全局库', () => {
         presets: [],
       },
       inspectBuiltin,
-    }), null, [session('s1', 'maniu-pm')])
+    }))
     await openCard('maniu-pm')
     expect(inspectBuiltin).toHaveBeenCalledWith('maniu-pm')
+    expect(container.querySelector('[data-testid="builtin-detail-backdrop"]')).not.toBeNull()
     const drawer = container.querySelector('[data-testid="builtin-detail"]')
-    expect(drawer).not.toBeNull()
+    expect(drawer?.getAttribute('data-backdrop')).toBe('true')
+    expect(drawer?.classList.contains('is-backdrop')).toBe(true)
     expect(drawer?.textContent).toContain('项目经理')
+    expect(drawer?.textContent).toContain('谈需求')
     expect(drawer?.textContent).toContain('跟随全局默认')
-    expect(drawer?.textContent).toContain('maniu-pm')
+    expect(drawer?.textContent).toContain('专属模型')
+    // 正文不再展示内部 preset id 与会话数，只有开发者信息展开后才出现。
+    expect(drawer?.textContent).not.toContain('maniu-pm')
+    expect(drawer?.querySelector('[data-testid="builtin-sessions"]')).toBeNull()
     const summary = drawer?.querySelector('[data-testid="builtin-persona-summary"]')
     expect(summary?.textContent).toContain('身份：项目经理')
     expect(summary?.textContent).toContain('不做：')
+    expect(summary?.querySelectorAll('.builtin-duty-card')).toHaveLength(3)
     expect(drawer?.querySelector('[data-testid="builtin-persona"]')).toBeNull()
-    const toggle = drawer?.querySelector('[data-testid="builtin-persona-toggle"]')
-    expect(toggle?.textContent).toBe('查看完整提示词')
-    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
+    // 开发者信息默认收起：提示词、插件组合与内部 id 都不在可见正文里。
+    const devToggle = drawer?.querySelector('[data-testid="builtin-dev-toggle"]')
+    expect(devToggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(drawer?.querySelector('[data-testid="builtin-persona-toggle"]')).toBeNull()
+    expect(drawer?.querySelector('[data-testid="builtin-plugins"]')).toBeNull()
+    expect(drawer?.querySelector('[data-testid="builtin-tools-hint"]')?.textContent).toContain('悬停')
+    const tools = [...(drawer?.querySelectorAll('[data-testid="builtin-tool"]') ?? [])]
+    expect(tools).toHaveLength(1)
+    expect(tools[0]?.getAttribute('data-tool-name')).toBe('file_read')
+    expect(tools[0]?.textContent).toBe('读文件')
+    expect(tools[0]?.getAttribute('title')).toBe('读仓库里的文本文件，可按行分段。')
+    // 内置人才只读：详情里没有改删入口。
+    expect(drawer?.querySelector('[data-testid="talent-edit"]')).toBeNull()
+    expect(drawer?.querySelector('[data-testid="talent-delete"]')).toBeNull()
+
+    await press('builtin-dev-toggle')
+    expect(drawer?.querySelector('[data-testid="builtin-dev-toggle"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(drawer?.textContent).toContain('maniu-pm')
+    expect(drawer?.querySelector('[data-testid="builtin-persona-toggle"]')?.textContent).toBe('查看完整提示词')
+    await press('builtin-persona-toggle')
+    expect(drawer?.querySelector('[data-testid="builtin-persona"]')?.textContent).toContain('你是项目经理')
     const pluginRows = drawer?.querySelectorAll('[data-testid="builtin-plugins"] li') ?? []
     expect(pluginRows).toHaveLength(4)
     expect(drawer?.querySelector('[data-testid="builtin-plugins-note"]')?.textContent).toContain('能力模块')
@@ -348,18 +397,23 @@ describe('内置人才并入全局库', () => {
     expect(pluginText).toContain('禁用')
     expect(pluginText).toContain('条件禁用')
     expect(drawer?.querySelector('[data-testid="builtin-plugin-unknown"]')?.textContent).toBe('未安装')
-    expect(drawer?.querySelector('[data-testid="builtin-tools-hint"]')?.textContent).toContain('悬停')
-    const tools = [...(drawer?.querySelectorAll('[data-testid="builtin-tool"]') ?? [])]
-    expect(tools).toHaveLength(1)
-    expect(tools[0]?.getAttribute('data-tool-name')).toBe('file_read')
-    expect(tools[0]?.textContent).toBe('file_read')
-    expect(tools[0]?.getAttribute('title')).toBe('读仓库里的文本文件，可按行分段。')
-    // 内置人才只读：详情里没有改删入口。
-    expect(drawer?.querySelector('[data-testid="talent-edit"]')).toBeNull()
-    expect(drawer?.querySelector('[data-testid="talent-delete"]')).toBeNull()
   })
 
-  it('完整提示词默认折叠，点按钮展开后再收起', async () => {
+  it('点遮罩或按 Esc 关闭遮罩抽屉', async () => {
+    render(handleOf({ builtins: [builtin('maniu-pm')] }))
+    await openCard('maniu-pm')
+    expect(container.querySelector('[data-testid="builtin-detail"]')).not.toBeNull()
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(container.querySelector('[data-testid="builtin-detail"]')).toBeNull()
+    await openCard('maniu-pm')
+    await press('builtin-detail-backdrop')
+    expect(container.querySelector('[data-testid="builtin-detail"]')).toBeNull()
+  })
+
+  it('完整提示词在开发者信息里默认折叠，点按钮展开后再收起', async () => {
     const detail: BuiltinDetailState = {
       loading: false,
       error: null,
@@ -374,6 +428,7 @@ describe('内置人才并入全局库', () => {
     }))
     await openCard('maniu-pm')
     const drawer = container.querySelector('[data-testid="builtin-detail"]')
+    await press('builtin-dev-toggle')
     expect(drawer?.querySelector('[data-testid="builtin-persona"]')).toBeNull()
     await press('builtin-persona-toggle')
     expect(drawer?.querySelector('[data-testid="builtin-persona"]')?.textContent).toContain('你是项目经理')
@@ -402,6 +457,7 @@ describe('内置人才并入全局库', () => {
     const drawer = container.querySelector('[data-testid="builtin-detail"]')
     expect(drawer?.querySelector('[data-testid="builtin-persona-summary"]')).toBeNull()
     expect(drawer?.querySelector('[data-testid="builtin-persona-fallback"]')?.textContent).toBe('实验角色说明')
+    await press('builtin-dev-toggle')
     expect(drawer?.querySelector('[data-testid="builtin-persona-toggle"]')).not.toBeNull()
     const tool = drawer?.querySelector('[data-testid="builtin-tool"]')
     expect(tool?.getAttribute('data-tool-name')).toBe('custom_tool')
@@ -426,7 +482,7 @@ describe('内置人才并入全局库', () => {
     await openCard('maniu-pm')
     const drawer = container.querySelector('[data-testid="builtin-detail"]')
     expect(drawer?.querySelector('[data-testid="builtin-detail-error"]')?.textContent).toContain('读取预设详情失败')
-    expect(drawer?.querySelector('[data-testid="builtin-tools"]')?.textContent).toContain('file_read')
+    expect(drawer?.querySelector('[data-testid="builtin-tools"]')?.textContent).toContain('读文件')
     expect(drawer?.querySelector('[data-testid="builtin-persona"]')).toBeNull()
   })
 
@@ -520,5 +576,95 @@ describe('useTalents 宿主就绪时序', () => {
     expect(output('hook-builtins-loading')).toBe('false')
     expect(output('hook-builtins')).toBe('maniu-pm')
     expect(output('hook-catalog')).toBe('@deepseek-ai/dsh-persona')
+  })
+})
+
+describe('useTalents 一键启用项目人才库', () => {
+  let ready = false
+  let ensured: unknown = null
+
+  function projectTalent(): TalentRow {
+    return talent('p1', { name: '项目人才', scope: 'project', projectId: 'project-1' })
+  }
+
+  async function fakeCall(namespace: string, method: string, args?: unknown): Promise<unknown> {
+    if (namespace === 'agentTalents' && method === 'catalog') {
+      return { ok: true, value: { plugins: [], presets: [] } }
+    }
+    if (namespace === 'agentPresets' && method === 'list') {
+      return { ok: true, value: { presets: [] } }
+    }
+    if (namespace === 'agentTalents' && method === 'projectIdentity') {
+      return {
+        ok: true,
+        value: ready
+          ? { projectId: 'project-1', state: 'ready' }
+          : { projectId: null, state: 'missing-project' },
+      }
+    }
+    if (namespace === 'agentTalents' && method === 'ensureProjectId') {
+      ensured = args
+      ready = true
+      return { ok: true, value: { projectId: 'project-1', state: 'ready' } }
+    }
+    if (namespace === 'lcoderCloud' && method === 'talents') {
+      const query = (args as { readonly query?: { readonly scope?: string } }).query
+      return {
+        ok: true,
+        value: {
+          ok: true,
+          value: { items: ready && query?.scope === 'project' ? [projectTalent()] : [] },
+        },
+      }
+    }
+    return { ok: false, error: { code: 'unexpected', message: 'unexpected call' } }
+  }
+
+  beforeEach(() => {
+    ready = false
+    ensured = null
+    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: vi.fn(fakeCall) } })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'lcoder')
+  })
+
+  async function flush(): Promise<void> {
+    for (let index = 0; index < 5; index += 1) {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    }
+  }
+
+  function Harness(): JSX.Element {
+    const talents = useTalents({ signedIn: true, projectPath: 'E:/repo' })
+    return (
+      <div>
+        <output data-testid="hook-project-state">{talents.project?.state ?? ''}</output>
+        <output data-testid="hook-project-id">{talents.project?.projectId ?? ''}</output>
+        <output data-testid="hook-project-error">{talents.projectError ?? ''}</output>
+        <output data-testid="hook-project-talents">{talents.projectTalents.map(row => row.id).join(',')}</output>
+        <button data-testid="hook-init" onClick={() => { void talents.initProject() }}>启用</button>
+      </div>
+    )
+  }
+
+  it('点击启用传 initIfMissing，生成档案后刷新并解锁项目人才', async () => {
+    await act(async () => { root.render(<Harness />) })
+    await flush()
+    const output = (testId: string): string =>
+      container.querySelector(`[data-testid="${testId}"]`)?.textContent ?? ''
+    expect(output('hook-project-state')).toBe('missing-project')
+    expect(output('hook-project-error')).toBe('')
+
+    await act(async () => {
+      container.querySelector<HTMLElement>('[data-testid="hook-init"]')?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(ensured).toEqual({ input: { path: 'E:/repo', initIfMissing: true } })
+    expect(output('hook-project-state')).toBe('ready')
+    expect(output('hook-project-id')).toBe('project-1')
+    expect(output('hook-project-talents')).toBe('p1')
   })
 })

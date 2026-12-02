@@ -1938,7 +1938,6 @@ export function App(): JSX.Element {
                   signedIn={cloud.state?.signedIn === true}
                   userId={cloud.state?.user?.id ?? null}
                   project={project}
-                  sessions={sessions}
                   talents={talents}
                 />
               )}

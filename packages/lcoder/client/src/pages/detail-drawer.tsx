@@ -1,6 +1,6 @@
 /** 详情抽屉外壳：统一右上角控制条、放大覆盖工作区与还原。 */
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import { Button } from '@heroui/react'
 import { Maximize2, Minimize2, X } from 'lucide-react'
@@ -12,7 +12,7 @@ const zhText: Translate = (key, params) => translate('zh', key, params)
 /** 一个详情抽屉的可变量：身份、顶栏内容、关闭回调与主体。 */
 export interface DetailDrawerProps {
   readonly t?: Translate
-  /** aside 的 `data-testid`；放大按钮为 `${testId}-expand`。 */
+  /** aside 的 `data-testid`；放大按钮为 `${testId}-expand`，遮罩为 `${testId}-backdrop`。 */
   readonly testId: string
   readonly closeTestId: string
   readonly onClose: () => void
@@ -26,6 +26,8 @@ export interface DetailDrawerProps {
   readonly defaultExpanded?: boolean
   /** 是否渲染右上角放大/还原图标；默认 true，任务详情传 false 隐藏放大入口。 */
   readonly expandable?: boolean
+  /** 是否盖一层半透明遮罩：点遮罩或按 Esc 关闭；默认 false 不影响其它抽屉。 */
+  readonly backdrop?: boolean
   readonly children: ReactNode
 }
 
@@ -52,6 +54,7 @@ export function DetailDrawer(props: DetailDrawerProps): JSX.Element {
   const [expandedState, setExpandedState] = useState(props.defaultExpanded === true)
   const expanded = props.expandable === false ? false : expandedState
   const [rect, setRect] = useState<ViewportRect | null>(null)
+  const backdrop = props.backdrop === true
 
   useLayoutEffect(() => {
     if (!expanded) {
@@ -84,14 +87,30 @@ export function DetailDrawer(props: DetailDrawerProps): JSX.Element {
     }
   }, [expanded])
 
+  useEffect(() => {
+    if (!backdrop) return undefined
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      props.onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey) }
+  }, [backdrop, props.onClose])
+
   const label = expanded ? t('drawer.restore') : t('drawer.maximize')
 
-  return (
+  const drawer = (
     <aside
       ref={ref}
-      className={expanded ? 'detail-drawer is-expanded' : 'detail-drawer'}
+      className={[
+        'detail-drawer',
+        expanded ? 'is-expanded' : '',
+        backdrop ? 'is-backdrop' : '',
+      ].filter(Boolean).join(' ')}
       data-testid={props.testId}
       data-expanded={expanded ? 'true' : 'false'}
+      data-backdrop={backdrop ? 'true' : 'false'}
       {...props.attributes}
       {...rect === null
         ? {}
@@ -132,5 +151,18 @@ export function DetailDrawer(props: DetailDrawerProps): JSX.Element {
       </div>
       <div className="detail-drawer-body">{props.children}</div>
     </aside>
+  )
+
+  if (!backdrop) return drawer
+  return (
+    <div
+      className="detail-drawer-backdrop"
+      data-testid={`${props.testId}-backdrop`}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) props.onClose()
+      }}
+    >
+      {drawer}
+    </div>
   )
 }

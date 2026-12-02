@@ -5,17 +5,15 @@ import type { JSX } from 'react'
 import { Button, Card, Chip, Dropdown, Header, Separator } from '@heroui/react'
 import { ChevronDown } from 'lucide-react'
 import type { MessageKey, Translate } from '../locale.ts'
-import type { SessionSummary } from '../store.ts'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
 import {
   currentPresetId,
   isBuiltinTalentPreset,
   pluginPackageOf,
-  presetIdOf,
   type BuiltinPresetView,
   type TalentRow,
 } from '../talents/model.ts'
-import { personaSummaryKeyOf, toolCopyKeyOf } from '../talents/detail-copy.ts'
+import { personaSummaryKeyOf, toolCopyKeyOf, toolShortKeyOf } from '../talents/detail-copy.ts'
 import type { BuiltinDetailState, TalentsHandle } from '../talents/use-talents.ts'
 import { useRoleModels, type RoleModelBinding } from '../talents/role-models.ts'
 import { loadModelSettings, type ProviderRow } from '../settings/model-settings.ts'
@@ -40,7 +38,6 @@ export interface TalentsPageProps {
   readonly signedIn: boolean
   readonly userId: string | null
   readonly project: ProjectScope | null
-  readonly sessions: readonly SessionSummary[]
   readonly talents: TalentsHandle
 }
 
@@ -64,13 +61,14 @@ function without<Value>(record: Readonly<Record<string, Value>>, key: string): R
  * @returns 两库列表与表单。
  */
 export function TalentsPage(props: TalentsPageProps): JSX.Element {
-  const { t, talents, sessions } = props
+  const { t, talents } = props
   const [editing, setEditing] = useState<Editing | null>(null)
   const [blocked, setBlocked] = useState<Readonly<Record<string, readonly string[]>>>({})
   const [confirming, setConfirming] = useState<string | null>(null)
   const [actionErrors, setActionErrors] = useState<Readonly<Record<string, string>>>({})
   const [builtinOpen, setBuiltinOpen] = useState<string | null>(null)
   const [personaOpen, setPersonaOpen] = useState(false)
+  const [devOpen, setDevOpen] = useState(false)
   const roleModels = useRoleModels()
   const [modelRows, setModelRows] = useState<readonly ProviderRow[]>([])
 
@@ -191,11 +189,6 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
     )
   }
 
-  const sessionsOfPreset = (presetId: string): number =>
-    sessions.filter(session => session.agentPreset !== undefined && currentPresetId(session.agentPreset) === presetId).length
-
-  const sessionsOf = (row: TalentRow): number => sessionsOfPreset(presetIdOf(row.id))
-
   const creatorOf = (row: TalentRow): string => row.ownerUserId === props.userId
     ? t('talents.creatorSelf')
     : t('talents.creatorOther', { id: row.ownerUserId.slice(0, 8) })
@@ -203,6 +196,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
   const openBuiltin = (presetId: string): void => {
     setBuiltinOpen(presetId)
     setPersonaOpen(false)
+    setDevOpen(false)
     talents.inspectBuiltin(presetId)
   }
 
@@ -284,7 +278,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             </Chip>
           </Card.Header>
           <Card.Content className="talent-card-content">
-            {row.description === '' ? null : <p className="detail-line">{row.description}</p>}
+            {row.description === '' ? null : <p className="detail-line talent-card-desc">{row.description}</p>}
             {skills.length > 0 && (
               <div className="talent-skills">
                 {skills.map(name => (
@@ -296,7 +290,6 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             <dl className="talent-meta">
               <div><dt>{t('talents.creator')}</dt><dd>{creatorOf(row)}</dd></div>
               <div><dt>{t('talents.model')}</dt><dd>{model}</dd></div>
-              <div><dt>{t('talents.sessions')}</dt><dd>{String(sessionsOf(row))}</dd></div>
             </dl>
             {!talents.applied.has(row.id) && applyError === undefined
               ? <p className="empty">{t('talents.applying')}</p>
@@ -370,7 +363,6 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             <span className="talent-avatar talent-avatar-builtin" aria-hidden="true">{(row.name ?? row.id).slice(0, 1)}</span>
             <div className="talent-heading">
               <Card.Title>{row.name ?? row.id}</Card.Title>
-              <span className="talent-role mono" title={row.id}>{row.id}</span>
             </div>
             <div className="builtin-tags">
               <Chip className="tag" size="sm" variant="soft" color="accent" data-testid="builtin-source">
@@ -380,26 +372,16 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             </div>
           </Card.Header>
           <Card.Content className="talent-card-content">
-            {row.description === undefined || row.description === '' ? null : <p className="detail-line">{row.description}</p>}
-            <Separator className="talent-divider" />
-            <dl className="talent-meta">
-              <div><dt>{t('talents.sessions')}</dt><dd data-testid="builtin-sessions">{String(sessionsOfPreset(row.id))}</dd></div>
-              <div><dt>{t('talents.model')}</dt><dd>{roleModelPicker(row.id, `builtin-model-select-${row.id}`)}</dd></div>
-            </dl>
+            {row.description === undefined || row.description === ''
+              ? null
+              : <p className="detail-line talent-card-desc">{row.description}</p>}
             {row.broken === undefined ? null : (
               <p className="problem" data-testid="builtin-broken">{t('talents.builtinBroken', { detail: row.broken })}</p>
             )}
             {actionError === undefined ? null : <p className="problem">{actionError}</p>}
           </Card.Content>
-          <Card.Footer className="talent-actions">
-            <Button
-              size="sm"
-              variant="secondary"
-              data-testid="builtin-detail-open"
-              onPress={() => { openBuiltin(row.id) }}
-            >
-              {t('talents.detail')}
-            </Button>
+          <Card.Footer className="talent-actions talent-card-model">
+            {roleModelPicker(row.id, `builtin-model-select-${row.id}`)}
           </Card.Footer>
         </Card>
       </article>
@@ -413,6 +395,19 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
     </div>
   )
 
+  /** 把「身份：… / 会做：… / 不做：…」一行拆成小卡：标题取冒号前的短标签，正文是后半句。 */
+  const dutyCard = (line: string): JSX.Element => {
+    const match = /^([^:：\n]{1,16})[:：]\s*/u.exec(line)
+    const label = match?.[1]
+    const body = match === null ? line : line.slice(match[0].length)
+    return (
+      <div className="builtin-duty-card" key={line}>
+        {label === undefined ? null : <span className="builtin-duty-label">{label}：</span>}
+        <p>{body}</p>
+      </div>
+    )
+  }
+
   const builtinDrawer = (row: BuiltinPresetView): JSX.Element => {
     const detail: BuiltinDetailState | undefined = talents.builtinDetails[row.id]
     const summaryKey = personaSummaryKeyOf(row.id)
@@ -424,17 +419,22 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
         t={t}
         testId="builtin-detail"
         closeTestId="builtin-detail-close"
+        backdrop
         onClose={() => { setBuiltinOpen(null) }}
         attributes={{ 'data-builtin-id': row.id }}
         head={builtinTags(row)}
       >
-        <h3>{row.name ?? row.id}</h3>
-        {row.description === undefined || row.description === '' ? null : <p className="detail-line">{row.description}</p>}
-        <dl className="talent-meta">
-          <div><dt>{t('talents.presetId')}</dt><dd className="mono">{row.id}</dd></div>
-          <div><dt>{t('talents.sessions')}</dt><dd>{String(sessionsOfPreset(row.id))}</dd></div>
-          <div><dt>{t('talents.model')}</dt><dd>{roleModelPicker(row.id, `builtin-model-select-${row.id}`)}</dd></div>
-        </dl>
+        <div className="builtin-detail-head">
+          <span className="talent-avatar talent-avatar-builtin" aria-hidden="true">{(row.name ?? row.id).slice(0, 1)}</span>
+          <div className="builtin-detail-identity">
+            <h3>{row.name ?? row.id}</h3>
+            {row.description === undefined || row.description === '' ? null : <p className="detail-line">{row.description}</p>}
+          </div>
+        </div>
+        <section className="builtin-model-card" data-testid="builtin-model-binding">
+          <span className="builtin-model-card-label">{t('talents.modelBindingHint')}</span>
+          {roleModelPicker(row.id, `builtin-model-select-${row.id}`)}
+        </section>
         {row.broken === undefined ? null : (
           <p className="problem" data-testid="builtin-detail-broken">{t('talents.builtinBroken', { detail: row.broken })}</p>
         )}
@@ -446,76 +446,27 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
               <p className="problem" data-testid="builtin-detail-error">{t('talents.detailFailed', { detail: detail.error })}</p>
             )}
             <section className="detail-section" data-testid="builtin-persona-section">
-              <h4>{t('talents.personaSection')}</h4>
+              <h4>{t('talents.dutySection')}</h4>
               {detail.error !== null
                 ? null
                 : detail.persona === null
                   ? <p className="empty">{t('talents.personaEmpty')}</p>
-                  : (
-                    <>
-                      {summaryKey === undefined
-                        ? (
-                          <p className="detail-line" data-testid="builtin-persona-fallback">
-                            {row.description === undefined || row.description === ''
-                              ? t('talents.personaFallback')
-                              : row.description}
-                          </p>
-                        )
-                        : (
-                          <ul className="builtin-persona-summary" data-testid="builtin-persona-summary">
-                            {t(summaryKey).split('\n').map(line => <li key={line}>{line}</li>)}
-                          </ul>
-                        )}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        data-testid="builtin-persona-toggle"
-                        aria-expanded={personaOpen}
-                        onPress={() => { setPersonaOpen(current => !current) }}
-                      >
-                        {personaOpen ? t('talents.personaHideFull') : t('talents.personaShowFull')}
-                      </Button>
-                      {personaOpen ? <pre className="builtin-persona" data-testid="builtin-persona">{detail.persona}</pre> : null}
-                    </>
-                  )}
-            </section>
-            <section className="detail-section" data-testid="builtin-plugins-section">
-              <h4>{t('talents.pluginsSection')}</h4>
-              {detail.error !== null ? null : (
-                <>
-                  <p className="detail-line" data-testid="builtin-plugins-note">{t('talents.pluginsNote')}</p>
-                  {detail.plugins.length === 0
-                    ? <p className="empty">{t('talents.compositionEmpty')}</p>
+                  : summaryKey === undefined
+                    ? (
+                      <p className="detail-line" data-testid="builtin-persona-fallback">
+                        {row.description === undefined || row.description === ''
+                          ? t('talents.personaFallback')
+                          : row.description}
+                      </p>
+                    )
                     : (
-                      <ul className="plain-list compact" data-testid="builtin-plugins">
-                        {detail.plugins.map((plugin, index) => {
-                          const packageName = pluginPackageOf(plugin.name)
-                          const unknown = installed !== null && packageName !== undefined && !installed.has(packageName)
-                          return (
-                            <li key={`${plugin.id ?? plugin.name}-${String(index)}`} className="builtin-plugin">
-                              <strong>{plugin.id ?? plugin.name}</strong>
-                              <span className="mono">{plugin.name}</span>
-                              {plugin.group ? <span className="tag">{t('talents.pluginGroup')}</span> : null}
-                              {plugin.disabled === 'yes' ? <span className="tag">{t('talents.pluginDisabled')}</span> : null}
-                              {plugin.disabled === 'conditional'
-                                ? <span className="tag">{t('talents.pluginConditional')}</span>
-                                : null}
-                              {unknown ? (
-                                <span className="tag" data-testid="builtin-plugin-unknown">{t('talents.pluginUnknown')}</span>
-                              ) : null}
-                            </li>
-                          )
-                        })}
-                      </ul>
+                      <div className="builtin-persona-summary" data-testid="builtin-persona-summary">
+                        {t(summaryKey).split('\n').map(dutyCard)}
+                      </div>
                     )}
-                </>
-              )}
-              {detail.error === null && installed === null
-                ? <p className="empty">{t('talents.pluginsUnchecked')}</p>
-                : null}
             </section>
             <section className="detail-section" data-testid="builtin-tools-section">
-              <h4>{t('talents.toolsSection')}</h4>
+              <h4>{t('talents.capabilitiesSection')}</h4>
               {detail.toolsError !== null ? (
                 <p className="problem" data-testid="builtin-tools-error">
                   {t('talents.toolsUnavailable', { detail: detail.toolsError })}
@@ -529,6 +480,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
                       {detail.tools.map((tool) => {
                         const copyKey = toolCopyKeyOf(tool.name)
                         const copy = copyKey === undefined ? tool.description : t(copyKey)
+                        const shortKey = toolShortKeyOf(tool.name)
                         return (
                           <li key={tool.name}>
                             <span
@@ -537,7 +489,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
                               data-tool-name={tool.name}
                               title={copy === '' ? undefined : copy}
                             >
-                              {tool.name}
+                              {shortKey === undefined ? tool.name : t(shortKey)}
                             </span>
                           </li>
                         )
@@ -548,6 +500,71 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             </section>
           </>
         )}
+        <section className="detail-section builtin-dev" data-testid="builtin-dev-section">
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="builtin-dev-toggle"
+            aria-expanded={devOpen}
+            onPress={() => { setDevOpen(current => !current) }}
+          >
+            {t('talents.devInfoToggle')}
+          </Button>
+          {devOpen ? (
+            <div className="builtin-dev-body">
+              <dl className="talent-meta">
+                <div><dt>{t('talents.presetId')}</dt><dd className="mono">{row.id}</dd></div>
+              </dl>
+              {detail === undefined || detail.loading ? null : detail.persona === null ? null : (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid="builtin-persona-toggle"
+                    aria-expanded={personaOpen}
+                    onPress={() => { setPersonaOpen(current => !current) }}
+                  >
+                    {personaOpen ? t('talents.personaHideFull') : t('talents.personaShowFull')}
+                  </Button>
+                  {personaOpen ? <pre className="builtin-persona" data-testid="builtin-persona">{detail.persona}</pre> : null}
+                </>
+              )}
+              <section className="detail-section" data-testid="builtin-plugins-section">
+                <h5>{t('talents.pluginsSection')}</h5>
+                {detail === undefined || detail.loading || detail.error !== null ? null : (
+                  <>
+                    <p className="detail-line" data-testid="builtin-plugins-note">{t('talents.pluginsNote')}</p>
+                    {detail.plugins.length === 0
+                      ? <p className="empty">{t('talents.compositionEmpty')}</p>
+                      : (
+                        <ul className="plain-list compact" data-testid="builtin-plugins">
+                          {detail.plugins.map((plugin, index) => {
+                            const packageName = pluginPackageOf(plugin.name)
+                            const unknown = installed !== null && packageName !== undefined && !installed.has(packageName)
+                            return (
+                              <li key={`${plugin.id ?? plugin.name}-${String(index)}`} className="builtin-plugin">
+                                <strong>{plugin.id ?? plugin.name}</strong>
+                                <span className="mono">{plugin.name}</span>
+                                {plugin.group ? <span className="tag">{t('talents.pluginGroup')}</span> : null}
+                                {plugin.disabled === 'yes' ? <span className="tag">{t('talents.pluginDisabled')}</span> : null}
+                                {plugin.disabled === 'conditional'
+                                  ? <span className="tag">{t('talents.pluginConditional')}</span>
+                                  : null}
+                                {unknown ? (
+                                  <span className="tag" data-testid="builtin-plugin-unknown">{t('talents.pluginUnknown')}</span>
+                                ) : null}
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    {installed === null ? <p className="empty">{t('talents.pluginsUnchecked')}</p> : null}
+                  </>
+                )}
+              </section>
+            </div>
+          ) : null}
+        </section>
       </DetailDrawer>
     )
   }
@@ -668,9 +685,18 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
         {projectReady && talents.projectError === null && identity === null
           ? <p className="empty">{t('talents.loading')}</p> : null}
         {projectReady && identity !== null && identity.state === 'missing-project' ? (
-          <p className="problem" data-testid="talent-project-unregistered">
-            {t('talents.projectUnregistered', { path: identity.detail ?? props.project.path })}
-          </p>
+          <div className="talent-project-empty" data-testid="talent-project-unregistered">
+            <strong>{t('talents.projectInitTitle')}</strong>
+            <p>{t('talents.projectInitHint', { path: identity.detail ?? props.project.path })}</p>
+            <Button
+              variant="primary"
+              data-testid="talent-project-init"
+              isDisabled={talents.busy}
+              onPress={() => { void talents.initProject() }}
+            >
+              {t('talents.projectInitAction')}
+            </Button>
+          </div>
         ) : null}
         {projectReady && identity !== null && identity.state === 'invalid' ? (
           <p className="problem" data-testid="talent-project-invalid">

@@ -51,6 +51,7 @@ function handleOf(overrides: Partial<TalentsHandle> = {}): TalentsHandle {
     remove: vi.fn(async () => null),
     checkRefs: vi.fn(async () => ({ ok: true as const, sessionIds: [] })),
     inspectBuiltin: vi.fn(),
+    initProject: vi.fn(async () => null),
     ...overrides,
   }
 }
@@ -139,7 +140,6 @@ async function render(talents: TalentsHandle): Promise<void> {
         signedIn
         userId="u1"
         project={null}
-        sessions={[]}
         talents={talents}
       />,
     )
