@@ -97,6 +97,7 @@ const TALENTS: TalentsHandle = {
   remove: vi.fn().mockResolvedValue(null),
   checkRefs: vi.fn().mockResolvedValue({ ok: true, sessionIds: [] }),
   inspectBuiltin: vi.fn(),
+  initProject: vi.fn(async () => null),
 }
 
 let container: HTMLDivElement

@@ -359,7 +359,7 @@ describe('切换默认模型', () => {
       }
       if (namespace === 'session' && method === 'modelCatalog') {
         reloads += 1
-        const answer = { ok: true, value: reloads === 1 ? oldCatalog : newCatalog }
+        const answer = { ok: true as const, value: reloads === 1 ? oldCatalog : newCatalog }
         if (reloads === 1) await new Promise<void>((resolve) => { releaseOldSnapshot = resolve })
         if (reloads === 2) await new Promise<void>((resolve) => { releaseNewSnapshot = resolve })
         return answer

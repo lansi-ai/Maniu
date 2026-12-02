@@ -371,6 +371,7 @@ describe('画布运行时', () => {
     const body = mountCanvas()
     const stage = body.querySelector<HTMLElement>('.lcoder-inf-stage')
     expect(stage).not.toBeNull()
+    if (stage === null) throw new Error('缺少画布舞台')
     const boards = body.querySelectorAll<HTMLElement>('.lcoder-tpl-page[data-lcoder-board]')
     expect(boards).toHaveLength(14)
     expect(boards[0]?.style.left).not.toBe('')

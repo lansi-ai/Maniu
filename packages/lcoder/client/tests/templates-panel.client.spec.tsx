@@ -873,7 +873,7 @@ describe('行业与我的模板面板', () => {
     expect((mineButton as HTMLButtonElement).disabled).toBe(false)
     expect(mineActions?.querySelector('[data-testid="proto-tpl-copy-official"]')).toBeNull()
     expect(mineActions?.querySelector('[data-testid="proto-tpl-edit-mine"]')).toBeNull()
-    await press(mineButton)
+    await press(mineButton ?? null)
     expect(openStudio).toHaveBeenCalledTimes(2)
   })
 
