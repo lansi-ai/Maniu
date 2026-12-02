@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
 /** 偏好回落：主进程下发值坏一项时，只回落那一项；根元素按偏好写字体、字重，字号交给页面缩放。 */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  applyPreferences, fontSizeOf, FONTS, isFontSize, isFontWeightId, MAX_FONT_SIZE, MIN_FONT_SIZE, preferencesOf,
-  readPreferences, type PreferenceStorage,
+  applyPreferences, fontSizeOf, FONTS, hydratePreferences, isFontSize, isFontWeightId, MAX_FONT_SIZE, MIN_FONT_SIZE,
+  preferencesOf, readPreferences, usePreferences, type PreferenceStorage, type PreferencesHandle,
 } from '../src/prefs.ts'
 
 const fallback = { skin: 'light', font: 'modern', fontSize: 16, fontWeight: 'medium', locale: 'en' } as const
 
 const setUiScale = vi.fn()
 
-/** 装一份渲染端 API；缺 setUiScale 时模拟 Web 构建或旧版壳。 */
-function exposeApi(api: { setUiScale?: (factor: number) => void }): void {
+/** 渲染端 API 的最小面；缺 setUiScale 时模拟 Web 构建或旧版壳。 */
+interface ExposedApi {
+  readonly setUiScale?: (factor: number) => void
+  readonly readPreferences?: () => Promise<unknown>
+  readonly writePreferences?: (patch: Record<string, unknown>) => Promise<unknown>
+}
+
+/** 装一份渲染端 API。 */
+function exposeApi(api: ExposedApi): void {
   Object.defineProperty(window, 'lcoder', { configurable: true, value: api })
 }
 
@@ -117,5 +126,79 @@ describe('applyPreferences', () => {
     expect(document.documentElement.dataset.fontWeight).toBe('light')
     expect(document.documentElement.lang).toBe('en')
     expect(document.documentElement.style.zoom).toBe('')
+  })
+})
+
+describe('usePreferences 共享快照', () => {
+  let rootA: Root
+  let rootB: Root
+  let containerA: HTMLDivElement
+  let containerB: HTMLDivElement
+  let handleA: PreferencesHandle | undefined
+  let handleB: PreferencesHandle | undefined
+
+  /** 模拟设置页：只记录偏好句柄。 */
+  function PageA(): null {
+    handleA = usePreferences()
+    return null
+  }
+
+  /** 模拟另一个子页面：挂载时读同一份快照。 */
+  function PageB(): null {
+    handleB = usePreferences()
+    return null
+  }
+
+  /** 取已渲染组件的句柄；没渲染算测试写错。 */
+  function handleOf(handle: PreferencesHandle | undefined): PreferencesHandle {
+    if (handle === undefined) throw new Error('组件还没渲染')
+    return handle
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
+    localStorage.clear()
+    handleA = undefined
+    handleB = undefined
+    containerA = document.createElement('div')
+    containerB = document.createElement('div')
+    document.body.append(containerA, containerB)
+    rootA = createRoot(containerA)
+    rootB = createRoot(containerB)
+    exposeApi({
+      setUiScale,
+      readPreferences: async () => ({ skin: 'dark', font: 'system', fontSize: 14, fontWeight: 'normal', locale: 'zh' }),
+      writePreferences: async (patch: Record<string, unknown>) => patch,
+    })
+  })
+
+  afterEach(() => {
+    act(() => { rootA.unmount(); rootB.unmount() })
+    containerA.remove()
+    containerB.remove()
+    localStorage.clear()
+    document.documentElement.className = ''
+    delete document.documentElement.dataset.skin
+    delete document.documentElement.dataset.font
+    delete document.documentElement.dataset.fontWeight
+    document.documentElement.style.zoom = ''
+  })
+
+  it('hydrate 的暗色不会在 B 挂载时把 A 切的浅色刷回', async () => {
+    await act(async () => { await hydratePreferences() })
+    await act(async () => { rootA.render(createElement(PageA)) })
+    expect(handleOf(handleA).skin).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+    await act(async () => { handleOf(handleA).setSkin('light') })
+    expect(handleOf(handleA).skin).toBe('light')
+    expect(localStorage.getItem('lcoder.skin')).toBe('light')
+
+    await act(async () => { rootB.render(createElement(PageB)) })
+    expect(handleOf(handleB).skin).toBe('light')
+    expect(handleOf(handleA).skin).toBe('light')
+    expect(document.documentElement.classList.contains('light')).toBe(true)
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(document.documentElement.dataset.skin).toBe('light')
   })
 })

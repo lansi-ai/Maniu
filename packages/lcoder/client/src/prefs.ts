@@ -1,6 +1,6 @@
 /** 外观、字体、字号、字重与语言的本地偏好：读取、应用与持久化。 */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { isLocaleId, localeTag, type LocaleId } from './locale.ts'
 
 /** 三态外观；system 按系统配色实时解析。 */
@@ -283,9 +283,73 @@ function cachePreferences(preferences: Preferences): void {
 
 let primed: Preferences | undefined
 
-/** 已就绪的偏好：启动时先取主进程，取不到再退回 localStorage 缓存。 */
+/** 偏好快照的订阅者；每个 `usePreferences()` 挂载时注册，卸载时注销。 */
+const listeners = new Set<() => void>()
+
+/** 只含偏好键的列表；storage 事件的其它键（例如欢迎屏）不影响外观。 */
+const PREFERENCE_KEY_VALUES: readonly string[] = Object.values(PREFERENCE_KEYS)
+
+/** 通知所有订阅者：模块快照已换新。 */
+function notify(): void {
+  for (const listener of [...listeners]) listener()
+}
+
+let storageWatched = false
+
+/**
+ * 监听跨窗口 storage：Studio 独立窗口与主窗共用 localStorage，任一窗口改完另一侧重读。
+ *
+ * 同一窗口内写入不会触发本窗口的 storage 事件，所以这里只处理外部改动。
+ */
+function watchStorage(): void {
+  if (storageWatched || typeof window === 'undefined') return
+  storageWatched = true
+  window.addEventListener('storage', (event) => {
+    if (event.key !== null && !PREFERENCE_KEY_VALUES.includes(event.key)) return
+    primed = readPreferences(browserStorage())
+    notify()
+  })
+}
+
+/**
+ * 订阅模块快照；首个订阅者到来时挂上 storage 监听，监听是幂等单例。
+ * @param listener - React 的重渲染回调。
+ * @returns 注销函数。
+ */
+function subscribePreferences(listener: () => void): () => void {
+  watchStorage()
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+/**
+ * 偏好是否逐项相同；只比较五个外观字段，用来稳定快照对象身份。
+ * @param left - 一份偏好。
+ * @param right - 另一份偏好。
+ * @returns 五项都相等时为 true。
+ */
+function samePreferences(left: Preferences, right: Preferences): boolean {
+  return left.skin === right.skin && left.font === right.font && left.fontSize === right.fontSize
+    && left.fontWeight === right.fontWeight && left.locale === right.locale
+}
+
+/**
+ * 已就绪的偏好：启动时先取主进程，取不到再退回 localStorage 缓存。
+ *
+ * 每次读取都与缓存对一次：同一窗口里被直接改过的 localStorage（例如另一个视图
+ * 尚未收到 storage 事件）在下次读取时生效；值没变则返回同一个对象，
+ * `useSyncExternalStore` 不会自激重渲染。
+ * @returns 当前偏好快照。
+ */
 function initialPreferences(): Preferences {
-  return primed ?? readPreferences(browserStorage())
+  const storage = browserStorage()
+  if (storage === undefined) {
+    primed ??= readPreferences(undefined)
+    return primed
+  }
+  const stored = readPreferences(storage)
+  if (primed === undefined || !samePreferences(primed, stored)) primed = stored
+  return primed
 }
 
 /**
@@ -303,6 +367,7 @@ export async function hydratePreferences(): Promise<Preferences> {
   const preferences = fetched === undefined ? fallback : preferencesOf(fetched, fallback)
   cachePreferences(preferences)
   primed = preferences
+  notify()
   return preferences
 }
 
@@ -323,26 +388,33 @@ export interface PreferencesHandle extends Preferences {
 
 /**
  * 订阅并持久化偏好；改完立即应用到根元素。
+ *
+ * 所有实例共享同一份模块快照：子页面挂载时读到的就是最新值，不会把已改的主题、
+ * 字号、字体或语言刷回启动时的旧值。
  * @returns 当前偏好与各个写入口。
  */
 export function usePreferences(): PreferencesHandle {
-  const [preferences, setPreferences] = useState<Preferences>(initialPreferences)
+  const preferences = useSyncExternalStore(subscribePreferences, initialPreferences, initialPreferences)
 
   useEffect(() => {
+    // 应用本次渲染拿到的快照；子页面挂载时它就是最新值，不会覆盖别处刚改的偏好。
     applyPreferences(preferences)
   }, [preferences])
 
   useEffect(() => {
     if (preferences.skin !== 'system' || typeof window.matchMedia !== 'function') return
     const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = (): void => { applyPreferences(preferences) }
+    const onChange = (): void => { applyPreferences(initialPreferences()) }
     media.addEventListener('change', onChange)
     return () => { media.removeEventListener('change', onChange) }
-  }, [preferences])
+  }, [preferences.skin])
 
   const write = useCallback((key: string, value: string, patch: Partial<Preferences>) => {
+    const next = { ...initialPreferences(), ...patch }
+    primed = next
     persistPreference(patch, key, value)
-    setPreferences(current => ({ ...current, ...patch }))
+    applyPreferences(next)
+    notify()
   }, [])
 
   return {
