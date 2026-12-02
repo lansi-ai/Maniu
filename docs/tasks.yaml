@@ -4270,6 +4270,18 @@ tracks:
       inferred: false
       note: "修复工单：行业模板右栏机型弹窗与筛选弹窗 placement bottom left 向右展开，触发图标贴窗口右缘时被裁。改了什么：phone-size-controls 与 prototype-templates-panel 的筛选弹窗改 bottom right 并加 containerPadding=12（HeroUI 3.2.7 经 react-aria PositionProps 支持）；同类排查后 prototype-templates-panel 素材菜单与 template-editor-modal 最右列素材下拉、talents 卡片模型下拉一并改 bottom right；project-info-editor-modal 两处、save-project-template-modal 两处、prototype-page 与 template-editor-modal 中列因触发器在左/中未动。未加 CSS max-width，禁用 fixed 与手算 left/right。实际命令与结果：实现线 fast-check client 0（102 文件 1227 用例）、verify-client-ui-i18n 0、git diff check 0；主检出合入后 rebuild client 完成并重启。未验项：真机亮暗视觉与最小窗口下弹窗位置未目视。未 push。"
 
+    - id: T-380
+      title: 用页面缩放替代 CSS zoom 修复弹层错位
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-379]
+      inferred: false
+      note: "修复工单：非 14px 字号时 CSS zoom 让 getBoundingClientRect 与布局坐标不一致，HeroUI 弹层按比例漂移。改了什么：prefs.ts 删除 root.style.zoom，改调 window.lcoder.setUiScale(fontSize / DEFAULT_FONT_SIZE)，方法缺失或抛错时静默放弃；preload.ts 经既有 contextBridge 暴露同步 setUiScale，clamp [0.8,1.5] 后 webFrame.setZoomFactor；contract.ts 同步声明；client/src 已无 style.zoom 与用于全局缩放的 CSS zoom；补 prefs 与 settings-preferences 断言并新增 preload-ui-scale.host.spec。回报要点：未新增主进程 IPC 通道、未碰 UNARY_ALLOWED；Ctrl +/- 菜单角色与本设置共用同一 webContents zoomFactor，最后一次写入生效（快捷键临时覆盖、下次 applyPreferences 盖回，不叠加），Ctrl+滚轮未见自定义处理与叠加。实际命令与结果：实现线 fast-check client 0（102 文件 1228 用例）、fast-check desktop 0（19 文件 142 用例）、i18n 0、git diff check 0；主检出合入后 rebuild lcoder-desktop 先行（client 类型依赖 desktop 契约产物），prefs 与 settings 20 例、preload-ui-scale 3 例通过，rebuild client 完成并重启。未验项：真机 12/18px 下弹层定位、Ctrl 滚轮实测与视觉手感。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
