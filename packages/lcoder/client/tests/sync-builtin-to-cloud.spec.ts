@@ -17,6 +17,7 @@ import {
   toCloudDetail,
   toCloudSummary,
   type ManagedKind,
+  type SyncEntry,
   type SyncReport,
   type RunSyncOptions,
 } from '../src/cloud/sync-builtin.ts'
@@ -414,7 +415,10 @@ describe('sync-builtin-to-cloud runSync', () => {
     const { report, logs } = await run({ dryRun: true, kinds: ['design-system'] })
 
     expect(report.counts.remoteOnly).toBe(1)
-    const entry = required(report.entries.find(item => item.state === 'remote-only'), 'remote-only entry')
+    const entry = required(
+      report.entries.find((item: SyncEntry) => item.state === 'remote-only'),
+      'remote-only entry',
+    )
     expect(entry.slug).toBe('legacy-design')
     expect(cloud.calls.some(call => call.method === 'DELETE')).toBe(false)
     expect(cloud.resources.has(legacy.id)).toBe(true)
