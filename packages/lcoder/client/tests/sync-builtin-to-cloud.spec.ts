@@ -21,6 +21,13 @@ import {
   type SyncReport,
   type RunSyncOptions,
 } from '../src/cloud/sync-builtin.ts'
+import { translate, type Translate } from '../src/locale.ts'
+import { BUILTIN_PROTOTYPE_LIBRARIES } from '../src/prototype/libraries.ts'
+import {
+  PROTOTYPE_PAGE_PATTERNS,
+  buildPatternPreviewHtml,
+  builtinPatternBodyHtml,
+} from '../src/prototype/patterns.ts'
 
 type Portal = 'dual' | 'mobile' | 'desktop'
 type CloudStatus = 'draft' | 'published' | 'archived'
@@ -300,7 +307,7 @@ describe('builtin cloud resource round trip', () => {
     expect(readPage.description).toContain('欢迎卡')
     expect(readPage.device).toBe('mobile')
     expect(readPage.group).toBe('home')
-    expect(readPage.html).toContain('data-pattern="mobile.home"')
+    expect(readPage.html).toContain('ui-hero-card')
 
     const template = required(
       resources.find(item => item.kind === 'prototype-template' && item.slug === 'retail-dual'),
@@ -319,6 +326,34 @@ describe('builtin cloud resource round trip', () => {
     expect(readTemplate.pages[0]?.name).toBe('商城首页')
     expect(readTemplate.designGuide.length).toBeGreaterThan(0)
     expect(readTemplate.requirementOutline?.length).toBeGreaterThan(0)
+  })
+
+  it('单页模板 payload.html 是真实正文片段，套上预览后与纯内置预览一致', () => {
+    const t: Translate = (key, params) => translate('zh', key, params)
+    const pages = buildBuiltinResources({ kinds: ['page-pattern'] })
+    expect(pages).toHaveLength(10)
+
+    for (const page of pages) {
+      const html = page.payload['html']
+      expect(typeof html).toBe('string')
+      const text = typeof html === 'string' ? html : ''
+      expect(text.trim()).not.toBe('')
+      expect(text).not.toContain('page-pattern-skeleton')
+      expect(text).not.toContain('<!doctype html>')
+      expect(text).toBe(builtinPatternBodyHtml(page.slug, t))
+    }
+
+    const home = required(pages.find(item => item.slug === 'mobile.home'), 'mobile.home')
+    const library = required(
+      BUILTIN_PROTOTYPE_LIBRARIES.find(item => item.id === 'modern-glass'),
+      'modern-glass',
+    )
+    const read = pagePatternOfCloudResource(toCloudSummary(home), toCloudDetail(home))
+    const merged = PROTOTYPE_PAGE_PATTERNS.map(pattern => (
+      pattern.id === read.id && read.html !== undefined ? { ...pattern, html: read.html } : pattern
+    ))
+    expect(buildPatternPreviewHtml(library, 'mobile.home', 'light', t, merged))
+      .toBe(buildPatternPreviewHtml(library, 'mobile.home', 'light', t))
   })
 })
 

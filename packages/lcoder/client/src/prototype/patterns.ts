@@ -1022,3 +1022,23 @@ ${buildPatternOverlayScript()};
 </body>
 </html>`
 }
+
+/**
+ * 生成内置母版的正文片段，供云端单页模板的 `payload.html` 使用。
+ *
+ * 口径与 {@link buildPatternPreviewHtml} 一致：手机端返回插进 `mobileScreen` 的
+ * 正文，桌面端返回插进 `.preview-content` 的正文；均不含文档骨架、样式与脚本，
+ * 由渲染方套上设计系统后再展示。
+ * @param patternId - 母版标识；未知标识退回首套手机母版。
+ * @param t - 取词函数；全部可见文案都来自词典。
+ * @returns 去掉首尾空白的正文 HTML。
+ */
+export function builtinPatternBodyHtml(patternId: string, t: Translate): string {
+  const pattern = PROTOTYPE_PAGE_PATTERNS.find(item => item.id === patternId)
+    ?? MOBILE_PAGE_PATTERNS[0]
+  const copy = patternCopy(t)
+  if (pattern !== undefined && pattern.device === 'desktop') {
+    return desktopPatternBody(pattern.id, copy).trim()
+  }
+  return mobilePatternBody(pattern?.id ?? 'mobile.home', copy).trim()
+}
