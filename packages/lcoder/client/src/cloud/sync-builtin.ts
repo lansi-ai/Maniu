@@ -17,6 +17,7 @@ import {
 } from '../prototype/libraries.ts'
 import {
   PROTOTYPE_PAGE_PATTERNS,
+  builtinPatternBodyHtml,
   pagePatternDescription,
   pagePatternName,
   type PrototypePagePattern,
@@ -155,34 +156,6 @@ export function normalizeBaseUrl(value: string): string {
   return text
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
-/** 生成单页母版的中性 HTML 骨架；不含脚本与设计系统样式。 */
-function pageSkeleton(pattern: PrototypePagePattern, title: string): string {
-  const safeTitle = escapeHtml(title)
-  return `<!doctype html>
-<html lang="zh-CN" data-theme="light" data-pattern="${escapeHtml(pattern.id)}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${safeTitle}</title>
-</head>
-<body>
-<main class="page-pattern-skeleton" data-device="${pattern.device}" data-group="${pattern.group}">
-<header class="page-pattern-head"><h1>${safeTitle}</h1></header>
-<section class="page-pattern-body" aria-label="${safeTitle}"></section>
-</main>
-</body>
-</html>`
-}
-
 function builtinLibrary(id: string): PrototypeLibrary {
   const found = BUILTIN_PROTOTYPE_LIBRARIES.find(item => item.id === id)
   if (found === undefined) throw new SyncError('roundtrip', `缺少内置设计系统：${id}`)
@@ -230,7 +203,7 @@ function pagePatternResource(pattern: PrototypePagePattern): DesiredResource {
       keywords: [...pattern.keywords],
     },
     payload: {
-      html: pageSkeleton(pattern, name),
+      html: builtinPatternBodyHtml(pattern.id, zhText),
     },
   }
 }
