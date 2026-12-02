@@ -67,6 +67,13 @@ export interface TemplateCanvasEdge {
   readonly to: string
   readonly kind: TemplateCanvasEdgeKind
   readonly label: string
+  /**
+   * 触发元素在来源页内的选择器；运行时就地找按钮，把连线钉到它的右缘。
+   * 只描述页面已有结构，不向页面正文注入任何属性。
+   */
+  readonly triggerSelector?: string
+  /** 同一选择器在来源页内的序号；与 `triggerSelector` 成对出现。 */
+  readonly triggerIndex?: number
 }
 
 /** 面板用的连线速览条目。 */
@@ -327,22 +334,48 @@ body[data-canvas-layout="canvas"][data-preview-state="loading"] .lcoder-desktop-
 }
 @keyframes lcoder-inf-spin { to { transform: rotate(360deg); } }
 
-/* SVG 连线层：语义分色，选中页高亮、其余 10%。 */
-.lcoder-inf-edges { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; z-index: 1; }
-.lcoder-inf-edge { transition: opacity 0.15s ease; }
-.lcoder-inf-edge-path { fill: none; stroke: #3b82f6; stroke-width: 2; stroke-linecap: round; }
+/* SVG 连线层：走廊正交路由，画板之上；容器放行，单条连线可交互。 */
+.lcoder-inf-edges { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; z-index: 6; }
+.lcoder-inf-edge { pointer-events: auto; cursor: pointer; transition: opacity 0.15s ease; }
+.lcoder-inf-edge-hit { fill: none; stroke: transparent; stroke-width: 14; }
+.lcoder-inf-edge-path { fill: none; stroke: #3b82f6; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.15s, stroke-width 0.15s; }
 .lcoder-inf-edge.kind-overlay .lcoder-inf-edge-path { stroke: #d97706; stroke-dasharray: 6 4; }
 .lcoder-inf-edge.kind-success .lcoder-inf-edge-path { stroke: #16a34a; stroke-width: 2.2; }
 .lcoder-inf-edge.kind-error .lcoder-inf-edge-path { stroke: #dc2626; stroke-dasharray: 4 4; }
 .lcoder-inf-edge.kind-nav .lcoder-inf-edge-path { stroke: #64748b; stroke-dasharray: 5 5; stroke-width: 1.5; }
 .lcoder-inf-edge.kind-admin .lcoder-inf-edge-path { stroke: #a855f7; }
-.lcoder-inf-edge.is-focused .lcoder-inf-edge-path { stroke-width: 3; filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.5)); }
-.lcoder-inf-edge.is-dimmed { opacity: 0.1; }
-.lcoder-inf-edge-label {
-  fill: #334155; font-size: 10.5px; font-weight: 600; text-anchor: middle;
-  paint-order: stroke; stroke: #eef0f4; stroke-width: 3px; stroke-linejoin: round;
+.lcoder-inf-edge.is-soft { opacity: 0.48; }
+.lcoder-inf-edge.is-dimmed { opacity: 0.1; pointer-events: none; }
+.lcoder-inf-edge.is-focused .lcoder-inf-edge-path { stroke-width: 3; filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.55)); }
+.lcoder-inf-edge.is-focused.kind-admin .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(168, 85, 247, 0.55)); }
+.lcoder-inf-edge.is-focused.kind-overlay .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(217, 119, 6, 0.55)); }
+.lcoder-inf-edge.is-focused.kind-success .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(22, 163, 74, 0.55)); }
+.lcoder-inf-edge.is-focused.kind-error .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(220, 38, 38, 0.55)); }
+.lcoder-inf-edge-flow {
+  fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 5 14; stroke-linecap: round;
+  animation: lcoder-inf-edge-dash 1s linear infinite;
 }
-[data-theme="dark"] .lcoder-inf-edge-label { fill: #e2e8f0; stroke: #0f1014; }
+@keyframes lcoder-inf-edge-dash { from { stroke-dashoffset: 38; } to { stroke-dashoffset: 0; } }
+.lcoder-inf-edge-dot { fill: #3b82f6; stroke: #fff; stroke-width: 2; }
+.lcoder-inf-edge.kind-overlay .lcoder-inf-edge-dot { fill: #d97706; }
+.lcoder-inf-edge.kind-success .lcoder-inf-edge-dot { fill: #16a34a; }
+.lcoder-inf-edge.kind-error .lcoder-inf-edge-dot { fill: #dc2626; }
+.lcoder-inf-edge.kind-nav .lcoder-inf-edge-dot { fill: #64748b; }
+.lcoder-inf-edge.kind-admin .lcoder-inf-edge-dot { fill: #a855f7; }
+.lcoder-inf-edge-label-bg { fill: #ffffff; stroke: #3b82f6; stroke-width: 1.2; }
+.lcoder-inf-edge.kind-overlay .lcoder-inf-edge-label-bg { stroke: #d97706; }
+.lcoder-inf-edge.kind-success .lcoder-inf-edge-label-bg { stroke: #16a34a; }
+.lcoder-inf-edge.kind-error .lcoder-inf-edge-label-bg { stroke: #dc2626; }
+.lcoder-inf-edge.kind-nav .lcoder-inf-edge-label-bg { stroke: #64748b; }
+.lcoder-inf-edge.kind-admin .lcoder-inf-edge-label-bg { stroke: #a855f7; }
+[data-theme="dark"] .lcoder-inf-edge-label-bg { fill: #14161f; }
+.lcoder-inf-edge-label {
+  fill: #334155; font-size: 10.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central;
+}
+[data-theme="dark"] .lcoder-inf-edge-label { fill: #e2e8f0; }
+.lcoder-tpl-page[data-lcoder-board][data-target-glow="true"] .lcoder-inf-frame {
+  border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.32), 0 16px 38px rgba(15, 23, 42, 0.2);
+}
 
 /* 状态规范泳道卡。 */
 .lcoder-inf-state {
@@ -503,8 +536,49 @@ const CANVAS_LINK_SELECTOR = '[data-go-page], [data-nav-page], [data-page], a[hr
 /** 公共导航元素；没有显式目标时按文案或序号落到同端页面。 */
 const CANVAS_NAV_SELECTOR = '.preview-tabbar button, .preview-side .preview-nav, .tabbar button, [role="tablist"] button, [data-sidebar-nav]'
 
-/** 表单主提交按钮。 */
-const CANVAS_SUBMIT_SELECTOR = 'form button[type="submit"], form .ui-btn-primary, .preview-footer .ui-btn-primary, button.ui-btn-primary'
+/** 表单主提交按钮；只有表单提交才演练状态卡，避免每个主按钮都生成状态网。 */
+const CANVAS_SUBMIT_SELECTOR = 'form button[type="submit"], form .ui-btn-primary'
+
+/** 稳定的业务按钮类名：`is-*` 是运行时状态类，不能进选择器。 */
+const CANVAS_STABLE_CLASS = /^(?!is-)[A-Za-z_][\w-]*$/u
+
+/** 内置模板没有显式跳转时的兜底起点：页内第一个业务按钮。 */
+const CANVAS_FALLBACK_TRIGGER_SELECTOR = '.ui-media-card button, .ui-btn-primary, .ui-btn-secondary, .ui-quick-entry, tbody button'
+
+/** 连线锚点：触发元素的选择器与页内序号。 */
+interface CanvasTriggerAnchor {
+  readonly selector: string
+  readonly index: number
+}
+
+/**
+ * 触发元素在页面内的可复现选择器：只依赖已有属性与稳定类名。
+ * @param element - 页面里的触发元素。
+ * @returns 可在画板正文里重新命中的 CSS 选择器。
+ */
+function canvasTriggerSelector(element: Element): string {
+  for (const attribute of CANVAS_GO_ATTRIBUTES) {
+    if (element.hasAttribute(attribute)) return `[${attribute}]`
+  }
+  if (element.hasAttribute('data-open-sheet')) return '[data-open-sheet]'
+  if (element.hasAttribute('data-open-modal')) return '[data-open-modal]'
+  if (element instanceof HTMLAnchorElement) return 'a[href^="#tpl-page-"]'
+  const tag = element.tagName.toLowerCase()
+  const classes = [...element.classList].filter(name => CANVAS_STABLE_CLASS.test(name))
+  return classes.length === 0 ? tag : `${tag}.${classes.join('.')}`
+}
+
+/**
+ * 生成触发锚点：选择器与页内序号成对，运行时用同一份选择器找回按钮。
+ * @param scope - 页面正文根节点。
+ * @param element - 触发元素。
+ * @returns 选择器与序号。
+ */
+function canvasTriggerAnchor(scope: ParentNode, element: Element): CanvasTriggerAnchor {
+  const selector = canvasTriggerSelector(element)
+  const index = [...scope.querySelectorAll(selector)].indexOf(element)
+  return { selector, index: index < 0 ? 0 : index }
+}
 
 /** 归一化页面名与导航文案：去空白后比较包含关系。 */
 function normalizeCanvasName(value: string | null | undefined): string {
@@ -581,7 +655,9 @@ function inferNavPage(
  * 计算一套模板的默认跳转与反馈连线。
  *
  * 已标注 `data-go-page` 等属性的元素优先；普通底部/侧栏导航按文案或同端页序解析。
- * 没有任何跳转的页面按同端页序连到下一页，保证内置模板也有可读的业务走向。
+ * 每条连线都记录触发元素的选择器与序号，运行时可把线钉到按钮右缘，而不是画板角。
+ * 只有表单提交才演练 Loading 与四态提示；单个主按钮不再衍生状态网。
+ * 没有任何跳转的页面（只有导航项也算）按同端页序连到下一页，并优先绑定页内第一个业务按钮。
  * 状态卡自带固定闭环：Sheet/Modal 确认成功、Loading 成功与失败。
  * @param pages - 文档页面。
  * @param t - 取词函数。
@@ -593,12 +669,25 @@ export function collectTemplateCanvasEdges(
 ): readonly TemplateCanvasEdge[] {
   const edges: TemplateCanvasEdge[] = []
   const seen = new Set<string>()
-  const add = (from: string, to: string, kind: TemplateCanvasEdgeKind, label: string): void => {
+  const add = (
+    from: string,
+    to: string,
+    kind: TemplateCanvasEdgeKind,
+    label: string,
+    trigger?: CanvasTriggerAnchor,
+  ): void => {
     if (from === to) return
     const key = `${from}|${to}|${kind}`
     if (seen.has(key)) return
     seen.add(key)
-    edges.push({ id: `edge-${String(edges.length + 1)}`, from, to, kind, label })
+    edges.push({
+      id: `edge-${String(edges.length + 1)}`,
+      from,
+      to,
+      kind,
+      label,
+      ...(trigger === undefined ? {} : { triggerSelector: trigger.selector, triggerIndex: trigger.index }),
+    })
   }
   const parser = typeof DOMParser === 'undefined' ? null : new DOMParser()
 
@@ -609,16 +698,20 @@ export function collectTemplateCanvasEdges(
     const samePortal = pages.filter(item => item.portal === page.portal)
     const index = samePortal.findIndex(item => item.pageId === page.pageId)
 
-    if (scope.querySelector('[data-open-sheet]') !== null) {
-      add(page.pageId, CANVAS_STATE_SHEET, 'overlay', t('protoTpl.canvas.edgeSheet'))
+    const sheetTrigger = scope.querySelector('[data-open-sheet]')
+    if (sheetTrigger !== null) {
+      add(page.pageId, CANVAS_STATE_SHEET, 'overlay', t('protoTpl.canvas.edgeSheet'), canvasTriggerAnchor(scope, sheetTrigger))
     }
-    if (scope.querySelector('[data-open-modal]') !== null) {
-      add(page.pageId, CANVAS_STATE_MODAL, 'overlay', t('protoTpl.canvas.edgeModal'))
+    const modalTrigger = scope.querySelector('[data-open-modal]')
+    if (modalTrigger !== null) {
+      add(page.pageId, CANVAS_STATE_MODAL, 'overlay', t('protoTpl.canvas.edgeModal'), canvasTriggerAnchor(scope, modalTrigger))
     }
-    if (scope.querySelector(CANVAS_SUBMIT_SELECTOR) !== null) {
-      add(page.pageId, CANVAS_STATE_LOADING, 'overlay', t('protoTpl.canvas.edgeSubmit'))
-      add(page.pageId, CANVAS_STATE_TOASTS, 'success', t('protoTpl.canvas.edgeSuccess'))
-      add(page.pageId, CANVAS_STATE_TOASTS, 'error', t('protoTpl.canvas.edgeError'))
+    const submitTrigger = scope.querySelector(CANVAS_SUBMIT_SELECTOR)
+    if (submitTrigger !== null) {
+      const submitAnchor = canvasTriggerAnchor(scope, submitTrigger)
+      add(page.pageId, CANVAS_STATE_LOADING, 'overlay', t('protoTpl.canvas.edgeSubmit'), submitAnchor)
+      add(page.pageId, CANVAS_STATE_TOASTS, 'success', t('protoTpl.canvas.edgeSuccess'), submitAnchor)
+      add(page.pageId, CANVAS_STATE_TOASTS, 'error', t('protoTpl.canvas.edgeError'), submitAnchor)
     }
 
     let explicitCount = 0
@@ -664,14 +757,22 @@ export function collectTemplateCanvasEdges(
       const label = canvasTriggerText(trigger) === ''
         ? t('protoTpl.canvas.edgeContinue')
         : canvasTriggerText(trigger)
-      add(page.pageId, target, kind, label)
-      explicitCount += 1
+      add(page.pageId, target, kind, label, canvasTriggerAnchor(scope, trigger))
+      // 公共导航不算业务跳转：内置模板仍要有一条按页序的兜底业务线。
+      if (kind !== 'nav') explicitCount += 1
     }
 
     if (explicitCount === 0 && index >= 0) {
       const next = samePortal[(index + 1) % samePortal.length]
       if (next !== undefined && next.pageId !== page.pageId) {
-        add(page.pageId, next.pageId, page.portal === 'desktop' ? 'admin' : 'flow', t('protoTpl.canvas.edgeContinue'))
+        const fallback = scope.querySelector(CANVAS_FALLBACK_TRIGGER_SELECTOR)
+        add(
+          page.pageId,
+          next.pageId,
+          page.portal === 'desktop' ? 'admin' : 'flow',
+          t('protoTpl.canvas.edgeContinue'),
+          fallback === null ? undefined : canvasTriggerAnchor(scope, fallback),
+        )
       }
     }
   }
@@ -1006,7 +1107,9 @@ function canvasRuntimeScript(t: Translate): string {
     custom: {},
     sim: 'normal',
     drag: null,
-    pan: null
+    pan: null,
+    hoveredEdge: '',
+    hoveredTriggerEdge: ''
   };
   function isCanvas() { return document.body.getAttribute('data-canvas-layout') === 'canvas'; }
   function selectMode(event) {
@@ -1069,7 +1172,7 @@ function canvasRuntimeScript(t: Translate): string {
     return { w: state.mobile.width, h: state.mobile.height };
   }
   function layout() {
-    var pad = 70, gapX = 38, gapY = 64, laneGap = 44;
+    var pad = 70, gapX = 120, gapY = 116, laneGap = 128;
     var mobile = boards().filter(function (board) { return board.getAttribute('data-portal') === 'mobile'; });
     var desktop = boards().filter(function (board) { return board.getAttribute('data-portal') === 'desktop'; });
     var mobileSize = { w: state.mobile.width, h: state.mobile.height };
@@ -1170,25 +1273,141 @@ function canvasRuntimeScript(t: Translate): string {
     }
     return null;
   }
-  function edgePath(from, to) {
-    var useHorizontal = to.x > from.x + from.w + 16;
-    var sx, sy, tx, ty, c1x, c1y, c2x, c2y;
-    if (useHorizontal) {
-      sx = from.x + from.w; sy = from.y + from.h / 2;
-      tx = to.x; ty = to.y + to.h / 2;
-      c1x = sx + 54; c1y = sy; c2x = tx - 54; c2y = ty;
-    } else {
-      sx = from.x + from.w / 2; sy = from.y + from.h;
-      tx = to.x + to.w / 2; ty = to.y;
-      c1x = sx; c1y = sy + 46; c2x = tx; c2y = ty - 46;
-    }
-    return 'M ' + sx + ' ' + sy + ' C ' + c1x + ' ' + c1y + ', ' + c2x + ' ' + c2y + ', ' + tx + ' ' + ty;
-  }
   function edgeVisible(edge) {
     if (state.edgeMode === 'off') return false;
-    if (!state.showStates && edge.to.indexOf('state:') === 0) return false;
-    if (!state.showNav && edge.kind === 'nav') return false;
+    if (edge.kind === 'overlay' || edge.to.indexOf('state:') === 0) {
+      if (!state.showStates) return false;
+      return edge.from === state.selected || edge.id === state.hoveredEdge;
+    }
+    if (edge.kind === 'nav') return state.showNav && edge.from === state.selected;
     return true;
+  }
+  function anchorPointOf(edge, fromBox) {
+    var scale = state.scale > 0 ? state.scale : 1;
+    if (typeof edge.triggerSelector === 'string' && edge.triggerSelector !== '') {
+      var board = boardOf(edge.from);
+      if (board !== null) {
+        var node = board.querySelectorAll(edge.triggerSelector)[Number(edge.triggerIndex || 0)];
+        if (node !== undefined && node !== null) {
+          var boardRect = board.getBoundingClientRect();
+          var nodeRect = node.getBoundingClientRect();
+          return {
+            x: fromBox.x + (nodeRect.right - boardRect.left) / scale,
+            y: fromBox.y + (nodeRect.top + nodeRect.height / 2 - boardRect.top) / scale
+          };
+        }
+      }
+    }
+    return { x: fromBox.x + fromBox.w, y: fromBox.y + Math.min(140, fromBox.h * 0.35) };
+  }
+  function targetPointOf(fromBox, toBox, start) {
+    var sameRow = Math.abs(fromBox.y - toBox.y) < 40;
+    var gap = toBox.x - (fromBox.x + fromBox.w);
+    if (sameRow && gap > 20 && gap < 220) {
+      return { x: toBox.x - 2, y: Math.min(toBox.y + toBox.h - 40, Math.max(toBox.y + 70, start.y)) };
+    }
+    if (toBox.y > fromBox.y) return { x: toBox.x + toBox.w / 2, y: toBox.y + 34 };
+    if (toBox.y < fromBox.y) return { x: toBox.x + toBox.w / 2, y: toBox.y + toBox.h - 2 };
+    return { x: toBox.x + toBox.w / 2, y: toBox.y + 34 };
+  }
+  // 走廊正交路由：只走画板之间与行间空隙，折角 14px 圆角，绝不压画板正面。
+  function routeCorridorEdge(start, end, fromBox, toBox, laneOffset) {
+    var radius = 14;
+    var pts = [start];
+    var sameRow = Math.abs(fromBox.y - toBox.y) < 40;
+    var gap = toBox.x - (fromBox.x + fromBox.w);
+    var outX, corridorY;
+    if (sameRow && gap > 20 && gap < 220) {
+      var midX = fromBox.x + fromBox.w + gap / 2 + laneOffset;
+      pts.push({ x: midX, y: start.y }, { x: midX, y: end.y }, end);
+    } else if (sameRow) {
+      outX = start.x + 28 + laneOffset;
+      corridorY = fromBox.y - 46 + laneOffset;
+      pts.push({ x: outX, y: start.y }, { x: outX, y: corridorY }, { x: end.x, y: corridorY }, end);
+    } else if (toBox.y > fromBox.y) {
+      outX = Math.max(start.x + 26, fromBox.x + fromBox.w + 26) + laneOffset;
+      corridorY = fromBox.y + fromBox.h + 54 + laneOffset;
+      pts.push({ x: outX, y: start.y }, { x: outX, y: corridorY }, { x: end.x, y: corridorY }, end);
+    } else {
+      outX = Math.max(start.x + 26, fromBox.x + fromBox.w + 26) + laneOffset;
+      corridorY = toBox.y + toBox.h + 54 + laneOffset;
+      pts.push({ x: outX, y: start.y }, { x: outX, y: corridorY }, { x: end.x, y: corridorY }, end);
+    }
+    var d = 'M ' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
+    for (var index = 1; index < pts.length - 1; index += 1) {
+      var p0 = pts[index - 1], p1 = pts[index], p2 = pts[index + 1];
+      var d1 = Math.sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y));
+      var d2 = Math.sqrt((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y));
+      var rad = Math.min(radius, d1 / 2, d2 / 2);
+      var ax = p1.x - ((p1.x - p0.x) / (d1 || 1)) * rad;
+      var ay = p1.y - ((p1.y - p0.y) / (d1 || 1)) * rad;
+      var bx = p1.x + ((p2.x - p1.x) / (d2 || 1)) * rad;
+      var by = p1.y + ((p2.y - p1.y) / (d2 || 1)) * rad;
+      d += ' L ' + ax.toFixed(1) + ' ' + ay.toFixed(1) + ' Q ' + p1.x.toFixed(1) + ' ' + p1.y.toFixed(1)
+        + ', ' + bx.toFixed(1) + ' ' + by.toFixed(1);
+    }
+    var last = pts[pts.length - 1];
+    d += ' L ' + last.x.toFixed(1) + ' ' + last.y.toFixed(1);
+    // 标签落在最长线段中点：横线读字最稳，不会被折角切碎。
+    var best = { len: 0, mx: (start.x + end.x) / 2, my: (start.y + end.y) / 2 };
+    for (var seg = 0; seg < pts.length - 1; seg += 1) {
+      var dx = pts[seg + 1].x - pts[seg].x;
+      var dy = pts[seg + 1].y - pts[seg].y;
+      var len = Math.sqrt(dx * dx + dy * dy);
+      if (len > best.len) best = { len: len, mx: (pts[seg].x + pts[seg + 1].x) / 2, my: (pts[seg].y + pts[seg + 1].y) / 2 };
+    }
+    return { d: d, mx: best.mx, my: best.my };
+  }
+  function clearTargetGlow() {
+    var glow = Array.prototype.slice.call(stage.querySelectorAll('[data-target-glow="true"]'));
+    for (var index = 0; index < glow.length; index += 1) glow[index].removeAttribute('data-target-glow');
+  }
+  function setTargetGlow(pageId) {
+    var board = boardOf(pageId);
+    if (board !== null) board.setAttribute('data-target-glow', 'true');
+  }
+  function triggerEdgeOf(target) {
+    if (!(target instanceof Element)) return null;
+    var board = target.closest('.lcoder-tpl-page[data-lcoder-board]');
+    if (board === null) return null;
+    var pageId = board.getAttribute('data-tpl-page-id') || '';
+    for (var index = 0; index < MANIFEST.edges.length; index += 1) {
+      var edge = MANIFEST.edges[index];
+      if (edge.from !== pageId || typeof edge.triggerSelector !== 'string' || edge.triggerSelector === '') continue;
+      var node = board.querySelectorAll(edge.triggerSelector)[Number(edge.triggerIndex || 0)];
+      if (node !== undefined && node !== null && (node === target || node.contains(target))) return edge;
+    }
+    return null;
+  }
+  function openEdgeTarget(edge) {
+    if (edge.to === '${CANVAS_STATE_SHEET}') { setPreviewState('sheet'); return; }
+    if (edge.to === '${CANVAS_STATE_MODAL}') { setPreviewState('modal'); return; }
+    if (edge.to === '${CANVAS_STATE_LOADING}') { setPreviewState('loading'); return; }
+    if (edge.to.indexOf('state:') === 0) { setPreviewState(edge.kind === 'error' ? 'error' : 'success'); return; }
+    selectPage(edge.to);
+    smoothFocus(edge.to);
+  }
+  function smoothFocus(id) {
+    world.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+    focusBoard(id);
+  }
+  function bindEdgeHover(edgeGroup, edge) {
+    edgeGroup.addEventListener('mouseenter', function () {
+      if (state.hoveredEdge === edge.id) return;
+      state.hoveredEdge = edge.id;
+      setTargetGlow(edge.to);
+      renderEdges();
+    });
+    edgeGroup.addEventListener('mouseleave', function () {
+      if (state.hoveredEdge === '') return;
+      state.hoveredEdge = '';
+      clearTargetGlow();
+      renderEdges();
+    });
+    edgeGroup.addEventListener('click', function (event) {
+      event.stopPropagation();
+      openEdgeTarget(edge);
+    });
   }
   function applyEdgeVisibility() {
     if (svg === null) return;
@@ -1226,24 +1445,62 @@ function canvasRuntimeScript(t: Translate): string {
       var to = boxOf(edge.to);
       if (from === null || to === null) continue;
       var related = edge.from === state.selected || edge.to === state.selected;
-      var dimmed = state.edgeMode === 'selected' && !related;
+      var isHovered = edge.id === state.hoveredEdge || edge.id === state.hoveredTriggerEdge;
+      var focused = isHovered || (state.edgeMode === 'selected' && related) || (edge.kind === 'overlay' && related);
+      var dimmed = !isHovered && state.edgeMode === 'selected' && !related;
+      var soft = state.edgeMode === 'all' && !focused && !dimmed;
+      var start = anchorPointOf(edge, from);
+      var end = targetPointOf(from, to, start);
+      var laneOffset = ((scan % 5) - 2) * 11;
+      var routed = routeCorridorEdge(start, end, from, to, laneOffset);
       var edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       edgeGroup.setAttribute('class', 'lcoder-inf-edge kind-' + edge.kind
+        + (focused ? ' is-focused' : '')
         + (dimmed ? ' is-dimmed' : '')
-        + (related && state.edgeMode === 'selected' ? ' is-focused' : ''));
+        + (soft ? ' is-soft' : ''));
       edgeGroup.setAttribute('data-edge-kind', edge.kind);
+      var hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      hit.setAttribute('class', 'lcoder-inf-edge-hit');
+      hit.setAttribute('d', routed.d);
+      edgeGroup.appendChild(hit);
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('class', 'lcoder-inf-edge-path');
-      path.setAttribute('d', edgePath(from, to));
+      path.setAttribute('d', routed.d);
       path.setAttribute('marker-end', 'url(#lcoder-inf-arrow-' + edge.kind + ')');
       edgeGroup.appendChild(path);
+      if (focused) {
+        var flow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        flow.setAttribute('class', 'lcoder-inf-edge-flow');
+        flow.setAttribute('d', routed.d);
+        edgeGroup.appendChild(flow);
+      }
+      var dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('class', 'lcoder-inf-edge-dot');
+      dot.setAttribute('cx', start.x.toFixed(1));
+      dot.setAttribute('cy', start.y.toFixed(1));
+      dot.setAttribute('r', '4.5');
+      edgeGroup.appendChild(dot);
+      // 清爽原则：标签只在高亮态出现，全览时不把文案铺满走廊。
+      if (focused) {
+        var text = edge.label || '';
+        var labelWidth = Math.max(66, text.length * 11.5 + 18);
+        var labelBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        labelBg.setAttribute('class', 'lcoder-inf-edge-label-bg');
+        labelBg.setAttribute('x', (routed.mx - labelWidth / 2).toFixed(1));
+        labelBg.setAttribute('y', (routed.my - 12).toFixed(1));
+        labelBg.setAttribute('width', labelWidth.toFixed(1));
+        labelBg.setAttribute('height', '24');
+        labelBg.setAttribute('rx', '11');
+        edgeGroup.appendChild(labelBg);
+        var label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        label.setAttribute('class', 'lcoder-inf-edge-label');
+        label.setAttribute('x', routed.mx.toFixed(1));
+        label.setAttribute('y', routed.my.toFixed(1));
+        label.textContent = text;
+        edgeGroup.appendChild(label);
+      }
+      bindEdgeHover(edgeGroup, edge);
       group.appendChild(edgeGroup);
-      var label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      label.setAttribute('class', 'lcoder-inf-edge-label');
-      label.setAttribute('x', String((from.x + from.w + to.x) / 2));
-      label.setAttribute('y', String((from.y + from.h / 2 + to.y + to.h / 2) / 2));
-      label.textContent = edge.label || '';
-      group.appendChild(label);
     }
     applyEdgeVisibility();
   }
@@ -1258,6 +1515,7 @@ function canvasRuntimeScript(t: Translate): string {
   }
   function fitAll() {
     if (!isCanvas()) return;
+    world.style.transition = 'none';
     var contentW = parseFloat(world.style.width || '0') || 2000;
     var contentH = parseFloat(world.style.height || '0') || 2000;
     var view = rect();
@@ -1384,6 +1642,9 @@ function canvasRuntimeScript(t: Translate): string {
   function restoreAll() {
     state.custom = {};
     state.sim = 'normal';
+    state.hoveredEdge = '';
+    state.hoveredTriggerEdge = '';
+    clearTargetGlow();
     setPreviewState('normal');
     setEdgeMode('selected');
     setToggle('states', true);
@@ -1395,6 +1656,7 @@ function canvasRuntimeScript(t: Translate): string {
   }
   function zoomAt(factor, clientX, clientY) {
     if (!isCanvas()) return;
+    world.style.transition = 'none';
     var box = stage.getBoundingClientRect();
     var px = clientX - box.left;
     var py = clientY - box.top;
@@ -1454,8 +1716,28 @@ function canvasRuntimeScript(t: Translate): string {
       setToggle(kind, kind === 'states' ? !state.showStates : !state.showNav);
     }
   }, true);
+  stage.addEventListener('mouseover', function (event) {
+    if (!isCanvas() || selectMode(event)) return;
+    var target = event.target;
+    var edge = triggerEdgeOf(target);
+    if (edge === null || edge.id === state.hoveredTriggerEdge) return;
+    state.hoveredTriggerEdge = edge.id;
+    setTargetGlow(edge.to);
+    renderEdges();
+  });
+  stage.addEventListener('mouseout', function (event) {
+    if (state.hoveredTriggerEdge === '') return;
+    var target = event.target;
+    var related = event.relatedTarget;
+    if (related instanceof Element && triggerEdgeOf(related) !== null) return;
+    if (target instanceof Element && triggerEdgeOf(target) === null) return;
+    state.hoveredTriggerEdge = '';
+    clearTargetGlow();
+    renderEdges();
+  });
   stage.addEventListener('pointerdown', function (event) {
     if (!isCanvas() || selectMode(event) || event.button !== 0) return;
+    world.style.transition = 'none';
     var target = event.target;
     if (!(target instanceof Element)) return;
     if (target.closest('[data-lcoder-canvas-chrome]') !== null) return;

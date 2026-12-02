@@ -540,6 +540,11 @@ describe('行业与我的模板面板', () => {
     expect(srcdoc).toContain('transform:scale(0.5)')
     expect(srcdoc).toContain('data-lcoder-overlay-node')
     expect(srcdoc).toContain('lcoder-inf-edges')
+    // 连线治本：按钮锚点 + 走廊正交路由，标签带底衬，状态/导航线只在选中页出现。
+    expect(srcdoc).toContain('function anchorPointOf(')
+    expect(srcdoc).toContain('function routeCorridorEdge(')
+    expect(srcdoc).toContain('lcoder-inf-edge-label-bg')
+    expect(srcdoc).toContain("if (edge.kind === 'nav') return state.showNav && edge.from === state.selected;")
   })
 
   it('放大预览弹窗保持 1:1，不跟随容器缩放', async () => {

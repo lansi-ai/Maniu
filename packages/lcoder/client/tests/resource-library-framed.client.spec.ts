@@ -15,6 +15,7 @@ import {
   setTemplateStudioPreviewState,
 } from '../src/prototype/studio-entry.ts'
 import type { TemplatePreviewState } from '../src/prototype/infinite-canvas.ts'
+import { collectTemplateCanvasEdges } from '../src/prototype/infinite-canvas.ts'
 import { buildPatternOverlayScript, PATTERN_PREVIEW_CSS } from '../src/prototype/patterns.ts'
 import { BUILTIN_PROTOTYPE_TEMPLATES } from '../src/prototype/templates.ts'
 
@@ -134,6 +135,24 @@ describe('无限画布文档', () => {
     }
   })
 
+  it('连线渲染走走廊正交路由，标签与图元同组，overlay/nav 只跟随选中页', () => {
+    const html = buildTemplateStudioHtml(canvasInput())
+    expect(html).toContain('function routeCorridorEdge(')
+    expect(html).toContain('function anchorPointOf(')
+    expect(html).toContain("edgeGroup.setAttribute('class', 'lcoder-inf-edge kind-'")
+    // 标签底衬与文字都挂在同一条 <g class="lcoder-inf-edge"> 上，再整体入层。
+    const labelBg = html.indexOf('edgeGroup.appendChild(labelBg)')
+    const label = html.indexOf('edgeGroup.appendChild(label)')
+    const push = html.indexOf('group.appendChild(edgeGroup)')
+    expect(labelBg).toBeGreaterThan(-1)
+    expect(label).toBeGreaterThan(labelBg)
+    expect(push).toBeGreaterThan(label)
+    // 状态线/导航线只有选中页（或悬停）才出现，全览不再拉蜘蛛网。
+    expect(html).toContain("if (edge.kind === 'nav') return state.showNav && edge.from === state.selected;")
+    expect(html).toContain('return edge.from === state.selected || edge.id === state.hoveredEdge;')
+    expect(html).toContain('data-target-glow')
+  })
+
   it('single 布局保持单页激活与自然滚动，画布 chrome 由样式隐藏', () => {
     const html = buildTemplateStudioHtml({ ...retailInput(), layout: 'single' })
     const document = new DOMParser().parseFromString(html, 'text/html')
@@ -201,6 +220,57 @@ describe('无限画布文档', () => {
     expect(script).toContain('window.__lcoderOpenSheet')
     expect(script).toContain('window.__lcoderOpenModal')
     expect(script).toContain('window.__lcoderCloseOverlay')
+  })
+})
+
+describe('连线锚点与状态网收敛', () => {
+  /** 一页最小输入：只关心触发结构与连线，不依赖内置模板文案。 */
+  function pageOf(
+    pageId: string,
+    pageName: string,
+    html: string,
+    portal: 'mobile' | 'desktop' = 'mobile',
+  ): Parameters<typeof collectTemplateCanvasEdges>[0][number] {
+    return { pageId, pageName, portal, html }
+  }
+
+  it('单个主按钮不再生成状态卡连线，只有表单提交才演练 Loading 与提示四态', () => {
+    const plain = collectTemplateCanvasEdges([
+      pageOf('p1', '首页', '<section><button class="ui-btn ui-btn-primary" type="button">保存</button></section>'),
+    ], t)
+    expect(plain.some(edge => edge.to === 'state:loading')).toBe(false)
+    expect(plain.filter(edge => edge.from === 'p1' && edge.to === 'state:toasts')).toHaveLength(0)
+
+    const submit = collectTemplateCanvasEdges([
+      pageOf('p2', '结算', '<form class="ui-card"><button class="ui-btn ui-btn-primary" type="submit">提交订单</button></form>'),
+    ], t)
+    const loading = submit.find(edge => edge.from === 'p2' && edge.to === 'state:loading')
+    expect(loading?.triggerSelector).toBe('button.ui-btn.ui-btn-primary')
+    expect(loading?.triggerIndex).toBe(0)
+    expect(submit.filter(edge => edge.from === 'p2' && edge.to === 'state:toasts')).toHaveLength(2)
+  })
+
+  it('业务跳转边记录触发元素的选择器与序号，兜底连线绑定首个业务按钮', () => {
+    const edges = collectTemplateCanvasEdges([
+      pageOf('p1', '首页', '<section><button class="ui-btn ui-btn-secondary" type="button" data-go-page="详情">查看</button></section>'),
+      pageOf('p2', '详情', '<section><div class="ui-media-card"><button class="ui-btn ui-btn-primary" type="button">加入购物车</button></div></section>'),
+    ], t)
+
+    const jump = edges.find(edge => edge.from === 'p1' && edge.to === 'p2')
+    expect(jump).toMatchObject({ kind: 'flow', triggerSelector: '[data-go-page]', triggerIndex: 0 })
+    // p2 没有显式跳转：按页序兜底到 p1，并钉在页内第一个业务按钮上。
+    const fallback = edges.find(edge => edge.from === 'p2' && edge.to === 'p1')
+    expect(fallback?.triggerSelector).toBe('button.ui-btn.ui-btn-primary')
+    expect(fallback?.triggerIndex).toBe(0)
+  })
+
+  it('抽取页面正文时不夹带锚点或画布节点', () => {
+    const html = buildTemplateStudioHtml({ ...retailInput(), layout: 'canvas', framed: false })
+    for (const page of extractTemplateStudioPages(html)) {
+      expect(page.html).not.toContain('triggerSelector')
+      expect(page.html).not.toContain('lcoder-inf')
+      expect(page.html).not.toContain('data-target-glow')
+    }
   })
 })
 

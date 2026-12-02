@@ -2580,7 +2580,7 @@ export const ZH = {
   'protoTpl.canvas.edgesAll': '全部',
   'protoTpl.canvas.edgesOff': '隐藏',
   'protoTpl.canvas.includeStates': '含弹窗与提示态',
-  'protoTpl.canvas.includeNav': '含导航线',
+  'protoTpl.canvas.includeNav': '选中页导航线',
   'protoTpl.canvas.stateSheet': 'Sheet 抽屉',
   'protoTpl.canvas.stateModal': 'Modal 弹窗',
   'protoTpl.canvas.stateLoading': 'Loading 骨架',

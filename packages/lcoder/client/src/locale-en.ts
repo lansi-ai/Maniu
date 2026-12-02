@@ -2582,7 +2582,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'protoTpl.canvas.edgesAll': 'All',
   'protoTpl.canvas.edgesOff': 'Hidden',
   'protoTpl.canvas.includeStates': 'Include overlays',
-  'protoTpl.canvas.includeNav': 'Include nav links',
+  'protoTpl.canvas.includeNav': 'Selected nav links',
   'protoTpl.canvas.stateSheet': 'Sheet',
   'protoTpl.canvas.stateModal': 'Dialog',
   'protoTpl.canvas.stateLoading': 'Loading skeleton',
