@@ -617,7 +617,7 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
                           </span>
                           <ChevronDown size={12} aria-hidden="true" />
                         </Dropdown.Trigger>
-                        <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom left">
+                        <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom right">
                           <Dropdown.Menu
                             aria-label={t('cloudEditor.library')}
                             selectionMode="single"

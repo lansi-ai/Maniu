@@ -55,7 +55,7 @@ export function PhoneSizeControls(props: PhoneSizeControlsProps): JSX.Element {
         >
           <Smartphone size={14} aria-hidden="true" />
         </Button>
-        <Popover.Content placement="bottom left" offset={6}>
+        <Popover.Content placement="bottom right" offset={6} containerPadding={12}>
           <Popover.Dialog className="proto-phone-pop" aria-label={t('protoTpl.phonePresetLabel')}>
             <Popover.Heading className="proto-phone-pop-title">
               {t('protoTpl.phonePresetLabel')}

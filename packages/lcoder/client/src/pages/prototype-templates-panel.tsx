@@ -647,7 +647,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       >
                         <Filter size={14} aria-hidden="true" />
                       </Button>
-                      <Popover.Content placement="bottom left" offset={6}>
+                      <Popover.Content placement="bottom right" offset={6} containerPadding={12}>
                         <Popover.Dialog className="proto-tpl-filter-pop" aria-label={t('protoTpl.filterTitle')}>
                           <section className="proto-tpl-filter-section">
                             <Popover.Heading className="proto-tpl-filter-title">
@@ -792,7 +792,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         </span>
                         <ChevronDown size={12} aria-hidden="true" />
                       </Dropdown.Trigger>
-                      <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom left">
+                      <Dropdown.Popover className="proto-tpl-material-popover" placement="bottom right">
                         <Dropdown.Menu
                           aria-label={t('protoTpl.previewStyleAria')}
                           selectionMode="single"

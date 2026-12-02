@@ -142,7 +142,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             <span className="talent-model-trigger-label" title={label}>{label}</span>
             <ChevronDown size={12} aria-hidden="true" />
           </Dropdown.Trigger>
-          <Dropdown.Popover className="talent-model-popover" placement="bottom left">
+          <Dropdown.Popover className="talent-model-popover" placement="bottom right">
             <Dropdown.Menu
               aria-label={t('talents.modelPick')}
               selectionMode="single"
