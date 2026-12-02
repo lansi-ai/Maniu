@@ -4468,6 +4468,18 @@ tracks:
       inferred: false
       note: "B 级工具工单：新增 lcoder/scripts/sync-builtin-to-cloud.ts 把内置设计风格、单页母版、行业模板按 (kind, slug) 幂等同步到慢牛云。改了什么：CLI 支持 --dry-run/--overwrite/--kind/--slug/--base-url，Token 只从环境或本机 credentials 只读且绝不打印，先 GET /me 校验管理员；三类内置资源严格按 resources.ts 反序列化契约反向构造 manifest/payload 并做往返校验；四态 create/unchanged/diff/remote-only，overwrite 带 expectedRevision PATCH，409 不盲覆盖；可测纯逻辑抽到 packages/lcoder/client/src/cloud/sync-builtin.ts，CLI 只留参数/Token/IO，tsconfig.host 增加对 lcoder/client 的项目引用；配套 6 例 mock fetch 单测。实际命令与结果：实现线 fast-check client 定向 0（6 用例），dry-run 因本机无 Token 退出 1 并给出登录提示属预期；主检出合并后两轮返工修掉跨项目 TS6307 与 noImplicitAny，并用 tsc -b packages/lcoder/client 刷新 lib/types 后 build:check 2/2 通过。已知取舍：严格读 .dsh-home/credentials.yaml，未回退隐藏文件名。实跑补充：本机 credentials 实际文件名是隐藏的 .credentials.yaml，脚本按工单口径未改；云端目录混入 project-starter 曾导致目录解析中止，已改为跳过非托管类型并补单测，主检出 build:check 2/2 通过。真实执行结果：用户确认后删除云端全部 28 条，脚本重建 23 条内置资源全部 published，二次 dry-run 为 UNCHANGED 23、FAILED 0（限流 30 次每分钟，需窗口后重试一次）。未验项：未在打包环境验证凭据路径回退。未 push。"
 
+    - id: T-397
+      title: 云端母版同步改用真实正文片段
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-396]
+      inferred: false
+      note: "修复同步脚本给 page-pattern 上传假空壳导致模板预览变空。改了什么：patterns.ts 新增 builtinPatternBodyHtml（desktop 走 desktopPatternBody、其余走 mobilePatternBody，trim 后与 buildPatternPreviewHtml 正文口径一致）；sync-builtin.ts 删除 pageSkeleton 与 escapeHtml，payload.html 改用真实正文且不包 doctype；spec 断言非空、无 skeleton、含 ui-hero-card，并新增同步后渲染与纯内置预览全等。实际命令与结果：实现线 fast-check client 定向 0（8 用例）、build:check 2/2、git diff check 0；主检出合并后 tsc -b client 与 rebuild client 完成，执行 --kind=page-pattern --overwrite 得到 UPDATED 10 / FAILED 0，抽查 mobile.home 详情为 revision 2、3330 字符、含 ui-hero-card、无 skeleton 无 doctype。已知现象：加 --kind 过滤时其他类型会以 REMOTE-ONLY 列出且不删除，属脚本汇总口径。未验项：客户端点检查更新后的完整 14 页视觉未目检。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
