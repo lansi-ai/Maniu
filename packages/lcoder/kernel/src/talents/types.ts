@@ -157,6 +157,11 @@ export interface TalentProjectInput {
   readonly path?: string
   /** 作用域会话 id；没有路径时用它取 `header.cwd`。 */
   readonly sessionId?: string
+  /**
+   * 允许在 `.spec/project.yaml` 缺失时生成最小档案，只对 `ensureProjectId` 生效。
+   * 缺省为 false：只读查询与「补 id」都不该凭空造项目身份。
+   */
+  readonly initIfMissing?: boolean
 }
 
 /** 项目身份的三种可解释结果。 */

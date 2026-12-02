@@ -84,3 +84,37 @@ export function ensureProjectId(root: string): string {
   saveProject(root, { ...info, projectId })
   return projectId
 }
+
+/**
+ * 登记一份最小项目档案：`.spec/project.yaml` 不存在时按仓库路径直接写一份。
+ *
+ * 用途是「一键启用项目人才库」：人才按 `projectId` 隔离，而一个还没走过立项
+ * 引导的仓库连 `project.yaml` 都没有；客户端若不能生成最小档案，就永远拿不到 id。
+ *
+ * 三条边界：
+ *   1. **只补不改。** 已有档案原样读回，缺 `projectId` 时复用 {@link ensureProjectId}
+ *      就地补写，其余字段一个字节都不动——最小档案绝不覆盖真实立项信息。
+ *   2. **项目名就是仓库目录名。** `ProjectInfo` 没有独立的显示名字段，最小档案的
+ *      项目名由 `repo.url` 末段（`basename(repoPath)`）承载；不为一个显示名扩 schema。
+ *   3. **分支固定 `main`。** 最小档案只是身份占位，真实分支由人来改档案。
+ * @param root - 规格库根（`.spec` 目录）。
+ * @param repoPath - 项目仓库根；原样写进 `repo.url`。
+ * @returns 落盘后的项目信息，已带 `projectId`。
+ * @throws 已有文件不合 `ProjectInfo` 时抛 zod 报错原文。
+ */
+export function initMinimalProject(root: string, repoPath: string): ProjectInfo {
+  if (hasProject(root)) {
+    ensureProjectId(root)
+    const current = loadProject(root)
+    if (current === null) throw new Error(`读不到已存在的 ${projectPath(root)}`)
+    return current
+  }
+
+  const info = ProjectInfo.parse({
+    kind: 'web',
+    repo: { url: repoPath, branch: 'main' },
+    projectId: newProjectId(),
+  })
+  saveProject(root, info)
+  return info
+}

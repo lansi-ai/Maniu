@@ -290,6 +290,26 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
 }
 
 /**
+ * 内核掩码之外、每个角色都该保留的通用工具。
+ *
+ * 它们由 preset 自带的插件提供（提问走 ask-user、派子 agent 走 subagent），不在
+ * `@maniu/kernel` 的掩码里；按角色裁剪工具面时，它们不能跟着内核工具一起被裁掉。
+ */
+export const UNIVERSAL_TOOLS: readonly string[] = ['ask_user_question', 'subagent']
+
+/**
+ * 某角色在工具面上应保留的全部工具名：角色白名单加通用工具，去重。
+ *
+ * 与 {@link ROLE_TOOLS} 分开是因为 `persona-surface.spec.ts` 用后者核对人设里
+ * 提到的工具：通用工具来自别的插件，不该逼着人设把它们全写一遍。
+ * @param role - 内置角色。
+ * @returns 工具名清单；顺序为角色白名单在前、通用工具追加在后。
+ */
+export function roleToolNames(role: RoleId): readonly string[] {
+  return [...new Set([...ROLE_TOOLS[role], ...UNIVERSAL_TOOLS])]
+}
+
+/**
  * 校验装配层传来的角色名。
  * @param value - `Config.role` 的原始值；`undefined` 表示不设角色。
  * @returns 角色或 null。

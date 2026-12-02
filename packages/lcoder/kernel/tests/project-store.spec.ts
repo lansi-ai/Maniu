@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
-import { ensureProjectId, loadProject, projectPath, saveProject } from '../src/kernel/project-store.js'
+import { ensureProjectId, initMinimalProject, loadProject, projectPath, saveProject } from '../src/kernel/project-store.js'
 import { ProjectInfo } from '../src/schema/spec.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -90,5 +90,48 @@ describe('projectId', () => {
     saveProject(spec, info)
 
     expect(loadProject(spec)?.projectId).toBe(info.projectId)
+  })
+})
+
+describe('initMinimalProject', () => {
+  it('没有档案时按仓库路径登记一份带合法 UUID 的最小档案', () => {
+    const spec = makeSpec()
+
+    const info = initMinimalProject(spec, 'E:/Projects/demo-app')
+
+    expect(info.projectId).toMatch(UUID)
+    expect(info.kind).toBe('web')
+    expect(info.repo).toEqual({ url: 'E:/Projects/demo-app', branch: 'main' })
+    // 项目名由仓库路径末段承载：schema 没有独立 name 字段。
+    expect(info.repo.url.split('/').at(-1)).toBe('demo-app')
+    expect(loadProject(spec)).toEqual(info)
+  })
+
+  it('已有档案时只读回，内容一个字节都不改', () => {
+    const spec = makeSpec()
+    writeFileSync(projectPath(spec), stringifyYaml({ ...LEGACY, projectId: '3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b' }), 'utf8')
+    const before = readFileSync(projectPath(spec), 'utf8')
+
+    const info = initMinimalProject(spec, 'E:/Projects/another-repo')
+
+    expect(info.projectId).toBe('3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b')
+    expect(info.kind).toBe('desktop')
+    expect(info.repo.url).toBe('E:/Projects/talent-demo')
+    expect(readFileSync(projectPath(spec), 'utf8')).toBe(before)
+  })
+
+  it('已有档案缺 projectId 时只补 id，其余字段原样保留', () => {
+    const spec = makeSpec()
+    writeFileSync(projectPath(spec), stringifyYaml(LEGACY), 'utf8')
+
+    const info = initMinimalProject(spec, 'E:/Projects/another-repo')
+
+    expect(info.projectId).toMatch(UUID)
+    expect(info).toMatchObject({
+      kind: 'desktop',
+      repo: { url: 'E:/Projects/talent-demo', branch: 'main' },
+      docs: { product: 'prd.md' },
+      tracks: [{ id: 'payment', name: '支付端' }],
+    })
   })
 })

@@ -9,7 +9,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 import { AgentTalents } from '../src/talents/service.ts'
+import { allToolNames } from '../src/kernel/surface.js'
 import type { PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import type { TalentApplyRequest } from '../src/talents/types.ts'
 
@@ -383,6 +385,41 @@ describe('talent catalog', () => {
     h.presets.broken.add('standard')
     expect((await h.service.presetTools('standard')).broken).toBe('activation exploded')
   })
+
+  it('按内核角色收窄工具面，只留角色白名单与通用工具', async () => {
+    const h = fixture()
+    h.presets.definitions.set('maniu-pm', {
+      id: 'maniu-pm',
+      plugins: [
+        { id: 'persona', name: '@deepseek-ai/dsh-persona' },
+        { id: 'ask-user', name: '@deepseek-ai/dsh-tool-ask-user' },
+        { id: 'maniu', name: '@maniu/kernel', config: { role: 'pm' } },
+      ],
+    })
+    // 挂载后内核注册全部工具，通用工具由 preset 自带插件提供。
+    h.tools.set('scope:maniu-pm', [...allToolNames(), 'ask_user_question', 'subagent'])
+
+    const names = (await h.service.presetTools('maniu-pm')).tools.map(tool => tool.name)
+
+    expect(names).toContain('requirement_review_draft')
+    expect(names).toContain('task_draft')
+    expect(names).toContain('ask_user_question')
+    expect(names).toContain('subagent')
+    expect(names).not.toContain('file_edit')
+    expect(names).not.toContain('git_commit')
+    expect(names).not.toContain('prototype_draft')
+
+    // 只读角色连提交与原型都不出现：只剩读面加通用工具。
+    h.presets.definitions.set('maniu-review', {
+      id: 'maniu-review',
+      plugins: [{ id: 'maniu', name: '@maniu/kernel', config: { role: 'review' } }],
+    })
+    h.tools.set('scope:maniu-review', [...allToolNames(), 'ask_user_question', 'subagent'])
+    expect((await h.service.presetTools('maniu-review')).tools.map(tool => tool.name)).toEqual([
+      'ask_user_question', 'evidence_attach', 'file_list', 'file_outline', 'file_read', 'file_search',
+      'spec_query', 'subagent', 'task_close', 'task_read',
+    ])
+  })
 })
 
 describe('project identity', () => {
@@ -438,6 +475,29 @@ describe('project identity', () => {
     } finally {
       empty.cleanup()
       invalid.cleanup()
+    }
+  })
+
+  it('按需生成最小档案，已有的档案在初始化请求下也不被覆盖', async () => {
+    const h = fixture()
+    const empty = projectFixture()
+    const registered = projectFixture(REGISTERED)
+    try {
+      const created = await h.service.ensureProjectId({ path: empty.root, initIfMissing: true })
+      expect(created.state).toBe('ready')
+      expect(created.projectId).toMatch(/^[0-9a-f-]{36}$/u)
+      const info = parseYaml(readFileSync(join(empty.root, '.spec', 'project.yaml'), 'utf8')) as Record<string, unknown>
+      expect(info).toMatchObject({ kind: 'web', repo: { url: empty.root, branch: 'main' } })
+      expect(info.projectId).toBe(created.projectId)
+
+      const kept = await h.service.ensureProjectId({ path: registered.root, initIfMissing: true })
+      expect(kept.state).toBe('ready')
+      expect(parseYaml(readFileSync(join(registered.root, '.spec', 'project.yaml'), 'utf8')))
+        .toMatchObject({ repo: { branch: 'main' } })
+      expect(readFileSync(join(registered.root, '.spec', 'project.yaml'), 'utf8')).toContain(String(kept.projectId))
+    } finally {
+      empty.cleanup()
+      registered.cleanup()
     }
   })
 })

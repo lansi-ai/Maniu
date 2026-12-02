@@ -58,7 +58,7 @@
         id: maniu
         retiredIds: [lcoder]
         name: 实施
-        description: 按任务状态放开编辑与命令的开发角色（实验）
+        description: 按任务状态放开代码编辑与命令执行的开发角色
         order: 20
         plugins:
           - id: persona
@@ -118,7 +118,7 @@
         id: maniu-intake
         retiredIds: [lcoder-intake]
         name: 需求分析师
-        description: 读产品文档、访谈需求、把确认的需求落盘的角色（实验）
+        description: 读产品文档、访谈需求并把确认的需求落盘的分析角色
         order: 21
         plugins:
           - id: persona
@@ -207,7 +207,7 @@
         id: maniu-architect
         retiredIds: [lcoder-architect]
         name: 架构
-        description: 给规格条目绑落点、起草契约的角色（实验）
+        description: 给需求绑落点、出技术方案并起草契约的架构角色
         order: 22
         plugins:
           - id: persona
@@ -262,7 +262,7 @@
         id: maniu-review
         retiredIds: [lcoder-review]
         name: 评审
-        description: 只读复核、挂证据、按状态收口的角色（实验）
+        description: 只读复核、挂验收证据并在验证后收口的评审角色
         order: 23
         plugins:
           - id: persona
@@ -309,7 +309,7 @@
         id: maniu-pm
         retiredIds: [lcoder-pm]
         name: 项目经理
-        description: 谈需求、出方案、拆任务的项目经理角色（实验）
+        description: 谈需求、出候选方案并拆出可执行任务的项目经理角色
         order: 19
         plugins:
           - id: persona
@@ -363,7 +363,7 @@
         id: maniu-git
         retiredIds: [lcoder-git]
         name: Git
-        description: 看状态与差异、把指定路径提交到本地仓库的角色（实验）
+        description: 查看改动并提交指定路径到本地仓库的 Git 角色
         order: 24
         plugins:
           - id: persona
@@ -411,7 +411,7 @@
         id: maniu-ops
         retiredIds: [lcoder-ops]
         name: 运维
-        description: 写与维护部署脚本、指导服务器落地、跑登记过的命令（实验）
+        description: 维护部署脚本与登记命令并挂运行证据的运维角色
         order: 25
         plugins:
           - id: persona
@@ -462,7 +462,7 @@
         id: maniu-scheduler
         retiredIds: [lcoder-scheduler]
         name: 智能调度
-        description: 只看任务与规格，把任务分给合适的会话（实验）
+        description: 只看任务与规格并把任务派给合适会话的调度角色
         order: 26
         plugins:
           - id: persona
@@ -504,7 +504,7 @@
         id: maniu-flow
         retiredIds: [lcoder-flow]
         name: 流程控制
-        description: 只看任务与规格，说明下一步、理由与挡住原因（实验）
+        description: 说明下一步、理由与挡住原因而不推进状态的流程角色
         order: 27
         plugins:
           - id: persona
@@ -548,7 +548,7 @@
         id: maniu-manager
         retiredIds: [lcoder-manager]
         name: 研发经理
-        description: 按技术维度拆分任务、给出逐条岗位建议并维护岗位名册（实验）
+        description: 按技术维度拆任务并给每条任务定岗位的研发经理角色
         order: 28
         plugins:
           - id: persona
@@ -602,7 +602,7 @@
       config:
         id: maniu-requirement-editor
         name: 需求修改
-        description: 按用户说明为当前草稿生成修改提案、不直接写正文的角色（实验）
+        description: 按人工说明为当前草稿生成修改提案的改稿角色
         order: 29
         plugins:
           - id: persona
@@ -646,7 +646,7 @@
       config:
         id: maniu-prototype
         name: 原型设计师
-        description: 按需求正文与网页样式摘要生成单文件 HTML 原型；大项目先梳理功能蓝图，再按端与分片生成，交互与多轮打磨用 prototype_stage 暂存待确认的角色（实验）
+        description: 产出单文件 HTML 原型与点选打磨的设计角色
         order: 30
         plugins:
           - id: persona

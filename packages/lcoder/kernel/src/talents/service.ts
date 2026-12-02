@@ -6,7 +6,7 @@
  * 继续绑定旧 revision，新会话读最新定义，快照语义由 registry 负责。
  * 动态 preset 一律带 `talent-` 前缀，撤回只注销本服务登记过的定义。
  */
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
@@ -17,7 +17,9 @@ import type {} from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-tools'
-import { ensureProjectId, loadProject, projectPath } from '../kernel/project-store.js'
+import { ensureProjectId, initMinimalProject, loadProject, projectPath } from '../kernel/project-store.js'
+import { ROLES, roleToolNames } from '../kernel/surface.js'
+import type { RoleId } from '../kernel/surface.js'
 import { composeTalentPlugins } from './compose.ts'
 import { TALENT_PRESET_PREFIX, invalidTalent, talentIdOfPreset, validateApplyRequest } from './validate.ts'
 import type { ValidatedTalent } from './validate.ts'
@@ -200,6 +202,11 @@ export class AgentTalents extends TypertRemoteService {
   /**
    * 读一个基础 preset 当前工具面上的工具名与说明。
    *
+   * 挂载了 `@maniu/kernel` 且配置了已知 `config.role` 的内置角色 preset 按
+   * `ROLE_TOOLS[role]` 加通用工具收窄：角色会话运行时只看得到这些工具，白名单
+   * 不能列出它根本拿不到的那 30 个内核工具。没有内核角色的 preset（人才、上游
+   * 基础组合）保持原样。
+   *
    * 白名单只接受这里的名字；preset 不可用时返回空工具面与原因，不抛给界面。
    * @param presetId - 基础 preset id。
    * @returns 工具面或不可用原因。
@@ -211,7 +218,10 @@ export class AgentTalents extends TypertRemoteService {
     if (preset.broken !== undefined) return { presetId, tools: [], broken: preset.broken }
     const scope = this.owner.agentPresets.definitionScope(presetId)
     if (scope === undefined) return { presetId, tools: [], broken: 'the preset exposes no tool scope' }
+    const role = this.kernelRoleOf(presetId)
+    const keep = role === null ? undefined : new Set(roleToolNames(role))
     const tools = this.owner.tools.definitions(scope)
+      .filter(definition => keep === undefined || keep.has(definition.name))
       .map((definition): TalentCatalogTool => ({ name: definition.name, description: definition.description }))
       .sort((left, right) => left.name.localeCompare(right.name))
     return { presetId, tools }
@@ -239,14 +249,18 @@ export class AgentTalents extends TypertRemoteService {
 
   /**
    * 为已登记的项目补出并写回 `projectId`；客户端读到老项目缺字段时会自动调用一次。
-   * @param input - 项目路径或作用域会话。
-   * @returns 写回后的身份；没有 `project.yaml` 时返回缺文件。
+   *
+   * `initIfMissing` 为 true 时允许在没有 `.spec/project.yaml` 的仓库上生成最小档案：
+   * 客户端「一键启用项目人才库」拿不到 id 时走这条路，已存在的档案仍然只补不改。
+   * @param input - 项目路径或作用域会话，外加是否允许生成最小档案。
+   * @returns 写回后的身份；没有 `project.yaml` 且未要求初始化时返回缺文件。
    */
   @Remote('ensureProjectId')
   async ensureProjectId(input: TalentProjectInput): Promise<TalentProjectIdentity> {
     const root = await this.projectRoot(input)
     if (root === undefined) return { projectId: null, state: 'missing-context' }
     try {
+      if (input.initIfMissing === true) initMinimalProject(root, dirname(root))
       return { projectId: ensureProjectId(root), state: 'ready' }
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : String(error)
@@ -258,6 +272,21 @@ export class AgentTalents extends TypertRemoteService {
       }
       return { projectId: null, state, detail }
     }
+  }
+
+  /**
+   * preset 挂着的内核角色：只有 `@maniu/kernel` 且配置了已知 `role` 时才收窄工具面。
+   * 认不出的角色名按「没有角色」处理——只读取面不该因为配置笔误整页报错。
+   */
+  private kernelRoleOf(presetId: string): RoleId | null {
+    for (const row of this.owner.agentPresets.definitionPlugins(presetId) ?? []) {
+      if (packageNameOf(row.name) !== '@maniu/kernel') continue
+      const config: unknown = row.config
+      if (typeof config !== 'object' || config === null) continue
+      const role = (config as { readonly role?: unknown }).role
+      if (typeof role === 'string' && (ROLES as readonly string[]).includes(role)) return role as RoleId
+    }
+    return null
   }
 
   /** 项目的规格根：优先项目路径，其次作用域会话的 cwd。 */
