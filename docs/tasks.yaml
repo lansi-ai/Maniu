@@ -4306,6 +4306,18 @@ tracks:
       inferred: false
       note: "B 级 client 工单，来源无限画布连线穿脸与蜘蛛网四个实锤问题。改了什么：TemplateCanvasEdge 增 triggerSelector/triggerIndex（不向正文注入属性，抽取保持纯净）；CANVAS_SUBMIT_SELECTOR 收敛为 form button[type=submit] 与 form .ui-btn-primary，杜绝 14 页 40 余条状态长线；[data-open-sheet]/[data-open-modal] 与提交按钮补触发选择器；收集边时记录显式属性/锚点/稳定类名生成的按钮选择器与页内序号，内置模板兜底主链路绑定页内首个业务按钮；gapX 120、gapY 116、laneGap 128，SVG z-index 提到 6 且单线可交互，新增 is-soft/is-dimmed/is-focused 与流动虚线、标签底衬、锚点圆点、目标画板发光；edgePath 换 routeCorridorEdge 四分支 14px 圆角正交走廊并带 laneOffset 分轨，标签 rect 与 text 同置 g.lcoder-inf-edge 且仅高亮显示；overlay/state 线仅 showStates 且选中或悬停时渲染，nav 线仅 showNav 且来自选中页；词典改「选中页导航线 / Selected nav links」。实际命令与结果：实现线 i18n 1318 文件 0、framed spec 16 例与 templates-panel 21 例 0、git diff check 0；主检出合入后两份 spec 37 例通过，rebuild client 完成并重启。已知取舍：业务主链路不再把 nav 计入显式跳转，内置模板才能得到按钮锚点主业务线；向上跨行终点取目标底边。未验项：真机视觉，overlay 到状态卡的极端列位仍可能与下方画板相交，需截图复核。未 push。"
 
+    - id: T-383
+      title: 画布间距与单页暗夜修复并收口 Studio 顶栏
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-382]
+      inferred: false
+      note: "B 级 client 工单，来源画布泳道贴页、标题拖不动、单页暗夜发白与 Studio 右侧按钮过多。改了什么：泳道标签 top -30→-56、pad 76、laneGap 140；拖拽判断移到 data-lcoder-canvas-chrome 拦截之前并用 setPointerCapture 实时更新 custom 位置与连线，标题改 fit-content/7px/11px 并加 6 点把手；single 布局补 width/height !important 修居中，补 html[data-theme=dark] 的点阵底与手机/宽屏深色壳；移除右上状态演练条与状态卡演练按钮（保留纯视觉卡、底部还原与 setTemplateStudioPreviewState API）；Studio 把页面条与主题条合并为标题下单行：页面下拉（当前页名与序号）Popover、单页|画布分段、Palette 样式 Popover，保留原 testid（容器改挂弹层），移除侧栏六态演练与 studio-canvas-restore；词典补触发/提示文案并清理无引用演练键。实际命令与结果：实现线 i18n 1318 文件 0、framed 16 例、templates-panel 21 例、prototype-studio 58 例全 0、git diff check 0；主检出合入后三份 spec 95 例通过，rebuild client 完成并重启。偏差：一并移除失去引用的 canvasPreviewState 与 restoreCanvasPreview。未验项：真机 1280×800 与 1100×660 目视未做。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
