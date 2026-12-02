@@ -4294,6 +4294,18 @@ tracks:
       inferred: false
       note: "B 级 client 大单，来源用户 2026-12-02 工单与原型 template-infinite-canvas。改了什么：patterns 的 __lcoderShowToast 扩为 success/error/warning/info 并补四态样式与本地化演练文案；新增 infinite-canvas.ts（1734 行）统一单页与画布运行时：泳道排布（手机 4 列折行、桌面 1280×800 按 0.5 等比）、SVG 语义连线（页面蓝/弹窗与 Loading 琥珀虚线/成功绿/错误红虚线/管理端紫/导航灰虚线，默认选中页高亮其余淡化，可切全部/隐藏并带两个开关）、4 张状态规范卡、顶部演练条与底部缩放/全览/聚焦/还原/连线三态、平移与指针缩放 0.14–1.6、画板标题拖拽重算连线、双击聚焦并回传 lcoder-canvas-open-single、Alt 与选择模式放行；零污染约束（正文只取 phone-body/desktop-body，chrome 与状态卡不落正文容器且不带页面 id）；studio-entry 抽出 466 行改由运行时承载并保持导出兼容；资源库主预览改满幅 canvas iframe，尺寸变化只发 lcoder-set-mobile-size 不重载，放大弹窗仍 single 1:1，页面 Tab 新增当前页跳转与反馈速览；Studio 默认 single，可切 canvas，对比模式强制 single 并禁用切换，六态演练与 studio-canvas-restore 全部经 loadPrototypeStudioHtml 生效；双语 60 余键成对补齐。实际命令与结果：实现线 i18n 0、三份定向 spec 0（12/21/59 用例）、git diff check 0，附回归 patterns/blueprint/templates/talents-sync/library/library-page 全绿；主检出合入后三份 spec 92 例通过，rebuild client 完成并重启。偏差：画布不再用固定像素缩放画框，原三条尺寸断言按新语义改写；画板标题属 section 内正文容器外的 chrome。未验项：真机手势与 1280×800 / 1100×660 视觉排布未目视。未 push。"
 
+    - id: T-382
+      title: 无限画布连线改按钮锚点与走廊分轨
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-02'
+      date: '2026-12-02'
+      dep: [T-381]
+      inferred: false
+      note: "B 级 client 工单，来源无限画布连线穿脸与蜘蛛网四个实锤问题。改了什么：TemplateCanvasEdge 增 triggerSelector/triggerIndex（不向正文注入属性，抽取保持纯净）；CANVAS_SUBMIT_SELECTOR 收敛为 form button[type=submit] 与 form .ui-btn-primary，杜绝 14 页 40 余条状态长线；[data-open-sheet]/[data-open-modal] 与提交按钮补触发选择器；收集边时记录显式属性/锚点/稳定类名生成的按钮选择器与页内序号，内置模板兜底主链路绑定页内首个业务按钮；gapX 120、gapY 116、laneGap 128，SVG z-index 提到 6 且单线可交互，新增 is-soft/is-dimmed/is-focused 与流动虚线、标签底衬、锚点圆点、目标画板发光；edgePath 换 routeCorridorEdge 四分支 14px 圆角正交走廊并带 laneOffset 分轨，标签 rect 与 text 同置 g.lcoder-inf-edge 且仅高亮显示；overlay/state 线仅 showStates 且选中或悬停时渲染，nav 线仅 showNav 且来自选中页；词典改「选中页导航线 / Selected nav links」。实际命令与结果：实现线 i18n 1318 文件 0、framed spec 16 例与 templates-panel 21 例 0、git diff check 0；主检出合入后两份 spec 37 例通过，rebuild client 完成并重启。已知取舍：业务主链路不再把 nav 计入显式跳转，内置模板才能得到按钮锚点主业务线；向上跨行终点取目标底边。未验项：真机视觉，overlay 到状态卡的极端列位仍可能与下方画板相交，需截图复核。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
