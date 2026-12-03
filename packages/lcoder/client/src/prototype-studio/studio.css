@@ -1401,8 +1401,9 @@ body:has(.studio-app) #root {
   flex-shrink: 0;
 }
 
-/* 实心圆形发送按钮：亮暗都走反色胶囊 token，和原型一致。 */
-.studio-send-button {
+/* 实心圆形发送按钮：亮暗都走反色胶囊 token，和原型一致。
+   styles.css 的 `#root button:not(.button)` 权重 (1,1,1)，这里必须同权重且后加载才能锁住反色前景。 */
+#root button.studio-send-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1421,12 +1422,12 @@ body:has(.studio-app) #root {
   cursor: pointer;
 }
 
-.studio-send-button:hover:not(:disabled) {
+#root button.studio-send-button:hover:not(:disabled) {
   background: var(--primary-pill-hover);
 }
 
 /* 禁用态只降透明度，图标颜色继续锁反色前景，浅色下不会隐身。 */
-.studio-send-button:disabled {
+#root button.studio-send-button:disabled {
   color: var(--primary-pill-fg);
   opacity: 0.45;
   cursor: not-allowed;

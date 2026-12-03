@@ -389,6 +389,21 @@ describe('锚点输入区', () => {
     expect(send.getAttribute('title')).toBe('发送修改意见')
   })
 
+  it('发送按钮样式以 #root button 同权重锁反色前景，不被全局按钮色覆盖', async () => {
+    const studio = readFileSync(resolve(process.cwd(), 'packages/lcoder/client/src/prototype-studio/studio.css'), 'utf8')
+    const main = readFileSync(resolve(process.cwd(), 'packages/lcoder/client/src/main.tsx'), 'utf8')
+    // 全局 `#root button:not(.button)` 是 (1,1,1)：发送按钮必须同权重选择器，且 studio.css 后加载才能胜出。
+    expect(studio).toContain('#root button.studio-send-button {')
+    expect(studio).toContain('#root button.studio-send-button:hover:not(:disabled) {')
+    expect(studio).toContain('#root button.studio-send-button:disabled {')
+    const start = studio.indexOf('#root button.studio-send-button {')
+    expect(studio.slice(start, studio.indexOf('}', start))).toContain('color: var(--primary-pill-fg)')
+    // 不用 !important 兜底，避免后续覆盖成本变高。
+    expect(studio).not.toContain('!important')
+    expect(main.indexOf("import './prototype-studio/studio.css'"))
+      .toBeGreaterThan(main.indexOf("import './styles.css'"))
+  })
+
   it('发送中把箭头换成旋转加载圈并锁住按钮', async () => {
     let finish: ((accepted: boolean) => void) | undefined
     const onSend = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve }))
