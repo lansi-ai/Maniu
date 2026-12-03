@@ -77,7 +77,6 @@ body:has(.studio-app) #root {
 .studio-head,
 .studio-compact-bar,
 .studio-staged-bar,
-.studio-model-bar,
 .studio-composer,
 .studio-template-save {
   flex-shrink: 0;
@@ -709,7 +708,7 @@ body:has(.studio-app) #root {
   background: var(--glass-nav-hover);
 }
 
-/* 模板保存栏：固定在输入区下方，左侧状态、右侧动作。 */
+/* 模板保存栏：无外框，只用一条细分隔线收尾，亮暗统一。 */
 .studio-template-save {
   display: flex;
   align-items: center;
@@ -717,10 +716,11 @@ body:has(.studio-app) #root {
   gap: 8px;
   flex: none;
   flex-shrink: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 12px;
-  background: var(--glass-surface-elevated);
+  padding: 8px 4px 2px;
+  border: 0;
+  border-top: 1px solid var(--glass-divider);
+  border-radius: 0;
+  background: transparent;
 }
 
 .studio-template-save-info {
@@ -728,7 +728,7 @@ body:has(.studio-app) #root {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted-foreground, var(--foreground));
 }
 
@@ -871,8 +871,7 @@ body:has(.studio-app) #root {
 }
 
 .studio-change-card,
-.studio-thread,
-.studio-composer {
+.studio-thread {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -889,10 +888,24 @@ body:has(.studio-app) #root {
   overflow-y: auto;
 }
 
+/* 唯一一张输入卡：不再叠模型/思考/上下文三张独立边卡。 */
 .studio-composer {
+  display: flex;
   flex: none;
   flex-shrink: 0;
+  flex-direction: column;
+  gap: 8px;
   margin-top: auto;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 14px;
+  background: var(--glass-surface-elevated);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.studio-composer:focus-within {
+  border-color: var(--accent, #2563eb);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
 /* 底栏常驻：面板展开或对话变长时只有对话流滚动，保存栏与提示不被裁掉。 */
@@ -1335,21 +1348,78 @@ body:has(.studio-app) #root {
   border-color: var(--glass-outline);
 }
 
-.studio-instruction-row {
-  display: flex;
-  gap: 6px;
-}
-
+/* 输入正文铺满卡片；焦点环由整张卡的 :focus-within 提供。 */
 .studio-instruction-input {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 999px;
-  background: var(--glass-surface-elevated);
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--foreground);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.studio-instruction-input::placeholder {
+  color: var(--muted-foreground, var(--foreground));
+}
+
+.studio-instruction-input:focus-visible {
+  outline: none;
+}
+
+.studio-composer-divider {
+  height: 1px;
+  margin: 0 -2px;
+  background: var(--glass-divider);
+}
+
+.studio-composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.studio-composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.studio-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* 实心发送按钮：亮暗都走反色胶囊 token，和原型一致。 */
+.studio-send-button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary-pill-bg);
+  color: var(--primary-pill-fg);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.studio-send-button:hover:not(:disabled) {
+  background: var(--primary-pill-hover);
+}
+
+.studio-send-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* 折叠胶囊：整条浮窗只有这一颗药丸，可拖动；毛玻璃质感由实色 token 与内阴影给出。 */
@@ -1384,76 +1454,12 @@ body:has(.studio-app) #root {
   justify-content: flex-start;
 }
 
-/* ── 输入区上方的有效模型芯片 ─────────────────────────────────────── */
-.studio-model-bar {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
+/* ── 输入卡底行的 ghost 控件：无外框、无底色，hover 才浮一层淡灰 ──── */
 .studio-model-picker {
   position: relative;
   min-width: 0;
 }
 
-.studio-model-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  padding: 5px 10px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 999px;
-  background: var(--glass-surface);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.studio-model-chip:hover,
-.studio-model-chip[aria-expanded='true'] {
-  border-color: rgba(59, 130, 246, 0.45);
-  background: rgba(59, 130, 246, 0.1);
-}
-
-.studio-model-chip-name {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.studio-model-chip-source {
-  flex: 0 0 auto;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(59, 130, 246, 0.16);
-  color: #8ac0ff;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.studio-model-chip[data-source='role'] .studio-model-chip-source {
-  background: rgba(168, 85, 247, 0.16);
-  color: #c084fc;
-}
-
-.studio-model-chip[data-source='manual'] .studio-model-chip-source {
-  background: rgba(34, 197, 94, 0.16);
-  color: #4ade80;
-}
-
-.studio-model-chip-icon {
-  flex: 0 0 auto;
-  opacity: 0.7;
-}
-
-/* ── 思考等级芯片与上下文控制胶囊 ───────────────────────────────── */
 .studio-chip-wrap,
 .studio-context-wrap {
   position: relative;
@@ -1461,54 +1467,48 @@ body:has(.studio-app) #root {
   min-width: 0;
 }
 
+.studio-model-chip,
 .studio-reasoning-chip,
 .studio-context-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 999px;
-  background: var(--glass-surface);
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: var(--muted-foreground, var(--foreground));
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
+.studio-model-chip:hover,
+.studio-model-chip[aria-expanded='true'],
 .studio-reasoning-chip:hover,
 .studio-reasoning-chip[aria-expanded='true'],
 .studio-context-chip:hover,
 .studio-context-chip[aria-expanded='true'] {
-  border-color: var(--glass-outline-strong, var(--glass-outline));
+  background: var(--glass-slot);
   color: var(--foreground);
 }
 
-.studio-reasoning-chip[data-level='low'] {
-  border-color: rgba(34, 197, 94, 0.3);
-  background: rgba(34, 197, 94, 0.1);
-  color: #86efac;
+.studio-model-chip-name {
+  min-width: 0;
+  max-width: 150px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.studio-reasoning-chip[data-level='medium'] {
-  border-color: rgba(59, 130, 246, 0.32);
-  background: rgba(59, 130, 246, 0.1);
-  color: #93c5fd;
+.studio-model-chip-icon {
+  flex: 0 0 auto;
+  opacity: 0.6;
 }
-
-.studio-reasoning-chip[data-level='high'] {
-  border-color: rgba(168, 85, 247, 0.34);
-  background: rgba(168, 85, 247, 0.12);
-  color: #d8b4fe;
-}
-
-.studio-reasoning-chip[data-level='off'] {
-  color: var(--muted-foreground, var(--foreground));
-}
-
-.studio-context-wrap { margin-left: auto; }
 
 .studio-context-chip {
   font-variant-numeric: tabular-nums;
@@ -1700,18 +1700,19 @@ body:has(.studio-app) #root {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border: 1px solid var(--glass-outline);
-  border-radius: 999px;
-  background: var(--glass-slot);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: var(--muted-foreground, var(--foreground));
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .studio-attach-image:hover:not(:disabled) {
-  border-color: rgba(59, 130, 246, 0.5);
+  background: var(--glass-slot);
   color: var(--foreground);
 }
 

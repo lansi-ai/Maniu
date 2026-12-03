@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import type { JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 import { Button } from '@heroui/react'
 import { ImagePlus } from 'lucide-react'
 import type { Translate } from '../locale.ts'
@@ -56,6 +56,14 @@ export interface AnchorComposerProps {
   readonly onAnchorsChange?: ((anchors: readonly StudioAnchorDraft[]) => void) | undefined
   /** 刚被删除的页面 id；该页批注随之清掉。 */
   readonly droppedPageId?: string | undefined
+  /** 底行左侧的模型下拉；由工作室注入，输入区不关心模型目录。 */
+  readonly modelControls?: ReactNode
+  /** 底行左侧的思考等级下拉。 */
+  readonly reasoningControls?: ReactNode
+  /** 底行右侧的上下文用量与操作弹层。 */
+  readonly contextControls?: ReactNode
+  /** 输入卡内的轻提示（如模型切换提醒）。 */
+  readonly notice?: ReactNode
 }
 
 /**
@@ -286,48 +294,58 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
         </div>
       )}
       {problem === null ? null : <p className="studio-notice" data-testid="studio-attach-problem">{problem}</p>}
-      <div className="studio-instruction-row">
-        <input
-          ref={imageInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          multiple
-          className="studio-attach-input"
-          data-testid="studio-attach-image-input"
-          onChange={(event) => {
-            const files = event.target.files === null ? [] : [...event.target.files]
-            event.target.value = ''
-            void addImages(files)
-          }}
-        />
-        <button
-          type="button"
-          className="studio-attach-image"
-          data-testid="studio-attach-image"
-          aria-label={t('studio.attachImage')}
-          title={t('studio.attachImageHint')}
-          disabled={busy}
-          onClick={() => { imageInputRef.current?.click() }}
-        >
-          <ImagePlus size={14} aria-hidden="true" />
-        </button>
-        <input
-          className="studio-instruction-input"
-          data-testid="studio-instruction-input"
-          value={instruction}
-          placeholder={anchors.length === 0 ? t('studio.instructionPlaceholder') : t('studio.instructionPlaceholderSupplement')}
-          aria-label={anchors.length === 0 ? t('studio.instructionPlaceholder') : t('studio.instructionPlaceholderSupplement')}
-          onChange={(event) => { setInstruction(event.target.value) }}
-        />
-        <Button
-          size="sm"
-          variant="primary"
-          data-testid="studio-send-instruction"
-          isDisabled={busy || !canSend}
-          onPress={() => { void send() }}
-        >
-          {sending ? t('studio.sending') : t('studio.sendInstruction')}
-        </Button>
+      {props.notice}
+      <input
+        className="studio-instruction-input"
+        data-testid="studio-instruction-input"
+        value={instruction}
+        placeholder={anchors.length === 0 ? t('studio.instructionPlaceholder') : t('studio.instructionPlaceholderSupplement')}
+        aria-label={anchors.length === 0 ? t('studio.instructionPlaceholder') : t('studio.instructionPlaceholderSupplement')}
+        onChange={(event) => { setInstruction(event.target.value) }}
+      />
+      {/* 唯一一张输入卡：输入、参考图、模型、思考、上下文与发送都收在这张卡里。 */}
+      <div className="studio-composer-divider" />
+      <div className="studio-composer-footer">
+        <div className="studio-composer-controls">
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+            className="studio-attach-input"
+            data-testid="studio-attach-image-input"
+            onChange={(event) => {
+              const files = event.target.files === null ? [] : [...event.target.files]
+              event.target.value = ''
+              void addImages(files)
+            }}
+          />
+          <button
+            type="button"
+            className="studio-attach-image"
+            data-testid="studio-attach-image"
+            aria-label={t('studio.attachImage')}
+            title={t('studio.attachImageHint')}
+            disabled={busy}
+            onClick={() => { imageInputRef.current?.click() }}
+          >
+            <ImagePlus size={14} aria-hidden="true" />
+          </button>
+          {props.modelControls}
+          {props.reasoningControls}
+        </div>
+        <div className="studio-composer-actions">
+          {props.contextControls}
+          <button
+            type="button"
+            className="studio-send-button"
+            data-testid="studio-send-instruction"
+            disabled={busy || !canSend}
+            onClick={() => { void send() }}
+          >
+            {sending ? t('studio.sending') : t('studio.sendInstruction')}
+          </button>
+        </div>
       </div>
     </section>
   )

@@ -128,6 +128,8 @@ export function recordedModelOf(projected: unknown): ChatModelChoice | null {
 export interface ChatModelOption extends ChatModelChoice {
   readonly providerName: string
   readonly modelName: string
+  /** 模型声明的上下文窗口；目录没下发时缺省。 */
+  readonly contextWindow?: number
   /** 模型声明的思考等级；缺省表示不支持思考等级切换。 */
   readonly reasoning?: ChatModelReasoning
 }
@@ -282,11 +284,13 @@ export function modelCatalogOf(value: unknown): ChatModelCatalog {
       for (const model of group.models) {
         if (!isRecord(model) || typeof model.id !== 'string') continue
         const reasoning = reasoningOf(model.reasoning)
+        const contextWindow = finiteNumber(model.contextWindow)
         options.push({
           provider: group.id,
           model: model.id,
           providerName,
           modelName: typeof model.name === 'string' ? model.name : model.id,
+          ...(contextWindow === undefined ? {} : { contextWindow }),
           ...(reasoning === undefined ? {} : { reasoning }),
         })
       }

@@ -9,6 +9,7 @@ import { Button } from '@heroui/react'
 import {
   ChevronDown, ExternalLink, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil,
 } from 'lucide-react'
+import type { StreamFrame } from '@maniu/desktop/contract'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
@@ -111,6 +112,31 @@ const STUDIO_ACCENT_CHOICES: readonly string[] = ['#006FEE', '#7C3AED', '#E1251B
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function finiteNumberOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+/** 合并上下文用量：新帧只覆盖它确实报了的字段，另一半沿用上一帧。 */
+function mergeContextUsage(current: ChatContextUsage, next: ChatContextUsage): ChatContextUsage {
+  const used = next.used ?? current.used
+  const window = next.window ?? current.window
+  return {
+    ...(used === undefined ? {} : { used }),
+    ...(window === undefined ? {} : { window }),
+  }
+}
+
+/**
+ * 读 follow 帧里的投影值：开场快照与后续 projection 帧都把值放在 `projections.values`。
+ * @param value - 流帧的 `frame.value`。
+ * @returns 投影值；不是投影帧时为 undefined。
+ */
+function projectionValuesOf(value: Record<string, unknown>): Readonly<Record<string, unknown>> | undefined {
+  if (isRecord(value.projections) && isRecord(value.projections.values)) return value.projections.values
+  if (value.type === 'projection' && isRecord(value.values)) return value.values
+  return undefined
 }
 
 /**
@@ -335,6 +361,8 @@ export interface StudioModelResolution {
   readonly providerName: string
   readonly modelName: string
   readonly source: StudioModelSource
+  /** 目录给这个模型声明的上下文窗口；缺省表示目录没下发。 */
+  readonly contextWindow?: number
   /** 当前模型声明的思考等级；缺省表示不支持切换。 */
   readonly reasoning?: ChatModelOption['reasoning']
 }
@@ -361,6 +389,7 @@ export function resolveStudioModel(
       providerName: manual.providerName,
       modelName: manual.modelName,
       source: 'manual',
+      ...(manual.contextWindow === undefined ? {} : { contextWindow: manual.contextWindow }),
       ...(manual.reasoning === undefined ? {} : { reasoning: manual.reasoning }),
     }
   }
@@ -372,6 +401,7 @@ export function resolveStudioModel(
       providerName: option?.providerName ?? role.provider,
       modelName: option?.modelName ?? role.label ?? role.model,
       source: 'role',
+      ...(option?.contextWindow === undefined ? {} : { contextWindow: option.contextWindow }),
       ...(option?.reasoning === undefined ? {} : { reasoning: option.reasoning }),
     }
   }
@@ -387,6 +417,7 @@ export function resolveStudioModel(
     providerName: option.providerName,
     modelName: option.modelName,
     source: 'default',
+    ...(option.contextWindow === undefined ? {} : { contextWindow: option.contextWindow }),
     ...(option.reasoning === undefined ? {} : { reasoning: option.reasoning }),
   }
 }
@@ -477,6 +508,15 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   )
   const effectiveModelRef = useRef<StudioModelResolution | null>(effectiveModel)
   effectiveModelRef.current = effectiveModel
+  /**
+   * 胶囊容量：优先信投影；会话未建或还没发过首轮时用目录里当前模型的窗口，
+   * 这样新会话也显示 `0 / 1M` 而不是 `0 / —`。
+   */
+  const contextWindow = contextUsage.window ?? effectiveModel?.contextWindow
+  const contextPercent = contextPercentOf({
+    ...(contextUsage.used === undefined ? {} : { used: contextUsage.used }),
+    ...(contextWindow === undefined ? {} : { window: contextWindow }),
+  })
   /** 当前生效的思考等级：手动、岗位绑定、原型岗位推荐、模型默认依次回退。 */
   const currentReasoningEffort = useMemo<RoleReasoningEffort | undefined>(() => {
     const reasoning = effectiveModel?.reasoning
@@ -575,6 +615,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const openingRef = useRef<{ readonly sessionId: string; readonly promise: Promise<string | null> } | null>(null)
   /** 开流代次：点「新会话」后旧开流回执迟到时直接丢弃，不能把旧流再挂回来。 */
   const streamEpochRef = useRef(0)
+  /** 跟随流的上下文帧订阅：只挂一次，换会话或卸载时撤掉。 */
+  const contextStreamOffRef = useRef<(() => void) | null>(null)
   /** 探测计数按本轮 sentAt 记账，换一轮就重新数。 */
   const probeRef = useRef<{ readonly sentAt: number; readonly stopped: number } | null>(null)
   const tRef = useRef(t)
@@ -789,23 +831,54 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     return view
   }, [invoke, requirementId, withRemoteSession])
 
-  /** 读一次协作会话的上下文占用；会话未建或宿主不提供投影时保持未知。 */
-  const refreshContextUsage = useCallback(async (): Promise<void> => {
-    const sid = chatSessionIdRef.current
-    if (sid === null) {
-      setContextUsage({})
+  /**
+   * 把 follow 帧里的上下文信号折进胶囊：投影给容量与预估占用，`request/context`
+   * 兜底容量，`assistant/message` 的 `usage.totalTokens` 兜底已用，保证流式实时跳动。
+   */
+  const foldContextFrame = useCallback((frame: StreamFrame): void => {
+    if (frame.kind !== 'item' || !isRecord(frame.value)) return
+    const value = frame.value
+    const projections = projectionValuesOf(value)
+    if (projections !== undefined && projections.contextPressure !== undefined) {
+      const parsed = contextUsageOf(projections.contextPressure)
+      setContextUsage(current => mergeContextUsage(current, parsed))
+    }
+    const event = value.type === 'event' && isRecord(value.event) ? value.event : undefined
+    if (event === undefined || !isRecord(event.data)) return
+    const data = event.data
+    if (event.type === 'request/context') {
+      const context = isRecord(data.context) ? data.context : undefined
+      const window = finiteNumberOf(data.contextWindow)
+        ?? finiteNumberOf(context?.window)
+        ?? finiteNumberOf(data.window)
+      if (window !== undefined) setContextUsage(current => mergeContextUsage(current, { window }))
       return
     }
-    try {
-      const answer = await invoke('session', 'projections', { request: { sessionId: sid } })
-      if (!answer.ok) return
-      const value: unknown = answer.value
-      const values = isRecord(value) && isRecord(value.values) ? value.values : undefined
-      setContextUsage(contextUsageOf(values?.contextPressure))
-    } catch (error: unknown) {
-      void error
+    if (event.type === 'assistant/message') {
+      const message = isRecord(data.message) ? data.message : undefined
+      const usage = isRecord(data.usage)
+        ? data.usage
+        : message !== undefined && isRecord(message.usage) ? message.usage : undefined
+      const used = usage === undefined ? undefined : finiteNumberOf(usage.totalTokens)
+      if (used !== undefined) setContextUsage(current => mergeContextUsage(current, { used }))
     }
-  }, [invoke])
+  }, [])
+
+  /**
+   * 挂上跟随流的上下文帧监听：同一时刻只留一个订阅，宿主没有开流能力时静默跳过。
+   * 流标识比首帧晚到时 `streamRef` 还是 null，这几帧同样收下，避免丢掉开场投影。
+   */
+  const listenContextFrames = useCallback((): void => {
+    if (contextStreamOffRef.current !== null) return
+    const subscribe = bridge?.onStreamFrame
+    if (subscribe === undefined) return
+    contextStreamOffRef.current = subscribe((frameStreamId, frame) => {
+      const current = streamRef.current
+      if (current !== null && current.id !== frameStreamId) return
+      if (current === null && chatSessionIdRef.current === null) return
+      foldContextFrame(frame)
+    })
+  }, [bridge, foldContextFrame])
 
   /** 把一份暂存视图画到左侧画布：有暂存就默认展示修改后版本并高亮改动区域。 */
   const showStagedView = useCallback((view: PrototypeStagedView): void => {
@@ -1544,6 +1617,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
    * @returns 流标识；宿主没有开流能力时返回 null。
    */
   const openFollowStream = useCallback(async (sid: string): Promise<string | null> => {
+    // 上下文帧跟同一股流走：先挂监听，开场快照不会因开流回执晚到而漏掉。
+    listenContextFrames()
     const opened = streamRef.current
     if (opened !== null && opened.sessionId === sid) return opened.id
     const opening = openingRef.current
@@ -1579,7 +1654,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       if (openingRef.current?.promise === promise) openingRef.current = null
     })
     return promise
-  }, [bridge])
+  }, [bridge, listenContextFrames])
 
   /**
    * 开启一段全新的模板精调会话：断开旧跟随流，清空会话引用与线程展示记录。
@@ -1594,6 +1669,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     openingRef.current = null
     probeRef.current = null
     if (opened !== null) void bridge?.cancelStream?.(opened.id)
+    contextStreamOffRef.current?.()
+    contextStreamOffRef.current = null
     setFollowStreamId(null)
     skipStagedReadRef.current = true
     chatSessionIdRef.current = null
@@ -1604,12 +1681,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setContextPanelOpen(false)
   }, [bridge, busy, turnRunning])
 
-  // 进入即跟随已有会话：历史回合能回显，实时进度也不用等下一次发送。
+  // 进入即跟随已有会话：历史回合能回显，上下文用量也随同一股流的帧更新。
   useEffect(() => {
     if (chatSessionId === null) return
     void openFollowStream(chatSessionId)
-    void refreshContextUsage()
-  }, [chatSessionId, openFollowStream, refreshContextUsage])
+  }, [chatSessionId, openFollowStream])
 
   // 首帧读暂存：先激活协作会话，再读暂存并画到画布。
   useEffect(() => {
@@ -1635,6 +1711,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const opened = streamRef.current
     streamRef.current = null
     if (opened !== null) void bridge?.cancelStream?.(opened.id)
+    contextStreamOffRef.current?.()
+    contextStreamOffRef.current = null
   }, [bridge])
 
   // 画布内点击跳页：只同步右侧激活页、端分段与存储，不重载画布（重载会闪一下并丢滚动位置）。
@@ -1763,8 +1841,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     void refreshStaged().then(showStagedView).catch((cause: unknown) => {
       setNotice(cause instanceof Error ? cause.message : String(cause))
     })
-    void refreshContextUsage()
-  }, [refreshContextUsage, refreshStaged, showStagedView])
+  }, [refreshStaged, showStagedView])
 
   /**
    * 手动切换模型：记为本 Studio 会话的选择，并立刻同步到当前协作会话。
@@ -1795,7 +1872,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     }
   }
 
-  /** 手动压缩协作会话上下文：走宿主 `/compact` 命令，成功后重读用量。 */
+  /** 手动压缩协作会话上下文：走宿主 `/compact` 命令，用量随跟随流的新投影回落。 */
   const compactContext = async (): Promise<void> => {
     const sid = chatSessionIdRef.current
     if (sid === null) return
@@ -1811,7 +1888,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         return
       }
       setNotice(t('studio.contextCompactDone'))
-      await refreshContextUsage()
     } catch (cause: unknown) {
       setNotice(t('studio.contextCompactFailed', {
         detail: cause instanceof Error ? cause.message : String(cause),
@@ -2439,162 +2515,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               />
             )}
         />
-        <div className="studio-model-bar" data-testid="studio-model-bar">
-          <div className="studio-model-picker">
-            <button
-              type="button"
-              className="studio-model-chip"
-              data-testid="studio-model-chip"
-              data-source={effectiveModel?.source ?? 'none'}
-              aria-expanded={modelPickerOpen}
-              aria-label={t('studio.modelChipAria')}
-              onClick={() => { setModelPickerOpen(open => !open) }}
-            >
-              <span className="studio-model-chip-name">
-                {effectiveModel === null
-                  ? t(modelCatalogLoaded ? 'studio.modelNoOptions' : 'studio.modelUnavailable')
-                  : `${effectiveModel.providerName} · ${effectiveModel.modelName}`}
-              </span>
-              {effectiveModel !== null && (
-                <span className="studio-model-chip-source">{t(modelSourceKey(effectiveModel.source))}</span>
-              )}
-              <ChevronDown size={12} aria-hidden="true" className="studio-model-chip-icon" />
-            </button>
-            {modelPickerOpen && (
-              <div
-                className="studio-model-options"
-                data-testid="studio-model-options"
-                role="listbox"
-                aria-label={t('studio.modelPickerTitle')}
-              >
-                {modelCatalog.options.length === 0
-                  ? <p className="studio-model-options-empty">{t('studio.modelUnavailable')}</p>
-                  : modelCatalog.options.map((option) => {
-                    const selected = effectiveModel !== null
-                      && effectiveModel.provider === option.provider
-                      && effectiveModel.model === option.model
-                    return (
-                      <button
-                        key={`${option.provider}/${option.model}`}
-                        type="button"
-                        role="option"
-                        className={selected ? 'studio-model-option studio-model-option-on' : 'studio-model-option'}
-                        data-testid="studio-model-option"
-                        data-provider={option.provider}
-                        data-model={option.model}
-                        aria-selected={selected}
-                        onClick={() => { chooseModel(option) }}
-                      >
-                        <span>{option.providerName} · {option.modelName}</span>
-                        {selected && (
-                          <span className="studio-model-option-tag">{t(modelSourceKey(effectiveModel.source))}</span>
-                        )}
-                      </button>
-                    )
-                  })}
-              </div>
-            )}
-          </div>
-          {effectiveModel?.reasoning !== undefined && currentReasoningEffort !== undefined && (
-            <div className="studio-chip-wrap">
-              <button
-                type="button"
-                className="studio-reasoning-chip"
-                data-testid="studio-reasoning-chip"
-                data-level={currentReasoningEffort}
-                aria-expanded={reasoningPickerOpen}
-                aria-label={t('studio.reasoningAria')}
-                onClick={() => { setReasoningPickerOpen(open => !open) }}
-              >
-                {t('studio.reasoningChip', { level: reasoningText(t, currentReasoningEffort) })}
-                <ChevronDown size={11} aria-hidden="true" />
-              </button>
-              {reasoningPickerOpen && (
-                <div className="studio-popover-up studio-reasoning-menu" data-testid="studio-reasoning-menu" role="listbox" aria-label={t('studio.reasoningMenuTitle')}>
-                  <span className="studio-popover-head">{t('studio.reasoningMenuTitle')}</span>
-                  {STUDIO_REASONING_CHOICES.map(choice => (
-                    <button
-                      key={choice.id}
-                      type="button"
-                      role="option"
-                      className={choice.id === currentReasoningEffort
-                        ? 'studio-reasoning-option studio-reasoning-option-on'
-                        : 'studio-reasoning-option'}
-                      data-testid={`studio-reasoning-option-${choice.id}`}
-                      aria-selected={choice.id === currentReasoningEffort}
-                      onClick={() => { chooseReasoningEffort(choice.id) }}
-                    >
-                      <span>
-                        {t(choice.labelKey)}
-                        <span className="studio-reasoning-option-sub">{t(choice.descKey)}</span>
-                      </span>
-                      {choice.id === currentReasoningEffort && <span aria-hidden="true">✓</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          <div className="studio-context-wrap">
-            <button
-              type="button"
-              className="studio-context-chip"
-              data-testid="studio-context-chip"
-              aria-expanded={contextPanelOpen}
-              aria-label={t('studio.contextChipAria')}
-              onClick={() => { setContextPanelOpen(open => !open) }}
-            >
-              {`${formatCompactTokens(contextUsage.used ?? 0)} / ${contextUsage.window === undefined ? '—' : formatCompactTokens(contextUsage.window)}`}
-              <ChevronDown size={11} aria-hidden="true" />
-            </button>
-            {contextPanelOpen && (
-              <div className="studio-popover-up studio-context-popover" data-testid="studio-context-popover" role="dialog" aria-label={t('studio.contextChipAria')}>
-                <div className="studio-context-meta">
-                  <span>{t('studio.contextUsage')}</span>
-                  <strong>{t('studio.contextPercent', { percent: contextPercentOf(contextUsage) })}</strong>
-                </div>
-                <div className="studio-context-bar-bg">
-                  <div className="studio-context-bar-fill" style={{ width: `${String(contextPercentOf(contextUsage))}%` }} />
-                </div>
-                <p className="studio-context-hint">{t('studio.contextHint')}</p>
-                <div className="studio-context-actions">
-                  <button
-                    type="button"
-                    className="studio-context-action"
-                    data-testid="studio-context-compact"
-                    disabled={turnRunning || busy || chatSessionId === null}
-                    onClick={() => { void compactContext() }}
-                  >
-                    {t('studio.contextCompact')}
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-context-action"
-                    data-testid="studio-context-new"
-                    disabled={turnRunning || busy || chatSessionId === null}
-                    onClick={restartContext}
-                  >
-                    {t('studio.contextRestart')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-          {modelNotice !== null && (
-            <div className="studio-model-change-notice" data-testid="studio-model-change-notice" role="status">
-              <span>{modelNotice}</span>
-              <button
-                type="button"
-                className="studio-model-notice-close"
-                data-testid="studio-model-notice-close"
-                aria-label={t('studio.modelNoticeClose')}
-                onClick={() => { setModelNotice(null) }}
-              >
-                ×
-              </button>
-            </div>
-          )}
-        </div>
         <AnchorComposer
           t={t}
           bridge={bridge}
@@ -2605,6 +2525,171 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           onJumpToPage={switchPage}
           onAnchorsChange={setAnchors}
           {...(droppedPageId === undefined ? {} : { droppedPageId })}
+          modelControls={(
+            <div className="studio-model-picker">
+              <button
+                type="button"
+                className="studio-model-chip"
+                data-testid="studio-model-chip"
+                data-source={effectiveModel?.source ?? 'none'}
+                aria-expanded={modelPickerOpen}
+                aria-label={t('studio.modelChipAria')}
+                title={effectiveModel === null
+                  ? t('studio.modelChipAria')
+                  : `${effectiveModel.providerName} · ${effectiveModel.modelName}`}
+                onClick={() => { setModelPickerOpen(open => !open) }}
+              >
+                <span className="studio-model-chip-name">
+                  {effectiveModel === null
+                    ? t(modelCatalogLoaded ? 'studio.modelNoOptions' : 'studio.modelUnavailable')
+                    : effectiveModel.modelName}
+                </span>
+                <ChevronDown size={12} aria-hidden="true" className="studio-model-chip-icon" />
+              </button>
+              {modelPickerOpen && (
+                <div
+                  className="studio-model-options"
+                  data-testid="studio-model-options"
+                  role="listbox"
+                  aria-label={t('studio.modelPickerTitle')}
+                >
+                  {modelCatalog.options.length === 0
+                    ? <p className="studio-model-options-empty">{t('studio.modelUnavailable')}</p>
+                    : modelCatalog.options.map((option) => {
+                      const selected = effectiveModel !== null
+                        && effectiveModel.provider === option.provider
+                        && effectiveModel.model === option.model
+                      return (
+                        <button
+                          key={`${option.provider}/${option.model}`}
+                          type="button"
+                          role="option"
+                          className={selected ? 'studio-model-option studio-model-option-on' : 'studio-model-option'}
+                          data-testid="studio-model-option"
+                          data-provider={option.provider}
+                          data-model={option.model}
+                          aria-selected={selected}
+                          onClick={() => { chooseModel(option) }}
+                        >
+                          <span>{option.providerName} · {option.modelName}</span>
+                          {/* 供应商与来源标记只在下拉里出现，底行芯片保持纯模型名。 */}
+                          {selected && (
+                            <span className="studio-model-option-tag">{t(modelSourceKey(effectiveModel.source))}</span>
+                          )}
+                        </button>
+                      )
+                    })}
+                </div>
+              )}
+            </div>
+          )}
+          reasoningControls={effectiveModel?.reasoning !== undefined && currentReasoningEffort !== undefined
+            ? (
+              <div className="studio-chip-wrap">
+                <button
+                  type="button"
+                  className="studio-reasoning-chip"
+                  data-testid="studio-reasoning-chip"
+                  data-level={currentReasoningEffort}
+                  aria-expanded={reasoningPickerOpen}
+                  aria-label={t('studio.reasoningAria')}
+                  onClick={() => { setReasoningPickerOpen(open => !open) }}
+                >
+                  {t('studio.reasoningChip', { level: reasoningText(t, currentReasoningEffort) })}
+                  <ChevronDown size={11} aria-hidden="true" />
+                </button>
+                {reasoningPickerOpen && (
+                  <div className="studio-popover-up studio-reasoning-menu" data-testid="studio-reasoning-menu" role="listbox" aria-label={t('studio.reasoningMenuTitle')}>
+                    <span className="studio-popover-head">{t('studio.reasoningMenuTitle')}</span>
+                    {STUDIO_REASONING_CHOICES.map(choice => (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        role="option"
+                        className={choice.id === currentReasoningEffort
+                          ? 'studio-reasoning-option studio-reasoning-option-on'
+                          : 'studio-reasoning-option'}
+                        data-testid={`studio-reasoning-option-${choice.id}`}
+                        aria-selected={choice.id === currentReasoningEffort}
+                        onClick={() => { chooseReasoningEffort(choice.id) }}
+                      >
+                        <span>
+                          {t(choice.labelKey)}
+                          <span className="studio-reasoning-option-sub">{t(choice.descKey)}</span>
+                        </span>
+                        {choice.id === currentReasoningEffort && <span aria-hidden="true">✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+            : null}
+          contextControls={(
+            <div className="studio-context-wrap">
+              <button
+                type="button"
+                className="studio-context-chip"
+                data-testid="studio-context-chip"
+                aria-expanded={contextPanelOpen}
+                aria-label={t('studio.contextChipAria')}
+                onClick={() => { setContextPanelOpen(open => !open) }}
+              >
+                {`${formatCompactTokens(contextUsage.used ?? 0)} / ${contextWindow === undefined ? '—' : formatCompactTokens(contextWindow)}`}
+              </button>
+              {contextPanelOpen && (
+                <div className="studio-popover-up studio-context-popover" data-testid="studio-context-popover" role="dialog" aria-label={t('studio.contextChipAria')}>
+                  <div className="studio-context-meta">
+                    <span>{t('studio.contextUsage')}</span>
+                    <strong>{t('studio.contextPercent', { percent: contextPercent })}</strong>
+                  </div>
+                  <div className="studio-context-bar-bg">
+                    <div
+                      className="studio-context-bar-fill"
+                      style={{ width: `${String(contextPercent)}%` }}
+                    />
+                  </div>
+                  <p className="studio-context-hint">{t('studio.contextHint')}</p>
+                  <div className="studio-context-actions">
+                    <button
+                      type="button"
+                      className="studio-context-action"
+                      data-testid="studio-context-compact"
+                      disabled={turnRunning || busy || chatSessionId === null}
+                      onClick={() => { void compactContext() }}
+                    >
+                      {t('studio.contextCompact')}
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-context-action"
+                      data-testid="studio-context-new"
+                      disabled={turnRunning || busy || chatSessionId === null}
+                      onClick={restartContext}
+                    >
+                      {t('studio.contextRestart')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          notice={modelNotice === null
+            ? null
+            : (
+              <div className="studio-model-change-notice" data-testid="studio-model-change-notice" role="status">
+                <span>{modelNotice}</span>
+                <button
+                  type="button"
+                  className="studio-model-notice-close"
+                  data-testid="studio-model-notice-close"
+                  aria-label={t('studio.modelNoticeClose')}
+                  onClick={() => { setModelNotice(null) }}
+                >
+                  ×
+                </button>
+              </div>
+            )}
         />
 
         {isTemplateMode && (

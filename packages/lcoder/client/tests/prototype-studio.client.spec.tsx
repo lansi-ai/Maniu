@@ -112,8 +112,6 @@ let eventListeners: Array<(event: HostEvent) => void>
 let selectModelFails: boolean
 /** `session/modelCatalog` 的返回值；默认读不到任何可选模型。 */
 let modelCatalogValue: unknown
-/** `session/projections` 的返回值；默认没有上下文用量。 */
-let projectionsValue: unknown
 /** 新建会话依次返回 chat-1、chat-2……，便于区分「复用」与「新建」。 */
 let createCount: number
 
@@ -159,7 +157,6 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
     return { ok: true, value: { sessionId: `chat-${String(createCount)}` } }
   }
   if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: modelCatalogValue }
-  if (namespace === 'session' && method === 'projections') return { ok: true, value: projectionsValue }
   if (namespace === 'session' && method === 'selectModel') {
     if (selectModelFails) return { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
     const request = isRecord(args) && isRecord(args.request) ? args.request : {}
@@ -227,7 +224,6 @@ beforeEach(() => {
   eventListeners = []
   selectModelFails = false
   modelCatalogValue = {}
-  projectionsValue = null
   createCount = 0
   localStorage.clear()
   container = document.createElement('div')
@@ -1813,15 +1809,23 @@ describe('Studio 模型透明切换', () => {
     }
   }
 
-  it('旧会话默认模型改为合法模型后，发送必须显式切到新默认，芯片显示模型与来源', async () => {
+  it('旧会话默认模型改为合法模型后，发送必须显式切到新默认，芯片只显示模型名', async () => {
     localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
     modelCatalogValue = catalogWith('deepseek-v4.1-flash')
     await renderApp(makeBridge(), 'scope-url')
 
     const chip = element('studio-model-chip')
-    expect(chip?.textContent).toContain('慢牛云 · DeepSeek V4.1 Flash')
-    expect(chip?.textContent).toContain('默认模型')
+    expect(chip?.textContent).toContain('DeepSeek V4.1 Flash')
+    expect(chip?.textContent).not.toContain('慢牛云')
+    expect(chip?.textContent).not.toContain('默认模型')
     expect(chip?.getAttribute('data-source')).toBe('default')
+
+    // 供应商与来源标记收进下拉：选中项仍标「慢牛云 · 模型」与「默认模型」。
+    await click('studio-model-chip')
+    const current = elements('studio-model-option').find(option => option.getAttribute('aria-selected') === 'true')
+    expect(current?.textContent).toContain('慢牛云 · DeepSeek V4.1 Flash')
+    expect(current?.textContent).toContain('默认模型')
+    await click('studio-model-chip')
 
     await sendAnchorNote('改成主色')
     const selected = calls.filter(call => call.namespace === 'session' && call.method === 'selectModel').at(-1)
@@ -1832,7 +1836,7 @@ describe('Studio 模型透明切换', () => {
     expect(isRecord(promptCall?.args.request) && promptCall?.args.request.sessionId).toBe('chat-old')
   })
 
-  it('岗位绑定优先时芯片来源标「岗位绑定」', async () => {
+  it('岗位绑定优先时菜单内标「岗位绑定」，芯片仍是纯模型名', async () => {
     localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
       'maniu-prototype': { provider: 'lcoder-cloud', model: 'hy4-flash-free' },
     }))
@@ -1840,9 +1844,15 @@ describe('Studio 模型透明切换', () => {
     await renderApp(makeBridge(), 'scope-url')
 
     const chip = element('studio-model-chip')
-    expect(chip?.textContent).toContain('慢牛云 · HY4-Flash-Free')
-    expect(chip?.textContent).toContain('岗位绑定')
+    expect(chip?.textContent).toContain('HY4-Flash-Free')
+    expect(chip?.textContent).not.toContain('慢牛云')
+    expect(chip?.textContent).not.toContain('岗位绑定')
     expect(chip?.getAttribute('data-source')).toBe('role')
+
+    await click('studio-model-chip')
+    const current = elements('studio-model-option').find(option => option.getAttribute('aria-selected') === 'true')
+    expect(current?.textContent).toContain('慢牛云 · HY4-Flash-Free')
+    expect(current?.textContent).toContain('岗位绑定')
   })
 
   it('设置变更导致有效模型变化时出现可关闭提示', async () => {
@@ -1869,7 +1879,11 @@ describe('Studio 模型透明切换', () => {
     await click('studio-model-chip')
     await clickSelector('[data-testid="studio-model-option"][data-model="deepseek-v4.1-flash"]')
     expect(element('studio-model-chip')?.textContent).toContain('DeepSeek V4.1 Flash')
-    expect(element('studio-model-chip')?.textContent).toContain('手动选择')
+    expect(element('studio-model-chip')?.textContent).not.toContain('手动选择')
+    await click('studio-model-chip')
+    const picked = elements('studio-model-option').find(option => option.getAttribute('aria-selected') === 'true')
+    expect(picked?.textContent).toContain('手动选择')
+    await click('studio-model-chip')
     const synced = calls.filter(call => call.namespace === 'session' && call.method === 'selectModel').at(-1)
     expect(synced?.args.request).toEqual({
       sessionId: 'chat-old', provider: 'lcoder-cloud', model: 'deepseek-v4.1-flash',
@@ -1889,8 +1903,8 @@ describe('Studio 模型透明切换', () => {
   })
 })
 describe('Studio 思考等级与上下文控制', () => {
-  /** 目录里一个声明了四档思考等级的模型。 */
-  function reasoningCatalog(defaultEffort = 'medium'): unknown {
+  /** 目录里一个声明了四档思考等级的模型；可按需带上下文窗口。 */
+  function reasoningCatalog(defaultEffort = 'medium', contextWindow?: number): unknown {
     return {
       default: { provider: 'lcoder-cloud', model: 'deepseek-v4.1-flash' },
       routableProviders: ['lcoder-cloud'],
@@ -1902,6 +1916,7 @@ describe('Studio 思考等级与上下文控制', () => {
           {
             id: 'deepseek-v4.1-flash',
             name: 'DeepSeek V4.1 Flash',
+            ...(contextWindow === undefined ? {} : { contextWindow }),
             reasoning: {
               efforts: [
                 { id: 'off', name: '关闭' },
@@ -1924,12 +1939,12 @@ describe('Studio 思考等级与上下文控制', () => {
     await renderApp(makeBridge(), 'scope-url')
 
     // 原型岗位缺省推荐「低」，优先于模型目录的默认档。
-    expect(element('studio-reasoning-chip')?.textContent).toContain('思考：低')
+    expect(element('studio-reasoning-chip')?.textContent).toContain('思考·低')
     await click('studio-reasoning-chip')
     expect(element('studio-reasoning-menu')).not.toBeNull()
     await click('studio-reasoning-option-high')
 
-    expect(element('studio-reasoning-chip')?.textContent).toContain('思考：高')
+    expect(element('studio-reasoning-chip')?.textContent).toContain('思考·高')
     expect(element('studio-reasoning-chip')?.getAttribute('data-level')).toBe('high')
     const selected = calls.filter(call => call.namespace === 'session' && call.method === 'selectModel').at(-1)
     expect(selected?.args.request).toEqual({
@@ -1951,17 +1966,36 @@ describe('Studio 思考等级与上下文控制', () => {
     expect(element('studio-reasoning-chip')).toBeNull()
   })
 
-  it('上下文胶囊显示用量，手动压缩走 /compact 命令，清空重开复用新会话逻辑', async () => {
+  it('跟随流下发投影与 token 用量时上下文胶囊实时更新，目录窗口兜底新会话容量', async () => {
     localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
-    projectionsValue = {
-      kind: 'sequenced',
-      asOfSeq: 3,
-      values: { contextPressure: { projectedTokens: 28_000, contextWindow: 1_000_000 } },
-    }
+    modelCatalogValue = reasoningCatalog('medium', 1_000_000)
     const bridge = makeStreamBridge()
     await renderApp(bridge, 'scope-url')
 
+    // 会话还没发首轮：没有投影，容量先用目录里当前模型的真实窗口，不显示 0 / —。
+    expect(element('studio-context-chip')?.textContent).toContain('0 / 1M')
+
+    // 开场快照的 contextPressure 投影同时给出已用与容量。
+    emitFrame({ type: 'snapshot', projections: { values: { contextPressure: { projectedTokens: 28_000, contextWindow: 1_000_000 } } } })
+    await flush()
     expect(element('studio-context-chip')?.textContent).toContain('28k / 1M')
+
+    // assistant/message 的 usage.totalTokens 兜底已用，流式回合里胶囊继续跳动。
+    emitFrame({ type: 'event', event: { type: 'assistant/message', seq: 2, data: { usage: { totalTokens: 42_000 } } } })
+    await flush()
+    expect(element('studio-context-chip')?.textContent).toContain('42k / 1M')
+
+    // request/context 兜底容量，切换路由模型后窗口跟着更新。
+    emitFrame({ type: 'event', event: { type: 'request/context', seq: 3, data: { contextWindow: 200_000 } } })
+    await flush()
+    expect(element('studio-context-chip')?.textContent).toContain('42k / 200k')
+  })
+
+  it('手动压缩走 /compact 命令，清空重开复用新会话逻辑', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    const bridge = makeStreamBridge()
+    await renderApp(bridge, 'scope-url')
+
     await click('studio-context-chip')
     expect(element('studio-context-popover')).not.toBeNull()
     await click('studio-context-compact')
@@ -2087,7 +2121,7 @@ describe('发送时序', () => {
 
     // 会话、模型对齐与跟随流都先于 prompt 就绪，宿主那次 running=true 才不会被漏掉。
     // 挂载时先读一次目录供模型芯片展示；发送时目录已空，只能在建会话后复用这份快照。
-    expect(order).toEqual(['session/modelCatalog', 'session/create', 'openStream', 'session/prompt', 'session/projections'])
+    expect(order).toEqual(['session/modelCatalog', 'session/create', 'openStream', 'session/prompt'])
     expect(element('studio-turn-running')).not.toBeNull()
   })
 })

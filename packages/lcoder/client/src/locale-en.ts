@@ -2361,7 +2361,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'studio.modelNoOptions': 'No models available',
   'studio.modelChangedNotice': 'Active model switched to {model}; the next round will use it.',
   'studio.modelNoticeClose': 'Dismiss model notice',
-  'studio.reasoningChip': 'Thinking: {level}',
+  'studio.reasoningChip': 'Thinking · {level}',
   'studio.reasoningAria': 'Choose reasoning level',
   'studio.reasoningMenuTitle': 'Reasoning level',
   'studio.reasoningOff': 'Off',

@@ -1177,8 +1177,10 @@ body {
 .ui-carousel-dot,
 .ui-carousel-cta { transition: background 150ms ease, border-color 150ms ease, transform 100ms ease; }
 .ui-carousel-cta:active,
-.ui-carousel-arrow:active,
 .ui-carousel-dot:active { transform: scale(0.96); }
+/* 箭头用 translateY(-50%) 垂直居中；按下时保留位移，只缩 ::before，避免整颗按钮下跳。 */
+.ui-carousel-arrow:active { transform: translateY(-50%); }
+.ui-carousel-arrow:active::before { transform: scale(0.96); }
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -1286,6 +1288,7 @@ textarea:focus-visible,
   color: var(--fg);
   font-size: 15px;
   line-height: 1;
+  transition: transform 100ms ease;
 }
 .ui-carousel-arrow:hover::before { background: var(--bg-surface); }
 .ui-carousel-arrow.prev { left: 2px; }

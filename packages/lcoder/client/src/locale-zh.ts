@@ -2359,7 +2359,7 @@ export const ZH = {
   'studio.modelNoOptions': '暂无可用模型',
   'studio.modelChangedNotice': '有效模型已切换为 {model}，本轮发送将使用新模型。',
   'studio.modelNoticeClose': '关闭模型提醒',
-  'studio.reasoningChip': '思考：{level}',
+  'studio.reasoningChip': '思考·{level}',
   'studio.reasoningAria': '选择思考等级',
   'studio.reasoningMenuTitle': '思考等级',
   'studio.reasoningOff': '关闭',
