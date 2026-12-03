@@ -9,7 +9,9 @@ import { afterAll, describe, expect, it } from 'vitest'
 
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { createRequirement, loadRequirement } from '../src/kernel/requirement-store.js'
-import { readStagedPrototype, writeStagedPrototype } from '../src/prototype/store.js'
+import { prototypePath } from '../src/prototype/paths.js'
+import { readStagedPrototype, writeAtomic, writeStagedPrototype, writeTemplateWorkspace } from '../src/prototype/store.js'
+import { splitTemplateHtmlToWorkspace } from '../src/prototype/template-workspace.js'
 import { createPrototypeTools } from '../src/tools/prototype-tools.js'
 
 /** 直接调用同步工具体；执行上下文在本工具里没有被读到。 */
@@ -407,5 +409,46 @@ describe('prototype_inspect', () => {
     expect(second.match(/@scope /g) ?? []).toHaveLength(1)
     expect(second).toContain(alreadyScoped)
     expect(second).not.toContain('.is-active{color:#00aa00}')
+  })
+})
+
+describe('prototype_stage 模板工作区分页暂存', () => {
+  /** 把多页模板播种成工作区：写清单/分页文件，并落一份供局部修改取基准的 index.html。 */
+  function seedTemplateWorkspace(spec: string, html: string): void {
+    const workspace = splitTemplateHtmlToWorkspace(html)
+    if (workspace === null) throw new Error('多页模板应当拆分成功')
+    writeTemplateWorkspace(spec, workspace)
+    writeAtomic(prototypePath(spec, '__template__', 'index.html'), html)
+  }
+
+  it('有 manifest 时 pageId + pageHtml 写 staged/<pageId>.html 并生成 staged.json', async () => {
+    const { spec } = makeSpec()
+    seedTemplateWorkspace(spec, INSPECT_TEMPLATE_HTML)
+    const tool = createPrototypeTools(spec).find(item => item.name === 'prototype_stage')
+    if (tool === undefined) throw new Error('没有 prototype_stage')
+
+    const result = await callTool(tool, {
+      requirementId: '__template__',
+      pageId: 'tpl-page-2',
+      pageHtml: '<nav>详情导航</nav><ul><li>第二页新正文</li></ul>',
+      changeKind: 'business',
+      summary: ['详情页改正文'],
+      changedDomPaths: [],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(result.page_id).toBe('tpl-page-2')
+    const pagePath = join(spec, 'prototypes', '__template__', 'staged', 'tpl-page-2.html')
+    expect(existsSync(pagePath)).toBe(true)
+    expect(readFileSync(pagePath, 'utf8')).toContain('第二页新正文')
+
+    const staged = readStagedPrototype(spec, '__template__')
+    if (staged === null) throw new Error('按页暂存后应当有 staged.json')
+    expect(staged.html).toContain('第二页新正文')
+    // 另一页与原始正文保持原样，运行时外壳仍由宿主注入。
+    expect(staged.html).toContain('旧正文')
+    expect(staged.html).toContain('data-lcoder-runtime-shell')
+    expect(staged.changedDomPaths).toContain('section[data-tpl-page-id="tpl-page-2"]')
+    expect(result.changed_dom_paths).toEqual([...staged.changedDomPaths])
   })
 })

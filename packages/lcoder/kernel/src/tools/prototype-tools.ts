@@ -41,8 +41,8 @@ import {
 } from '../prototype/runtime-shell.js'
 import {
   clearAllPortalArtifacts, clearPortalArtifacts, clearPortalChunks, listPortalChunks, readPrototypeHtml,
-  readPrototypePortalHtml, readPortalShell, readStagedPrototype, writePortalChunk, writePortalShell,
-  writePrototypePortalHtml, writeStagedPrototype,
+  readPrototypePortalHtml, readPortalShell, readStagedPrototype, readTemplateWorkspaceManifest,
+  writePortalChunk, writePortalShell, writePrototypePortalHtml, writeStagedPrototype, writeStagedTemplatePage,
 } from '../prototype/store.js'
 import type { StagedPrototype } from '../prototype/types.js'
 import type { RequirementPrototype } from '../schema/spec.js'
@@ -1296,6 +1296,28 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
             }
           }
           const pagePaths: string[] = [...new Set([`section[data-tpl-page-id="${rawPageId}"]`, ...explicitPaths])]
+          // 播种过多页模板时工作区清单已落盘：按页改正文只落该页分片，再由工作区拼回暂存 HTML。
+          if (isTemplateScopeDir(scopeDir) && readTemplateWorkspaceManifest(root) !== undefined) {
+            const staged = writeStagedTemplatePage(root, {
+              pageId: rawPageId,
+              pageHtml,
+              changeKind,
+              summary,
+              changedDomPaths: pagePaths,
+            })
+            return {
+              ok: true,
+              scope: 'template',
+              page_id: rawPageId,
+              change_kind: changeKind,
+              summary,
+              changed_dom_paths: [...staged.changedDomPaths],
+              patch_count: 0,
+              created_at: staged.createdAt,
+              staged_path: `.spec/prototypes/${scopeDir}/staged.json`,
+              note: '该页正文已写入 pages 分片并暂存到 staged.json；模板正式版、section 属性与其它页未改动，确认后由宿主受控提交。',
+            }
+          }
           const staged: StagedPrototype = {
             requirementId: scopeDir,
             html: stagedHtml,
