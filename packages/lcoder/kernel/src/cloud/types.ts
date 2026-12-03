@@ -37,7 +37,21 @@ export interface CloudModel {
    * 真实契约放在 `lcoder.maxOutputTokens`，顶层 `maxTokens` / `max_tokens` 只作兼容。
    */
   readonly maxTokens?: number
+  /**
+   * 云端声明的可选思考等级与网关拼写；结构对齐 `llm-pi-ai` 的 `reasoningEfforts`。
+   *
+   * 云端既可能返回等级名数组（如 `["minimal","low","high"]`，按同名映射成拼写），
+   * 也可能返回 `{ low: "low" }` 形式的对象；非法等级、非字符串拼写与空串一律丢弃。
+   * `off` 允许为 `null`，表示不发参数即关闭思考。
+   */
+  readonly reasoningEfforts?: CloudReasoningEfforts
 }
+
+/** 一个思考等级；与 `llm-pi-ai` 的 thinking level 同名。 */
+export type CloudReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+/** 一个思考等级在网关里的拼写；`off` 的值可以是 `null`（不发参数）。 */
+export type CloudReasoningEfforts = Readonly<Partial<Record<CloudReasoningLevel, string | null>>>
 
 /** `GET /v1/models` 的结果；空数组表示云端没有已发布模型。 */
 export interface CloudModels {

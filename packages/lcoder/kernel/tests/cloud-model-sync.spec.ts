@@ -218,6 +218,58 @@ describe('云端下发的模型窗口', () => {
   })
 })
 
+describe('云端下发的思考等级', () => {
+  it('数组按等级名同名映射，对象与 snake_case 形式按声明读取，非法值丢弃', async () => {
+    const api = new CloudApi({
+      baseUrl: 'https://cloud.test/v1',
+      fetchImpl: stubFetch({
+        object: 'list',
+        data: [
+          { id: 'array-form', lcoder: { reasoningEfforts: ['minimal', 'low', 'high', 'ultra', 42] } },
+          {
+            id: 'object-form',
+            reasoningEfforts: { low: 'low', high: 'deep', max: 'maximum', off: null, bogus: 'x', medium: '' },
+          },
+          { id: 'snake-top', reasoning_efforts: { medium: 'medium' } },
+          { id: 'snake-nested', lcoder: { reasoning_efforts: ['low'] } },
+          { id: 'invalid', reasoningEfforts: { low: 3 }, lcoder: { reasoningEfforts: [] } },
+        ],
+      }),
+    })
+    expect((await api.models('access-1')).models).toEqual([
+      { id: 'array-form', displayName: 'array-form', reasoningEfforts: { minimal: 'minimal', low: 'low', high: 'high' } },
+      { id: 'object-form', displayName: 'object-form', reasoningEfforts: { low: 'low', high: 'deep', max: 'maximum', off: null } },
+      { id: 'snake-top', displayName: 'snake-top', reasoningEfforts: { medium: 'medium' } },
+      { id: 'snake-nested', displayName: 'snake-nested', reasoningEfforts: { low: 'low' } },
+      { id: 'invalid', displayName: 'invalid' },
+    ])
+  })
+
+  it('merge 时有声明刷新、无声明保留本机，新条目也带上声明', () => {
+    const current = [
+      { id: 'refresh', name: '旧名', reasoningEfforts: { low: 'old' } },
+      { id: 'keep-local', name: '旧名', reasoningEfforts: { low: 'l', high: 'h' }, compat: { supportsReasoningEffort: true } },
+    ]
+    const next = mergeCloudModels(current, [
+      { id: 'refresh', displayName: '新名', reasoningEfforts: { low: 'low', high: 'high' } },
+      { id: 'keep-local', displayName: '新名' },
+      { id: 'brand-new', displayName: '全新', reasoningEfforts: { off: null, medium: 'medium' } },
+    ])
+    expect(next).toEqual([
+      { id: 'refresh', name: '新名', reasoningEfforts: { low: 'low', high: 'high' } },
+      { id: 'keep-local', name: '新名', reasoningEfforts: { low: 'l', high: 'h' }, compat: { supportsReasoningEffort: true } },
+      {
+        id: 'brand-new',
+        name: '全新',
+        contextWindow: 128000,
+        maxTokens: 32768,
+        input: ['text', 'image'],
+        reasoningEfforts: { off: null, medium: 'medium' },
+      },
+    ])
+  })
+})
+
 describe('syncCloudModelsToSettings', () => {
   const logger = { warn: vi.fn() }
 

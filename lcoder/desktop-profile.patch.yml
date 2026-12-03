@@ -38,6 +38,14 @@
             contextWindow: 1000000
             maxTokens: 65536
             input: [text, image]
+            # 慢牛云 /v1/models 下发 minimal/low/medium/high；这里按工单只声明 low/medium/high 三档同名映射，
+            # 不声明 off（网关不接受），thinking 参数按 openai-completions 的 reasoning_effort 发送。
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+            compat:
+              supportsReasoningEffort: true
           - id: hy4-flash-free
             name: HY4-Flash-Free
             contextWindow: 1000000

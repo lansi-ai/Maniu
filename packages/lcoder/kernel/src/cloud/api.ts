@@ -7,7 +7,8 @@
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
   CloudCreateTalentInput, CloudEstimateReason, CloudGuestClaimInput, CloudGuestLimits, CloudGuestView,
-  CloudLoginPasswordInput, CloudLoginSmsInput, CloudModel, CloudModels, CloudQuota, CloudRegisterInput,
+  CloudLoginPasswordInput, CloudLoginSmsInput, CloudModel, CloudModels, CloudQuota, CloudReasoningEfforts,
+  CloudReasoningLevel, CloudRegisterInput,
   CloudResourceCreateInput, CloudResourceDetail, CloudResourceKind, CloudResourceListInput, CloudResourceScope,
   CloudResourceStatus, CloudResourceSummary, CloudResourceUpdateInput, CloudResourceUploadUrlInput,
   CloudResourceUploadUrlValue, CloudSendSmsInput, CloudSmsValue, CloudTalent, CloudTalentConfig, CloudTalents,
@@ -212,12 +213,55 @@ function usagePageOf(value: unknown): CloudUsagePage {
   return { items, nextCursor: textOf(page.nextCursor) ?? null }
 }
 
+/** `llm-pi-ai` 认可的思考等级；云端下发其它名字一律丢弃。 */
+const REASONING_LEVELS: readonly CloudReasoningLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/** 判断一个字符串是否是合法的思考等级。 */
+function isReasoningLevel(value: string): value is CloudReasoningLevel {
+  return (REASONING_LEVELS as readonly string[]).includes(value)
+}
+
+/**
+ * 解析云端下发的思考等级：数组按等级名同名映射，对象按等级 → 网关拼写读取。
+ *
+ * 只收 `llm-pi-ai` 认得的等级与非空字符串拼写；`off` 允许 null（不发参数）。
+ * 没有任何合法项时返回 undefined，由调用方保留本机目录里的旧声明。
+ * @param value - 云端模型条目上的 `reasoningEfforts`。
+ * @returns 归一后的等级映射；没有合法项时为 undefined。
+ */
+function reasoningEffortsOf(value: unknown): CloudReasoningEfforts | undefined {
+  const efforts: Partial<Record<CloudReasoningLevel, string | null>> = {}
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item !== 'string') continue
+      const level = item.trim().toLowerCase()
+      if (!isReasoningLevel(level)) continue
+      efforts[level] = level === 'off' ? null : level
+    }
+  } else if (isRecord(value)) {
+    for (const [rawKey, rawWire] of Object.entries(value)) {
+      const level = rawKey.trim().toLowerCase()
+      if (!isReasoningLevel(level)) continue
+      if (rawWire === null) {
+        if (level === 'off') efforts[level] = null
+        continue
+      }
+      if (typeof rawWire !== 'string') continue
+      const wire = rawWire.trim()
+      if (wire === '') continue
+      efforts[level] = wire
+    }
+  }
+  return Object.keys(efforts).length === 0 ? undefined : efforts
+}
+
 /**
  * 读一条已发布模型。`lcoder.displayName` 只用于选择器；缺省或为空时回退 id。
  *
  * 窗口按真实网关契约读嵌套 `lcoder.contextWindow` 与 `lcoder.maxOutputTokens`；
  * 顶层 `contextWindow` / `maxTokens` 和 `context_window` / `max_tokens` 只做旧网关兼容。
  * 四种来源都只认正整数，缺省或非法都不填，由调用方回退本地默认。
+ * 思考等级同样优先读嵌套 `lcoder.reasoningEfforts`，再读顶层与 snake_case 兼容字段。
  * @param value - `data` 数组里的一条。
  * @returns 模型 id、展示名与可选容量；id 不可用时为 undefined。
  */
@@ -232,11 +276,16 @@ function cloudModelOf(value: unknown): CloudModel | undefined {
   const maxTokens = positiveIntegerOf(metadata?.maxOutputTokens)
     ?? positiveIntegerOf(value.maxTokens)
     ?? positiveIntegerOf(value.max_tokens)
+  const reasoningEfforts = reasoningEffortsOf(metadata?.reasoningEfforts)
+    ?? reasoningEffortsOf(value.reasoningEfforts)
+    ?? reasoningEffortsOf(metadata?.reasoning_efforts)
+    ?? reasoningEffortsOf(value.reasoning_efforts)
   return {
     id,
     displayName: textOf(metadata?.displayName) ?? id,
     ...contextWindow === undefined ? {} : { contextWindow },
     ...maxTokens === undefined ? {} : { maxTokens },
+    ...reasoningEfforts === undefined ? {} : { reasoningEfforts },
   }
 }
 

@@ -776,3 +776,109 @@ describe('模板页 section 的 domPath 与按页替换正文', () => {
     expect(existsSync(join(spec, 'prototypes', '__template__', 'staged.json'))).toBe(false)
   })
 })
+
+describe('prototype_stage 在 patches 模式挂附加样式与脚本', () => {
+  const EXTRA_CSS = '.is-active{color:#00aa00}'
+  const EXTRA_SCRIPT = "document.querySelectorAll('li').forEach(function(el){el.addEventListener('click',function(){el.classList.toggle('is-active')})})"
+
+  it('无 pageId 作用域时挂到页面末尾，且照常过质量门禁', async () => {
+    const { spec, id } = makeSpec()
+    seedCommitted(spec, id)
+
+    const result = await callStage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['给列表加选中态'],
+      patches: [{ domPath: LI_PATH, action: 'style', newCss: 'cursor: pointer' }],
+      extraCss: EXTRA_CSS,
+      extraScript: EXTRA_SCRIPT,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(result.patch_count).toBe(1)
+    const html = readStagedPrototype(spec, id)?.html ?? ''
+    expect(html).toContain(`<style data-lcoder-patch-style>${EXTRA_CSS}</style>`)
+    expect(html).toContain(`<script data-lcoder-patch-script>${EXTRA_SCRIPT}</script>`)
+    // 附加块挂在页面末尾，运行时外壳仍在同一文档里。
+    expect(html.indexOf('data-lcoder-patch-style')).toBeLessThan(html.indexOf('</body>'))
+    expect(html.indexOf('data-lcoder-patch-script')).toBeLessThan(html.indexOf('</body>'))
+    expect(html).toContain('data-lcoder-runtime-shell')
+    // patch 目标的内联样式没有被附加块覆盖。
+    expect(html).toContain('<li style="cursor: pointer">一段正文</li>')
+  })
+
+  it('patch 命中模板页时挂在该 pageId 的 section 末尾，不跨页', async () => {
+    const { spec } = makeSpec()
+    writeCommitted(spec, '__template__', TEMPLATE_HTML)
+
+    const result = await callStage(spec, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['给详情页加局部交互'],
+      patches: [{
+        domPath: 'section[data-tpl-page-id="tpl-page-2"] > ul:nth-child(2) > li:nth-child(1)',
+        action: 'style',
+        newCss: 'font-weight: 600',
+      }],
+      extraCss: EXTRA_CSS,
+      extraScript: EXTRA_SCRIPT,
+    })
+
+    expect(result.ok).toBe(true)
+    const html = readStagedPrototype(spec, '__template__')?.html ?? ''
+    const firstSectionEnd = html.indexOf('</section>')
+    const styleAt = html.indexOf('data-lcoder-patch-style')
+    const scriptAt = html.indexOf('data-lcoder-patch-script')
+    expect(styleAt).toBeGreaterThan(firstSectionEnd)
+    expect(scriptAt).toBeGreaterThan(styleAt)
+    expect(scriptAt).toBeLessThan(html.indexOf('</section>', styleAt))
+    // 第一页 section 内没有附加块，页正文保持原样。
+    expect(html.slice(0, firstSectionEnd)).not.toContain('data-lcoder-patch-style')
+    expect(html).toContain(TEMPLATE_PAGE_1_INNER)
+  })
+
+  it('附加脚本与样式照常过安全门禁，提前闭合标签直接报错且不写暂存', async () => {
+    const { spec, id } = makeSpec()
+    seedCommitted(spec, id)
+    const stagedPath = join(spec, 'prototypes', id, 'staged.json')
+
+    const rejected = await callStage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['加一段交互'],
+      patches: [{ domPath: LI_PATH, action: 'style', newCss: 'color: #111111' }],
+      extraScript: "fetch('https://evil.example/a')",
+    })
+    expect(rejected.ok).toBe(false)
+    expect((rejected.failed as readonly { code: string }[]).map(item => item.code)).toContain('UNSAFE_MARKUP')
+    expect(existsSync(stagedPath)).toBe(false)
+
+    await expect(callStage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['加一段样式'],
+      patches: [{ domPath: LI_PATH, action: 'style', newCss: 'color: #111111' }],
+      extraCss: 'body{color:red}</style><script>alert(1)</script>',
+    })).rejects.toThrow(/extraCss 不能含/)
+    expect(existsSync(stagedPath)).toBe(false)
+  })
+
+  it('没有 patches 时 extraCss / extraScript 不生效', async () => {
+    const { spec, id } = makeSpec()
+    seedCommitted(spec, id)
+
+    const result = await callStage(spec, {
+      requirementId: id,
+      html: HTML,
+      changeKind: 'visual',
+      summary: ['整页改版'],
+      extraCss: EXTRA_CSS,
+      extraScript: EXTRA_SCRIPT,
+    })
+
+    expect(result.ok).toBe(true)
+    const html = readStagedPrototype(spec, id)?.html ?? ''
+    expect(html).not.toContain('data-lcoder-patch-style')
+    expect(html).not.toContain('data-lcoder-patch-script')
+  })
+})
