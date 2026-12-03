@@ -4738,6 +4738,18 @@ tracks:
       inferred: false
       note: "修复 prototype_stage 多轮追加 style/script 互相覆盖与 style 属性重复拼接，以及提示词未告知模板真实 CSS 变量。改了什么：injectStageExtras 按 patchKey（patches[0].domPath 规范化或 pageId）原地替换并清理历史无键块；action:'style' 改 Map 合并去重；prompt 增 extractCssCustomProperties（首个 style 的 :root，去重≤30）并在 tokenRule 明确「仅限这些变量」，studio-app 从当前基准 HTML 提取传入；Tooltip 一并修复（5 类 data-tip 补 position relative/overflow visible、标题铅笔左对齐、参考图向上左对齐、移除重复 title）。实际命令与结果：实现线 fast-check kernel 定向 0（17 例）、prompt 6 例、tooltip 3 例、build:check 2/2、git diff check 0；主检出合入后三份 spec 26 例通过、build:check 2/2，rebuild kernel 完成。偏差：去重键属性值转义 & < > \" 以免质量门禁解析开标签出错；多页速查的变量行按真实变量清单替换。未验项：真机视觉与 tooltip 交互仅 CSS 断言。未 push。"
 
+    - id: T-420
+      title: Studio 右栏拖拽调宽与顶栏保存图标收口
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-419]
+      inferred: false
+      note: "改了什么：desktop 新增 prototypeStudioResizePanel 单向通道与 resizeStudioPanel(deltaX)，window 控制器加 panelWidthOverride，uiWidth 统一 340–640 且左画布 ≥360 钳位；Studio 左缘 6px 中缝 studio-split-resizer（screenX + rAF 节流，松手写 lcoder.studio.panelWidth，打开按视口恢复），仅非置顶浮窗显示；移除底部保存栏，顶栏最右新增 studio-head-save 保存图标（dirty 时 accent-soft 底 + accent 图标 + 6px 圆点，hover 反转实心 accent 白图标，无改动灰色禁用，data-tip 带已精调页数，#root 锁色；旧保存 testid 以 data-save-testid 别名保留）；三级字号与留白拉档、用户纯白浮卡、变更卡左侧 accent 条、输入 14px 与 32×32 发送；对比条去外框改微槽、撤销暂存降级白底轻描边；视觉复核气泡只回显「视觉复核」；Tooltip 补齐 overflow visible 与方向。实际命令与结果：实现线 i18n 1318 文件 0、desktop 183 例、prototype-studio 87 例、tooltip 4 例、build:check 2/2、git diff check 0；主检出合入后四份定向 spec 144 例通过，build:check 2/2 后 rebuild lcoder-desktop 与 client 并重启。偏差：单节点只能一个 testid，旧保存标识改 data-save-testid；单页模板的存为官方母页也并入顶栏保存。未验项：真机拖拽手感、macOS 与多屏 screenX 边界。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
