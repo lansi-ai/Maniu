@@ -287,7 +287,7 @@ describe('原型协作提示词', () => {
     expect(prompt).not.toContain('prototype_draft')
   })
 
-  it('没有点选锚点时先分流：闲聊直接回话不调工具，要改才用 patches 局部暂存', () => {
+  it('没有点选锚点时按整体意见走 patches 局部暂存，不误调不存在的查看工具', () => {
     const prompt = buildStudioCoDesignPrompt({
       requirementId: 'REQ-01',
       requirementTitle: '登录改造',
@@ -295,11 +295,22 @@ describe('原型协作提示词', () => {
       instruction: '你好',
       anchors: [],
     })
-    expect(prompt).toContain('不调用任何工具')
-    expect(prompt).toContain('1 到 2 句')
     expect(prompt).toContain('patches')
     expect(prompt).toContain('只有大范围跨区块改版')
+    expect(prompt).toContain('不直接覆盖正式版 HTML')
     expect(prompt).not.toContain('prototype_draft')
+    // 非模板分支即使带截图也不提 prototype_inspect，只让模型核对锚点 HTML 与计算样式。
+    const withShot = buildStudioCoDesignPrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '登录改造',
+      baselineNote: '当前基准：正式版 HTML。',
+      instruction: '白字看不清，修一下',
+      anchors: [],
+      hasVisualSnapshots: true,
+      isFirstTurn: false,
+    })
+    expect(withShot).toContain('请先核对锚点 HTML 与计算样式，定位根因后一次修正')
+    expect(withShot).not.toContain('prototype_inspect')
   })
 
   it('带点选截图时注入看图诊断规则：先看症状再查源码根因，禁止 !important 堆补丁', () => {
@@ -411,7 +422,7 @@ describe('原型协作提示词', () => {
     expect(prompt).not.toContain('prototype_draft')
   })
 
-  it('多页模板提示词走三级策略：点选元素用 patches + extraCss/extraScript，整页重排才用 pageId + pageHtml', () => {
+  it('多页模板提示词要求先读目标页再按 pageId + pageHtml 写回，变量与跳页用真实约定', () => {
     const prompt = buildStudioCoDesignPrompt({
       requirementId: '__template__',
       requirementTitle: '__template__',
@@ -424,35 +435,23 @@ describe('原型协作提示词', () => {
       ],
       activePageId: 'tpl-page-1',
     })
-    // 三级策略只出现一次：静态替换与点选元素走 patches，整页多处不相邻重排才用 pageId + pageHtml，跨页才传整份 HTML。
-    expect(prompt.split('三级修改策略')).toHaveLength(2)
-    expect(prompt.split('①')).toHaveLength(2)
-    expect(prompt).toContain('patches（replace 锚点）+ extraCss + extraScript')
-    expect(prompt).toContain('不读 runtime shell')
-    expect(prompt).toContain('不重吐 pageHtml')
-    expect(prompt).toContain('仅整页多处不相邻重排才用 pageId + pageHtml')
-    expect(prompt).toContain('pageId + pageHtml')
-    expect(prompt).toContain('轮播')
-    expect(prompt).toContain('严禁为了凑 patches 手写大段内联 style 与 onclick')
-    expect(prompt).toContain('跨多页结构变化')
-    // 内置组件速查：直接复用，不再为查样式反复读模板源码。
-    expect(prompt).toContain('.ui-carousel')
-    expect(prompt).toContain('44px 热区')
-    expect(prompt).toContain('.ui-stepper')
-    expect(prompt).toContain('.ui-empty')
-    expect(prompt).toContain('直接复用这些类')
+    // 局部修改先读页再写回：首轮工作区给出目标页唯一读写入口，并要求先 file_read 再按 pageId + pageHtml 提交。
+    expect(prompt).toContain('【模板多页工作区】')
+    expect(prompt).toContain('目标页路径：`.spec/prototypes/__template__/staged/tpl-page-1.html`（有暂存优先），否则 `.spec/prototypes/__template__/pages/tpl-page-1.html`（正式版）')
+    expect(prompt).toContain('改页前先 file_read 目标页（staged 优先，没有暂存再读 pages）')
+    expect(prompt).toContain('pageId + pageHtml 提交完整干净正文')
+    expect(prompt).toContain('极简修改流')
+    // 视觉自由度：复杂组件用自包含 HTML + CSS + 轻量 JS，跨页走 data-go-page。
+    expect(prompt).toContain('自包含 HTML + CSS + 轻量 JS')
+    expect(prompt).toContain('data-go-page')
+    // 没有变量清单时以 tokens.css 的 :root 为唯一可读变量源。
+    expect(prompt).toContain('可读变量源：`.spec/prototypes/__template__/tokens.css` 的 `:root`')
+    // 不再让模型读取或搜索暂存清单，避免为了查上下文反复翻文件。
+    expect(prompt).toContain('不要读取或搜索 staged.json')
+    expect(prompt).not.toContain('三级修改策略')
+    expect(prompt).not.toContain('①')
     // 提示词明显收敛：去掉重复策略与逐页罗列后总长度受控。
     expect(prompt.length).toBeLessThan(3600)
-    // 组件库不存在的新组件允许基于 CSS 变量在当前页内自包含实现。
-    expect(prompt).toContain('允许基于现有 CSS 变量在当前页内自包含实现')
-    // CSS 变量与跨页跳转速查表。
-    expect(prompt).toContain('--bg-canvas')
-    expect(prompt).toContain('--accent')
-    expect(prompt).toContain('--radius-card')
-    expect(prompt).toContain('data-go-page="<目标 pageId 或页面名>"')
-    // 检索纪律：不要为查找轮播/切页脚本反复读模板源码。
-    expect(prompt).toContain('file_search')
-    expect(prompt).toContain('__template__/index.html')
   })
 
   it('锚点全在同一页时突出目标页，其余页压成一行紧凑映射', () => {
