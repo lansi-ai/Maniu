@@ -2935,15 +2935,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
             <span className="studio-template-save-info" data-testid="studio-template-save-info">
               {templateMetaDirty || (templateDirty && refinedCount === 0)
                 ? t('studio.metaDirtyHint')
-                : cloudManagedTemplate && refinedCount === 0
-                  ? t('studio.officialHintOverride')
-                  : officialTemplate && refinedCount === 0
-                    ? t('studio.officialHint')
-                    : refinedPageIds.size === 0 && removedPageCount > 0
-                      ? t('studio.saveBarStructure')
-                      : refinedCount === 0
-                        ? t('studio.saveBarUntouched')
-                        : t('studio.saveBarRefined', { count: refinedCount })}
+                : refinedPageIds.size === 0 && removedPageCount > 0
+                  ? t('studio.saveBarStructure')
+                  : refinedCount === 0
+                    ? ''
+                    : t('studio.saveBarRefined', { count: refinedCount })}
             </span>
             <div className="studio-template-save-actions">
               {templateContext === null ? (
