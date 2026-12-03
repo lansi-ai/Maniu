@@ -1386,10 +1386,12 @@ describe('多页模板联合精调', () => {
     const request = isRecord(promptCall?.args.request) ? promptCall?.args.request : undefined
     const content = Array.isArray(request?.content) ? request.content : []
     const text = isRecord(content[0]) && typeof content[0].text === 'string' ? content[0].text : ''
-    expect(text).toContain('【模板多页结构】')
+    expect(text).toContain('【模板多页工作区】')
     expect(text).toContain(`【${context.pages[2]?.pageName}】`)
     expect(text).toContain(`data-tpl-page-id=${context.pages[2]?.pageId}`)
-    expect(text).toContain('保留其余未涉及页面')
+    expect(text).toContain(`.spec/prototypes/__template__/staged/${context.pages[2]?.pageId ?? ''}.html`)
+    expect(text).toContain(`.spec/prototypes/__template__/pages/${context.pages[2]?.pageId ?? ''}.html`)
+    expect(text).toContain('保留其余页面的 section')
     expect(text).toContain('#1 改成深灰高级感卡片')
   })
 
@@ -2034,6 +2036,8 @@ describe('模板精调独立会话', () => {
     await sendAnchorNote('把主按钮改成主色')
     const first = lastPromptText()
     expect(first).toContain('【模板精调作用域】')
+    expect(first).toContain('【模板多页工作区】')
+    expect(first).toContain('.spec/prototypes/__template__/staged/')
     expect(first).toContain('【交付要求】')
 
     await settleTurn('chat-1')
@@ -2041,7 +2045,10 @@ describe('模板精调独立会话', () => {
     const second = lastPromptText()
     expect(second).toContain('【当前页】')
     expect(second).toContain('再把卡片间距调大')
+    expect(second).toContain('目标页路径：')
     expect(second).not.toContain('【模板精调作用域】')
+    expect(second).not.toContain('【模板多页工作区】')
+    expect(second).not.toContain('其余页面（本轮保持原样）')
     expect(second).not.toContain('【交付要求】')
     expect(second.length).toBeLessThan(first.length)
 

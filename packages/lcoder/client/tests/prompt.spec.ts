@@ -97,37 +97,66 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
     }],
   }
 
-  it('首轮保留作用域、当前页映射与变量全集，交付要求收拢成 3 条约定', () => {
+  it('首轮给出多文件工作区读写路径与三条交付约定，变量白名单只出现一次', () => {
     const prompt = buildStudioCoDesignPrompt({ ...TEMPLATE_INPUT, isFirstTurn: true })
     expect(prompt).toContain('【模板精调作用域】')
+    expect(prompt).toContain('【模板多页工作区】')
+    expect(prompt).toContain('.spec/prototypes/__template__/staged/tpl-page-1.html')
+    expect(prompt).toContain('.spec/prototypes/__template__/pages/tpl-page-1.html')
+    expect(prompt).toContain('tokens.css')
     expect(prompt).toContain('本轮目标页：【首页】')
     expect(prompt).toContain('其余页面（本轮保持原样）：详情=tpl-page-2')
+    // 变量白名单只在工作区块出现一次，交付约定里不再重复变量名。
     expect(prompt.match(/--accent/g) ?? []).toHaveLength(1)
     expect(prompt).toContain('速查 CSS 变量（只允许这些）：--accent、--bg-surface、--radius-card')
     expect(prompt).toContain('【交付要求】')
     const delivery = prompt.split('【交付要求】')[1] ?? ''
     expect(delivery.match(/^\d+\. /gm) ?? []).toHaveLength(3)
+    expect(delivery).toContain('极简修改流')
+    expect(delivery).toContain('pageId + pageHtml 提交完整干净正文')
+    expect(delivery).toContain('视觉与组件自由度')
+    expect(delivery).toContain('data-go-page')
+    expect(delivery).toContain('看图排障与交付')
+    expect(prompt).not.toContain('不要为查样式反复 file_search')
+    expect(prompt).not.toContain('.ui-carousel')
   })
 
-  it('续轮省略作用域、整页清单、变量全集与三条约定，只留当前页与基准', () => {
+  it('续轮省略作用域、整页清单、变量全集与三条约定，只留基准与目标页路径', () => {
     const first = buildStudioCoDesignPrompt({ ...TEMPLATE_INPUT, isFirstTurn: true })
     const next = buildStudioCoDesignPrompt({ ...TEMPLATE_INPUT, isFirstTurn: false })
     expect(next.length).toBeLessThan(first.length)
     expect(next).not.toContain('【模板精调作用域】')
-    expect(next).not.toContain('【模板多页结构】')
+    expect(next).not.toContain('【模板多页工作区】')
+    expect(next).not.toContain('涉及页面清单')
+    expect(next).not.toContain('其余页面（本轮保持原样）')
     expect(next).not.toContain('--accent')
     expect(next).not.toContain('【交付要求】')
     expect(next).toContain('【当前页】【首页】')
+    expect(next).toContain('.spec/prototypes/__template__/staged/tpl-page-1.html')
     expect(next).toContain('【当前基准】')
     expect(next).toContain('改成主色')
   })
 
-  it('续轮带截图时附一句 prototype_inspect 排障指令', () => {
+  it('续轮不重复 14 页清单，长度显著缩减', () => {
+    const pages = Array.from({ length: 14 }, (_, index) => ({
+      pageId: `tpl-page-${String(index + 1)}`,
+      pageName: `页面${String(index + 1)}`,
+      portal: 'mobile' as const,
+    }))
+    const input = { ...TEMPLATE_INPUT, anchors: [], templatePages: pages }
+    const first = buildStudioCoDesignPrompt({ ...input, isFirstTurn: true })
+    const next = buildStudioCoDesignPrompt({ ...input, isFirstTurn: false })
+    expect(first).toContain('tpl-page-14')
+    expect(next).not.toContain('tpl-page-14')
+    expect(next.length).toBeLessThan(first.length / 2)
+  })
+
+  it('续轮带截图时附一句 file_read 对照截图定位根因的指令', () => {
     const prompt = buildStudioCoDesignPrompt({
       ...TEMPLATE_INPUT,
       isFirstTurn: false,
       hasVisualSnapshots: true,
     })
-    expect(prompt).toContain('本轮附带真实渲染截图：如排查显示异常，请先用 prototype_inspect 核对生效源码与命中样式，定位根因后一次修正。')
+    expect(prompt).toContain('本轮附带真实渲染截图：请先 file_read 当前页代码对照截图定位根因，再用 prototype_stage(pageId, pageHtml) 一次修正。')
   })
 })
