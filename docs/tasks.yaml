@@ -4680,6 +4680,40 @@ tracks:
       inferred: false
       note: "修复 assertNewHtml 用 </tag> 正则误拦同名嵌套单根片段（如轮播卡 div 套 div），导致复合组件 patches 全失败。改了什么：改用 scanTags 与 matchingCloseIndex(tokens,0)，要求首 token 为根开标签且唯一闭合为最后 token 并覆盖全文，否则报「必须是单个标签成对闭合的 HTML 片段 / 只能替换一个元素」；禁脚本/外链/体积检查不变；补嵌套允许与并列拒绝两例。实际命令与结果：claim 38 秒，fast-check kernel 定向 0（37 例），git diff check 0；主检出合入后 prototype-stage 37 例通过，rebuild kernel 完成并重启，pool-slot-1 已 release。未验项：真实模型复合组件 patches 端到端。未 push。"
 
+    - id: T-415
+      title: Studio 右栏层次与图标统一并支持准星光标
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-414]
+      inferred: false
+      note: "改了什么：studio.css 右栏改柔和底座（浅色 glass-inset-soft、暗色对应深灰），compact-bar 去灰底盒只留底部分隔线，layout-seg 去灰底边框，thread 去白底边框，composer 改纯白浮卡 + 1.5px 轮廓 + 轻阴影 + focus-within 强调环；icon-button/style-trigger/title-edit/参考图按钮统一默认/hover/expanded 与通用 data-tip Tooltip（28×28、铅笔 22×22），去掉蓝底蓝边。desktop preload 新增 syncPickerCursor：Alt 或选择模式下注入 crosshair 样式并挂 data-lcoder-picker-active，keydown/keyup/blur/setSelectionMode 四处同步。实际命令与结果：实现线 i18n 1318 文件 0、preload host 21 例、prototype-studio 79 例、build:check 2/2、git diff check 0；主检出合入后 spec 与 build:check 通过，rebuild lcoder-desktop 与 client 完成并重启。未验项：真机光标与右栏视觉。未 push。"
+    - id: T-416
+      title: 点选自动附渲染图与视觉复核
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-415]
+      inferred: false
+      note: "改了什么：contract 增 PrototypeSelectionRect/Snapshot 与 capturePrototypeStudioPreview 通道，preload report 计算 rect 外扩 24px 裁剪视口并补 border/opacity/overflow/z-index/transform/gap/flex 方向/对齐等计算样式，主进程 selection report 按 rect capturePage（限宽 768、512KiB 守卫、失败退纯文本锚点不阻塞）；锚点带 snapshot 时显示缩略图可移除，发送时转 ChatPendingImage 并入多模态；变更卡加视觉复核按钮调用 capturePreview 发整页走查（不可用给提示不发空请求）；prompt 增看图诊断与根因修复、视觉评审两套规则；双语 5 键。实际命令与结果：与 T-417 同一分支两阶段提交，desktop 180 例、prototype-studio 85 例、prototype-remote 30 例、build:check 2/2、i18n 1318 文件；主检出合入后三份 spec 122 例通过，rebuild 与重启完成。未验项：真实 capturePage 与 512KiB 降档。未 push。"
+    - id: T-417
+      title: 视觉体检门卫与一轮看图自愈
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-416]
+      inferred: false
+      note: "改了什么：新增 desktop/prototype-visual-audit.ts（4 项低误报规则：低对比在 backgroundImage 非空时跳过并按 2.6/2.2 阈值报警、绝对/固定浮层压文本交集≥12×10 且覆盖≥20%、横向溢出>6px 且排除可滚动/省略、运行时错误与 undefined/NaN/[object Object]；去重上限 4 并计算 unionRect +24px 裁剪）；preload 暴露 window.lcoderAudit.run 并支持 auditMarkPaths 红色虚线标注；ipc 新增 runVisualAudit（executeJavaScript 2000ms 超时，issues>0 按 unionRect 截图，768/512KiB 守卫）；studio 半静默自愈状态机（idle/fixing/fixed/residual，autoHealDoneRef 严格 1 轮，0 异常完全静默，有异常带图追修，残留给重试，手动修改/切会话重置并清红框）；提示词与词典补齐。实际命令与结果：同分支阶段 2 提交，desktop 全量 180 例含新增审计 spec、studio 85 例、build:check 2/2；主检出合入后审计/studio/remote 三份 spec 122 例通过，rebuild 与重启完成。已知取舍：红框用独立 auditMarks 通道与 fixed 覆盖层而非 outline。未验项：真实 Electron 审计与截图效果。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
