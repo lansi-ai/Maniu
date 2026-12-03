@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import { Button } from '@heroui/react'
-import { ImagePlus } from 'lucide-react'
+import { ArrowUp, ImagePlus, Loader2 } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import {
   CHAT_FALLBACK_IMAGE_LIMITS,
@@ -340,10 +340,14 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
             type="button"
             className="studio-send-button"
             data-testid="studio-send-instruction"
+            aria-label={sending ? t('studio.sending') : t('studio.sendInstruction')}
+            title={sending ? t('studio.sending') : t('studio.sendInstruction')}
             disabled={busy || !canSend}
             onClick={() => { void send() }}
           >
-            {sending ? t('studio.sending') : t('studio.sendInstruction')}
+            {sending
+              ? <Loader2 size={14} aria-hidden="true" className="studio-send-spinner" />
+              : <ArrowUp size={14} aria-hidden="true" />}
           </button>
         </div>
       </div>

@@ -378,6 +378,41 @@ describe('锚点输入区', () => {
     expect((element('studio-send-instruction') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('发送按钮是纯图标圆形，动作说明只走 aria-label 与 title', async () => {
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={vi.fn(async () => true)} />)
+    const send = element('studio-send-instruction') as HTMLButtonElement
+
+    // 按钮里只剩一枚图标，不再渲染任何文字。
+    expect(send.textContent).toBe('')
+    expect(send.querySelector('svg')).not.toBeNull()
+    expect(send.getAttribute('aria-label')).toBe('发送修改意见')
+    expect(send.getAttribute('title')).toBe('发送修改意见')
+  })
+
+  it('发送中把箭头换成旋转加载圈并锁住按钮', async () => {
+    let finish: ((accepted: boolean) => void) | undefined
+    const onSend = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve }))
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+
+    const input = element('studio-instruction-input') as HTMLInputElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, '把按钮改成主色')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click('studio-send-instruction')
+
+    const sending = element('studio-send-instruction') as HTMLButtonElement
+    expect(sending.disabled).toBe(true)
+    expect(sending.querySelector('.studio-send-spinner')).not.toBeNull()
+    expect(sending.getAttribute('aria-label')).toBe('发送中…')
+
+    await act(async () => { finish?.(true) })
+    await flush()
+    expect(element('studio-send-instruction')?.querySelector('.studio-send-spinner')).toBeNull()
+  })
+
   it('每个锚点渲染独立输入框，只填逐锚点意见也能发送并绑定到提示词', async () => {
     const onSend = vi.fn(async (_instruction: string, _anchors: readonly StudioAnchorDraft[]): Promise<boolean> => true)
     await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
@@ -1109,13 +1144,13 @@ describe('多页模板联合精调', () => {
     })
   })
 
-  it('官方模板显示「另存为我的模板」，另存一次后转为本地并继续更新同一份', async () => {
+  it('官方模板显示「另存」，另存一次后转为本地并继续更新同一份', async () => {
     const { html } = multiPageFixture()
     state.committedHtml = html
     state.staged = null
     await renderMultiTemplate(makeBridge())
 
-    expect(element('studio-template-save-local')?.textContent).toContain('另存为我的模板')
+    expect(element('studio-template-save-local')?.textContent).toContain('另存')
     expect(element('studio-template-save-info')?.textContent).toContain('来自官方模板')
     expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
 
@@ -1123,7 +1158,7 @@ describe('多页模板联合精调', () => {
     await click('studio-template-meta-trigger')
     await typeMetaField('studio-template-meta-summary', '官方模板另存后的简介')
     await click('studio-template-meta-apply')
-    expect(element('studio-template-save-local')?.textContent).toContain('另存为我的模板')
+    expect(element('studio-template-save-local')?.textContent).toContain('另存')
     await click('studio-template-save-local')
 
     const created = loadPrototypeTemplates().userTemplates
@@ -1132,7 +1167,7 @@ describe('多页模板联合精调', () => {
       builtin: false,
       templateId: created[0]?.id,
     })
-    expect(element('studio-template-save-local')?.textContent).toContain('保存修改')
+    expect(element('studio-template-save-local')?.textContent).toContain('保存')
 
     // 再改一次信息并保存：更新同一份本地副本，不再新建。
     await click('studio-template-meta-trigger')
@@ -1167,7 +1202,7 @@ describe('多页模板联合精调', () => {
     // Studio 只负责本地保存：上传与强制覆盖入口都已移除。
     expect(element('studio-template-upload-cloud')).toBeNull()
     expect(element('studio-template-force-cloud')).toBeNull()
-    expect(element('studio-template-save-local')?.textContent).toContain('保存本地修改')
+    expect(element('studio-template-save-local')?.textContent).toContain('保存')
 
     await click('studio-template-save-local')
     const override = readCloudOverrides().find(item => item.id === 'res_tpl')
@@ -1181,7 +1216,7 @@ describe('多页模板联合精调', () => {
     expect(element('studio-notice')?.textContent).toContain('回到资源库上传覆盖')
   })
 
-  it('普通用户编辑云端官方模板时另存为我的模板，随后保存更新同一份', async () => {
+  it('普通用户编辑云端官方模板时另存，随后保存更新同一份', async () => {
     const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
     if (base === undefined) throw new Error('缺少内置零售模板')
     const cloudTemplate: PrototypeTemplate = {
@@ -1199,7 +1234,7 @@ describe('多页模板联合精调', () => {
     }
     await renderMultiTemplate(makeBridge(), false)
 
-    expect(element('studio-template-save-local')?.textContent).toContain('另存为我的模板')
+    expect(element('studio-template-save-local')?.textContent).toContain('另存')
     await click('studio-template-save-local')
 
     const created = loadPrototypeTemplates().userTemplates
@@ -1208,7 +1243,7 @@ describe('多页模板联合精调', () => {
     const context = loadTemplateStudioContext('scope-template')
     expect(context?.templateId).toBe(created[0]?.id)
     expect(context?.cloudId).toBeUndefined()
-    expect(element('studio-template-save-local')?.textContent).toContain('保存修改')
+    expect(element('studio-template-save-local')?.textContent).toContain('保存')
 
     await click('studio-template-meta-trigger')
     await typeMetaField('studio-template-meta-summary', '普通用户改过的简介')
@@ -1991,8 +2026,24 @@ describe('Studio 思考等级与上下文控制', () => {
     expect(element('studio-context-chip')?.textContent).toContain('42k / 200k')
   })
 
+  it('目录也没有容量时首轮前不渲染上下文胶囊，收到容量后再出现', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    modelCatalogValue = reasoningCatalog('medium')
+    const bridge = makeStreamBridge()
+    await renderApp(bridge, 'scope-url')
+
+    // 没有投影、目录也没给窗口：不再显示 0 / —，整颗胶囊先隐藏。
+    expect(element('studio-context-chip')).toBeNull()
+
+    emitFrame({ type: 'event', event: { type: 'request/context', seq: 1, data: { contextWindow: 200_000 } } })
+    await flush()
+    expect(element('studio-context-chip')?.textContent).toContain('0 / 200k')
+  })
+
   it('手动压缩走 /compact 命令，清空重开复用新会话逻辑', async () => {
     localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    // 胶囊只在有容量或有用量时渲染；这里给目录一份窗口，胶囊才可点开。
+    modelCatalogValue = reasoningCatalog('medium', 200_000)
     const bridge = makeStreamBridge()
     await renderApp(bridge, 'scope-url')
 

@@ -438,6 +438,7 @@ body {
 .ui-kpi-value { font-size: var(--kpi-size, 16px); font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .ui-kpi-label { font-size: 11.5px; color: var(--fg-muted); }
 .ui-hero-card .ui-kpi-label { color: inherit; opacity: 0.86; }
+.ui-hero-card .ui-kpi { background: transparent; border-left: 0; padding: 0; color: inherit; }
 .ui-icon-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

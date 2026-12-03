@@ -1376,19 +1376,21 @@ body:has(.studio-app) #root {
   background: var(--glass-divider);
 }
 
+/* 底行固定单行：参考图、模型、思考、上下文与发送不换行。 */
 .studio-composer-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .studio-composer-controls {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
 }
 
@@ -1399,10 +1401,15 @@ body:has(.studio-app) #root {
   flex-shrink: 0;
 }
 
-/* 实心发送按钮：亮暗都走反色胶囊 token，和原型一致。 */
+/* 实心圆形发送按钮：亮暗都走反色胶囊 token，和原型一致。 */
 .studio-send-button {
-  height: 26px;
-  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: var(--primary-pill-bg);
@@ -1410,6 +1417,7 @@ body:has(.studio-app) #root {
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
 }
 
@@ -1417,9 +1425,20 @@ body:has(.studio-app) #root {
   background: var(--primary-pill-hover);
 }
 
+/* 禁用态只降透明度，图标颜色继续锁反色前景，浅色下不会隐身。 */
 .studio-send-button:disabled {
+  color: var(--primary-pill-fg);
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.studio-send-spinner {
+  animation: studio-send-spin 900ms linear infinite;
+}
+
+@keyframes studio-send-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 /* 折叠胶囊：整条浮窗只有这一颗药丸，可拖动；毛玻璃质感由实色 token 与内阴影给出。 */

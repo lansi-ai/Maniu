@@ -510,7 +510,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   effectiveModelRef.current = effectiveModel
   /**
    * 胶囊容量：优先信投影；会话未建或还没发过首轮时用目录里当前模型的窗口，
-   * 这样新会话也显示 `0 / 1M` 而不是 `0 / —`。
+   * 这样新会话也显示 `0 / 1M` 而不是 `0 / —`。投影与目录都没有容量时，
+   * 首轮对话前整颗胶囊先不渲染，等流里给出容量再出现。
    */
   const contextWindow = contextUsage.window ?? effectiveModel?.contextWindow
   const contextPercent = contextPercentOf({
@@ -2625,55 +2626,57 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               </div>
             )
             : null}
-          contextControls={(
-            <div className="studio-context-wrap">
-              <button
-                type="button"
-                className="studio-context-chip"
-                data-testid="studio-context-chip"
-                aria-expanded={contextPanelOpen}
-                aria-label={t('studio.contextChipAria')}
-                onClick={() => { setContextPanelOpen(open => !open) }}
-              >
-                {`${formatCompactTokens(contextUsage.used ?? 0)} / ${contextWindow === undefined ? '—' : formatCompactTokens(contextWindow)}`}
-              </button>
-              {contextPanelOpen && (
-                <div className="studio-popover-up studio-context-popover" data-testid="studio-context-popover" role="dialog" aria-label={t('studio.contextChipAria')}>
-                  <div className="studio-context-meta">
-                    <span>{t('studio.contextUsage')}</span>
-                    <strong>{t('studio.contextPercent', { percent: contextPercent })}</strong>
+          contextControls={contextWindow === undefined && contextUsage.used === undefined
+            ? null
+            : (
+              <div className="studio-context-wrap">
+                <button
+                  type="button"
+                  className="studio-context-chip"
+                  data-testid="studio-context-chip"
+                  aria-expanded={contextPanelOpen}
+                  aria-label={t('studio.contextChipAria')}
+                  onClick={() => { setContextPanelOpen(open => !open) }}
+                >
+                  {`${formatCompactTokens(contextUsage.used ?? 0)} / ${contextWindow === undefined ? '—' : formatCompactTokens(contextWindow)}`}
+                </button>
+                {contextPanelOpen && (
+                  <div className="studio-popover-up studio-context-popover" data-testid="studio-context-popover" role="dialog" aria-label={t('studio.contextChipAria')}>
+                    <div className="studio-context-meta">
+                      <span>{t('studio.contextUsage')}</span>
+                      <strong>{t('studio.contextPercent', { percent: contextPercent })}</strong>
+                    </div>
+                    <div className="studio-context-bar-bg">
+                      <div
+                        className="studio-context-bar-fill"
+                        style={{ width: `${String(contextPercent)}%` }}
+                      />
+                    </div>
+                    <p className="studio-context-hint">{t('studio.contextHint')}</p>
+                    <div className="studio-context-actions">
+                      <button
+                        type="button"
+                        className="studio-context-action"
+                        data-testid="studio-context-compact"
+                        disabled={turnRunning || busy || chatSessionId === null}
+                        onClick={() => { void compactContext() }}
+                      >
+                        {t('studio.contextCompact')}
+                      </button>
+                      <button
+                        type="button"
+                        className="studio-context-action"
+                        data-testid="studio-context-new"
+                        disabled={turnRunning || busy || chatSessionId === null}
+                        onClick={restartContext}
+                      >
+                        {t('studio.contextRestart')}
+                      </button>
+                    </div>
                   </div>
-                  <div className="studio-context-bar-bg">
-                    <div
-                      className="studio-context-bar-fill"
-                      style={{ width: `${String(contextPercent)}%` }}
-                    />
-                  </div>
-                  <p className="studio-context-hint">{t('studio.contextHint')}</p>
-                  <div className="studio-context-actions">
-                    <button
-                      type="button"
-                      className="studio-context-action"
-                      data-testid="studio-context-compact"
-                      disabled={turnRunning || busy || chatSessionId === null}
-                      onClick={() => { void compactContext() }}
-                    >
-                      {t('studio.contextCompact')}
-                    </button>
-                    <button
-                      type="button"
-                      className="studio-context-action"
-                      data-testid="studio-context-new"
-                      disabled={turnRunning || busy || chatSessionId === null}
-                      onClick={restartContext}
-                    >
-                      {t('studio.contextRestart')}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
           notice={modelNotice === null
             ? null
             : (
