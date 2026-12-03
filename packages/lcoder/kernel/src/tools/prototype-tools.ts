@@ -358,6 +358,86 @@ function replaceTemplatePageSection(html: string, pageId: string, pageHtml: stri
   return html.slice(0, span.bodyStart) + pageHtml + html.slice(span.bodyEnd)
 }
 
+/**
+ * 找模板页 section 闭标签的起点；找不到该页时返回 undefined。
+ * @param html - 当前 HTML。
+ * @param pageId - 模板页 id。
+ * @returns 闭标签起点下标。
+ */
+function templatePageEnd(html: string, pageId: string): number | undefined {
+  const tokens = scanTags(html)
+  const openIndex = tokens.findIndex(token => !token.closing && token.tag === 'section'
+    && templatePageIdOf(token.raw) === pageId)
+  if (openIndex < 0) return undefined
+  const closeIndex = matchingCloseIndex(tokens, openIndex)
+  return closeIndex === undefined ? undefined : tokens[closeIndex]?.start
+}
+
+/**
+ * 收集 patches 命中的模板页 id，按出现顺序去重。
+ * @param patches - 校验后的局部修改。
+ * @returns 页面 id 列表；没有页作用域时为空。
+ */
+function stagePatchPageIds(patches: readonly StagePatch[]): string[] {
+  const ids: string[] = []
+  for (const patch of patches) {
+    const scoped = templateSectionSelectorOf(patch.domPath)
+    if (scoped !== undefined && !ids.includes(scoped.pageId)) ids.push(scoped.pageId)
+  }
+  return ids
+}
+
+/**
+ * 把 patches 模式下的附加样式与脚本挂到目标末尾。
+ *
+ * 目标页由 patch 的 domPath 里的 `section[data-tpl-page-id]` 决定：跨多页时每页各挂一份，
+ * 没有页作用域时挂页面末尾（`</body>` 前）。标记用固定 data 属性，正文仍要过质量门禁。
+ * @param html - 已应用 patches 的 HTML。
+ * @param pageIds - patch 命中的模板页 id。
+ * @param css - 附加样式正文；缺省表示不挂。
+ * @param script - 附加脚本正文；缺省表示不挂。
+ * @returns 挂好附加块的 HTML。
+ * @throws 附加正文试图提前闭合标签，或目标模板页 section 不存在。
+ */
+function injectStageExtras(
+  html: string,
+  pageIds: readonly string[],
+  css: string | undefined,
+  script: string | undefined,
+): string {
+  if (css === undefined && script === undefined) return html
+  if (css !== undefined && /<\/style/i.test(css)) {
+    throw new Error('prototype_stage 的 extraCss 不能含 </style>，请只给样式正文')
+  }
+  if (script !== undefined && /<\/script/i.test(script)) {
+    throw new Error('prototype_stage 的 extraScript 不能含 </script>，请只给脚本正文')
+  }
+  const snippet = [
+    ...css === undefined ? [] : [`<style data-lcoder-patch-style>${css}</style>`],
+    ...script === undefined ? [] : [`<script data-lcoder-patch-script>${script}</script>`],
+  ].join('\n')
+  const targets: number[] = []
+  for (const pageId of new Set(pageIds)) {
+    const end = templatePageEnd(html, pageId)
+    if (end === undefined) {
+      throw new Error(`prototype_stage：原型里找不到模板页「${pageId}」的 section，附加样式与脚本无处可挂`)
+    }
+    targets.push(end)
+  }
+  if (targets.length === 0) {
+    const lower = html.toLowerCase()
+    const bodyEnd = lower.lastIndexOf('</body>')
+    targets.push(bodyEnd < 0 ? lower.lastIndexOf('</html>') : bodyEnd)
+  }
+  let next = html
+  for (const position of [...targets].sort((left, right) => right - left)) {
+    next = position < 0
+      ? next + snippet
+      : `${next.slice(0, position)}${snippet}\n${next.slice(position)}`
+  }
+  return next
+}
+
 /** 校验模型给出的新元素片段：单个成对闭合的根元素，且无脚本与外链。 */
 function assertNewHtml(newHtml: string, tool = 'prototype_patch'): string {
   const html = newHtml.trim()
@@ -861,7 +941,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_stage',
       description:
-        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；传 portal 时只收完整 html。模板精调支持按页替换正文：传 pageId 与 pageHtml 时只替换该模板页的内部正文（保留 section 属性与其它页），两者必须同时传，且不能与 html、portal、patches 混用。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
+        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；patches 模式还可选传 extraCss 与 extraScript，宿主把局部样式与脚本挂到目标模板页 section 末尾（无 pageId 作用域时挂页面末尾），仍要过质量门禁；传 portal 时只收完整 html。模板精调支持按页替换正文：传 pageId 与 pageHtml 时只替换该模板页的内部正文（保留 section 属性与其它页），两者必须同时传，且不能与 html、portal、patches 混用。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
       parameters: {
         requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型，传 "__template__" 表示模板精调作用域' },
         portal: {
@@ -886,6 +966,8 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
             },
           },
         },
+        extraCss: { type: 'string', description: '可选：本轮 patches 专用的附加样式正文，自动挂到目标模板页 section 末尾的 <style data-lcoder-patch-style>；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效' },
+        extraScript: { type: 'string', description: '可选：本轮 patches 专用的附加脚本正文，自动挂到目标模板页 section 末尾的 <script data-lcoder-patch-script>；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效，语法与安全照常过质量门禁' },
         changeKind: { type: 'string', enum: ['visual', 'business'], required: true, description: 'visual 只动表现；business 涉及业务口径' },
         summary: { type: 'array', items: { type: 'string' }, required: true, description: '1 到 4 条给人读的改动摘要' },
         changedDomPaths: { type: 'array', items: { type: 'string' }, description: '本次改动涉及的 DOM 路径；可选，patches 的路径会自动并入' },
@@ -1067,7 +1149,20 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         }
 
         const base = hasHtml ? rawHtml : stageBaseHtml(root, scopeDir)
-        const html = assertHtml(patches.length === 0 ? base : applyStagePatches(base, patches), 'prototype_stage')
+        const extraCss = typeof args.extraCss === 'string' ? args.extraCss.trim() : ''
+        const extraScript = typeof args.extraScript === 'string' ? args.extraScript.trim() : ''
+        const edited = patches.length === 0 ? base : applyStagePatches(base, patches)
+        const html = assertHtml(
+          patches.length === 0
+            ? edited
+            : injectStageExtras(
+              edited,
+              stagePatchPageIds(patches),
+              extraCss === '' ? undefined : extraCss,
+              extraScript === '' ? undefined : extraScript,
+            ),
+          'prototype_stage',
+        )
         const stagedHtml = injectPrototypeRuntimeShell(html)
         // 模板精调与项目需求、项目级蓝图、设计系统都无关：只看通用质量门禁。
         const quality = validatePrototypeHtml(

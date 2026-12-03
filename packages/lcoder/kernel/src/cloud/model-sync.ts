@@ -98,7 +98,7 @@ function canonicalJson(value: unknown): string {
 /**
  * 按云端清单重排模型目录。
  *
- * 云端顺序优先；同 id 条目保留本机其余字段，展示名与云端下发的容量以云端为准；
+ * 云端顺序优先；同 id 条目保留本机其余字段，展示名与云端下发的容量、思考等级以云端为准；
  * 云端新增条目缺容量时补安全默认。云端没列出的本机条目原样留在末尾——默认模型
  * 可能仍指向它们，静默删除会让会话当场选不到默认模型。
  * @param current - 目录里现有的模型条目。
@@ -119,6 +119,7 @@ export function mergeCloudModels(current: readonly unknown[], models: readonly C
     if (seen.has(model.id)) continue
     seen.add(model.id)
     const entry = existing.get(model.id)
+    const efforts = model.reasoningEfforts === undefined ? {} : { reasoningEfforts: { ...model.reasoningEfforts } }
     if (entry === undefined) {
       next.push({
         id: model.id,
@@ -126,6 +127,7 @@ export function mergeCloudModels(current: readonly unknown[], models: readonly C
         contextWindow: model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
         maxTokens: model.maxTokens ?? DEFAULT_MAX_TOKENS,
         input: [...DEFAULT_INPUT],
+        ...efforts,
       })
       continue
     }
@@ -134,6 +136,7 @@ export function mergeCloudModels(current: readonly unknown[], models: readonly C
       name: model.displayName,
       ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
       ...model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens },
+      ...efforts,
     })
   }
   for (const [id, entry] of existing) {
