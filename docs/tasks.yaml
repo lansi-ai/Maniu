@@ -4762,6 +4762,18 @@ tracks:
       inferred: false
       note: "改了什么：新增只读 prototype_inspect（requirementId/pageId/domPath/keywords，优先 staged.json 回退 index.html，返回 targetHtml ≤6000、matchedCss ≤6000 含 ::before/:after/:hover/:active、patchScripts ≤4000 的结构化 JSON），并在 surface 白名单与中英展示名注册；prototype_stage/prototype_inspect 的 description 下沉修改策略；injectStageExtras 对有 pageId 的 extraCss 自动包 @scope (section[data-tpl-page-id=…]) 且已含 @scope 不重复；prompt 拆首轮（3 条高杠杆约定 + 变量仅 1 处）与续轮纯增量，studio-app 用 bootstrappedSessionIdRef 判定并在 prompt 受理后置位、新建/切模板重置；libraries 去掉轮播箭头 ::before 并以 ::after 承载字形、slide 纵向 flex；preload report 采样前清临时 outline。实际命令与结果：实现线 kernel 19 例、prompt 9 例、studio 88 例、preload 27 例、surface/plugin/library 104 例、i18n 1318 文件、git diff check 0；主检出合入后四份定向 143 例通过，rebuild kernel/lcoder-desktop/client 完成并重启。偏差：轮播箭头删 ::before 后用 ::after 承载 data-glyph，44px 热区由透明边框保留。未验项：真机渲染与轮播视觉。未 push。"
 
+    - id: T-422
+      title: 模板工作区分文件落盘与页级样式隔离
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-421]
+      inferred: false
+      note: "Phase 1 减负：把 __template__ 从单文件巨石拆成多文件工作区。改了什么：新增 template-workspace.ts（splitTemplateHtmlToWorkspace 拆 manifest/tokensCss/pages 且无 section 返回 null，scopePageStyles 对未以 @scope 开头的 style 自动包裹且不重复，assembleTemplateHtmlFromWorkspace staged 优先逐页 scoped 拼回并保留 body/head/tokensCss）；paths 增 manifest/tokens/pages/staged 常量与安全路径；seedTemplateStage 先清旧暂存再原子写多文件并保留 index.html；store 的 discard 同步删 staged/ 并新增 writeStagedTemplatePage（校验 pageId、原子写 staged/<pageId>.html、assemble 出 staged.json 注入 runtime shell）；prototype_stage 在 __template__ + pageId + pageHtml 且 manifest 存在时走分页暂存，patches 保留；maniu-prototype 人设补 prototype_inspect 提及并移除测试豁免。实际命令与结果：claim 108 秒，kernel 定向 workspace 8 例与全量 87 文件 1105 用例 0、git diff check 0；主检出合入后 persona/workspace/prototype-tools 54 例通过，rebuild kernel 完成并重启，pool-slot-1 已 release。偏差：manifest 额外带可选 title/theme 兼容超集；store 错误码复用现有 FAILED。未验项：真机预览与客户端保存链路。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
