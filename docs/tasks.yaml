@@ -4774,6 +4774,18 @@ tracks:
       inferred: false
       note: "Phase 1 减负：把 __template__ 从单文件巨石拆成多文件工作区。改了什么：新增 template-workspace.ts（splitTemplateHtmlToWorkspace 拆 manifest/tokensCss/pages 且无 section 返回 null，scopePageStyles 对未以 @scope 开头的 style 自动包裹且不重复，assembleTemplateHtmlFromWorkspace staged 优先逐页 scoped 拼回并保留 body/head/tokensCss）；paths 增 manifest/tokens/pages/staged 常量与安全路径；seedTemplateStage 先清旧暂存再原子写多文件并保留 index.html；store 的 discard 同步删 staged/ 并新增 writeStagedTemplatePage（校验 pageId、原子写 staged/<pageId>.html、assemble 出 staged.json 注入 runtime shell）；prototype_stage 在 __template__ + pageId + pageHtml 且 manifest 存在时走分页暂存，patches 保留；maniu-prototype 人设补 prototype_inspect 提及并移除测试豁免。实际命令与结果：claim 108 秒，kernel 定向 workspace 8 例与全量 87 文件 1105 用例 0、git diff check 0；主检出合入后 persona/workspace/prototype-tools 54 例通过，rebuild kernel 完成并重启，pool-slot-1 已 release。偏差：manifest 额外带可选 title/theme 兼容超集；store 错误码复用现有 FAILED。未验项：真机预览与客户端保存链路。未 push。"
 
+    - id: T-423
+      title: 模板精调切换读页写页并精简提示词
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-422]
+      inferred: false
+      note: "Phase 2 减负。改了什么：模板精调首轮改为多文件工作区读页写页（给出 staged/<pageId>.html 或 pages/<pageId>.html 与 tokens.css 路径、目标页映射、:root 变量仅 1 处），交付要求收拢为 3 条（极简修改流只改界面并 pageId+pageHtml 提交、视觉只吃 :root 变量且复杂组件自包含实现不盲套 .ui-*、看图一次改净不叠 !important）；续轮只发基准与目标页路径、锚点、意见与 0–1 条 UX 要点，截图句改为 file_read 对照后 pageId/pageHtml 修正；kernel prototype_stage description 改为按页提交优先、patches 降为简单改动兜底。实际命令与结果：实现线 i18n 1318 文件 0、prompt 10 例、prototype-studio 88 例、prototype-tools 20 例、git diff check 0；主检出合入后三份 spec 118 例通过，rebuild kernel 与 client 完成并重启。偏差：无 studio-app.spec.tsx，断言补在 prototype-studio.client.spec.tsx；续轮保留视觉复核/自愈块。未验项：真实模型按新提示词落盘行为未端到端验证。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
