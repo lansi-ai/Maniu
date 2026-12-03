@@ -1876,6 +1876,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       instruction,
       anchors,
       hasVisualSnapshots: options.visualReviewMode === true || images.length > 0,
+      hasStaged: staged !== null,
       isFirstTurn: bootstrappedSessionIdRef.current !== sid,
       ...(cssVariables.length === 0 ? {} : { cssVariables }),
       ...(options.visualReviewMode === true ? { visualReviewMode: true } : {}),

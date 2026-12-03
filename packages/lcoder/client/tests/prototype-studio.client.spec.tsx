@@ -1389,8 +1389,8 @@ describe('多页模板联合精调', () => {
     expect(text).toContain('【模板多页工作区】')
     expect(text).toContain(`【${context.pages[2]?.pageName}】`)
     expect(text).toContain(`data-tpl-page-id=${context.pages[2]?.pageId}`)
-    expect(text).toContain(`.spec/prototypes/__template__/staged/${context.pages[2]?.pageId ?? ''}.html`)
     expect(text).toContain(`.spec/prototypes/__template__/pages/${context.pages[2]?.pageId ?? ''}.html`)
+    expect(text).not.toContain('staged/')
     expect(text).toContain('保留其余页面的 section')
     expect(text).toContain('#1 改成深灰高级感卡片')
   })
@@ -2038,6 +2038,7 @@ describe('模板精调独立会话', () => {
     expect(first).toContain('【模板精调作用域】')
     expect(first).toContain('【模板多页工作区】')
     expect(first).toContain('.spec/prototypes/__template__/staged/')
+    expect(first).not.toContain('/pages/')
     expect(first).toContain('【交付要求】')
 
     await settleTurn('chat-1')

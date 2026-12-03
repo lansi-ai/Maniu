@@ -1140,6 +1140,11 @@ export interface StudioCoDesignInput {
   /** 当前模板 `:root` 里真实存在的 CSS 变量名；非空时注入白名单，禁止臆造变量。 */
   readonly cssVariables?: readonly string[] | undefined
   /**
+   * 当前模板是否已有页级暂存；有值时目标页路径只给唯一一份（staged 或 pages）。
+   * 未传时保留「staged 优先，否则 pages」的回退文案，兼容旧调用。
+   */
+  readonly hasStaged?: boolean | undefined
+  /**
    * 是否为当前协作会话的首轮；缺省按首轮处理。
    * 首轮注入作用域、页面清单、变量白名单与三条交付约定；续轮只发当前基准、目标页路径与当前页，
    * 避免每轮都重复整份模板上下文。
@@ -1199,6 +1204,8 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系；组件库里不存在的新组件（如轮播、抽屉、步骤条）允许基于现有 CSS 变量在当前页内自包含实现，但必须同时适配亮暗主题，保证文字与背景对比清晰可读。'
   // 模板自身 :root 里的真实变量；非空时同时替换多页速查清单一角，避免与白名单口径打架。
   const cssVariables = input.cssVariables ?? []
+  const cssVariableListNote = '已全部列出，无需再 file_read tokens.css'
+  const templateRoot = '.spec/prototypes/__template__'
   const templateScopeBlock = isTemplate
     ? [
       '',
@@ -1236,18 +1243,35 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       })(),
     ]
   const workspacePage = focusPage ?? templatePageList.find(page => page.pageId === input.activePageId)
+  // 首轮与续轮共用：已知有无暂存时只给唯一一份目标页，未传时保留「staged 优先」的回退文案。
+  const targetPagePathLine = (pageId: string): string => {
+    if (input.hasStaged === true) {
+      return `目标页路径：\`${templateRoot}/staged/${pageId}.html\`（本轮唯一目标页，直接读改这一份）。`
+    }
+    if (input.hasStaged === false) {
+      return `目标页路径：\`${templateRoot}/pages/${pageId}.html\`（本轮唯一目标页，直接读改这一份）。`
+    }
+    return `目标页路径：\`${templateRoot}/staged/${pageId}.html\`（有暂存优先），否则 \`${templateRoot}/pages/${pageId}.html\`（正式版）。`
+  }
+  // 变量已给全时不再引导去读 tokens.css；只有清单为空才把 tokens.css 作为可读源。
+  const workspaceVariablesNote = cssVariables.length > 0
+    ? '公共变量与基础样式见下方变量清单。'
+    : `公共变量与基础样式在 \`${templateRoot}/tokens.css\`。`
+  const workspaceIntro = input.hasStaged === undefined || workspacePage === undefined
+    ? `多文件工作区：每页正文在 \`${templateRoot}/pages/<pageId>.html\`，页级暂存在 \`${templateRoot}/staged/<pageId>.html\`（有暂存时以暂存为基准），${workspaceVariablesNote}`
+    : `多文件工作区：本轮只改下面这一份目标页文件，其余页保持原样，${workspaceVariablesNote}`
   const templatePagesBlock = multiPage
     ? [
       '',
       '【模板多页工作区】',
-      '多文件工作区：每页正文在 `.spec/prototypes/__template__/pages/<pageId>.html`，页级暂存在 `.spec/prototypes/__template__/staged/<pageId>.html`（有暂存时以暂存为基准），公共变量与基础样式在 `.spec/prototypes/__template__/tokens.css`。',
+      workspaceIntro,
       ...pageLines,
       ...(workspacePage === undefined
         ? []
-        : [`目标页可读路径：\`.spec/prototypes/__template__/staged/${workspacePage.pageId}.html\`（有暂存优先），否则 \`.spec/prototypes/__template__/pages/${workspacePage.pageId}.html\`（正式版）。`]),
+        : [targetPagePathLine(workspacePage.pageId)]),
       '- 保留其余页面的 section 与 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变；模板源码不写设备画框、无限画布节点、连线脚本或 lcoder-inf-manifest，这些由 Studio 现场套壳。',
       ...(cssVariables.length > 0
-        ? [`速查 CSS 变量（只允许这些）：${cssVariables.join('、')}（严禁臆造未定义变量名，颜色、圆角、阴影与字体只用这些真实变量或给可降级值）。`]
+        ? [`速查 CSS 变量（只允许这些）：${cssVariables.join('、')}（${cssVariableListNote}）（严禁臆造未定义变量名，颜色、圆角、阴影与字体只用这些真实变量或给可降级值）。`]
         : ['可读变量源：`.spec/prototypes/__template__/tokens.css` 的 `:root`；禁止臆造未定义的变量名。']),
     ]
     : []
@@ -1278,12 +1302,14 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   // 变量白名单只在首轮出现一次：多页模板由工作区块承载，其余场景紧跟 tokenRule。
   const cssVariableRule = multiPage || cssVariables.length === 0
     ? ''
-    : `当前模板可用 CSS 变量仅限：${cssVariables.join('、')}（严禁臆造未定义的变量名如 --text-primary / --text-secondary，颜色务必给可降级值或只用上述真实变量）。`
+    : `当前模板可用 CSS 变量仅限：${cssVariables.join('、')}（${cssVariableListNote}）（严禁臆造未定义的变量名如 --text-primary / --text-secondary，颜色务必给可降级值或只用上述真实变量）。`
   const isFirstTurn = input.isFirstTurn !== false
+  // 已知有无暂存时目标页路径已经唯一，不再让模型二次判断「先 staged 再 pages」。
+  const stagedFirstClause = input.hasStaged === undefined ? '（staged 优先，没有暂存再读 pages）' : ''
   const requirementLines = multiPage
     ? [
-      '1. 极简修改流：只改界面表现，prototype_stage 固定 requirementId "__template__" 与 changeKind \'visual\'；改页前先 file_read 目标页（staged 优先，没有暂存再读 pages），改完用 pageId + pageHtml 提交完整干净正文（含本页局部 style/轻量 script；引擎自动 @scope 隔离），summary 给 1 到 4 条人话要点，不要读取或搜索 staged.json。',
-      '2. 视觉与组件自由度：颜色、圆角、阴影、字体只复用 tokens.css 的 :root 变量（禁止臆造），亮暗主题都要清晰可读；新建或改造轮播、弹窗、抽屉、步骤条等复杂组件时，直接用标准自包含 HTML + CSS + 轻量 JS 干净实现，不要盲套不熟悉内部结构的 .ui-* 复杂类；跨页跳转用 data-go-page，其余页保持原样。',
+      `1. 极简修改流：只改界面表现，prototype_stage 固定 requirementId "__template__" 与 changeKind 'visual'；改页前先 file_read 目标页${stagedFirstClause}，改完用 pageId + pageHtml 提交完整干净正文（含本页局部 style/轻量 script；引擎自动 @scope 隔离），summary 给 1 到 4 条人话要点，不要读取或搜索 staged.json。`,
+      `2. 视觉与组件自由度：颜色、圆角、阴影、字体只复用${cssVariables.length > 0 ? '下方变量清单里的真实变量' : 'tokens.css 的 :root 变量'}（禁止臆造），亮暗主题都要清晰可读；新建或改造轮播、弹窗、抽屉、步骤条等复杂组件时，直接用标准自包含 HTML + CSS + 轻量 JS 干净实现，不要盲套不熟悉内部结构的 .ui-* 复杂类；跨页跳转用 data-go-page，其余页保持原样。`,
       '3. 看图排障与交付：带截图或整页复核时，先对照截图与 file_read 的源码定位根因，一次改净（禁止用 !important 糊弄）；暂存不会覆盖正式版，工具返回失败项时按失败项修正后重试 1 到 2 次，直接交付不反问，用简洁人话说明根因与改动。',
     ]
     : (() => {
@@ -1304,14 +1330,14 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const currentPageBlock = currentPage === undefined
     ? []
     : [`【当前页】【${currentPage.pageName}】data-tpl-page-id=${currentPage.pageId}（${currentPage.portal === 'mobile' ? '移动端' : 'PC 端'}）`]
-  // 续轮只给目标页的读写入口：先看暂存，没有暂存再看正式版分页。
+  // 续轮只给目标页的读写入口：已知有无暂存时只给唯一一份，否则先看暂存再看正式版分页。
   const targetPagePathBlock = currentPage === undefined || !multiPage
     ? []
-    : [`目标页路径：\`.spec/prototypes/__template__/staged/${currentPage.pageId}.html\`（有暂存优先），否则 \`.spec/prototypes/__template__/pages/${currentPage.pageId}.html\`（正式版）。`]
+    : [targetPagePathLine(currentPage.pageId)]
   const inspectHint = input.hasVisualSnapshots === true || input.visualReviewMode === true
     ? ['', isTemplate
       ? '本轮附带真实渲染截图：请先 file_read 当前页代码对照截图定位根因，再用 prototype_stage(pageId, pageHtml) 一次修正。'
-      : '本轮附带真实渲染截图：如排查显示异常，请先用 prototype_inspect 核对生效源码与命中样式，定位根因后一次修正。']
+      : '本轮附带真实渲染截图：如排查显示异常，请先核对锚点 HTML 与计算样式，定位根因后一次修正。']
     : []
 
   // 续轮省略作用域、整页清单、变量全集与三条约定，只发当前基准、目标页路径、锚点与意见。

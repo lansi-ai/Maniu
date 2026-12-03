@@ -103,7 +103,8 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
     expect(prompt).toContain('【模板多页工作区】')
     expect(prompt).toContain('.spec/prototypes/__template__/staged/tpl-page-1.html')
     expect(prompt).toContain('.spec/prototypes/__template__/pages/tpl-page-1.html')
-    expect(prompt).toContain('tokens.css')
+    expect(prompt).toContain('（已全部列出，无需再 file_read tokens.css）')
+    expect(prompt).not.toContain('可读变量源')
     expect(prompt).toContain('本轮目标页：【首页】')
     expect(prompt).toContain('其余页面（本轮保持原样）：详情=tpl-page-2')
     // 变量白名单只在工作区块出现一次，交付约定里不再重复变量名。
@@ -158,5 +159,73 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
       hasVisualSnapshots: true,
     })
     expect(prompt).toContain('本轮附带真实渲染截图：请先 file_read 当前页代码对照截图定位根因，再用 prototype_stage(pageId, pageHtml) 一次修正。')
+  })
+})
+
+describe('buildStudioCoDesignPrompt 唯一目标页路径与变量清单', () => {
+  const MULTI_INPUT = {
+    requirementId: '__template__',
+    requirementTitle: '__template__',
+    baselineNote: '当前基准：暂存版 HTML。',
+    instruction: '把按钮改成主色',
+    anchors: [],
+    templatePages: [
+      { pageId: 'tpl-page-1', pageName: '首页', portal: 'mobile' as const },
+      { pageId: 'tpl-page-2', pageName: '详情', portal: 'mobile' as const },
+    ],
+    activePageId: 'tpl-page-1',
+  }
+
+  it('hasStaged:false 首轮与续轮都只给 pages 路径，不再出现 staged/', () => {
+    for (const isFirstTurn of [true, false]) {
+      const prompt = buildStudioCoDesignPrompt({ ...MULTI_INPUT, hasStaged: false, isFirstTurn })
+      expect(prompt).toContain('目标页路径：`.spec/prototypes/__template__/pages/tpl-page-1.html`')
+      expect(prompt).not.toContain('staged/')
+    }
+  })
+
+  it('hasStaged:true 首轮与续轮都只给 staged 路径，不再出现 pages/', () => {
+    for (const isFirstTurn of [true, false]) {
+      const prompt = buildStudioCoDesignPrompt({ ...MULTI_INPUT, hasStaged: true, isFirstTurn })
+      expect(prompt).toContain('目标页路径：`.spec/prototypes/__template__/staged/tpl-page-1.html`')
+      expect(prompt).not.toContain('/pages/')
+    }
+  })
+
+  it('未传 hasStaged 时保留 staged 优先的回退文案兼容旧调用', () => {
+    const prompt = buildStudioCoDesignPrompt(MULTI_INPUT)
+    expect(prompt).toContain('（有暂存优先），否则 `.spec/prototypes/__template__/pages/tpl-page-1.html`（正式版）')
+  })
+
+  it('变量清单已列全时声明无需再读 tokens.css，也不再引导读取', () => {
+    const prompt = buildStudioCoDesignPrompt({
+      ...MULTI_INPUT,
+      cssVariables: ['--accent', '--bg-surface'],
+    })
+    expect(prompt).toContain('（已全部列出，无需再 file_read tokens.css）')
+    expect(prompt).not.toContain('可读变量源')
+    expect(prompt).not.toContain('tokens.css 的 :root 变量')
+  })
+
+  it('变量清单为空时才把 tokens.css 作为可读变量源', () => {
+    const prompt = buildStudioCoDesignPrompt(MULTI_INPUT)
+    expect(prompt).toContain('可读变量源：`.spec/prototypes/__template__/tokens.css` 的 `:root`')
+  })
+
+  it('非模板分支不再提示 prototype_inspect，模板分支保留读页核对', () => {
+    const nonTemplate = buildStudioCoDesignPrompt({
+      ...BASE_INPUT,
+      hasVisualSnapshots: true,
+      isFirstTurn: false,
+    })
+    expect(nonTemplate).not.toContain('prototype_inspect')
+    expect(nonTemplate).toContain('请先核对锚点 HTML 与计算样式，定位根因后一次修正')
+    const template = buildStudioCoDesignPrompt({
+      ...MULTI_INPUT,
+      hasStaged: true,
+      hasVisualSnapshots: true,
+      isFirstTurn: false,
+    })
+    expect(template).toContain('请先 file_read 当前页代码对照截图定位根因')
   })
 })
