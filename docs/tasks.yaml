@@ -4786,6 +4786,18 @@ tracks:
       inferred: false
       note: "Phase 2 减负。改了什么：模板精调首轮改为多文件工作区读页写页（给出 staged/<pageId>.html 或 pages/<pageId>.html 与 tokens.css 路径、目标页映射、:root 变量仅 1 处），交付要求收拢为 3 条（极简修改流只改界面并 pageId+pageHtml 提交、视觉只吃 :root 变量且复杂组件自包含实现不盲套 .ui-*、看图一次改净不叠 !important）；续轮只发基准与目标页路径、锚点、意见与 0–1 条 UX 要点，截图句改为 file_read 对照后 pageId/pageHtml 修正；kernel prototype_stage description 改为按页提交优先、patches 降为简单改动兜底。实际命令与结果：实现线 i18n 1318 文件 0、prompt 10 例、prototype-studio 88 例、prototype-tools 20 例、git diff check 0；主检出合入后三份 spec 118 例通过，rebuild kernel 与 client 完成并重启。偏差：无 studio-app.spec.tsx，断言补在 prototype-studio.client.spec.tsx；续轮保留视觉复核/自愈块。未验项：真实模型按新提示词落盘行为未端到端验证。未 push。"
 
+    - id: T-424
+      title: 首轮唯一页路径与变量清单免重复读取
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-423]
+      inferred: false
+      note: "Phase 3 收尾。改了什么：StudioCoDesignInput 增 hasStaged，studio-app 传 staged !== null；首轮与续轮共用 helper 输出唯一精确目标页路径（有暂存只给 staged/<pageId>.html，无暂存只给 pages/<pageId>.html，未传保留回退）；cssVariables 非空时变量清单末尾标注「已全部列出，无需再 file_read tokens.css」，仅空清单才提 tokens.css；非模板分支移除不存在的 prototype_inspect 引用改为核对锚点 HTML 与计算样式；同步 prototype-remote 旧文案断言。实际命令与结果：实现线 i18n 1318 文件 0、prompt 16 例、prototype-studio 88 例、remote 30 例、git diff check 0；主检出合入后 remote+prompt 46 例与 build/rebuild 通过，rebuild client 完成并重启。未验项：真实模型按新路径一次命中不报 ENOENT 的端到端行为。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
