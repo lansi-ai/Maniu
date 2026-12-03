@@ -85,12 +85,6 @@ describe('人设与工具白名单同步', () => {
   const pairs: PersonaPair[] = []
   collectPairs(parse(PROFILE), pairs)
 
-  /**
-   * 只读听诊器 `prototype_inspect` 不改变产出路径，模型从工具清单即可发现，
-   * 人设话术不必逐一列举；白名单仍必须包含它，下面用一条断言钉住。
-   */
-  const PERSONA_SILENT_TOOLS: readonly string[] = ['prototype_inspect']
-
   it('十个内置角色 preset 各带一份人设', () => {
     expect(pairs.length).toBe(ROLES.length)
     expect([...pairs.map(pair => pair.role)].sort()).toEqual([...ROLES].sort())
@@ -102,7 +96,6 @@ describe('人设与工具白名单同步', () => {
 
   it.each(pairs.map(pair => [pair.presetId, pair] as const))('%s 的人设提及白名单内的全部工具', (_presetId, pair) => {
     for (const tool of ROLE_TOOLS[pair.role]) {
-      if (PERSONA_SILENT_TOOLS.includes(tool)) continue
       expect(pair.prefix, `${pair.presetId} 人设缺工具 ${tool}`).toContain(tool)
     }
   })
