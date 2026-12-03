@@ -72,7 +72,7 @@ describe('prototype-preview-preload', () => {
     expect(electron.invoke).not.toHaveBeenCalled()
   })
 
-  it('Alt+Click 拦截并上报元素信息，DOM 路径、片段与样式正确且保持高亮', () => {
+  it('Alt+Click 拦截并上报元素信息，DOM 路径、片段与样式正确且保持高亮', async () => {
     const button = document.querySelector<HTMLElement>('#go')
     if (button === null) throw new Error('missing button')
 
@@ -80,7 +80,6 @@ describe('prototype-preview-preload', () => {
     button.dispatchEvent(click)
 
     expect(click.defaultPrevented).toBe(true)
-    expect(button.style.getPropertyValue('outline')).toContain('2px solid')
     expect(electron.invoke).toHaveBeenCalledTimes(1)
     const [channel, info] = electron.invoke.mock.calls[0] as [string, PrototypeSelectionInfo]
     expect(channel).toBe(IPC_CHANNELS.prototypeSelectionReport)
@@ -88,6 +87,41 @@ describe('prototype-preview-preload', () => {
     expect(info.html).toContain('<button id="go"')
     expect(info.html).toContain('>Go</button>')
     expect(typeof info.css).toBe('string')
+    // 截图返回后才恢复蓝色描边：避免选中框被截进局部图。
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(button.style.getPropertyValue('outline')).toContain('2px solid')
+  })
+
+  it('点选上报外扩矩形并补齐边框、层级与布局类计算样式', async () => {
+    document.body.innerHTML = '<div id="box" style="border:1px solid rgb(1,2,3);opacity:0.8;overflow:hidden;z-index:3;transform:none;gap:4px;flex-direction:row;justify-content:center;align-items:center">Hi</div>'
+    const box = document.querySelector<HTMLElement>('#box')
+    if (box === null) throw new Error('missing box')
+    // jsdom 不做布局：直接给一个稳定的视口矩形，验证外扩 24px 与取整。
+    box.getBoundingClientRect = () => ({
+      x: 100, y: 80, left: 100, top: 80, right: 300, bottom: 200, width: 200, height: 120,
+      toJSON: () => ({}),
+    })
+
+    box.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    const info = electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo
+    expect(info.rect).toEqual({ x: 76, y: 56, width: 248, height: 168 })
+    for (const property of ['border:', 'opacity:', 'overflow:', 'z-index:', 'transform:', 'gap:', 'flex-direction:', 'justify-content:', 'align-items:']) {
+      expect(info.css).toContain(property)
+    }
+  })
+
+  it('选中区域矩形不可计算时只报文本锚点，不带截图矩形', () => {
+    document.body.innerHTML = '<span id="tiny">·</span>'
+    const tiny = document.querySelector<HTMLElement>('#tiny')
+    if (tiny === null) throw new Error('missing tiny')
+    tiny.getBoundingClientRect = () => ({
+      x: Number.NaN, y: 0, left: Number.NaN, top: 0, right: Number.NaN, bottom: 0,
+      width: Number.NaN, height: 0, toJSON: () => ({}),
+    })
+    tiny.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    const info = electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo
+    expect(Object.hasOwn(info, 'rect')).toBe(false)
   })
 
   it('模板壳里的元素只报 section 短路径；普通原型仍保持 body 起的完整路径', () => {

@@ -1078,6 +1078,10 @@ export interface StudioCoDesignInput {
   }[] | undefined
   /** 当前激活页 id；多页模板下用于说明本轮从哪一页发起。 */
   readonly activePageId?: string | undefined
+  /** 本轮附带点选区域的渲染截图；提示模型先看图再定位根因。 */
+  readonly hasVisualSnapshots?: boolean | undefined
+  /** 本轮是整页视觉复核：以资深 UI/UX 评审视角只修明显问题。 */
+  readonly visualReviewMode?: boolean | undefined
 }
 
 /**
@@ -1172,8 +1176,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       })(),
     ]
   const templatePagesBlock = multiPage
-    ? [
-      '',
+    ? [      '',
       '【模板多页结构】',
       '本次精调的是同一份纯模板源码 HTML：每页是一个平铺的 section，带 data-tpl-page-id / data-tpl-page-name / data-tpl-portal；body[data-active-page] 只显示当前页，设备框与画布壳由 Studio 现场套。',
       ...(input.activePageId === undefined
@@ -1192,7 +1195,26 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ]
     : []
 
-  // 三级策略统一收进交付要求：多页模板只出现一次，单页/项目原型仍保留 patches 细则。
+  // 看图诊断：有截图时先看现象再查源码，避免只按 DOM 路径盲改补丁。
+  const visualSnapshotBlock = input.hasVisualSnapshots === true
+    ? [
+      '',
+      '【看图诊断与根因修复】',
+      '- 本轮附带了点选区域的真实渲染截图：先看图确认肉眼所见的症状（对比度、遮挡、错位、溢出等），再结合点选锚点的 DOM 路径与关键样式查源码定位根因。',
+      '- 修复必须落在根因上；禁止用 `!important` 堆补丁、禁止叠一层遮罩或改一行颜色糊弄过去。',
+      '- 汇报时先用 1 到 2 句话说明根因与修法，再列具体改动；不要把「已经修复」当结论而不解释原因。',
+    ]
+    : []
+  // 一键视觉复核：只修明显可读性与对齐问题，干净就明确说无需改动。
+  const visualReviewBlock = input.visualReviewMode === true
+    ? [
+      '',
+      '【视觉复核】',
+      '- 以资深 UI/UX 评审视角看整页截图：只修明显影响可读性、对比度、对齐或遮挡的问题，不做风格重设计。',
+      '- 没有明显问题时不要为了凑改动而改；直接用一两句话告知「当前视觉已干净，无需改动」，不调用 prototype_stage。',
+    ]
+    : []
+
   const requirementLines = (() => {
     const lines: string[] = []
     const add = (text: string): void => { lines.push(`${String(lines.length + 1)}. ${text}`) }
@@ -1232,6 +1254,8 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     '【修改意见】',
     instructionBlock,
     ...(uxTip === '' ? [] : ['', '【UX 组件要点】', uxTip]),
+    ...visualSnapshotBlock,
+    ...visualReviewBlock,
     '',
     '【交付要求】',
     ...requirementLines,

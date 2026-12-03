@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostEvent, RemoteResult, StreamFrame } from '@maniu/desktop/contract'
 import { translate, type Translate } from '../src/locale.ts'
+import type { ChatPendingImage } from '../src/chat/composer.ts'
 import type { StagedPrototype } from '../src/prototype/remote.ts'
 import type { PrototypeTemplate } from '../src/prototype/templates.ts'
 import {
@@ -49,6 +50,14 @@ import { ROLE_MODELS_STORAGE_KEY } from '../src/talents/role-models.ts'
 
 const t: Translate = (key, params) => translate('zh', key, params)
 const COMMITTED = '<html><body>正式版</body></html>'
+
+/** 主进程替身返回的局部截图；1x1 PNG 的最小 base64。 */
+const SNAPSHOT = {
+  mediaType: 'image/png' as const,
+  dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  width: 120,
+  height: 80,
+}
 
 const VISUAL: StagedPrototype = {
   requirementId: 'REQ-01',
@@ -200,6 +209,7 @@ function makeBridge(): StudioBridge {
     onWaterfallCancel: () => () => {},
     eventResult: vi.fn(async () => {}),
     focusSessionInMainWindow: vi.fn(async (sessionId: string) => { focusSessionCalls.push(sessionId) }),
+    capturePreview: vi.fn(async () => null),
   }
 }
 
@@ -321,6 +331,22 @@ function emitSelection(domPath: string, label: string): void {
   act(() => {
     for (const listener of [...selectionListeners]) {
       listener({ domPath, html: '<button />', css: 'color: #333', label })
+    }
+  })
+}
+
+/** 把一次带局部截图的画布点选送给当前挂载的订阅者。 */
+function emitSelectionSnapshot(domPath: string, label: string): void {
+  act(() => {
+    for (const listener of [...selectionListeners]) {
+      listener({
+        domPath,
+        html: '<button />',
+        css: 'color: #333',
+        label,
+        rect: { x: 10, y: 20, width: 120, height: 80 },
+        snapshot: SNAPSHOT,
+      })
     }
   })
 }
@@ -474,6 +500,106 @@ describe('锚点输入区', () => {
     expect(prompt).toContain('用户对该元素的修改指令：按提交时间倒序')
     expect(prompt).toContain('#1 本月已提交报销总额：改成主色按钮')
     expect(prompt).toContain('#2 待审批列表：按提交时间倒序')
+  })
+})
+
+describe('点选截图与视觉复核', () => {
+  it('点选带截图时显示缩略图，发送时并入参考图且名称带锚点序号', async () => {
+    const onSend = vi.fn(async (
+      _instruction: string,
+      _anchors: readonly StudioAnchorDraft[],
+      _images: readonly ChatPendingImage[],
+    ): Promise<boolean> => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+
+    emitSelectionSnapshot('body > div.banner:nth-child(1)', '顶部轮播图')
+    const snapshot = element('studio-anchor-snapshot')
+    expect(snapshot).not.toBeNull()
+    expect(snapshot?.textContent).toContain('已附点选渲染图')
+    expect(snapshot?.querySelector('img')?.getAttribute('src')).toBe(`data:image/png;base64,${SNAPSHOT.dataBase64}`)
+
+    const input = element('studio-instruction-input') as HTMLInputElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, '白字看不清，修一下')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click('studio-send-instruction')
+
+    const sent = onSend.mock.calls[0]
+    if (sent === undefined) throw new Error('缺少发送调用')
+    const images = sent[2]
+    expect(images).toHaveLength(1)
+    expect(images[0]).toMatchObject({
+      kind: 'image', mediaType: 'image/png', name: '#1 顶部轮播图.png', data: SNAPSHOT.dataBase64,
+    })
+  })
+
+  it('点缩略图只撤掉截图保留锚点，× 才移除整个锚点', async () => {
+    const onSend = vi.fn(async (): Promise<boolean> => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+    emitSelectionSnapshot('body > div.banner:nth-child(1)', '顶部轮播图')
+
+    await click('studio-anchor-snapshot')
+    expect(element('studio-anchor-snapshot')).toBeNull()
+    expect(element('studio-anchor-chip')).not.toBeNull()
+
+    await click('studio-anchor-remove')
+    expect(element('studio-anchor-chip')).toBeNull()
+  })
+
+  it('一键视觉复核截整页图并带图发起一轮评审，截图不可用只提示不发空请求', async () => {
+    /** 先跑完一个普通回合，让改动卡与视觉复核入口出现在线程里。 */
+    const stageTurn = async (): Promise<void> => {
+      const input = element('studio-instruction-input') as HTMLInputElement
+      await act(async () => {
+        // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+        setter?.call(input, '把轮播间距调大')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await click('studio-send-instruction')
+      state.staged = VISUAL
+      emitEvent('api-session/status', 'chat-1', true)
+      await flush()
+      emitEvent('api-session/status', 'chat-1', false)
+      await flush()
+    }
+
+    const capture = vi.fn(async () => SNAPSHOT)
+    const bridge: StudioBridge = { ...makeStreamBridge(), capturePreview: capture }
+    await renderApp(bridge)
+    await stageTurn()
+
+    expect(element('studio-change-card-visual')).not.toBeNull()
+    await click('studio-visual-review')
+    expect(capture).toHaveBeenCalledTimes(1)
+    const promptCalls = calls.filter(call => call.namespace === 'session' && call.method === 'prompt')
+    expect(promptCalls).toHaveLength(2)
+    const request = isRecord(promptCalls[1]?.args) && isRecord(promptCalls[1].args.request)
+      ? promptCalls[1].args.request
+      : undefined
+    const content = request?.content
+    expect(Array.isArray(content)).toBe(true)
+    const parts = content as readonly unknown[]
+    const text = parts.find(part => isRecord(part) && part.type === 'text')
+    expect(isRecord(text) ? text.text : '').toContain('整页视觉复核')
+    expect(isRecord(text) ? text.text : '').toContain('【视觉复核】')
+    expect(parts.filter(part => isRecord(part) && part.type === 'image')).toHaveLength(1)
+
+    // 换一个截图不可用的宿主：同一路径只提示，不再发空请求。
+    calls = []
+    await act(async () => { root.unmount() })
+    container.remove()
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await renderApp(makeStreamBridge())
+    await stageTurn()
+    await click('studio-visual-review')
+    expect(element('studio-notice')?.textContent).toContain('截图不可用')
+    expect(calls.filter(call => call.namespace === 'session' && call.method === 'prompt')).toHaveLength(1)
   })
 })
 

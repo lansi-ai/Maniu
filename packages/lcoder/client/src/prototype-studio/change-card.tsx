@@ -6,6 +6,7 @@
 import { useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import { Button } from '@heroui/react'
+import { Eye } from 'lucide-react'
 import type { RequirementSyncStatus, StagedPrototype } from '../prototype/remote.ts'
 import { diffLines } from '../spec/diff.ts'
 import type { MessageKey, Translate } from '../locale.ts'
@@ -22,6 +23,10 @@ export interface ChangeCardProps {
   readonly onDiscard: () => void
   /** 模板精调作用域没有需求正文可同步；为 true 时一律按视觉卡渲染。 */
   readonly requirementLocked?: boolean | undefined
+  /** 暂存卡底栏的「视觉复核」入口；缺省时不渲染。 */
+  readonly onVisualReview?: (() => void) | undefined
+  /** 视觉复核请求进行中或画布忙碌时禁用入口。 */
+  readonly visualReviewDisabled?: boolean | undefined
 }
 
 /**
@@ -66,6 +71,22 @@ export function ChangeCard(props: ChangeCardProps): JSX.Element {
         {summaryList}
         <p className="studio-meta" data-testid="studio-change-dom-count">{t('studio.domAreaCount', { count: staged.changedDomPaths.length })}</p>
         {statusLine}
+        {props.onVisualReview === undefined
+          ? null
+          : (
+            <div className="studio-card-footer">
+              <button
+                type="button"
+                className="studio-ghost-action"
+                data-testid="studio-visual-review"
+                disabled={props.visualReviewDisabled === true || busy}
+                onClick={() => { props.onVisualReview?.() }}
+              >
+                <Eye aria-hidden="true" size={12} />
+                {t('studio.visualReview')}
+              </button>
+            </div>
+          )}
       </CardFrame>
     )
   }

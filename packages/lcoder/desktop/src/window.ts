@@ -327,6 +327,8 @@ export interface PrototypeStudioController {
   floatingRect(): StudioRect | undefined
   /** 协作界面 webContents；点选上报的转发目标，销毁后返回 undefined。 */
   uiWebContents(): WebContents | undefined
+  /** 当前激活的预览画布 webContents；整页视觉复核的截图目标。 */
+  previewWebContents(): WebContents | undefined
   /** 移除子视图与 resize 监听；由窗口 closed 事件调用，不销毁协作界面视图。 */
   dispose(): void
 }
@@ -592,6 +594,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     },
     floatingRect() { return disposed ? undefined : floating },
     uiWebContents() { return disposed ? undefined : uiView.webContents },
+    previewWebContents() { return disposed ? undefined : afterView.webContents },
     dispose() {
       if (disposed) return
       disposed = true

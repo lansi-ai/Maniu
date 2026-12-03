@@ -18,7 +18,6 @@ import {
 } from '../chat/composer.ts'
 import { readImageBase64 } from '../chat/attachments.ts'
 import type { StudioBridge, StudioSelectionInfo } from './bridge.ts'
-
 /** 点选锚点与该元素的专属修改要求；note 为空表示没为这一项单独指定。 */
 export interface StudioAnchorDraft extends StudioSelectionInfo {
   readonly note?: string
@@ -86,6 +85,57 @@ const IMAGE_MEDIA_TYPES: readonly ChatImageMediaType[] = ['image/png', 'image/jp
 /** 一份稳定的图片 id；同一轮内只用于列表键。 */
 function imageIdOf(): string {
   return `studio-image-${String(crypto.getRandomValues(new Uint32Array(1))[0] ?? 0)}`
+}
+
+/** base64 的近似字节数；只用于参考图上限与大小展示。 */
+export function base64Bytes(data: string): number {
+  return Math.floor((data.length * 3) / 4)
+}
+
+/**
+ * 把点选截图折成待发参考图；名称带锚点序号，便于模型把图和锚点对上。
+ * @param snapshot - 主进程截下的 PNG 快照。
+ * @param name - 列表与消息里显示的图片名。
+ * @returns 可直接并入 `onSend` 图片列表的一项。
+ */
+export function pendingImageOfSnapshot(
+  snapshot: StudioSelectionInfo['snapshot'],
+  name: string,
+): ChatPendingImage | undefined {
+  if (snapshot === undefined) return undefined
+  return {
+    id: imageIdOf(),
+    kind: 'image',
+    name,
+    bytes: base64Bytes(snapshot.dataBase64),
+    mediaType: snapshot.mediaType,
+    data: snapshot.dataBase64,
+  }
+}
+
+/**
+ * 合并手动参考图与点选截图，超上限时优先保留最新加入的几张。
+ * @param images - 手动图片在前、截图在后。
+ * @param maxImages - 单条消息的图片上限。
+ * @returns 过滤后的图片列表。
+ */
+export function mergePendingImages(
+  images: readonly ChatPendingImage[],
+  maxImages: number,
+): readonly ChatPendingImage[] {
+  if (maxImages <= 0) return []
+  return images.length <= maxImages ? images : images.slice(images.length - maxImages)
+}
+
+/**
+ * 去掉锚点携带的截图，保留锚点本身与逐项要求。
+ * @param anchor - 原点选锚点。
+ * @returns 不带 snapshot 的新锚点。
+ */
+function withoutSnapshot(anchor: StudioAnchorDraft): StudioAnchorDraft {
+  const { snapshot, ...rest } = anchor
+  void snapshot
+  return rest
 }
 
 /**
@@ -181,7 +231,14 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
     if (!canSend || running || sending) return
     setSending(true)
     try {
-      const accepted = await props.onSend(instruction.trim(), anchors, images)
+      const snapshotImages = anchors.flatMap((anchor, index) => {
+        const rawLabel = (anchor.label ?? '').trim()
+        const label = rawLabel === '' ? anchor.domPath : rawLabel
+        const image = pendingImageOfSnapshot(anchor.snapshot, `#${String(index + 1)} ${label}.png`)
+        return image === undefined ? [] : [image]
+      })
+      const merged = mergePendingImages([...images, ...snapshotImages], limits.maxImagesPerMessage)
+      const accepted = await props.onSend(instruction.trim(), anchors, merged)
       if (!accepted) return
       setInstruction('')
       setAnchors([])
@@ -243,10 +300,35 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
                   {pageName}
                 </button>
               )}
-              <span className="studio-anchor-chip" data-testid="studio-anchor-chip" data-dom-path={anchor.domPath} title={label}>
-                <span className="studio-anchor-index">{`#${String(index + 1)}`}</span>
-                <span className="studio-anchor-name">{label}</span>
-              </span>
+              <div className="studio-anchor-main">
+                <span className="studio-anchor-chip" data-testid="studio-anchor-chip" data-dom-path={anchor.domPath} title={label}>
+                  <span className="studio-anchor-index">{`#${String(index + 1)}`}</span>
+                  <span className="studio-anchor-name">{label}</span>
+                </span>
+                {anchor.snapshot === undefined ? null : (
+                  <button
+                    type="button"
+                    className="studio-anchor-snapshot"
+                    data-testid="studio-anchor-snapshot"
+                    data-dom-path={anchor.domPath}
+                    title={t('studio.anchorSnapshotRemove')}
+                    aria-label={t('studio.anchorSnapshotRemove')}
+                    onClick={() => {
+                      setAnchors(current => current.map(item => (
+                        item.domPath === anchor.domPath ? withoutSnapshot(item) : item
+                      )))
+                    }}
+                  >
+                    <img
+                      className="studio-anchor-snapshot-thumb"
+                      src={`data:${anchor.snapshot.mediaType};base64,${anchor.snapshot.dataBase64}`}
+                      alt=""
+                      aria-hidden="true"
+                    />
+                    <span className="studio-anchor-snapshot-note">{t('studio.anchorSnapshotAttached')}</span>
+                  </button>
+                )}
+              </div>
               <input
                 className="studio-anchor-note"
                 data-testid="studio-anchor-note"

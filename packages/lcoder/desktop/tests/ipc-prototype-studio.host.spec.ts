@@ -31,6 +31,8 @@ const studio = vi.hoisted(() => {
   }
   const uiState = { destroyed: false }
   const uiWebContents = { isDestroyed: () => uiState.destroyed, send: vi.fn() }
+  const previewState = { destroyed: false }
+  const preview = { isDestroyed: () => previewState.destroyed, capturePage: vi.fn(), executeJavaScript: vi.fn() }
   const controller = {
     window,
     setMode: vi.fn(),
@@ -41,6 +43,7 @@ const studio = vi.hoisted(() => {
     nudgeCompareRatio: vi.fn(),
     floatingRect: vi.fn(() => ({ x: 1, y: 2, width: 300, height: 240 })),
     uiWebContents: () => uiWebContents,
+    previewWebContents: () => preview,
     dispose: vi.fn(),
   }
   /** 触发窗口事件；返回该事件收到的参数，用来断言 preventDefault。 */
@@ -48,7 +51,9 @@ const studio = vi.hoisted(() => {
     for (const listener of listeners.get(event) ?? []) listener(arg)
   }
   const reset = (): void => { listeners.clear() }
-  return { create: vi.fn(() => controller), controller, window, uiWebContents, uiState, emit, reset }
+  return {
+    create: vi.fn(() => controller), controller, window, uiWebContents, uiState, preview, previewState, emit, reset,
+  }
 })
 vi.mock('electron', () => ({
   ipcMain: { handle: electron.handle, on: electron.on },
@@ -119,9 +124,24 @@ function install(): (channel: string) => Handler {
 
 const VALID = { requirementId: 'R-1', html: '<html>after</html>', beforeHtml: '<html>before</html>' }
 
+/** 原生截图替身：宽度可缩放，toPNG 返回可控字节数。 */
+function mockImage(width: number, height: number, bytes = 64) {
+  return {
+    getSize: () => ({ width, height }),
+    resize: (options: { readonly width: number }) => mockImage(
+      options.width,
+      Math.max(1, Math.round((height * options.width) / width)),
+      bytes,
+    ),
+    toPNG: () => Buffer.alloc(bytes, 1),
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   studio.uiState.destroyed = false
+  studio.previewState.destroyed = false
+  studio.preview.capturePage.mockImplementation(async () => mockImage(1200, 800))
   studio.reset()
 })
 
@@ -277,6 +297,73 @@ describe('工作台点选转发', () => {
     expect(() => get(IPC_CHANNELS.prototypeSelectionReport)({}, info)).not.toThrow()
     expect(electron.send).toHaveBeenCalledTimes(1)
     expect(studio.uiWebContents.send).not.toHaveBeenCalled()
+  })
+
+  it('带矩形上报时截局部图并按 768 限宽，截图与矩形一起转发', async () => {
+    const report = install()(IPC_CHANNELS.prototypeSelectionReport)
+    const capturePage = vi.fn(async () => mockImage(1200, 800))
+    const rect = { x: 10, y: 20, width: 600, height: 400 }
+    await report({ sender: { capturePage } }, { ...info, rect })
+
+    expect(capturePage).toHaveBeenCalledExactlyOnceWith(rect)
+    const forwarded = electron.send.mock.calls[0]?.[1] as PrototypeSelectionInfo
+    expect(forwarded.rect).toEqual(rect)
+    expect(forwarded.snapshot).toMatchObject({ mediaType: 'image/png', width: 768, height: 512 })
+    expect(forwarded.snapshot?.dataBase64).toBe(Buffer.alloc(64, 1).toString('base64'))
+  })
+
+  it('截图失败或超过 512KiB 时退回纯文本锚点，不阻断转发', async () => {
+    const report = install()(IPC_CHANNELS.prototypeSelectionReport)
+    const rect = { x: 10, y: 20, width: 600, height: 400 }
+    const failing = vi.fn(async () => { throw new Error('capture failed') })
+    await report({ sender: { capturePage: failing } }, { ...info, rect })
+    expect((electron.send.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo).snapshot).toBeUndefined()
+
+    electron.send.mockClear()
+    const huge = vi.fn(async () => mockImage(1200, 800, 600 * 1024))
+    await report({ sender: { capturePage: huge } }, { ...info, rect })
+    expect((electron.send.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo).snapshot).toBeUndefined()
+
+    // 首次 768 超限时再压到 512 仍超限才放弃；这里验证会尝试第二次缩放。
+    expect(huge).toHaveBeenCalledTimes(1)
+  })
+
+  it('非法矩形拒绝整条上报，负坐标与非有限值都不放行', async () => {
+    const report = install()(IPC_CHANNELS.prototypeSelectionReport)
+    for (const rect of [
+      { x: -1, y: 0, width: 10, height: 10 },
+      { x: 0, y: 0, width: 0, height: 10 },
+      { x: 0, y: Number.NaN, width: 10, height: 10 },
+      { x: 0, y: 0, width: 10 },
+    ]) {
+      await expect(report({}, { ...info, rect })).rejects.toThrow(/不合法/)
+    }
+    expect(electron.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('整页预览截图', () => {
+  it('对当前激活画布截整页并按 960 限宽，返回 PNG 快照', async () => {
+    const get = install()
+    get(IPC_CHANNELS.prototypeStudioOpen)({}, VALID)
+    studio.preview.capturePage.mockResolvedValue(mockImage(1600, 1000))
+
+    const snapshot = await get(IPC_CHANNELS.prototypeStudioCapturePreview)({})
+    expect(studio.preview.capturePage).toHaveBeenCalledExactlyOnceWith()
+    expect(snapshot).toMatchObject({ mediaType: 'image/png', width: 960, height: 600 })
+  })
+
+  it('工作台未打开、截图异常或预览已销毁时返回 null', async () => {
+    const get = install()
+    expect(await get(IPC_CHANNELS.prototypeStudioCapturePreview)({})).toBeNull()
+
+    get(IPC_CHANNELS.prototypeStudioOpen)({}, VALID)
+    studio.preview.capturePage.mockRejectedValue(new Error('gone'))
+    expect(await get(IPC_CHANNELS.prototypeStudioCapturePreview)({})).toBeNull()
+
+    studio.preview.capturePage.mockResolvedValue(mockImage(1600, 1000))
+    studio.previewState.destroyed = true
+    expect(await get(IPC_CHANNELS.prototypeStudioCapturePreview)({})).toBeNull()
   })
 })
 

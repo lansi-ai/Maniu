@@ -302,6 +302,48 @@ describe('原型协作提示词', () => {
     expect(prompt).not.toContain('prototype_draft')
   })
 
+  it('带点选截图时注入看图诊断规则：先看症状再查源码根因，禁止 !important 堆补丁', () => {
+    const prompt = buildStudioCoDesignPrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '商城首页',
+      baselineNote: '当前基准：暂存版 HTML。',
+      instruction: '这啥啊，白字看不清',
+      anchors: [],
+      hasVisualSnapshots: true,
+    })
+    expect(prompt).toContain('【看图诊断与根因修复】')
+    expect(prompt).toContain('先看图确认')
+    expect(prompt).toContain('查源码定位根因')
+    expect(prompt).toContain('禁止用 `!important` 堆补丁')
+    expect(prompt).toContain('先用 1 到 2 句话说明根因与修法')
+  })
+
+  it('整页视觉复核注入资深 UI/UX 评审规则，干净时明确告知无需改动', () => {
+    const prompt = buildStudioCoDesignPrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '商城首页',
+      baselineNote: '当前基准：暂存版 HTML。',
+      instruction: '整页视觉复核',
+      anchors: [],
+      hasVisualSnapshots: true,
+      visualReviewMode: true,
+    })
+    expect(prompt).toContain('【视觉复核】')
+    expect(prompt).toContain('资深 UI/UX 评审视角')
+    expect(prompt).toContain('不做风格重设计')
+    expect(prompt).toContain('无需改动')
+    // 没有复核标记的普通一轮不注入评审规则。
+    const plain = buildStudioCoDesignPrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '商城首页',
+      baselineNote: '当前基准：暂存版 HTML。',
+      instruction: '把按钮改成主色',
+      anchors: [],
+    })
+    expect(plain).not.toContain('【视觉复核】')
+    expect(plain).not.toContain('【看图诊断与根因修复】')
+  })
+
   it('修改意见命中轮播时附一条组件要点，普通改字改分类时不附', () => {
     const carousel = buildStudioCoDesignPrompt({
       requirementId: 'REQ-01',

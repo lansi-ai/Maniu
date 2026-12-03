@@ -29,6 +29,8 @@ export const IPC_CHANNELS = {
   prototypeSelectionReport: 'lcoder:prototype-selection-report',
   /** 主进程把点选元素转发给主窗渲染端。 */
   prototypeSelection: 'lcoder:prototype-selection',
+  /** 工作台请求截取当前激活预览的整页渲染图。 */
+  prototypeStudioCapturePreview: 'lcoder:prototype-studio-capture-preview',
   /** 主窗请求打开 Prototype Studio 多视图工作台。 */
   prototypeStudioOpen: 'lcoder:prototype-studio-open',
   /** 切换工作台的视图模式。 */
@@ -204,6 +206,22 @@ export type DirectoryPickResult =
   | { readonly ok: true; readonly path: string | null }
   | { readonly ok: false; readonly message: string }
 
+/** 预览元素的视口矩形；坐标与尺寸均为整数像素。 */
+export interface PrototypeSelectionRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** 点选元素时截下的局部渲染图；base64 不带 data URL 前缀。 */
+export interface PrototypeSelectionSnapshot {
+  readonly mediaType: 'image/png'
+  readonly dataBase64: string
+  readonly width: number
+  readonly height: number
+}
+
 /** 独立预览窗口点选元素的上报信息；只含元素自身，不含宿主或页面外数据。 */
 export interface PrototypeSelectionInfo {
   /** 从 body 到元素的 DOM 路径；元素级修改按它定位。 */
@@ -214,6 +232,10 @@ export interface PrototypeSelectionInfo {
   readonly css: string
   /** 元素的可读短名（aria-label、首段可见文本或标签标识），最多 80 字符。 */
   readonly label?: string
+  /** 元素在视口中的外扩矩形；过小或不可截图时缺省。 */
+  readonly rect?: PrototypeSelectionRect
+  /** 点选时自动截下的局部渲染图；主进程截图失败时缺省。 */
+  readonly snapshot?: PrototypeSelectionSnapshot
 }
 
 /** Prototype Studio 的视图模式：分屏、全屏置顶浮窗、并排对比、悬浮态并排对比。 */
@@ -363,6 +385,8 @@ export interface LcoderApi {
   openPrototypePreview(html: string): Promise<void>
   /** 订阅独立预览窗口的元素点选上报；返回取消订阅函数。 */
   onPrototypeSelection(listener: (info: PrototypeSelectionInfo) => void): () => void
+  /** 截取当前工作台激活预览的整页渲染图；未打开或截图失败时返回 null。 */
+  capturePrototypeStudioPreview(): Promise<PrototypeSelectionSnapshot | null>
   /** 打开 Prototype Studio 多视图工作台；只由主窗口调用。 */
   openPrototypeStudio(request: PrototypeStudioOpenRequest): Promise<void>
   /** 切换工作台的视图模式。 */

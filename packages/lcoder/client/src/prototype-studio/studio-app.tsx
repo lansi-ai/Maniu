@@ -78,7 +78,7 @@ import type {
 import {
   commitStagedPrototype, discardStagedPrototype, getStagedPrototype, seedTemplateStage, TEMPLATE_SCOPE_ID,
 } from '../prototype/remote.ts'
-import { AnchorComposer, type StudioAnchorDraft } from './anchor-composer.tsx'
+import { AnchorComposer, pendingImageOfSnapshot, type StudioAnchorDraft } from './anchor-composer.tsx'
 import { ChangeCard } from './change-card.tsx'
 import { CoDesignThread, type StudioTurnEcho } from './co-design-thread.tsx'
 import { studioBridge, type StudioBridge, type StudioViewMode } from './bridge.ts'
@@ -631,6 +631,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [floatingCollapsed, setFloatingCollapsed] = useState(false)
   const [showingBefore, setShowingBefore] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** 整页视觉复核截图与发送进行中：卡底栏按钮据此禁用，避免重复发起。 */
+  const [visualReviewBusy, setVisualReviewBusy] = useState(false)
   const [syncStatus, setSyncStatus] = useState<RequirementSyncStatus | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [turnRunning, setTurnRunning] = useState(false)
@@ -1793,6 +1795,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     instruction: string,
     anchors: readonly StudioAnchorDraft[],
     images: readonly ChatPendingImage[] = [],
+    options: { readonly visualReviewMode?: boolean } = {},
   ): Promise<boolean> => {
     const prompt = buildStudioCoDesignPrompt({
       requirementId,
@@ -1800,6 +1803,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       baselineNote: staged === null ? t('studio.baselineCommitted') : t('studio.baselineStaged'),
       instruction,
       anchors,
+      hasVisualSnapshots: options.visualReviewMode === true || images.length > 0,
+      ...(options.visualReviewMode === true ? { visualReviewMode: true } : {}),
       ...(templateContext === null
         ? {}
         : {
@@ -1835,6 +1840,37 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     // 只有宿主接受之后才回显本轮：接受前到达的实时帧属于上一轮或排队噪声，不能算到本轮头上。
     setTurn({ instruction, anchors, sentAt })
     return true
+  }
+
+  /**
+   * 一键视觉复核：截当前页整图，带图发起一轮评审；截图不可用时只提示，不发空请求。
+   */
+  const runVisualReview = async (): Promise<void> => {
+    if (visualReviewBusy || turnRunning || busy) return
+    const capture = bridge?.capturePreview
+    if (capture === undefined) {
+      setNotice(t('studio.visualReviewUnavailable'))
+      return
+    }
+    setVisualReviewBusy(true)
+    try {
+      const snapshot = await capture()
+      if (snapshot === null) {
+        setNotice(t('studio.visualReviewUnavailable'))
+        return
+      }
+      const image = pendingImageOfSnapshot(snapshot, t('studio.visualReviewImageName'))
+      if (image === undefined) {
+        setNotice(t('studio.visualReviewUnavailable'))
+        return
+      }
+      setNotice(undefined)
+      await sendCoDesign(t('studio.visualReviewPrompt'), [], [image], { visualReviewMode: true })
+    } catch (cause: unknown) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setVisualReviewBusy(false)
+    }
   }
 
   /** 回合结束后重读暂存：有暂存就立刻切到修改后、高亮本轮改动；没有就回到正式版。 */
@@ -2519,6 +2555,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 requirementLocked={isTemplateMode}
                 onCommit={(applyDiff, amend) => { void commit(applyDiff, amend) }}
                 onDiscard={() => { void discard() }}
+                onVisualReview={() => { void runVisualReview() }}
+                visualReviewDisabled={turnRunning || visualReviewBusy}
               />
             )}
         />

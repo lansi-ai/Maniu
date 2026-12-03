@@ -9,7 +9,7 @@
  */
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from './contract.ts'
-import type { PrototypeSelectionInfo } from './contract.ts'
+import type { PrototypeSelectionInfo, PrototypeSelectionRect } from './contract.ts'
 
 const MAX_HTML_CHARS = 8000
 const MAX_CSS_CHARS = 4000
@@ -168,7 +168,8 @@ function safeHtml(html: string): string {
 const CSS_PROPERTIES = [
   'display', 'position', 'color', 'background-color', 'font-size', 'font-family',
   'font-weight', 'border-radius', 'padding', 'margin', 'width', 'height',
-  'box-shadow', 'text-align',
+  'box-shadow', 'text-align', 'border', 'opacity', 'overflow', 'z-index',
+  'transform', 'gap', 'flex-direction', 'justify-content', 'align-items',
 ] as const
 
 /** 抽取关键计算样式，作为元素级修改的视觉上下文。 */
@@ -219,16 +220,47 @@ function firstSegmentOf(text: string, chars: number): string {
   return ''
 }
 
+/** 点选截图向四周外扩的像素：留一点上下文，但不把整屏带进去。 */
+const SNAPSHOT_PADDING = 24
+/** 小于这个尺寸的选中区域不值得截图，直接报纯文本锚点。 */
+const MIN_SNAPSHOT_SIZE = 8
+
+/**
+ * 把元素矩形外扩一圈并裁剪到视口内；过小或数据异常时返回 undefined。
+ * @param element - 被选中的元素。
+ * @returns 整数矩形；不建议截图时为空。
+ */
+function selectionRectOf(element: Element): PrototypeSelectionRect | undefined {
+  if (typeof element.getBoundingClientRect !== 'function') return undefined
+  const box = element.getBoundingClientRect()
+  const left = Math.max(0, Math.floor(box.left - SNAPSHOT_PADDING))
+  const top = Math.max(0, Math.floor(box.top - SNAPSHOT_PADDING))
+  const right = Math.min(window.innerWidth, Math.ceil(box.right + SNAPSHOT_PADDING))
+  const bottom = Math.min(window.innerHeight, Math.ceil(box.bottom + SNAPSHOT_PADDING))
+  const width = right - left
+  const height = bottom - top
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined
+  if (width < MIN_SNAPSHOT_SIZE || height < MIN_SNAPSHOT_SIZE) return undefined
+  return { x: left, y: top, width, height }
+}
+
 function report(element: Element): void {
+  const rect = selectionRectOf(element)
   const info: PrototypeSelectionInfo = {
     domPath: domPathOf(element),
     html: safeHtml(element.outerHTML),
     css: cssOf(element),
     label: labelOf(element),
+    ...(rect === undefined ? {} : { rect }),
   }
+  // 蓝色选中描边会一起进截图：上报前先撤掉，主进程截完再恢复。
+  const target = element instanceof HTMLElement ? element : undefined
+  clearHighlight()
   void api.reportSelection(info).catch((error: unknown) => {
     // 上报失败只丢这次点选，不把未处理拒绝抛回原型页面。
     void error
+  }).finally(() => {
+    if (target !== undefined) setHighlight(target)
   })
 }
 
@@ -515,9 +547,8 @@ function onClick(event: MouseEvent): void {
   suppressSubmit = true
   // 短生命周期：未被 submit 消费时也要复位，不抑制之后的普通提交。
   setTimeout(() => { suppressSubmit = false }, 0)
-  clearHighlight()
+  // report 内部先撤蓝色描边再上报，截图回来后才恢复高亮。
   report(target)
-  if (target instanceof HTMLElement) setHighlight(target)
 }
 
 function onSubmit(event: Event): void {

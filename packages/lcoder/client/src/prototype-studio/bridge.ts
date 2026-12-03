@@ -11,6 +11,8 @@ import type {
   HostWaterfall,
   HostWaterfallCancel,
   LcoderApi,
+  PrototypeSelectionRect,
+  PrototypeSelectionSnapshot,
   RemoteResult,
   StreamFrame,
 } from '@maniu/desktop/contract'
@@ -21,6 +23,10 @@ export interface StudioSelectionInfo {
   readonly html: string
   readonly css: string
   readonly label?: string
+  /** 点选元素的外扩矩形；preload 判定不值得截图时缺省。 */
+  readonly rect?: PrototypeSelectionRect
+  /** 点选时自动截下的局部渲染图。 */
+  readonly snapshot?: PrototypeSelectionSnapshot
 }
 
 /** 原型画布当前是普通交互还是元素选择。 */
@@ -75,6 +81,7 @@ export interface StudioHostApi {
   loadPrototypeStudioHtml(payload: StudioHtmlPayload): Promise<void>
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
   setPrototypeStudioFloatingBounds(bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined>
+  capturePrototypeStudioPreview(): Promise<PrototypeSelectionSnapshot | null>
   onPrototypeSelection(listener: (info: StudioSelectionInfo) => void): () => void
   onPrototypeStudioPageChanged(listener: (info: StudioPageChangeInfo) => void): () => void
   /** 请求主窗恢复并切到指定会话。 */
@@ -99,6 +106,7 @@ export interface StudioBridge {
   readonly loadPrototypeStudioHtml?: StudioHostApi['loadPrototypeStudioHtml']
   readonly highlightPrototypeStudioPaths?: StudioHostApi['highlightPrototypeStudioPaths']
   readonly setPrototypeStudioFloatingBounds?: StudioHostApi['setPrototypeStudioFloatingBounds']
+  readonly capturePreview?: StudioHostApi['capturePrototypeStudioPreview']
   readonly focusSessionInMainWindow?: StudioHostApi['focusSessionInMainWindow']
 }
 
@@ -126,6 +134,7 @@ export function studioBridge(): StudioBridge | undefined {
     loadPrototypeStudioHtml: payload => host.loadPrototypeStudioHtml(payload),
     highlightPrototypeStudioPaths: paths => host.highlightPrototypeStudioPaths(paths),
     setPrototypeStudioFloatingBounds: bounds => host.setPrototypeStudioFloatingBounds(bounds),
+    capturePreview: () => host.capturePrototypeStudioPreview(),
     focusSessionInMainWindow: sessionId => host.focusSessionInMainWindow(sessionId),
   }
 }

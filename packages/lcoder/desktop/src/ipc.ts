@@ -10,9 +10,9 @@ import { dirname } from 'node:path'
 import { IPC_CHANNELS } from './contract.ts'
 import type {
   DesktopPreferences, DirectoryPickResult, EventOutcome, HostState, PrototypeInteractionMode,
-  PrototypeSelectionInfo, PrototypeStudioDockAction, PrototypeStudioDockState, PrototypeStudioFloatingBounds,
-  PrototypeStudioHtmlPayload, PrototypeStudioMode, PrototypeStudioOpenRequest, UpdateCheck, WindowAction,
-  WindowStateInfo,
+  PrototypeSelectionInfo, PrototypeSelectionRect, PrototypeSelectionSnapshot, PrototypeStudioDockAction,
+  PrototypeStudioDockState, PrototypeStudioFloatingBounds, PrototypeStudioHtmlPayload, PrototypeStudioMode,
+  PrototypeStudioOpenRequest, UpdateCheck, WindowAction, WindowStateInfo,
 } from './contract.ts'
 import { DESKTOP_MESSAGES, fillDesktop, readDesktopPreferences, writeDesktopPreferences } from './desktop-locale.ts'
 import { isDesktopLocale, preferencePatchOf } from './preferences.ts'
@@ -99,8 +99,84 @@ function windowAction(value: unknown): WindowAction | undefined {
   return value === 'minimize' || value === 'toggle-maximize' || value === 'close' ? value : undefined
 }
 
+/** 点选与整页截图单张上限；超过就缩放一次，再超就放弃截图只保文本锚点。 */
+const MAX_SNAPSHOT_BYTES = 512 * 1024
+/** 点选局部截图最大宽度；太小看不清，太宽会拖垮模型侧。 */
+const SELECTION_SNAPSHOT_MAX_WIDTH = 768
+/** 整页视觉复核截图最大宽度。 */
+const PREVIEW_SNAPSHOT_MAX_WIDTH = 960
+/** 二次缩放宽度：首次 768 仍超限时再压到这一档。 */
+const SNAPSHOT_RETRY_WIDTH = 512
+
+/** 只读截图所需的 NativeImage 面；测试用结构替身，不依赖 Electron 实例。 */
+interface SnapshotImage {
+  getSize(): { readonly width: number; readonly height: number }
+  resize(options: { readonly width: number }): SnapshotImage
+  toPNG(): Buffer
+}
+
+/** 能截图的 webContents 面；主进程与测试替身共用。 */
+interface CaptureSource {
+  capturePage(rect?: PrototypeSelectionRect): Promise<SnapshotImage>
+}
+
+function isSnapshotImage(value: unknown): value is SnapshotImage {
+  if (!isRecord(value)) return false
+  return typeof value.getSize === 'function' && typeof value.resize === 'function' && typeof value.toPNG === 'function'
+}
+
+function isCaptureSource(value: unknown): value is CaptureSource {
+  return isRecord(value) && typeof value.capturePage === 'function'
+}
+
+/** 按目标宽度等比缩放一张截图；宽度本来就够窄时原样返回。 */
+function fitSnapshot(image: SnapshotImage, maxWidth: number): SnapshotImage {
+  const size = image.getSize()
+  if (size.width <= maxWidth || size.width <= 0) return image
+  const width = Math.max(1, Math.round(maxWidth))
+  return image.resize({ width })
+}
+
 /**
- * 校验预览窗口的元素上报：只收 domPath/html/css 三个受限长度的字符串。
+ * 截一次图并折成契约里的快照。
+ * 宽度超限先缩到目标宽度；字节仍超限再压到 512 重试；第二次仍超或异常时返回 undefined。
+ * @param source - 截图来源 webContents。
+ * @param rect - 局部矩形；缺省截整页。
+ * @param maxWidth - 首次截图的最大宽度。
+ * @returns 可直接交给渲染端的快照；失败为空。
+ */
+async function captureSnapshot(
+  source: CaptureSource,
+  rect: PrototypeSelectionRect | undefined,
+  maxWidth: number,
+): Promise<PrototypeSelectionSnapshot | undefined> {
+  try {
+    const raw = rect === undefined ? await source.capturePage() : await source.capturePage(rect)
+    if (!isSnapshotImage(raw)) return undefined
+    let image = fitSnapshot(raw, maxWidth)
+    let png = image.toPNG()
+    if (!Buffer.isBuffer(png)) return undefined
+    if (png.length > MAX_SNAPSHOT_BYTES) {
+      image = fitSnapshot(raw, SNAPSHOT_RETRY_WIDTH)
+      png = image.toPNG()
+      if (!Buffer.isBuffer(png) || png.length > MAX_SNAPSHOT_BYTES) return undefined
+    }
+    const size = image.getSize()
+    if (size.width <= 0 || size.height <= 0) return undefined
+    return {
+      mediaType: 'image/png',
+      dataBase64: png.toString('base64'),
+      width: size.width,
+      height: size.height,
+    }
+  } catch {
+    // 截图失败不阻断点选：保留文本锚点，模型仍能按 DOM 路径改。
+    return undefined
+  }
+}
+
+/**
+ * 校验预览窗口的元素上报：只收 domPath/html/css 三个受限长度的字符串，以及可选矩形。
  * @param value - `lcoder:prototype-selection-report` 的载荷。
  * @returns 规格化后的元素信息；非法载荷返回 undefined。
  */
@@ -110,6 +186,23 @@ function selectionInfoOf(value: unknown): PrototypeSelectionInfo | undefined {
     || typeof value.html !== 'string' || typeof value.css !== 'string') {
     return undefined
   }
+  let rect: PrototypeSelectionRect | undefined
+  if (value.rect !== undefined) {
+    if (!isRecord(value.rect)) return undefined
+    const { x, y, width, height } = value.rect
+    if (typeof x !== 'number' || !Number.isFinite(x) || x < 0
+      || typeof y !== 'number' || !Number.isFinite(y) || y < 0
+      || typeof width !== 'number' || !Number.isFinite(width) || width <= 0
+      || typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
+      return undefined
+    }
+    rect = {
+      x: Math.floor(x),
+      y: Math.floor(y),
+      width: Math.max(1, Math.round(width)),
+      height: Math.max(1, Math.round(height)),
+    }
+  }
   return {
     domPath: value.domPath.slice(0, 2000),
     html: value.html.slice(0, 8000),
@@ -117,6 +210,7 @@ function selectionInfoOf(value: unknown): PrototypeSelectionInfo | undefined {
     ...(typeof value.label === 'string' && value.label.trim() !== ''
       ? { label: value.label.trim().slice(0, 80) }
       : {}),
+    ...(rect === undefined ? {} : { rect }),
   }
 }
 
@@ -367,18 +461,32 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     prototypePreview = preview
     preview.once('closed', () => { prototypePreview = undefined })
   })
-  ipcMain.handle(IPC_CHANNELS.prototypeSelectionReport, (_event: IpcMainInvokeEvent, value: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.prototypeSelectionReport, async (event: IpcMainInvokeEvent, value: unknown) => {
     const info = selectionInfoOf(value)
     if (info === undefined) throw new Error('lcoder: 选中元素信息不合法')
+    // 有矩形时顺手截一张局部渲染图；失败只丢图，不丢文本锚点。
+    let forwarded: PrototypeSelectionInfo = info
+    if (info.rect !== undefined && isCaptureSource(event.sender)) {
+      const snapshot = await captureSnapshot(event.sender, info.rect, SELECTION_SNAPSHOT_MAX_WIDTH)
+      if (snapshot !== undefined) forwarded = { ...info, snapshot }
+    }
     const target = deps.window()
     if (target !== undefined && !target.isDestroyed()) {
-      target.webContents.send(IPC_CHANNELS.prototypeSelection, info)
+      target.webContents.send(IPC_CHANNELS.prototypeSelection, forwarded)
     }
     // 工作台打开时，选中元素也要送到协作界面，让同一需求下的模型侧看到同一份上报。
     const studioUi = prototypeStudio?.uiWebContents()
     if (studioUi !== undefined && !studioUi.isDestroyed()) {
-      studioUi.send(IPC_CHANNELS.prototypeSelection, info)
+      studioUi.send(IPC_CHANNELS.prototypeSelection, forwarded)
     }
+  })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioCapturePreview, async (): Promise<PrototypeSelectionSnapshot | null> => {
+    const studio = prototypeStudio
+    if (studio === undefined || studio.window.isDestroyed()) return null
+    const source = studio.previewWebContents()
+    if (source === undefined || source.isDestroyed() || !isCaptureSource(source)) return null
+    const snapshot = await captureSnapshot(source, undefined, PREVIEW_SNAPSHOT_MAX_WIDTH)
+    return snapshot ?? null
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioOpen, (_event: IpcMainInvokeEvent, value: unknown) => {
     const request = studioOpenRequestOf(value)

@@ -958,6 +958,39 @@ body:has(.studio-app) #root {
   font-size: 13px;
 }
 
+/* 暂存卡底栏：幽灵按钮把次级动作收在卡片内部。 */
+.studio-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 6px;
+  border-top: 1px solid var(--glass-outline);
+}
+
+#root button.studio-ghost-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground, var(--foreground));
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+#root button.studio-ghost-action:hover:not(:disabled) {
+  background: var(--glass-nav-hover);
+  color: var(--foreground);
+}
+
+#root button.studio-ghost-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .studio-summary {
   margin: 0;
   padding-left: 18px;
@@ -1316,6 +1349,57 @@ body:has(.studio-app) #root {
 
 .studio-anchor-page:hover {
   background: rgba(0, 111, 238, 0.16);
+}
+
+/* 锚点主体：上方元素胶囊，下方可选的点选截图缩略图。 */
+.studio-anchor-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.studio-anchor-snapshot {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 7px;
+  background: var(--glass-inset-soft);
+  color: var(--muted-foreground, var(--foreground));
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.studio-anchor-snapshot-thumb {
+  flex: none;
+  width: 38px;
+  height: 26px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+.studio-anchor-snapshot-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-anchor-snapshot:hover {
+  border-color: var(--glass-outline-strong, var(--glass-outline));
+  color: var(--foreground);
+}
+
+.studio-anchor-snapshot:focus-visible {
+  outline: 2px solid var(--glass-focus, #006fee);
+  outline-offset: 1px;
 }
 
 .studio-anchor-note {
