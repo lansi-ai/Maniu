@@ -787,13 +787,15 @@ body:has(.studio-app) #root {
   color: var(--foreground);
 }
 
-/* 通用图标 Tooltip：向下右对齐展开，贴最右也不越界；文案统一走 locale。 */
+/* 通用图标 Tooltip：默认向下右对齐展开，贴最右也不越界；文案统一走 locale。
+   按钮自带 overflow: hidden（HeroUI .button）会裁掉绝对定位的气泡，必须显式放开。 */
 .studio-icon-button[data-tip],
 .studio-style-trigger[data-tip],
 .studio-title-edit[data-tip],
 .studio-attach-image[data-tip],
 .studio-open-in-chat[data-tip] {
   position: relative;
+  overflow: visible;
 }
 
 .studio-icon-button[data-tip]:hover::after,
@@ -822,6 +824,22 @@ body:has(.studio-app) #root {
   white-space: nowrap;
   box-shadow: var(--glass-card-shadow);
   pointer-events: none;
+}
+
+/* 标题编辑紧贴左侧标题：气泡向下左对齐，向左展开不越界。 */
+.studio-title-edit[data-tip]:hover::after,
+.studio-title-edit[data-tip]:focus-visible::after {
+  left: 0;
+  right: auto;
+}
+
+/* 附图按钮在底部输入条：气泡改为向上左对齐，避免向下越出窗口。 */
+.studio-attach-image[data-tip]:hover::after,
+.studio-attach-image[data-tip]:focus-visible::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: auto;
 }
 
 .studio-staged-bar {

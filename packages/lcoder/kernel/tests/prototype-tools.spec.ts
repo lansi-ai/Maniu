@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { createRequirement, loadRequirement } from '../src/kernel/requirement-store.js'
+import { readStagedPrototype } from '../src/prototype/store.js'
 import { createPrototypeTools } from '../src/tools/prototype-tools.js'
 
 /** 直接调用同步工具体；执行上下文在本工具里没有被读到。 */
@@ -242,5 +243,75 @@ describe('prototype_patch', () => {
     const failed = result.failed as readonly { code: string }[]
     expect(failed.map(item => item.code)).toContain('MISSING_SECTIONS')
     expect(readFileSync(join(spec, 'prototypes', id, 'index.html'), 'utf8')).toBe(HTML)
+  })
+})
+
+describe('prototype_stage 附加块与内联样式去重', () => {
+  const LI_PATH = 'body:nth-child(2) > section.features:nth-child(3) > ul:nth-child(1) > li:nth-child(1)'
+
+  function stage(spec: string, args: Record<string, unknown>) {
+    const tool = createPrototypeTools(spec).find(item => item.name === 'prototype_stage')
+    if (tool === undefined) throw new Error('没有 prototype_stage')
+    return callTool(tool, args)
+  }
+
+  it('同一 domPath 连续两次传 extraCss + extraScript，只保留最新 1 份样式与 1 份脚本', async () => {
+    const { spec, id } = makeSpec()
+    const firstCss = '.is-active{color:#00aa00}'
+    const secondCss = '.is-active{color:#ff0000}'
+    const firstScript = "document.body.dataset.firstPatch='1'"
+    const secondScript = "document.body.dataset.secondPatch='1'"
+
+    expect((await stage(spec, {
+      requirementId: id,
+      html: HTML,
+      changeKind: 'visual',
+      summary: ['第一轮加交互'],
+      patches: [{ domPath: LI_PATH, action: 'style', newCss: 'cursor: pointer' }],
+      extraCss: firstCss,
+      extraScript: firstScript,
+    })).ok).toBe(true)
+
+    expect((await stage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['第二轮调整交互'],
+      patches: [{ domPath: LI_PATH, action: 'style', newCss: 'cursor: pointer' }],
+      extraCss: secondCss,
+      extraScript: secondScript,
+    })).ok).toBe(true)
+
+    const html = readStagedPrototype(spec, id)?.html ?? ''
+    const patchKey = LI_PATH.replace(/>/g, '&gt;')
+    expect(html.match(/data-lcoder-patch-style/g) ?? []).toHaveLength(1)
+    expect(html.match(/data-lcoder-patch-script/g) ?? []).toHaveLength(1)
+    expect(html).toContain(`<style data-lcoder-patch-style="${patchKey}">${secondCss}</style>`)
+    expect(html).toContain(`<script data-lcoder-patch-script="${patchKey}">${secondScript}</script>`)
+    expect(html).not.toContain(firstCss)
+    expect(html).not.toContain(firstScript)
+  })
+
+  it('连续两次 action 为 style 写 aspect-ratio，内联样式里只出现 1 条声明', async () => {
+    const { spec, id } = makeSpec()
+
+    expect((await stage(spec, {
+      requirementId: id,
+      html: HTML,
+      changeKind: 'visual',
+      summary: ['先设宽高比'],
+      patches: [{ domPath: LI_PATH, action: 'style', newCss: 'aspect-ratio: 16 / 9' }],
+    })).ok).toBe(true)
+
+    expect((await stage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['再调宽高比'],
+      patches: [{ domPath: LI_PATH, action: 'style', newCss: 'aspect-ratio: 1 / 1' }],
+    })).ok).toBe(true)
+
+    const html = readStagedPrototype(spec, id)?.html ?? ''
+    const inlineStyle = /<li style="([^"]*)"/.exec(html)?.[1] ?? ''
+    expect(inlineStyle).toBe('aspect-ratio: 1 / 1')
+    expect(inlineStyle.match(/aspect-ratio/g) ?? []).toHaveLength(1)
   })
 })

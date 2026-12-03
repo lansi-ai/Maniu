@@ -829,8 +829,9 @@ describe('prototype_stage 在 patches 模式挂附加样式与脚本', () => {
     expect(result.ok).toBe(true)
     expect(result.patch_count).toBe(1)
     const html = readStagedPrototype(spec, id)?.html ?? ''
-    expect(html).toContain(`<style data-lcoder-patch-style>${EXTRA_CSS}</style>`)
-    expect(html).toContain(`<script data-lcoder-patch-script>${EXTRA_SCRIPT}</script>`)
+    const patchKey = LI_PATH.replace(/>/g, '&gt;')
+    expect(html).toContain(`<style data-lcoder-patch-style="${patchKey}">${EXTRA_CSS}</style>`)
+    expect(html).toContain(`<script data-lcoder-patch-script="${patchKey}">${EXTRA_SCRIPT}</script>`)
     // 附加块挂在页面末尾，运行时外壳仍在同一文档里。
     expect(html.indexOf('data-lcoder-patch-style')).toBeLessThan(html.indexOf('</body>'))
     expect(html.indexOf('data-lcoder-patch-script')).toBeLessThan(html.indexOf('</body>'))

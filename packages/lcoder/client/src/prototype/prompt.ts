@@ -1090,6 +1090,30 @@ export function buildPrototypeRuntimeFixPrompt(input: PrototypeRuntimeFixInput):
   ].join('\n')
 }
 
+/** 提示词最多注入的 CSS 变量数：覆盖配色与圆角体系即可，避免把提示词撑长。 */
+const MAX_PROMPT_CSS_VARIABLES = 30
+
+/**
+ * 从原型 HTML 首个 `<style>` 的 `:root` 里提取自定义属性名。
+ * 只认 `--xxx:` 声明，按出现顺序去重，最多 30 个；没有 `:root` 时返回空数组。
+ * @param html - 当前模板或原型的单文件 HTML。
+ * @returns 真实存在的 CSS 变量名列表。
+ */
+export function extractCssCustomProperties(html: string): readonly string[] {
+  const style = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/i.exec(html)
+  if (style === null) return []
+  const names: string[] = []
+  for (const rule of (style[1] ?? '').matchAll(/:root\b[^{]*\{([^}]*)\}/gi)) {
+    for (const declaration of (rule[1] ?? '').matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)) {
+      const name = declaration[1] ?? ''
+      if (name === '' || names.includes(name)) continue
+      names.push(name)
+      if (names.length >= MAX_PROMPT_CSS_VARIABLES) return names
+    }
+  }
+  return names
+}
+
 /** 协作流一轮修改的输入：多个点选锚点、人的修改意见与当前基准 HTML 的说明。 */
 export interface StudioCoDesignInput {
   readonly requirementId: string
@@ -1113,6 +1137,8 @@ export interface StudioCoDesignInput {
   readonly visualReviewMode?: boolean | undefined
   /** 视觉体检发现的问题；有值时注入一轮自动修复指令。 */
   readonly visualAuditIssues?: readonly PrototypeVisualAuditIssue[] | undefined
+  /** 当前模板 `:root` 里真实存在的 CSS 变量名；非空时注入白名单，禁止臆造变量。 */
+  readonly cssVariables?: readonly string[] | undefined
 }
 
 /**
@@ -1170,6 +1196,8 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const reportRule = '最后用简洁 Markdown 汇报：先用 1 句话总括，再按模块用无序列表「- **模块名**：一句话说明核心功能与交互」逐条列出；涉及多个模块或变更点时禁止挤成一大段无换行流水账；不复述工具调用与内部重试过程，也不要提 .spec/prototypes/ 这类内部文件路径或字节数。'
   const noAskRule = '暂存预览不会覆盖正式文件，因此除非指令完全空白，否则直接按最合理的界面设计调用 prototype_stage 产出暂存结果供用户看图确认，严禁调用 ask_user_question 反问打断。'
   const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系；组件库里不存在的新组件（如轮播、抽屉、步骤条）允许基于现有 CSS 变量在当前页内自包含实现，但必须同时适配亮暗主题，保证文字与背景对比清晰可读。'
+  // 模板自身 :root 里的真实变量；非空时同时替换多页速查清单一角，避免与白名单口径打架。
+  const cssVariables = input.cssVariables ?? []
   const templateScopeBlock = isTemplate
     ? [
       '',
@@ -1219,7 +1247,9 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       '- 保留其余未涉及页面的内容以及 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变。',
       '- 模板源码内不要写设备画框、无限画布节点、连线脚本或 lcoder-inf-manifest；这些由 Studio 现场套壳。',
       '- 不要把模板拆成多个单页文件：单页 pageHtml 与整份 HTML 都必须是同一份多页源码的组成部分。',
-      '- 速查 CSS 变量：--bg-canvas、--bg-surface、--accent、--text-primary、--text-secondary、--border-subtle、--radius-card。',
+      cssVariables.length > 0
+        ? `- 速查 CSS 变量（只允许这些）：${cssVariables.join('、')}。`
+        : '- 速查 CSS 变量：--bg-canvas、--bg-surface、--accent、--text-primary、--text-secondary、--border-subtle、--radius-card。',
       '- 速查内置组件类：.ui-carousel（含 track/slide/arrow 44px 热区/dots/dot）、.ui-stepper、.ui-empty、.ui-kpi、.ui-hero-card、.ui-card-grid-2、.ui-icon-grid、.ui-subtabs、.ui-record-list、.ui-table、.ui-btn-primary；直接复用这些类，不要为查样式反复 file_search index.html。',
       '- 跨页跳转：给按钮/导航项加 data-go-page="<目标 pageId 或页面名>"，由 Studio 负责切页。',
       '- 检索纪律：模板源码不含外部组件库或预设轮播/切页脚本，不要为查找这类脚本反复 file_search / file_read __template__/index.html。',
@@ -1263,6 +1293,9 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     add('changedDomPaths 填本轮实际改动区域的 DOM 路径，优先取上面点选锚点的 domPath；只改样式也要填。')
     add(kindRule)
     add(tokenRule)
+    if (cssVariables.length > 0) {
+      add(`当前模板可用 CSS 变量仅限：${cssVariables.join('、')}（严禁臆造未定义的变量名如 --text-primary / --text-secondary，颜色务必给可降级值或只用上述真实变量）。`)
+    }
     add(retryRule)
     add(removeRule)
     add(noAskRule)

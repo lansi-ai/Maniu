@@ -26,7 +26,7 @@ import {
   type ChatPendingImage,
 } from '../chat/composer.ts'
 import type { ChatImageLimits } from '../chat/composer.ts'
-import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
+import { buildStudioCoDesignPrompt, extractCssCustomProperties } from '../prototype/prompt.ts'
 import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
 import { DEFAULT_CANVAS_MOBILE_SIZE } from '../prototype/infinite-canvas.ts'
 import { resolvePrototypeLibrary, usePrototypeLibraryState } from '../prototype/libraries.ts'
@@ -1835,6 +1835,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       readonly visualAuditIssues?: readonly PrototypeVisualAuditIssue[]
     } = {},
   ): Promise<boolean> => {
+    const cssVariables = extractCssCustomProperties(staged?.html ?? committedHtml ?? '')
     const prompt = buildStudioCoDesignPrompt({
       requirementId,
       requirementTitle: requirementId,
@@ -1842,6 +1843,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       instruction,
       anchors,
       hasVisualSnapshots: options.visualReviewMode === true || images.length > 0,
+      ...(cssVariables.length === 0 ? {} : { cssVariables }),
       ...(options.visualReviewMode === true ? { visualReviewMode: true } : {}),
       ...(options.visualAuditIssues === undefined ? {} : { visualAuditIssues: options.visualAuditIssues }),
       ...(templateContext === null
@@ -2142,7 +2144,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                   data-testid="studio-template-meta-trigger"
                   data-tip={t('studio.metaEditTrigger')}
                   aria-label={t('studio.metaEditTrigger')}
-                  title={t('studio.metaEditTrigger')}
                   aria-expanded={templateMetaOpen}
                   onClick={toggleTemplateMeta}
                 >
@@ -2373,7 +2374,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               aria-expanded={stylePanelOpen}
               aria-haspopup="dialog"
               aria-label={t('studio.styleTriggerTooltip')}
-              title={t('studio.styleTriggerTooltip')}
               onClick={() => {
                 setPagePickerOpen(false)
                 setStylePanelOpen(open => !open)

@@ -387,21 +387,86 @@ function stagePatchPageIds(patches: readonly StagePatch[]): string[] {
   return ids
 }
 
+/** 附加块去重键的 HTML 属性转义：`&`、引号与尖括号都要转义，避免质量门禁把属性值当标签正文。 */
+function escapeAttrValue(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/** 把 data 属性值里的实体还原成键原文，用于与当前 patch 键比对。 */
+function unescapeAttrValue(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+}
+
 /**
- * 把 patches 模式下的附加样式与脚本挂到目标末尾。
+ * 计算本轮附加块的去重键：优先首条 patch 的 domPath（折叠空白），其次目标模板页 id。
+ * @param patches - 本轮校验后的局部修改。
+ * @param pageIds - patch 命中的模板页 id。
+ * @returns 去重键；两者都没有时为空串（等同历史无键块）。
+ */
+function stageExtraKey(patches: readonly StagePatch[], pageIds: readonly string[]): string {
+  const domPath = patches[0]?.domPath.trim().replace(/\s+/g, ' ') ?? ''
+  return domPath !== '' ? domPath : pageIds[0] ?? ''
+}
+
+/**
+ * 读出附加块开标签上的去重键。
+ * @param openTag - `<style>` 或 `<script>` 的开标签原文。
+ * @param kind - 附加块类型。
+ * @returns 键原文；该属性不存在时返回 undefined，历史无键块返回空串。
+ */
+function extraBlockKey(openTag: string, kind: 'style' | 'script'): string | undefined {
+  const attr = new RegExp(
+    `(?:^|\\s)data-lcoder-patch-${kind}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>]+)))?`,
+    'i',
+  ).exec(openTag)
+  if (attr === null) return undefined
+  return unescapeAttrValue(attr[1] ?? attr[2] ?? attr[3] ?? '')
+}
+
+/**
+ * 移除区域内同键与历史无键的附加块；其它键、其它页与普通样式脚本一律原样保留。
+ * @param region - 目标 section 正文或整页 HTML。
+ * @param kind - 附加块类型。
+ * @param key - 本轮去重键。
+ * @returns 清掉旧块后的区域。
+ */
+function withoutPatchBlocks(region: string, kind: 'style' | 'script', key: string): string {
+  const block = new RegExp(`<${kind}\\b[^>]*>[\\s\\S]*?<\\/${kind}\\s*>`, 'gi')
+  return region.replace(block, (matched) => {
+    const openEnd = matched.indexOf('>')
+    const existing = extraBlockKey(matched.slice(0, openEnd + 1), kind)
+    if (existing === undefined) return matched
+    return existing === '' || existing === key ? '' : matched
+  })
+}
+
+/**
+ * 把 patches 模式下的附加样式与脚本挂到目标末尾，同键只保留最新一份。
  *
  * 目标页由 patch 的 domPath 里的 `section[data-tpl-page-id]` 决定：跨多页时每页各挂一份，
- * 没有页作用域时挂页面末尾（`</body>` 前）。标记用固定 data 属性，正文仍要过质量门禁。
+ * 没有页作用域时挂页面末尾（`</body>` 前）。块上写入去重键，重新挂载前先移除目标范围内
+ * 同键与历史无键的旧块，连续打磨不会叠加多份样式或脚本。未传的 kind 保留原块不动。
  * @param html - 已应用 patches 的 HTML。
  * @param pageIds - patch 命中的模板页 id。
- * @param css - 附加样式正文；缺省表示不挂。
- * @param script - 附加脚本正文；缺省表示不挂。
+ * @param key - 本轮附加块的去重键。
+ * @param css - 附加样式正文；缺省表示不改动已有样式块。
+ * @param script - 附加脚本正文；缺省表示不改动已有脚本块。
  * @returns 挂好附加块的 HTML。
  * @throws 附加正文试图提前闭合标签，或目标模板页 section 不存在。
  */
 function injectStageExtras(
   html: string,
   pageIds: readonly string[],
+  key: string,
   css: string | undefined,
   script: string | undefined,
 ): string {
@@ -412,28 +477,37 @@ function injectStageExtras(
   if (script !== undefined && /<\/script/i.test(script)) {
     throw new Error('prototype_stage 的 extraScript 不能含 </script>，请只给脚本正文')
   }
+  const keyAttr = key === '' ? '' : `="${escapeAttrValue(key)}"`
   const snippet = [
-    ...css === undefined ? [] : [`<style data-lcoder-patch-style>${css}</style>`],
-    ...script === undefined ? [] : [`<script data-lcoder-patch-script>${script}</script>`],
+    ...css === undefined ? [] : [`<style data-lcoder-patch-style${keyAttr}>${css}</style>`],
+    ...script === undefined ? [] : [`<script data-lcoder-patch-script${keyAttr}>${script}</script>`],
   ].join('\n')
-  const targets: number[] = []
+  const withoutStale = (region: string): string => {
+    let cleaned = region
+    if (css !== undefined) cleaned = withoutPatchBlocks(cleaned, 'style', key)
+    if (script !== undefined) cleaned = withoutPatchBlocks(cleaned, 'script', key)
+    return cleaned
+  }
+  const targets: { readonly start: number; readonly end: number }[] = []
   for (const pageId of new Set(pageIds)) {
+    const span = templatePageSpanOf(html, pageId)
     const end = templatePageEnd(html, pageId)
-    if (end === undefined) {
+    if (span === undefined || end === undefined) {
       throw new Error(`prototype_stage：原型里找不到模板页「${pageId}」的 section，附加样式与脚本无处可挂`)
     }
-    targets.push(end)
+    targets.push({ start: span.sectionStart, end })
   }
   if (targets.length === 0) {
     const lower = html.toLowerCase()
     const bodyEnd = lower.lastIndexOf('</body>')
-    targets.push(bodyEnd < 0 ? lower.lastIndexOf('</html>') : bodyEnd)
+    const htmlEnd = lower.lastIndexOf('</html>')
+    const end = bodyEnd >= 0 ? bodyEnd : htmlEnd
+    targets.push({ start: 0, end: end < 0 ? html.length : end })
   }
   let next = html
-  for (const position of [...targets].sort((left, right) => right - left)) {
-    next = position < 0
-      ? next + snippet
-      : `${next.slice(0, position)}${snippet}\n${next.slice(position)}`
+  for (const target of [...targets].sort((left, right) => right.end - left.end)) {
+    const cleaned = withoutStale(next.slice(target.start, target.end))
+    next = `${next.slice(0, target.start)}${cleaned}${snippet}\n${next.slice(target.end)}`
   }
   return next
 }
@@ -479,20 +553,40 @@ function assertNewCss(newCss: string, tool = 'prototype_patch'): string {
   return declarations.join('; ')
 }
 
-/** 只改目标元素的开标签 style 属性，不触碰页面其余部分。 */
+/**
+ * 把内联样式文本解析成「属性 → 值」：属性名小写去空白，同名后者覆盖前者。
+ * @param styleText - `style` 属性原文，或 `属性: 值; ...` 声明串。
+ * @returns 去重后的声明表，顺序按首次出现。
+ */
+function styleDeclarationMap(styleText: string): Map<string, string> {
+  const declarations = new Map<string, string>()
+  for (const part of styleText.split(';')) {
+    const declaration = part.trim()
+    if (declaration === '') continue
+    const colon = declaration.indexOf(':')
+    if (colon < 0) continue
+    const property = declaration.slice(0, colon).trim().toLowerCase()
+    const value = declaration.slice(colon + 1).trim()
+    if (!/^[a-z][a-z0-9-]*$/.test(property) || value === '') continue
+    declarations.set(property, value)
+  }
+  return declarations
+}
+
+/** 把声明表还原成 `属性: 值; …`，同名属性只保留最后一次的值。 */
+function serializeStyleDeclarations(declarations: Map<string, string>): string {
+  return [...declarations].map(([property, value]) => `${property}: ${value}`).join('; ')
+}
+
+/** 只改目标元素的开标签 style 属性，不触碰页面其余部分；内联声明按属性合并去重。 */
 function withCss(html: string, span: ElementSpan, css: string): string {
   const openEnd = html.indexOf('>', span.start)
   if (openEnd < 0 || openEnd >= span.end) throw new Error('prototype_patch 找不到目标元素的开标签')
   const openTag = html.slice(span.start, openEnd + 1)
   const existing = /\sstyle\s*=\s*["']([^"']*)["']/i.exec(openTag)
-  let merged = css
-  if (existing !== null) {
-    const base = (existing[1] ?? '').split(';')
-      .map(part => part.trim())
-      .filter(part => part !== '' && /^[a-z][a-z0-9-]*\s*:/i.test(part))
-    merged = [...base, css].join('; ')
-  }
-  const safe = merged.replace(/["']/g, '')
+  const merged = existing === null ? new Map<string, string>() : styleDeclarationMap(existing[1] ?? '')
+  for (const [property, value] of styleDeclarationMap(css)) merged.set(property, value)
+  const safe = serializeStyleDeclarations(merged).replace(/["']/g, '')
   let next: string
   if (existing === null) {
     next = `${openTag.slice(0, -1).replace(/\s*\/?$/, '')} style="${safe}">`
@@ -968,8 +1062,8 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
             },
           },
         },
-        extraCss: { type: 'string', description: '可选：本轮 patches 专用的附加样式正文，自动挂到目标模板页 section 末尾的 <style data-lcoder-patch-style>；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效' },
-        extraScript: { type: 'string', description: '可选：本轮 patches 专用的附加脚本正文，自动挂到目标模板页 section 末尾的 <script data-lcoder-patch-script>；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效，语法与安全照常过质量门禁' },
+        extraCss: { type: 'string', description: '可选：本轮 patches 专用的附加样式正文，自动挂到目标模板页 section 末尾的 <style data-lcoder-patch-style="去重键">（同一 domPath 连续打磨只保留最新一份）；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效' },
+        extraScript: { type: 'string', description: '可选：本轮 patches 专用的附加脚本正文，自动挂到目标模板页 section 末尾的 <script data-lcoder-patch-script="去重键">（同一 domPath 连续打磨只保留最新一份）；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效，语法与安全照常过质量门禁' },
         changeKind: { type: 'string', enum: ['visual', 'business'], required: true, description: 'visual 只动表现；business 涉及业务口径' },
         summary: { type: 'array', items: { type: 'string' }, required: true, description: '1 到 4 条给人读的改动摘要' },
         changedDomPaths: { type: 'array', items: { type: 'string' }, description: '本次改动涉及的 DOM 路径；可选，patches 的路径会自动并入' },
@@ -1154,12 +1248,14 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         const extraCss = typeof args.extraCss === 'string' ? args.extraCss.trim() : ''
         const extraScript = typeof args.extraScript === 'string' ? args.extraScript.trim() : ''
         const edited = patches.length === 0 ? base : applyStagePatches(base, patches)
+        const patchPageIds = stagePatchPageIds(patches)
         const html = assertHtml(
           patches.length === 0
             ? edited
             : injectStageExtras(
               edited,
-              stagePatchPageIds(patches),
+              patchPageIds,
+              stageExtraKey(patches, patchPageIds),
               extraCss === '' ? undefined : extraCss,
               extraScript === '' ? undefined : extraScript,
             ),
