@@ -4644,6 +4644,18 @@ tracks:
       inferred: false
       note: "改了什么：.ui-carousel-arrow:active 改为 translateY(-50%) scale(0.96)，按下不再下跳；Studio 移除不存在的 session/projections 调用，改从跟随流 snapshot/projection 的 contextPressure、request/context 与 assistant/message.usage.totalTokens 实时更新上下文，未建会话或首轮前按目录 contextWindow 显示 0 / 1M；底部移除独立模型/思考/上下文卡片，合并为一张输入卡底行（参考图、纯模型名下拉、思考·低、28k / 1M 弹层压缩/清空重开、实心发送），保存栏改细分割条；chat/composer 同步思考文案；spec 新增流式上下文用例。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 75 例与 chat-composer 14 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 与 build:check 通过，rebuild client 完成并重启；云端 design-system dry-run 为 UNCHANGED 11（轮播样式属共享 CSS，不随素材 payload 上传，无需 overwrite）。已知取舍：宿主 modelCatalog 类型未声明 contextWindow，客户端按可选字段解析，真实宿主是否下发未验。未验项：真机浅/暗视觉与真实上下文链路。未 push。"
 
+    - id: T-412
+      title: 英雄卡 KPI 白块与 Studio 发送保存瘦身
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-411]
+      inferred: false
+      note: "改了什么：SHARED_SPECIMEN_BASE_CSS 用 0,2,0 选择器追加 .ui-hero-card .ui-kpi 透明底与继承字色，修复红卡内三块白底白字；Studio 发送按钮改 28×28 圆形 ArrowUp 纯图标（发送中 Loader2）并锁定 disabled 颜色；保存文案统一「保存/另存」；模型芯片父提交已实现 150px 省略，本轮补 controls/footer nowrap 保证单行；初始容量在无流数据时取目录 contextWindow，仍无容量则首轮前隐藏胶囊，不再出现 0 / —；spec 补发送纯图标、发送中、无容量隐藏 3 例。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 78 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 与 build:check 通过，rebuild client 完成并重启；云端 design-system dry-run 为 UNCHANGED 11（KPI 规则属共享 CSS，不随 payload 上传），故未执行 overwrite。未验项：真机浅色主题视觉。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
