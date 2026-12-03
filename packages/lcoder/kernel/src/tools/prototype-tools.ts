@@ -254,9 +254,10 @@ function entriesInsideSection(entries: readonly ElementEntry[], selector: string
  * 降级匹配不到唯一元素就报错，绝不猜、也不静默跳过。
  * @param html - 当前 HTML。
  * @param domPath - 画布上报的 DOM 路径。
+ * @param tool - 报错时指名的工具名。
  * @returns 命中的元素区间。
  */
-function locateForPatch(html: string, domPath: string): ElementSpan {
+function locateForPatch(html: string, domPath: string, tool = 'prototype_stage'): ElementSpan {
   const entries = scanElements(html)
   const exact = entries.find(entry => entry.path === domPath)
   if (exact !== undefined) return { start: exact.start, end: exact.end }
@@ -265,10 +266,10 @@ function locateForPatch(html: string, domPath: string): ElementSpan {
   const segments = domPath.split('>')
   const wanted = identifySegment(segments[segments.length - 1] ?? '')
   if (wanted === undefined) {
-    throw new Error(`prototype_stage：domPath「${domPath}」缺少元素标签，无法定位`)
+    throw new Error(`${tool}：domPath「${domPath}」缺少元素标签，无法定位`)
   }
   if (scoped !== undefined && pool.length === 0) {
-    throw new Error(`prototype_stage：原型里找不到模板页「${scoped.pageId}」的 section，请先在画布重新点选`)
+    throw new Error(`${tool}：原型里找不到模板页「${scoped.pageId}」的 section，请先在画布重新点选`)
   }
   const candidates = pool.filter(entry => entry.tag === wanted.tag
     && (wanted.id === '' || entry.id === wanted.id)
@@ -276,9 +277,148 @@ function locateForPatch(html: string, domPath: string): ElementSpan {
   const [only] = candidates
   if (candidates.length === 1 && only !== undefined) return { start: only.start, end: only.end }
   if (candidates.length === 0) {
-    throw new Error(`prototype_stage：原型里找不到元素「${domPath}」，请先在画布重新点选`)
+    throw new Error(`${tool}：原型里找不到元素「${domPath}」，请先在画布重新点选`)
   }
-  throw new Error(`prototype_stage：domPath「${domPath}」没有精确命中，按末段标识降级匹配到 ${String(candidates.length)} 个元素；请先在画布重新点选该元素`)
+  throw new Error(`${tool}：domPath「${domPath}」没有精确命中，按末段标识降级匹配到 ${String(candidates.length)} 个元素；请先在画布重新点选该元素`)
+}
+
+/** 一段 CSS 里的一条顶层规则：前导选择器或 at-rule、正文与原文。 */
+interface CssRule {
+  readonly prelude: string
+  readonly body: string
+  readonly raw: string
+}
+
+/**
+ * 找到与 `open` 处左花括号配对的右花括号；缺右括号时收在文本末尾。
+ * @param css - CSS 原文。
+ * @param open - 左花括号下标。
+ * @returns 右花括号下标。
+ */
+function matchingCssBrace(css: string, open: number): number {
+  let depth = 0
+  for (let index = open; index < css.length; index += 1) {
+    if (css[index] === '{') depth += 1
+    if (css[index] === '}') {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return css.length - 1
+}
+
+/**
+ * 把一段 CSS 拆成顶层规则；跳过注释，保留选择器、声明与嵌套规则原文。
+ * @param css - 一段 `<style>` 正文。
+ * @returns 顶层规则。
+ */
+function parseCssRules(css: string): CssRule[] {
+  const rules: CssRule[] = []
+  let index = 0
+  while (index < css.length) {
+    while (index < css.length) {
+      if (/\s/.test(css[index] ?? '')) {
+        index += 1
+        continue
+      }
+      if (css.startsWith('/*', index)) {
+        const end = css.indexOf('*/', index + 2)
+        index = end < 0 ? css.length : end + 2
+        continue
+      }
+      break
+    }
+    const open = css.indexOf('{', index)
+    if (open < 0) break
+    const prelude = css.slice(index, open).trim()
+    const close = matchingCssBrace(css, open)
+    rules.push({
+      prelude,
+      body: css.slice(open + 1, close),
+      raw: css.slice(index, close + 1).trim(),
+    })
+    index = close + 1
+  }
+  return rules
+}
+
+/** 把类名转成 CSS 选择器里可安全使用的字面量。 */
+function escapeSelectorName(name: string): string {
+  return name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * 递归挑出命中类名或关键词的 CSS 规则；`@media` 等分组规则保留外层原文。
+ * @param css - 一段 CSS。
+ * @param classes - 目标区块出现过的类名。
+ * @param keywords - 用户给的关键词。
+ * @returns 命中的规则原文。
+ */
+function matchedCssRules(css: string, classes: readonly string[], keywords: readonly string[]): string[] {
+  const matched: string[] = []
+  for (const rule of parseCssRules(css)) {
+    if (rule.prelude.startsWith('@')) {
+      if (/^@(?:media|supports|layer|container|scope)\b/i.test(rule.prelude)) {
+        const inner = matchedCssRules(rule.body, classes, keywords)
+        if (inner.length > 0) matched.push(`${rule.prelude} {\n${inner.join('\n')}\n}`)
+      }
+      continue
+    }
+    const selectorHit = classes.some(name =>
+      new RegExp(`\\.${escapeSelectorName(name)}(?![A-Za-z0-9_-])`).test(rule.prelude))
+    const lower = rule.raw.toLowerCase()
+    const keywordHit = keywords.some(keyword => lower.includes(keyword.toLowerCase()))
+    if (selectorHit || keywordHit) matched.push(rule.raw)
+  }
+  return matched
+}
+
+/**
+ * 截取一段文本并压到上限内；两端空白先去掉。
+ * @param text - 原文。
+ * @param max - 最大字符数。
+ * @returns 截断后的文本。
+ */
+function clipText(text: string, max: number): string {
+  const trimmed = text.trim()
+  return trimmed.length <= max ? trimmed : trimmed.slice(0, max)
+}
+
+/**
+ * 收集 HTML 里出现过的类名，去重后按首次出现排序。
+ * @param html - HTML 片段。
+ * @returns 类名清单。
+ */
+function classNamesOf(html: string): string[] {
+  const names: string[] = []
+  for (const match of html.matchAll(/\bclass\s*=\s*["']([^"']*)["']/gi)) {
+    for (const name of (match[1] ?? '').split(/\s+/)) {
+      const value = name.trim()
+      if (value !== '' && !names.includes(value)) names.push(value)
+    }
+  }
+  return names
+}
+
+/**
+ * 读取目标页 section 内的补丁脚本源码；没有页作用域时取全文档的补丁脚本。
+ * @param html - 当前 HTML。
+ * @param pageSpan - 目标页 section 区间。
+ * @returns 脚本正文数组，总长度不超过 4000 字符。
+ */
+function patchScriptSources(html: string, pageSpan: TemplatePageSpan | undefined): string[] {
+  const scripts: string[] = []
+  let budget = 4000
+  for (const match of html.matchAll(/<script\b[^>]*\bdata-lcoder-patch-script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
+    const start = match.index
+    if (pageSpan !== undefined && (start < pageSpan.sectionStart || start > pageSpan.sectionEnd)) continue
+    const source = (match[1] ?? '').trim()
+    if (source === '' || budget <= 0) continue
+    const clipped = source.length <= budget ? source : source.slice(0, budget)
+    scripts.push(clipped)
+    budget -= clipped.length
+  }
+  return scripts
 }
 
 /** 模板页 section 的字符区间，以及要被替换掉的正文区间。 */
@@ -453,8 +593,11 @@ function withoutPatchBlocks(region: string, kind: 'style' | 'script', key: strin
  * 把 patches 模式下的附加样式与脚本挂到目标末尾，同键只保留最新一份。
  *
  * 目标页由 patch 的 domPath 里的 `section[data-tpl-page-id]` 决定：跨多页时每页各挂一份，
- * 没有页作用域时挂页面末尾（`</body>` 前）。块上写入去重键，重新挂载前先移除目标范围内
- * 同键与历史无键的旧块，连续打磨不会叠加多份样式或脚本。未传的 kind 保留原块不动。
+ * 没有页作用域时挂页面末尾（`</body>` 前）。带页作用域时，附加样式若不以 `@scope`
+ * 开头会自动包成 `@scope (section[data-tpl-page-id="<pageId>"])`，避免一页的局部样式
+ * 泄漏到其它页；已经写好的 `@scope` 原样保留，不重复嵌套。块上写入去重键，重新挂载前
+ * 先移除目标范围内同键与历史无键的旧块，连续打磨不会叠加多份样式或脚本。未传的 kind
+ * 保留原块不动。
  * @param html - 已应用 patches 的 HTML。
  * @param pageIds - patch 命中的模板页 id。
  * @param key - 本轮附加块的去重键。
@@ -478,36 +621,45 @@ function injectStageExtras(
     throw new Error('prototype_stage 的 extraScript 不能含 </script>，请只给脚本正文')
   }
   const keyAttr = key === '' ? '' : `="${escapeAttrValue(key)}"`
-  const snippet = [
-    ...css === undefined ? [] : [`<style data-lcoder-patch-style${keyAttr}>${css}</style>`],
-    ...script === undefined ? [] : [`<script data-lcoder-patch-script${keyAttr}>${script}</script>`],
-  ].join('\n')
+  const scopeCss = (cssText: string, pageId: string): string =>
+    cssText.trim().startsWith('@scope')
+      ? cssText
+      : `@scope (section[data-tpl-page-id="${escapeAttrValue(pageId)}"]) {\n${cssText}\n}`
+  const snippetFor = (pageId: string | undefined): string => {
+    const styled = css === undefined
+      ? undefined
+      : pageId === undefined ? css : scopeCss(css, pageId)
+    return [
+      ...styled === undefined ? [] : [`<style data-lcoder-patch-style${keyAttr}>${styled}</style>`],
+      ...script === undefined ? [] : [`<script data-lcoder-patch-script${keyAttr}>${script}</script>`],
+    ].join('\n')
+  }
   const withoutStale = (region: string): string => {
     let cleaned = region
     if (css !== undefined) cleaned = withoutPatchBlocks(cleaned, 'style', key)
     if (script !== undefined) cleaned = withoutPatchBlocks(cleaned, 'script', key)
     return cleaned
   }
-  const targets: { readonly start: number; readonly end: number }[] = []
+  const targets: { readonly start: number; readonly end: number; readonly pageId: string | undefined }[] = []
   for (const pageId of new Set(pageIds)) {
     const span = templatePageSpanOf(html, pageId)
     const end = templatePageEnd(html, pageId)
     if (span === undefined || end === undefined) {
       throw new Error(`prototype_stage：原型里找不到模板页「${pageId}」的 section，附加样式与脚本无处可挂`)
     }
-    targets.push({ start: span.sectionStart, end })
+    targets.push({ start: span.sectionStart, end, pageId })
   }
   if (targets.length === 0) {
     const lower = html.toLowerCase()
     const bodyEnd = lower.lastIndexOf('</body>')
     const htmlEnd = lower.lastIndexOf('</html>')
     const end = bodyEnd >= 0 ? bodyEnd : htmlEnd
-    targets.push({ start: 0, end: end < 0 ? html.length : end })
+    targets.push({ start: 0, end: end < 0 ? html.length : end, pageId: undefined })
   }
   let next = html
   for (const target of [...targets].sort((left, right) => right.end - left.end)) {
     const cleaned = withoutStale(next.slice(target.start, target.end))
-    next = `${next.slice(0, target.start)}${cleaned}${snippet}\n${next.slice(target.end)}`
+    next = `${next.slice(0, target.start)}${cleaned}${snippetFor(target.pageId)}\n${next.slice(target.end)}`
   }
   return next
 }
@@ -1037,7 +1189,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_stage',
       description:
-        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；局部修改优先用 patches，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML，只有大范围跨区块改版才传完整 html；patches 模式还可选传 extraCss 与 extraScript，宿主把局部样式与脚本挂到目标模板页 section 末尾（无 pageId 作用域时挂页面末尾），仍要过质量门禁；传 portal 时只收完整 html。模板精调支持按页替换正文：传 pageId 与 pageHtml 时只替换该模板页的内部正文（保留 section 属性与其它页），两者必须同时传，且不能与 html、portal、patches 混用。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
+        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；改原型一律 patches 优先，按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML；把点选元素改成轮播、弹窗、抽屉、Tab 等复杂交互组件时用 patches + extraCss + extraScript 一次完成（newHtml 只放结构，样式与脚本分别放 extraCss、extraScript），宿主会把局部样式与脚本挂到目标模板页 section 末尾（有 pageId 作用域时 extraCss 自动包 `@scope (section[data-tpl-page-id="<pageId>"])`，无 pageId 作用域时挂页面末尾），仍要过质量门禁；只有整页多处不相邻重排才用 pageId + pageHtml（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内完整正文），且必须在 pageHtml 内保留该页全部有效样式，不得为省篇幅删样式或另起一套配色；传 portal 时只收完整 html。模板精调支持按页替换正文：传 pageId 与 pageHtml 时只替换该模板页的内部正文（保留 section 属性与其它页），两者必须同时传，且不能与 html、portal、patches 混用。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
       parameters: {
         requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型，传 "__template__" 表示模板精调作用域' },
         portal: {
@@ -1062,7 +1214,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
             },
           },
         },
-        extraCss: { type: 'string', description: '可选：本轮 patches 专用的附加样式正文，自动挂到目标模板页 section 末尾的 <style data-lcoder-patch-style="去重键">（同一 domPath 连续打磨只保留最新一份）；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效' },
+        extraCss: { type: 'string', description: '可选：本轮 patches 专用的附加样式正文，自动挂到目标模板页 section 末尾的 <style data-lcoder-patch-style="去重键">（同一 domPath 连续打磨只保留最新一份）；有 pageId 作用域时若正文不以 @scope 开头会自动包成 @scope (section[data-tpl-page-id="<pageId>"])，已写 @scope 则原样保留；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效' },
         extraScript: { type: 'string', description: '可选：本轮 patches 专用的附加脚本正文，自动挂到目标模板页 section 末尾的 <script data-lcoder-patch-script="去重键">（同一 domPath 连续打磨只保留最新一份）；没有 pageId 作用域时挂页面末尾。仅 patches 非空时生效，语法与安全照常过质量门禁' },
         changeKind: { type: 'string', enum: ['visual', 'business'], required: true, description: 'visual 只动表现；business 涉及业务口径' },
         summary: { type: 'array', items: { type: 'string' }, required: true, description: '1 到 4 条给人读的改动摘要' },
@@ -1316,6 +1468,73 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
             ? {}
             : { requirement_diff: { baseLength: baseContent.length, proposedLength: proposed.length } }),
           note: '暂存已写入 staged.json；正式版 index.html 与需求正文未改动，确认后由宿主受控提交。',
+        }
+      },
+    }),
+    defineTool({
+      name: 'prototype_inspect',
+      description:
+        '只读查看原型的生效源码与命中样式：排查视觉异常、核对内置 `.ui-*` 基础类、决定怎么改之前直接调用它，不要用 file_search 去找 staged.json。优先读 `.spec/prototypes/<requirementId>/staged.json` 里的 html，没有暂存时读 `index.html`。requirementId 填需求编号，模板精调传 "__template__"，项目级统一活原型传 "__project__"。domPath 定位单个元素返回 targetHtml（≤6000 字符）；pageId 返回该模板页 section 的精简正文（≤8000 字符）。工具会收集目标区块出现过的 class，连同 keywords 扫描整份 HTML 的所有 `<style>`（含 data-lcoder-patch-style），返回命中规则原始 CSS（保留 ::before / ::after / :hover / :active，≤6000 字符），并返回目标页内 `<script data-lcoder-patch-script>` 的脚本源码（≤4000 字符）。返回 source、pageId、targetHtml、matchedCss 与 patchScripts，供定位根因后一次修正。',
+      parameters: {
+        requirementId: { type: 'string', required: true, description: '需求编号，如 REQ-01；模板精调填 "__template__"，项目级统一活原型填 "__project__"' },
+        pageId: { type: 'string', description: '可选：模板页 id（section 的 data-tpl-page-id）；不传时从 domPath 推断' },
+        domPath: { type: 'string', description: '可选：画布点选上报的 DOM 路径；传了就定位这个元素并返回它的 targetHtml' },
+        keywords: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选：额外关键词（类名片段、属性或声明），命中其原文的 CSS 规则一并返回',
+        },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      // oxlint-disable-next-line typescript/require-await -- execute 的契约要求返回 Promise（ToolDefinition.execute），这里是同步实现。
+      async execute(args, exec) {
+        const root = resolveRoot(rootInput, exec)
+        if (!hasSpecRoot(root)) {
+          throw new Error('这个仓库还没有 .spec 规格库；没有原型源码可供查看')
+        }
+        const rawId = typeof args.requirementId === 'string' ? args.requirementId.trim() : ''
+        if (rawId === '') throw new Error('prototype_inspect 需要非空 requirementId')
+        const scopeDir = isProjectScopeDir(rawId) || isTemplateScopeDir(rawId) ? rawId : assertRequirementId(rawId)
+        const staged = readStagedPrototype(root, scopeDir)
+        const committed = readPrototypeHtml(root, scopeDir)
+        let html: string
+        let source: 'staged' | 'committed'
+        if (staged !== null && staged.html.trim() !== '') {
+          html = staged.html
+          source = 'staged'
+        } else if (committed !== undefined && committed.trim() !== '') {
+          html = committed
+          source = 'committed'
+        } else {
+          throw new Error(`prototype_inspect：作用域「${scopeDir}」还没有原型源码；先暂存或生成一版原型`)
+        }
+        const domPath = typeof args.domPath === 'string' ? args.domPath.trim() : ''
+        const rawPageId = typeof args.pageId === 'string' ? args.pageId.trim() : ''
+        const pageId = rawPageId !== '' ? rawPageId : templateSectionSelectorOf(domPath)?.pageId ?? ''
+        const pageSpan = pageId === '' ? undefined : templatePageSpanOf(html, pageId)
+        const pageHtml = pageSpan === undefined ? '' : html.slice(pageSpan.bodyStart, pageSpan.bodyEnd)
+        const targetSpan = domPath === '' ? undefined : locateForPatch(html, domPath, 'prototype_inspect')
+        const targetHtml = targetSpan === undefined
+          ? clipText(pageHtml, 8000)
+          : clipText(html.slice(targetSpan.start, targetSpan.end), 6000)
+        const classes = classNamesOf(`${targetHtml}\n${pageHtml}`)
+        const rawKeywords: unknown = args.keywords
+        const keywords = Array.isArray(rawKeywords)
+          ? rawKeywords.filter((keyword): keyword is string => typeof keyword === 'string').map(keyword => keyword.trim()).filter(keyword => keyword !== '')
+          : typeof rawKeywords === 'string'
+            ? rawKeywords.split(/[,，\s]+/).map(keyword => keyword.trim()).filter(keyword => keyword !== '')
+            : []
+        const matched: string[] = []
+        for (const block of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+          matched.push(...matchedCssRules(block[1] ?? '', classes, keywords))
+        }
+        const matchedCss = clipText(matched.join('\n\n'), 6000)
+        return {
+          source,
+          pageId: pageId === '' ? null : pageId,
+          targetHtml,
+          matchedCss,
+          patchScripts: patchScriptSources(html, pageSpan),
         }
       },
     }),

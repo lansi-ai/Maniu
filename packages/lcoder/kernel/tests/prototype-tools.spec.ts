@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { createRequirement, loadRequirement } from '../src/kernel/requirement-store.js'
-import { readStagedPrototype } from '../src/prototype/store.js'
+import { readStagedPrototype, writeStagedPrototype } from '../src/prototype/store.js'
 import { createPrototypeTools } from '../src/tools/prototype-tools.js'
 
 /** 直接调用同步工具体；执行上下文在本工具里没有被读到。 */
@@ -52,7 +52,7 @@ const HTML2 = HTML.replace('页脚', '原型测试需求 一段正文 页脚')
 describe('prototype_draft', () => {
   it('只注册这一组原型工具，落盘 HTML 并登记到需求的可选 prototype 字段', async () => {
     expect(createPrototypeTools('x').map(tool => tool.name)).toEqual([
-      'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk',
+      'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk',
     ])
     const { spec, id } = makeSpec()
     const result = await call(spec, {
@@ -313,5 +313,99 @@ describe('prototype_stage 附加块与内联样式去重', () => {
     const inlineStyle = /<li style="([^"]*)"/.exec(html)?.[1] ?? ''
     expect(inlineStyle).toBe('aspect-ratio: 1 / 1')
     expect(inlineStyle.match(/aspect-ratio/g) ?? []).toHaveLength(1)
+  })
+})
+
+/** 模板精调页：两页各有可直接命中的列表项。 */
+const INSPECT_TEMPLATE_HTML = '<!doctype html><html><head><meta charset="utf-8"><title>模板精调</title><style>body{color:#111111}</style></head><body>'
+  + '<section class="lcoder-tpl-page" data-tpl-page-id="tpl-page-1" data-tpl-page-name="首页"><nav>导航</nav><ul><li>旧正文</li></ul></section>'
+  + '<section class="lcoder-tpl-page" data-tpl-page-id="tpl-page-2" data-tpl-page-name="详情"><nav>详情导航</nav><ul><li>第二页正文</li></ul></section>'
+  + '</body></html>'
+
+describe('prototype_inspect', () => {
+  const STAGED_HTML = '<!doctype html><html><head><style>'
+    + '.ui-carousel-slide::before{content:"";display:block}'
+    + '.card:hover{color:#ff0000}'
+    + '.unused{color:#00ff00}'
+    + '</style><style data-lcoder-patch-style="p">.ui-carousel-arrow::before{transform:scale(.96)}</style></head><body>'
+    + '<section data-tpl-page-id="tpl-page-1" data-tpl-page-name="首页">'
+    + '<div class="ui-carousel"><div class="ui-carousel-slide">'
+    + '<button class="ui-carousel-arrow card" data-glyph="‹">‹</button>'
+    + '</div></div>'
+    + '<script data-lcoder-patch-script="p">document.body.dataset.patched="1"</script>'
+    + '</section>'
+    + '<section data-tpl-page-id="tpl-page-2"><p>另一页</p></section>'
+    + '</body></html>'
+
+  it('优先读暂存、返回命中 ::before 规则并带出目标页补丁脚本', async () => {
+    const { spec } = makeSpec()
+    writeStagedPrototype(spec, '__template__', {
+      requirementId: '__template__',
+      html: STAGED_HTML,
+      changeKind: 'visual',
+      summary: ['暂存一版'],
+      changedDomPaths: [],
+      createdAt: '2026-11-23T00:00:00.000Z',
+    })
+    const tool = createPrototypeTools(spec).find(item => item.name === 'prototype_inspect')
+    if (tool === undefined) throw new Error('没有 prototype_inspect')
+
+    const result = await callTool(tool, {
+      requirementId: '__template__',
+      pageId: 'tpl-page-1',
+      domPath: 'section[data-tpl-page-id="tpl-page-1"] > div.ui-carousel:nth-child(1) > div.ui-carousel-slide:nth-child(1) > button.ui-carousel-arrow:nth-child(1)',
+      keywords: ['unused'],
+    })
+
+    expect(result.source).toBe('staged')
+    expect(result.pageId).toBe('tpl-page-1')
+    expect(result.targetHtml).toContain('class="ui-carousel-arrow card"')
+    expect(result.matchedCss).toContain('.ui-carousel-arrow::before')
+    expect(result.matchedCss).toContain('::before')
+    expect(result.matchedCss).toContain(':hover')
+    expect(result.matchedCss).toContain('.unused')
+    expect(result.patchScripts).toEqual(['document.body.dataset.patched="1"'])
+  })
+
+  it('injectStageExtras 给目标页自动包 @scope，已带 @scope 时不重复嵌套', async () => {
+    const { spec } = makeSpec()
+    const stage = async (args: Record<string, unknown>) => {
+      const tool = createPrototypeTools(spec).find(item => item.name === 'prototype_stage')
+      if (tool === undefined) throw new Error('没有 prototype_stage')
+      const result = await callTool(tool, args)
+      if (result === undefined) throw new Error('prototype_stage 没有返回结果')
+      return result
+    }
+    const patch = {
+      domPath: 'section[data-tpl-page-id="tpl-page-2"] > nav:nth-child(1)',
+      action: 'style',
+      newCss: 'font-weight: 600',
+    }
+
+    expect((await stage({
+      requirementId: '__template__',
+      html: INSPECT_TEMPLATE_HTML,
+      changeKind: 'visual',
+      summary: ['局部样式'],
+      patches: [patch],
+      extraCss: '.is-active{color:#00aa00}',
+    })).ok).toBe(true)
+    const first = readStagedPrototype(spec, '__template__')?.html ?? ''
+    expect(first).toContain('@scope (section[data-tpl-page-id="tpl-page-2"]) {')
+    expect(first.match(/@scope /g) ?? []).toHaveLength(1)
+    expect(first).toContain('.is-active{color:#00aa00}')
+
+    const alreadyScoped = '@scope (section[data-tpl-page-id="tpl-page-2"]) { .is-active{color:#ff0000} }'
+    expect((await stage({
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['再调局部样式'],
+      patches: [patch],
+      extraCss: alreadyScoped,
+    })).ok).toBe(true)
+    const second = readStagedPrototype(spec, '__template__')?.html ?? ''
+    expect(second.match(/@scope /g) ?? []).toHaveLength(1)
+    expect(second).toContain(alreadyScoped)
+    expect(second).not.toContain('.is-active{color:#00aa00}')
   })
 })

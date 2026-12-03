@@ -28,7 +28,7 @@ import type { BuiltinRoleId } from '../schema/roles.js'
  * 签署是人机命令（`ctx.commands`，不经过模型回合），见 docs/cookbook/adding-a-tool.md。
  */
 export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
-  drafting: ['file_read', 'file_outline', 'file_search', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'],
+  drafting: ['file_read', 'file_outline', 'file_search', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'spec_bind', 'task_read', 'task_draft', 'contract_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'],
   contracted: [
     'file_read',
     'file_outline',
@@ -61,6 +61,7 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
     'prototype_draft',
     'prototype_patch',
     'prototype_stage',
+    'prototype_inspect',
     'prototype_blueprint',
     'prototype_stage_chunk',
     'role_draft',
@@ -97,6 +98,7 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
     'prototype_draft',
     'prototype_patch',
     'prototype_stage',
+    'prototype_inspect',
     'prototype_blueprint',
     'prototype_stage_chunk',
     'role_draft',
@@ -133,6 +135,7 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
     'prototype_draft',
     'prototype_patch',
     'prototype_stage',
+    'prototype_inspect',
     'prototype_blueprint',
     'prototype_stage_chunk',
     'task_close',
@@ -190,6 +193,7 @@ export const UNSCOPEED_SURFACE: readonly string[] = [
   'prototype_draft',
   'prototype_patch',
   'prototype_stage',
+  'prototype_inspect',
   'prototype_blueprint',
   'prototype_stage_chunk',
   'git_status',
@@ -215,7 +219,7 @@ export const ROLES: readonly RoleId[] = BUILTIN_ROLES
  * `contract_sign` 不在任何一行里，它是人机命令（见文件头那条注意）。
  * `dev` 这一行必须等于 `allToolNames()` 去掉只对特定角色开放的 `role_draft`、`requirement_draft`、
  * `requirement_revise`、`requirement_propose`、`requirement_patch_propose`、`requirement_amend`、`requirement_review_draft`
- * `requirement_split_plan`、`prototype_draft`、`prototype_patch`、`prototype_stage`、
+ * `requirement_split_plan`、`prototype_draft`、`prototype_patch`、`prototype_stage`、`prototype_inspect`、
  * `prototype_blueprint` 与 `prototype_stage_chunk`，否则新增工具会静默地对实施角色隐身，
  * `surface.spec.ts` 用一条断言钉住这个等式。
  */
@@ -286,7 +290,7 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
    * 仅放行读取与原型暂存/落盘；没有 file_edit / cmd_run / 签署 / 过审 / 拆分类能力。
    * `ask_user_question` 由 preset 的 ask-user 工具提供，不在本包掩码里，列出仅作口径。
    */
-  prototype: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question'],
+  prototype: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question'],
 }
 
 /**

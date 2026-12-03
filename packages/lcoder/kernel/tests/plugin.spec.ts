@@ -43,6 +43,7 @@ const TOOL_NAMES = [
   'proposal_draft',
   'prototype_blueprint',
   'prototype_draft',
+  'prototype_inspect',
   'prototype_patch',
   'prototype_stage',
   'prototype_stage_chunk',
@@ -459,7 +460,7 @@ describe('插件装配', () => {
     expect(logged.mock.calls.map(call => String(call[0])).join('\n')).toContain('读任务状态失败')
   })
 
-  it('启动自检报出注册的三十五个工具，且没有掩码缺口', () => {
+  it('启动自检报出注册的三十六个工具，且没有掩码缺口', () => {
     const { spec } = makeRepo()
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const harness = makeHarness()
@@ -467,7 +468,7 @@ describe('插件装配', () => {
     harness.runEffects()
 
     const text = logged.mock.calls.map(call => String(call[0])).join('\n')
-    expect(text).toContain('已注册 35 个工具')
+    expect(text).toContain('已注册 36 个工具')
     expect(text).not.toContain('掩码声明了但未注册')
     expect(text).not.toContain('任何状态都看不到')
   })

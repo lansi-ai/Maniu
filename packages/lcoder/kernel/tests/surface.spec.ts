@@ -118,7 +118,7 @@ describe('掩码自检', () => {
 
 describe('未归属工具面', () => {
   it('只放开立项需要的读取、建任务与立项落盘能力，外加出方案、起草与改写需求', () => {
-    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'])
+    expect(UNSCOPEED_SURFACE).toEqual(['file_read', 'file_outline', 'file_search', 'file_list', 'project_draft', 'env_command_upsert', 'ops_shell', 'spec_query', 'spec_draft', 'task_read', 'task_draft', 'proposal_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'git_status', 'git_diff', 'role_draft'])
     expect(UNSCOPEED_SURFACE).not.toContain('file_edit')
     expect(UNSCOPEED_SURFACE).not.toContain('cmd_run')
     expect(UNSCOPEED_SURFACE).not.toContain('spec_bind')
@@ -191,7 +191,7 @@ describe('角色天花板', () => {
   })
 
   it('实施角色等于全集去掉只对特定角色开放的工具', () => {
-    const roleOnly = ['ops_shell', 'role_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk']
+    const roleOnly = ['ops_shell', 'role_draft', 'requirement_draft', 'requirement_revise', 'requirement_propose', 'requirement_patch_propose', 'requirement_amend', 'requirement_review_draft', 'requirement_split_plan', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk']
     expect([...ROLE_TOOLS.dev].sort()).toEqual(
       allToolNames().filter(name => !roleOnly.includes(name)),
     )
@@ -200,7 +200,7 @@ describe('角色天花板', () => {
   it('原型设计师只拿到读取与原型工具，没有代码、签署、过审与拆分类能力', () => {
     expect(ROLES).toContain('prototype')
     expect(ROLE_TOOLS.prototype).toEqual([
-      'file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question',
+      'file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question',
     ])
     for (const tool of ['file_edit', 'cmd_run', 'contract_sign', 'task_close', 'requirement_approve', 'requirement_split_plan']) {
       expect(ROLE_TOOLS.prototype).not.toContain(tool)

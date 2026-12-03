@@ -1139,6 +1139,12 @@ export interface StudioCoDesignInput {
   readonly visualAuditIssues?: readonly PrototypeVisualAuditIssue[] | undefined
   /** 当前模板 `:root` 里真实存在的 CSS 变量名；非空时注入白名单，禁止臆造变量。 */
   readonly cssVariables?: readonly string[] | undefined
+  /**
+   * 是否为当前协作会话的首轮；缺省按首轮处理。
+   * 首轮注入作用域、页面清单、变量白名单与三条交付约定；续轮只发当前基准与当前页，
+   * 避免每轮都重复整份模板上下文。
+   */
+  readonly isFirstTurn?: boolean | undefined
 }
 
 /**
@@ -1182,9 +1188,6 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。把单个元素改成带交互的复杂组件（轮播、弹窗、抽屉、Tab、步骤条）时，优先用 patches + extraCss/extraScript 局部完成：newHtml 只放组件结构，局部样式与轻量脚本分别放 extraCss、extraScript，避免重吐整页。'
   // 多页模板的三级策略只在这里出现一次：模板结构段不再重复，避免同一套规则占两遍长度。
   const multiPageStrategy = '三级修改策略（从轻到重）：① 只改文案、样式、删元素或简单静态替换 → 用 prototype_stage 的 patches（1 步完成，不必先读文件）；② 点选单个元素改造成复杂交互组件（轮播、弹窗、抽屉、Tab 切换、步骤条、倒计时）→ 直接 patches（replace 锚点）+ extraCss + extraScript 一步完成，不必读整页、不读 runtime shell、不重吐 pageHtml：newHtml 只放组件结构，局部样式与轻量脚本分别放 extraCss、extraScript，优先复用内置 .ui-* 类，严禁为了凑 patches 手写大段内联 style 与 onclick；仅整页多处不相邻重排才用 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框）；③ 跨多页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
-  const wholePageRule = multiPage
-    ? multiPageStrategy
-    : '按三级策略从轻到重：① 只改文案、改样式、删元素或简单静态替换时，优先用 patches（1 步完成，不必先读文件）；② 把点选元素改造成复杂交互组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时）时，直接 patches（replace 锚点）+ extraCss + extraScript 一步完成，不必读整页、不读 runtime shell、不重吐 pageHtml；整页多处不相邻重排时才用 prototype_stage 的 pageId + pageHtml 提交该页，页内写干净的局部 <style> 与轻量自包含 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
   const summaryRule = isTemplate
     ? '暂存条目 requirementId 固定填 "__template__"；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。'
     : `暂存条目 requirementId 填 ${input.requirementId}；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。`
@@ -1247,9 +1250,9 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       '- 保留其余未涉及页面的内容以及 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变。',
       '- 模板源码内不要写设备画框、无限画布节点、连线脚本或 lcoder-inf-manifest；这些由 Studio 现场套壳。',
       '- 不要把模板拆成多个单页文件：单页 pageHtml 与整份 HTML 都必须是同一份多页源码的组成部分。',
-      cssVariables.length > 0
-        ? `- 速查 CSS 变量（只允许这些）：${cssVariables.join('、')}。`
-        : '- 速查 CSS 变量：--bg-canvas、--bg-surface、--accent、--text-primary、--text-secondary、--border-subtle、--radius-card。',
+      ...(cssVariables.length > 0
+        ? []
+        : ['- 速查 CSS 变量：--bg-canvas、--bg-surface、--accent、--text-primary、--text-secondary、--border-subtle、--radius-card。']),
       '- 速查内置组件类：.ui-carousel（含 track/slide/arrow 44px 热区/dots/dot）、.ui-stepper、.ui-empty、.ui-kpi、.ui-hero-card、.ui-card-grid-2、.ui-icon-grid、.ui-subtabs、.ui-record-list、.ui-table、.ui-btn-primary；直接复用这些类，不要为查样式反复 file_search index.html。',
       '- 跨页跳转：给按钮/导航项加 data-go-page="<目标 pageId 或页面名>"，由 Studio 负责切页。',
       '- 检索纪律：模板源码不含外部组件库或预设轮播/切页脚本，不要为查找这类脚本反复 file_search / file_read __template__/index.html。',
@@ -1279,36 +1282,58 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ? []
     : ['', buildStudioVisualAutoHealPrompt(input.visualAuditIssues)]
 
+  // 首轮变量白名单只在这里出现一次：模板多页速查清单一角不再重复同一组变量。
+  const cssVariableRule = cssVariables.length === 0
+    ? ''
+    : multiPage
+      ? `速查 CSS 变量（只允许这些）：${cssVariables.join('、')}（严禁臆造未定义的变量名如 --text-primary / --text-secondary，颜色务必给可降级值或只用上述真实变量）。`
+      : `当前模板可用 CSS 变量仅限：${cssVariables.join('、')}（严禁臆造未定义的变量名如 --text-primary / --text-secondary，颜色务必给可降级值或只用上述真实变量）。`
+  const isFirstTurn = input.isFirstTurn !== false
   const requirementLines = (() => {
     const lines: string[] = []
     const add = (text: string): void => { lines.push(`${String(lines.length + 1)}. ${text}`) }
-    if (input.anchors.length === 0) {
-      add('先判断这一轮要不要动原型：用户若只是打招呼、询问现状或闲聊，没有提出任何修改要求，就不调用任何工具、也不改原型，用 1 到 2 句自然简短的话直接回复（例如请他按住 Alt 点选想改的元素，或直接说出想改哪里）。')
-      add(`确实要改时${multiPage ? multiPageStrategy : patchRule}`)
-    } else {
-      add(`这一轮有明确的点选元素，按修改意见改这些元素：${multiPage ? multiPageStrategy : patchRule}`)
-    }
-    if (!multiPage) add(wholePageRule)
-    add(summaryRule)
-    add('changedDomPaths 填本轮实际改动区域的 DOM 路径，优先取上面点选锚点的 domPath；只改样式也要填。')
-    add(kindRule)
-    add(tokenRule)
-    if (cssVariables.length > 0) {
-      add(`当前模板可用 CSS 变量仅限：${cssVariables.join('、')}（严禁臆造未定义的变量名如 --text-primary / --text-secondary，颜色务必给可降级值或只用上述真实变量）。`)
-    }
-    add(retryRule)
-    add(removeRule)
-    add(noAskRule)
-    add(reportRule)
+    // 首轮只给三条高杠杆约定：边界、视觉与 CSS 隔离、排障与交付。
+    add(`边界：${isTemplate ? '只打磨当前模板，不读写业务需求正文与项目级正式原型；' : '不直接覆盖正式版 HTML，也不自行改动需求正文；'}${multiPage ? multiPageStrategy : `${patchRule} 整页多处不相邻重排时才用 pageId + pageHtml 提交该页，并保留该页全部有效样式；只有大范围跨区块改版才把完整 html 传给 prototype_stage。`}`)
+    add([tokenRule, ...(cssVariableRule === '' ? [] : [cssVariableRule])].join('\n'))
+    add(`排障与交付：${removeRule} changedDomPaths 填本轮实际改动区域的 DOM 路径，优先取上面点选锚点的 domPath；只改样式也要填。${summaryRule}${kindRule}${noAskRule}${retryRule}${reportRule}`)
     return lines
   })()
+  const header = isTemplate
+    ? (multiPage
+      ? '请联合打磨当前官方模板的多页界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。'
+      : '请打磨当前官方单页模板的这一轮界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。')
+    : `请回应需求 ${input.requirementId}「${input.requirementTitle}」的这一轮原型意见：可能只是闲聊或询问现状，也可能是具体修改要求。`
+  const currentPage = focusPage ?? templatePageList.find(page => page.pageId === input.activePageId)
+  const currentPageBlock = currentPage === undefined
+    ? []
+    : [`【当前页】【${currentPage.pageName}】data-tpl-page-id=${currentPage.pageId}（${currentPage.portal === 'mobile' ? '移动端' : 'PC 端'}）`]
+  const inspectHint = input.hasVisualSnapshots === true || input.visualReviewMode === true
+    ? ['', '本轮附带真实渲染截图：如排查显示异常，请先用 prototype_inspect 核对生效源码与命中样式，定位根因后一次修正。']
+    : []
+
+  // 续轮省略作用域、整页清单、变量全集与三条约定，只发当前基准、当前页与这一轮的锚点和意见。
+  if (!isFirstTurn) {
+    return [
+      header,
+      ...currentPageBlock,
+      '',
+      '【当前基准】',
+      input.baselineNote.trim(),
+      '',
+      '【点选锚点】',
+      anchorLines,
+      '',
+      '【修改意见】',
+      instructionBlock,
+      ...(uxTip === '' ? [] : ['', '【UX 组件要点】', uxTip]),
+      ...visualReviewBlock,
+      ...visualAuditBlock,
+      ...inspectHint,
+    ].join('\n')
+  }
 
   return [
-    isTemplate
-      ? (multiPage
-        ? '请联合打磨当前官方模板的多页界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。'
-        : '请打磨当前官方单页模板的这一轮界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。')
-      : `请回应需求 ${input.requirementId}「${input.requirementTitle}」的这一轮原型意见：可能只是闲聊或询问现状，也可能是具体修改要求。`,
+    header,
     ...templateScopeBlock,
     ...templatePagesBlock,
     '',

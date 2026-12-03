@@ -1179,9 +1179,8 @@ body {
 .ui-carousel-cta { transition: background 150ms ease, border-color 150ms ease, transform 100ms ease; }
 .ui-carousel-cta:active,
 .ui-carousel-dot:active { transform: scale(0.96); }
-/* 箭头用 translateY(-50%) 垂直居中；按下时保留位移，只缩 ::before，避免整颗按钮下跳。 */
-.ui-carousel-arrow:active { transform: translateY(-50%); }
-.ui-carousel-arrow:active::before { transform: scale(0.96); }
+/* 箭头用 translateY(-50%) 垂直居中；按下时保留位移并整体缩一点，避免整颗按钮下跳。 */
+.ui-carousel-arrow:active { transform: translateY(-50%) scale(0.96); }
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -1216,6 +1215,7 @@ textarea:focus-visible,
 .ui-carousel-slide {
   box-sizing: border-box;
   display: flex;
+  flex-direction: column;
   flex: 0 0 100%;
   min-width: 100%;
   align-items: center;
@@ -1271,27 +1271,20 @@ textarea:focus-visible,
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-.ui-carousel-arrow::before {
-  content: attr(data-glyph);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-pill);
+  /* 8px 透明边框保住 44px 热区，底色与圆角直接画在按钮本体上，不再依赖伪元素。 */
+  border: 8px solid transparent;
+  border-radius: 50%;
   background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  background-clip: padding-box;
   color: var(--fg);
   font-size: 15px;
   line-height: 1;
-  transition: transform 100ms ease;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background 150ms ease, transform 100ms ease;
 }
-.ui-carousel-arrow:hover::before { background: var(--bg-surface); }
+.ui-carousel-arrow::after { content: attr(data-glyph); }
+.ui-carousel-arrow:hover { background: var(--bg-surface); background-clip: padding-box; }
 .ui-carousel-arrow.prev { left: 2px; }
 .ui-carousel-arrow.next { right: 2px; }
 .ui-carousel-dots {

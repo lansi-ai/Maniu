@@ -122,6 +122,16 @@ describe('prototype-preview-preload', () => {
     expect(button.style.getPropertyValue('outline')).toContain('2px solid')
   })
 
+  it('上报的 html 不含检查器临时蓝色 outline 与空 style 属性', () => {
+    const button = document.querySelector<HTMLElement>('#go')
+    if (button === null) throw new Error('missing button')
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    const info = electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo
+    expect(info.html).toContain('<button id="go"')
+    expect(info.html).not.toContain('outline')
+    expect(info.html).not.toContain('style=""')
+  })
+
   it('点选上报外扩矩形并补齐边框、层级与布局类计算样式', async () => {
     document.body.innerHTML = '<div id="box" style="border:1px solid rgb(1,2,3);opacity:0.8;overflow:hidden;z-index:3;transform:none;gap:4px;flex-direction:row;justify-content:center;align-items:center">Hi</div>'
     const box = document.querySelector<HTMLElement>('#box')

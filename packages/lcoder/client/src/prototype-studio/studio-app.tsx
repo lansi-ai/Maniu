@@ -492,6 +492,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   )
   const chatSessionIdRef = useRef(chatSessionId)
   chatSessionIdRef.current = chatSessionId
+  /**
+   * 已经发过首轮上下文的协作会话号；null 表示尚未引导。
+   * 首次拿到某个会话号时按首轮注入完整上下文，同一会话的后续轮次走精简续轮。
+   */
+  const bootstrappedSessionIdRef = useRef<string | null>(null)
 
   const roleModels = useRoleModels()
   const roleBinding = roleModels.map[currentPresetId(STUDIO_ROLE_PRESET)] ?? null
@@ -1728,6 +1733,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setFollowStreamId(null)
     skipStagedReadRef.current = true
     chatSessionIdRef.current = null
+    bootstrappedSessionIdRef.current = null
     setChatSessionId(null)
     setTurn(undefined)
     setThreadEpoch(epoch => epoch + 1)
@@ -1740,6 +1746,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     if (chatSessionId === null) return
     void openFollowStream(chatSessionId)
   }, [chatSessionId, openFollowStream])
+
+  // 切模板或换需求等于换协作上下文：下一个会话重新按首轮注入完整说明。
+  useEffect(() => {
+    bootstrappedSessionIdRef.current = null
+  }, [requirementId, templateIdForSession])
 
   // 首帧读暂存：先激活协作会话，再读暂存并画到画布。
   useEffect(() => {
@@ -1853,6 +1864,10 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       readonly echoInstruction?: string
     } = {},
   ): Promise<boolean> => {
+    // 顺序固定：先拿到会话号，再判断首轮并拼提示词，再对齐模型、确保跟随流已打开，再发消息；
+    // 回显等宿主接受后才记录。反过来的话宿主会在流打开前就报 running=true，界面收不到那次回执，永远等不到结束。
+    const sid = await ensureChatSession()
+    if (sid === null) return false
     const cssVariables = extractCssCustomProperties(staged?.html ?? committedHtml ?? '')
     const prompt = buildStudioCoDesignPrompt({
       requirementId,
@@ -1861,6 +1876,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       instruction,
       anchors,
       hasVisualSnapshots: options.visualReviewMode === true || images.length > 0,
+      isFirstTurn: bootstrappedSessionIdRef.current !== sid,
       ...(cssVariables.length === 0 ? {} : { cssVariables }),
       ...(options.visualReviewMode === true ? { visualReviewMode: true } : {}),
       ...(options.visualAuditIssues === undefined ? {} : { visualAuditIssues: options.visualAuditIssues }),
@@ -1875,10 +1891,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           activePageId: activePageId ?? undefined,
         }),
     })
-    // 顺序固定：先拿到会话号，再对齐模型，再确保跟随流已打开，再发消息；回显等宿主接受后才记录。
-    // 反过来的话宿主会在流打开前就报 running=true，界面收不到那次回执，永远等不到结束。
-    const sid = await ensureChatSession()
-    if (sid === null) return false
     // 复用旧会话时也要再对齐一次：上一轮之后岗位绑定或目录默认可能刚改过，
     // 旧会话也可能还记着已下线模型；每次发送都显式切到当前有效模型与思考等级。
     await ensureSessionModel(invoke, sid, effectiveModelRef.current, currentReasoningEffortRef.current)
@@ -1896,6 +1908,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       setTurn(undefined)
       return false
     }
+    // 宿主接受后才记下这个会话已完成首轮引导，后续同会话自动走精简续轮。
+    bootstrappedSessionIdRef.current = sid
     // 只有宿主接受之后才回显本轮：接受前到达的实时帧属于上一轮或排队噪声，不能算到本轮头上。
     setTurn({ instruction: options.echoInstruction ?? instruction, anchors, sentAt })
     return true

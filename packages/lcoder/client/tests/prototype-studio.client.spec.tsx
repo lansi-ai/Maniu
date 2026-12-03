@@ -2018,6 +2018,42 @@ describe('模板精调独立会话', () => {
     expect(lastSessionPromptId()).toBe('chat-1')
   })
 
+  it('同一会话首轮注入完整上下文、第二轮精简，新建对话后重新按首轮发送', async () => {
+    const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (base === undefined) throw new Error('缺少内置零售模板')
+    seedTemplate(base)
+    await renderTemplateStudioApp(makeStreamBridge())
+    const lastPromptText = (): string => {
+      const call = calls.filter(entry => entry.namespace === 'session' && entry.method === 'prompt').at(-1)
+      const request = isRecord(call?.args) && isRecord(call.args.request) ? call.args.request : undefined
+      const content: readonly unknown[] = Array.isArray(request?.content) ? request.content : []
+      const text = content.find(part => isRecord(part) && part.type === 'text')
+      return isRecord(text) && typeof text.text === 'string' ? text.text : ''
+    }
+
+    await sendAnchorNote('把主按钮改成主色')
+    const first = lastPromptText()
+    expect(first).toContain('【模板精调作用域】')
+    expect(first).toContain('【交付要求】')
+
+    await settleTurn('chat-1')
+    await sendAnchorNote('再把卡片间距调大')
+    const second = lastPromptText()
+    expect(second).toContain('【当前页】')
+    expect(second).toContain('再把卡片间距调大')
+    expect(second).not.toContain('【模板精调作用域】')
+    expect(second).not.toContain('【交付要求】')
+    expect(second.length).toBeLessThan(first.length)
+
+    await settleTurn('chat-1')
+    await click('studio-new-chat')
+    await sendAnchorNote('重新开始')
+    expect(lastSessionPromptId()).toBe('chat-2')
+    const third = lastPromptText()
+    expect(third).toContain('【模板精调作用域】')
+    expect(third).toContain('【交付要求】')
+  })
+
   it('点 studio-new-chat 断开旧跟随流并清空线程记录，下一条消息新建会话', async () => {
     const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
     if (base === undefined) throw new Error('缺少内置零售模板')

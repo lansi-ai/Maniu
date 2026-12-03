@@ -198,6 +198,10 @@ function selectionRectOf(element: Element): PrototypeSelectionRect | undefined {
 
 function report(element: Element): void {
   const rect = selectionRectOf(element)
+  // 蓝色选中描边会一起进截图与上报 HTML：先撤掉再读 outerHTML，主进程截完再恢复。
+  const target = element instanceof HTMLElement ? element : undefined
+  clearHighlight()
+  if (target !== undefined && target.getAttribute('style') === '') target.removeAttribute('style')
   const info: PrototypeSelectionInfo = {
     domPath: prototypeDomPathOf(element),
     html: safeHtml(element.outerHTML),
@@ -205,9 +209,6 @@ function report(element: Element): void {
     label: labelOf(element),
     ...(rect === undefined ? {} : { rect }),
   }
-  // 蓝色选中描边会一起进截图：上报前先撤掉，主进程截完再恢复。
-  const target = element instanceof HTMLElement ? element : undefined
-  clearHighlight()
   void api.reportSelection(info).catch((error: unknown) => {
     // 上报失败只丢这次点选，不把未处理拒绝抛回原型页面。
     void error
