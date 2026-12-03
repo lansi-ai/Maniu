@@ -991,6 +991,144 @@ body:has(.studio-app) #root {
   cursor: not-allowed;
 }
 
+/* 半静默视觉自检状态条：fixing 琥珀、fixed 绿、residual 告警。 */
+.studio-audit-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.studio-audit-strip-fixing {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  color: var(--foreground);
+}
+
+.studio-audit-strip-fixed {
+  background: rgba(21, 128, 61, 0.10);
+  border: 1px solid rgba(21, 128, 61, 0.26);
+  color: var(--foreground);
+}
+
+.studio-audit-strip-residual {
+  background: rgba(220, 38, 38, 0.10);
+  border: 1px solid rgba(220, 38, 38, 0.30);
+  color: var(--foreground);
+}
+
+.dark .studio-audit-strip-fixing,
+[data-theme='dark'] .studio-audit-strip-fixing {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+.dark .studio-audit-strip-fixed,
+[data-theme='dark'] .studio-audit-strip-fixed {
+  background: rgba(74, 222, 128, 0.12);
+  border-color: rgba(74, 222, 128, 0.26);
+}
+
+.dark .studio-audit-strip-residual,
+[data-theme='dark'] .studio-audit-strip-residual {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.32);
+}
+
+.studio-audit-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-audit-strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+/* 呼吸点：只做透明度与缩放，不动布局。 */
+.studio-audit-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  animation: studio-audit-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes studio-audit-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.8); }
+}
+
+.studio-audit-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  color: var(--muted-foreground, var(--foreground));
+}
+
+.studio-audit-issues strong {
+  color: var(--foreground);
+}
+
+.studio-audit-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
+#root button.studio-audit-toggle {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #15803d;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dark #root button.studio-audit-toggle,
+[data-theme='dark'] #root button.studio-audit-toggle {
+  color: #4ade80;
+}
+
+#root button.studio-audit-retry {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid rgba(220, 38, 38, 0.30);
+  border-radius: 6px;
+  background: var(--glass-surface, #fff);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#root button.studio-audit-retry:hover:not(:disabled) {
+  background: var(--glass-nav-hover);
+}
+
+#root button.studio-audit-retry:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+
 .studio-summary {
   margin: 0;
   padding-left: 18px;

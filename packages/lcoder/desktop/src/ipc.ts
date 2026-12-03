@@ -12,8 +12,9 @@ import type {
   DesktopPreferences, DirectoryPickResult, EventOutcome, HostState, PrototypeInteractionMode,
   PrototypeSelectionInfo, PrototypeSelectionRect, PrototypeSelectionSnapshot, PrototypeStudioDockAction,
   PrototypeStudioDockState, PrototypeStudioFloatingBounds, PrototypeStudioHtmlPayload, PrototypeStudioMode,
-  PrototypeStudioOpenRequest, UpdateCheck, WindowAction, WindowStateInfo,
+  PrototypeStudioOpenRequest, PrototypeVisualAuditResult, UpdateCheck, WindowAction, WindowStateInfo,
 } from './contract.ts'
+import { parseVisualAuditResult } from './prototype-visual-audit.ts'
 import { DESKTOP_MESSAGES, fillDesktop, readDesktopPreferences, writeDesktopPreferences } from './desktop-locale.ts'
 import { isDesktopLocale, preferencePatchOf } from './preferences.ts'
 import type { HostLink } from './link.ts'
@@ -107,6 +108,8 @@ const SELECTION_SNAPSHOT_MAX_WIDTH = 768
 const PREVIEW_SNAPSHOT_MAX_WIDTH = 960
 /** 二次缩放宽度：首次 768 仍超限时再压到这一档。 */
 const SNAPSHOT_RETRY_WIDTH = 512
+/** 视觉体检执行脚本的超时；超时按 null 返回，不阻塞协作界面。 */
+const VISUAL_AUDIT_TIMEOUT_MS = 2000
 
 /** 只读截图所需的 NativeImage 面；测试用结构替身，不依赖 Electron 实例。 */
 interface SnapshotImage {
@@ -175,6 +178,24 @@ async function captureSnapshot(
   }
 }
 
+/**
+ * 给一次渲染进程脚本加超时；超时或抛错都返回 undefined。
+ * @param promise - executeJavaScript 的返回值。
+ * @param ms - 最长等待毫秒数。
+ * @returns 脚本结果；超时或失败为空。
+ */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { resolve(undefined) }, ms)
+    void promise.then((value) => {
+      clearTimeout(timer)
+      resolve(value)
+    }).catch(() => {
+      clearTimeout(timer)
+      resolve(undefined)
+    })
+  })
+}
 /**
  * 校验预览窗口的元素上报：只收 domPath/html/css 三个受限长度的字符串，以及可选矩形。
  * @param value - `lcoder:prototype-selection-report` 的载荷。
@@ -487,6 +508,48 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     if (source === undefined || source.isDestroyed() || !isCaptureSource(source)) return null
     const snapshot = await captureSnapshot(source, undefined, PREVIEW_SNAPSHOT_MAX_WIDTH)
     return snapshot ?? null
+  })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioRunVisualAudit, async (
+    _event: IpcMainInvokeEvent,
+    value: unknown,
+  ): Promise<PrototypeVisualAuditResult | null> => {
+    const studio = prototypeStudio
+    if (studio === undefined || studio.window.isDestroyed()) return null
+    const source = studio.previewWebContents()
+    if (source === undefined || source.isDestroyed()) return null
+    const scope: string[] = []
+    if (Array.isArray(value)) {
+      for (const path of value) {
+        if (typeof path !== 'string') continue
+        scope.push(path.slice(0, 2000))
+      }
+    }
+    const script = `window.lcoderAudit && window.lcoderAudit.run(${JSON.stringify(scope)})`
+    let raw: unknown
+    try {
+      raw = await withTimeout(source.executeJavaScript(script, true), VISUAL_AUDIT_TIMEOUT_MS)
+    } catch {
+      return null
+    }
+    const parsed = parseVisualAuditResult(raw)
+    if (parsed === undefined) return null
+    if (parsed.issues.length === 0) return parsed
+    // 截图范围优先用问题并集；没有矩形时退回整页。
+    const snapshot = await captureSnapshot(
+      source,
+      parsed.unionRect,
+      SELECTION_SNAPSHOT_MAX_WIDTH,
+    )
+    return snapshot === undefined ? parsed : { ...parsed, snapshot }
+  })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioAuditMarks, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (!Array.isArray(value)) throw new Error('lcoder: 体检标注路径不合法')
+    const paths: string[] = []
+    for (const path of value) {
+      if (typeof path !== 'string') throw new Error('lcoder: 体检标注路径不合法')
+      paths.push(path.slice(0, 2000))
+    }
+    prototypeStudio?.markAuditPaths(paths)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioOpen, (_event: IpcMainInvokeEvent, value: unknown) => {
     const request = studioOpenRequestOf(value)

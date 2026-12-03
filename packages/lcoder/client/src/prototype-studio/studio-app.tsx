@@ -9,7 +9,7 @@ import { Button } from '@heroui/react'
 import {
   ChevronDown, ExternalLink, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil,
 } from 'lucide-react'
-import type { StreamFrame } from '@maniu/desktop/contract'
+import type { StreamFrame, PrototypeVisualAuditIssue } from '@maniu/desktop/contract'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
@@ -633,6 +633,16 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [busy, setBusy] = useState(false)
   /** 整页视觉复核截图与发送进行中：卡底栏按钮据此禁用，避免重复发起。 */
   const [visualReviewBusy, setVisualReviewBusy] = useState(false)
+  /** 半静默视觉自愈状态：idle 不渲染、fixing 追修中、fixed 已修好、residual 仍有残留。 */
+  const [visualAuditState, setVisualAuditState] = useState<'idle' | 'fixing' | 'fixed' | 'residual'>('idle')
+  /** 本次体检发现的问题；fixed 时用来展开「查看根因」。 */
+  const [visualAuditIssues, setVisualAuditIssues] = useState<readonly PrototypeVisualAuditIssue[]>([])
+  const [visualAuditDetailOpen, setVisualAuditDetailOpen] = useState(false)
+  /** 本回合是否已经用掉一次自动追修：每个手动回合最多自愈 1 轮。 */
+  const autoHealDoneRef = useRef(false)
+  /** 当前正在结束的回合是不是自动追修回合。 */
+  const autoHealTurnPendingRef = useRef(false)
+  const visualAuditTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [syncStatus, setSyncStatus] = useState<RequirementSyncStatus | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [turnRunning, setTurnRunning] = useState(false)
@@ -730,6 +740,27 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const isStagedReadDisposed = (): boolean => stagedReadDisposedRef.current
   /** 点「新会话」把会话号清空时不重读暂存，避免画布从修改前跳回修改后。 */
   const skipStagedReadRef = useRef(false)
+
+  /**
+   * 清空视觉自愈状态与画布红框；手动改稿、切页或新会话时调用，让下一轮重新体检。
+   */
+  const resetVisualAudit = useCallback((): void => {
+    if (visualAuditTimerRef.current !== null) {
+      clearTimeout(visualAuditTimerRef.current)
+      visualAuditTimerRef.current = null
+    }
+    autoHealDoneRef.current = false
+    autoHealTurnPendingRef.current = false
+    setVisualAuditState('idle')
+    setVisualAuditIssues([])
+    setVisualAuditDetailOpen(false)
+    void bridge?.markAuditPaths?.([])
+  }, [bridge])
+
+  useEffect(() => () => {
+    if (visualAuditTimerRef.current !== null) clearTimeout(visualAuditTimerRef.current)
+  }, [])
+
 
   /** 模板精调是否有多页上下文；只按引用读取，避免载入回调随上下文变化重建。 */
   const templateModeRef = useRef(false)
@@ -945,6 +976,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const switchPage = (targetPageId: string): void => {
     const page = templatePages.find(item => item.pageId === targetPageId)
     if (page === undefined) return
+    resetVisualAudit()
     activePageIdRef.current = targetPageId
     setActivePageId(targetPageId)
     setPagePortalTab(page.portal)
@@ -1520,6 +1552,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
   const commit = async (applyRequirementDiff: boolean, amend: boolean): Promise<void> => {
     if (busy) return
+    resetVisualAudit()
     setBusy(true)
     setNotice(undefined)
     try {
@@ -1546,6 +1579,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
   const discard = async (): Promise<void> => {
     if (busy) return
+    resetVisualAudit()
     setBusy(true)
     setNotice(undefined)
     try {
@@ -1666,6 +1700,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
    */
   const startNewChat = useCallback((): void => {
     if (turnRunning || busy || chatSessionIdRef.current === null) return
+    resetVisualAudit()
     streamEpochRef.current += 1
     const opened = streamRef.current
     streamRef.current = null
@@ -1682,7 +1717,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setThreadEpoch(epoch => epoch + 1)
     setContextUsage({})
     setContextPanelOpen(false)
-  }, [bridge, busy, turnRunning])
+  }, [bridge, busy, resetVisualAudit, turnRunning])
 
   // 进入即跟随已有会话：历史回合能回显，上下文用量也随同一股流的帧更新。
   useEffect(() => {
@@ -1795,7 +1830,10 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     instruction: string,
     anchors: readonly StudioAnchorDraft[],
     images: readonly ChatPendingImage[] = [],
-    options: { readonly visualReviewMode?: boolean } = {},
+    options: {
+      readonly visualReviewMode?: boolean
+      readonly visualAuditIssues?: readonly PrototypeVisualAuditIssue[]
+    } = {},
   ): Promise<boolean> => {
     const prompt = buildStudioCoDesignPrompt({
       requirementId,
@@ -1805,6 +1843,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       anchors,
       hasVisualSnapshots: options.visualReviewMode === true || images.length > 0,
       ...(options.visualReviewMode === true ? { visualReviewMode: true } : {}),
+      ...(options.visualAuditIssues === undefined ? {} : { visualAuditIssues: options.visualAuditIssues }),
       ...(templateContext === null
         ? {}
         : {
@@ -1865,6 +1904,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         return
       }
       setNotice(undefined)
+      resetVisualAudit()
       await sendCoDesign(t('studio.visualReviewPrompt'), [], [image], { visualReviewMode: true })
     } catch (cause: unknown) {
       setNotice(cause instanceof Error ? cause.message : String(cause))
@@ -1873,12 +1913,103 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     }
   }
 
+  /**
+   * 回合结束后跑一次体检：0 异常时普通回合保持静默、自愈回合转绿条；
+   * 有异常时先标红，再决定是否自动追修一轮或停在残留态。
+   * @param changedPaths - 本轮改动的 DOM 路径，作为体检范围。
+   * @param wasAutoHeal - 刚结束的是否为自动追修回合。
+   */
+  const runVisualAuditTurn = async (changedPaths: readonly string[], wasAutoHeal: boolean): Promise<void> => {
+    const audit = bridge?.runVisualAudit
+    if (audit === undefined) return
+    const result = await audit(changedPaths)
+    if (result === null) {
+      if (wasAutoHeal) setVisualAuditState('idle')
+      return
+    }
+    if (result.issues.length === 0) {
+      if (wasAutoHeal) {
+        // 自愈回合干净收尾：保留修前问题供「查看根因」，绿条可折叠。
+        setVisualAuditState('fixed')
+        setVisualAuditDetailOpen(false)
+      } else {
+        setVisualAuditState('idle')
+        setVisualAuditIssues([])
+      }
+      return
+    }
+    setVisualAuditIssues(result.issues)
+    void bridge?.markAuditPaths?.(result.issues.map(issue => issue.domPath))
+    if (autoHealDoneRef.current) {
+      // 已经自动修过一轮仍有异常：停下来交给用户决定，不进入无限循环。
+      setVisualAuditState('residual')
+      return
+    }
+    autoHealDoneRef.current = true
+    setVisualAuditState('fixing')
+    setVisualAuditDetailOpen(false)
+    const image = result.snapshot === undefined
+      ? undefined
+      : pendingImageOfSnapshot(result.snapshot, t('studio.visualAuditImageName'))
+    const accepted = await sendCoDesign(
+      t('studio.visualAuditAutoHealRequest'),
+      [],
+      image === undefined ? [] : [image],
+      { visualAuditIssues: result.issues },
+    )
+    if (accepted) {
+      autoHealTurnPendingRef.current = true
+    } else {
+      setVisualAuditState('residual')
+    }
+  }
+
+  /**
+   * 手动发送一轮修改前先清掉上一轮的自愈状态与红框，让新回合重新体检。
+   * @param instruction - 整体修改意见。
+   * @param anchors - 点选锚点。
+   * @param images - 手动参考图，与点选截图已在输入区合并。
+   * @returns 是否被会话接受。
+   */
+  const handleComposerSend = async (
+    instruction: string,
+    anchors: readonly StudioAnchorDraft[],
+    images: readonly ChatPendingImage[],
+  ): Promise<boolean> => {
+    resetVisualAudit()
+    return sendCoDesign(instruction, anchors, images)
+  }
+
+  /**
+   * 残留态重试：重置自愈额度后按当前改动区域再体检一轮，允许再自动修一次。
+   */
+  const retryVisualAudit = (): void => {
+    if (turnRunning || busy) return
+    const paths = staged?.changedDomPaths ?? []
+    resetVisualAudit()
+    visualAuditTimerRef.current = setTimeout(() => {
+      visualAuditTimerRef.current = null
+      void runVisualAuditTurn(paths, false)
+    }, 0)
+  }
+
   /** 回合结束后重读暂存：有暂存就立刻切到修改后、高亮本轮改动；没有就回到正式版。 */
   const refreshAfterTurn = useCallback((): void => {
-    void refreshStaged().then(showStagedView).catch((cause: unknown) => {
+    const wasAutoHeal = autoHealTurnPendingRef.current
+    autoHealTurnPendingRef.current = false
+    void refreshStaged().then((view) => {
+      showStagedView(view)
+      const changed = view.staged?.changedDomPaths ?? []
+      if (visualAuditTimerRef.current !== null) clearTimeout(visualAuditTimerRef.current)
+      // 延迟一点等画布完成重载，避免体检读到上一版 DOM。
+      visualAuditTimerRef.current = setTimeout(() => {
+        visualAuditTimerRef.current = null
+        void runVisualAuditTurn(changed, wasAutoHeal)
+      }, 180)
+    }).catch((cause: unknown) => {
       setNotice(cause instanceof Error ? cause.message : String(cause))
     })
-  }, [refreshStaged, showStagedView])
+  }, [refreshStaged, showStagedView, runVisualAuditTurn])
 
   /**
    * 手动切换模型：记为本 Studio 会话的选择，并立刻同步到当前协作会话。
@@ -2547,17 +2678,77 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           changeCard={staged === null
             ? undefined
             : (
-              <ChangeCard
-                t={t}
-                staged={staged}
-                busy={busy}
-                syncStatus={syncStatus}
-                requirementLocked={isTemplateMode}
-                onCommit={(applyDiff, amend) => { void commit(applyDiff, amend) }}
-                onDiscard={() => { void discard() }}
-                onVisualReview={() => { void runVisualReview() }}
-                visualReviewDisabled={turnRunning || visualReviewBusy}
-              />
+              <>
+                {visualAuditState === 'idle' ? null : (
+                  <div
+                    className={`studio-audit-strip studio-audit-strip-${visualAuditState}`}
+                    data-testid="studio-visual-audit-strip"
+                    data-state={visualAuditState}
+                    role="status"
+                  >
+                    <div className="studio-audit-strip-head">
+                      <span className="studio-audit-strip-title">
+                        {visualAuditState === 'fixing' && <span className="studio-audit-pulse" aria-hidden="true" />}
+                        {visualAuditState === 'fixed' && <span aria-hidden="true">✓</span>}
+                        {visualAuditState === 'residual' && <span aria-hidden="true">!</span>}
+                        {t(visualAuditState === 'fixing'
+                          ? 'studio.visualAuditFixing'
+                          : visualAuditState === 'fixed'
+                            ? 'studio.visualAuditFixed'
+                            : 'studio.visualAuditResidual',
+                        { count: visualAuditIssues.length })}
+                      </span>
+                      {visualAuditState === 'fixed' && (
+                        <button
+                          type="button"
+                          className="studio-audit-toggle"
+                          data-testid="studio-visual-audit-toggle"
+                          aria-expanded={visualAuditDetailOpen}
+                          onClick={() => { setVisualAuditDetailOpen(open => !open) }}
+                        >
+                          {visualAuditDetailOpen ? t('studio.visualAuditHideDetail') : t('studio.visualAuditShowDetail')}
+                        </button>
+                      )}
+                      {visualAuditState === 'residual' && (
+                        <button
+                          type="button"
+                          className="studio-audit-retry"
+                          data-testid="studio-visual-audit-retry"
+                          disabled={turnRunning || busy}
+                          onClick={retryVisualAudit}
+                        >
+                          {t('studio.visualAuditRetry')}
+                        </button>
+                      )}
+                    </div>
+                    {visualAuditState === 'fixing'
+                      || visualAuditState === 'residual'
+                      || visualAuditDetailOpen
+                      ? (
+                        <ul className="studio-audit-issues" data-testid="studio-visual-audit-issues">
+                          {visualAuditIssues.map(issue => (
+                            <li key={`${issue.kind}-${issue.domPath}-${issue.message}`}>
+                              <strong>{issue.message}</strong>
+                              <span className="studio-audit-path">{issue.domPath}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )
+                      : null}
+                  </div>
+                )}
+                <ChangeCard
+                  t={t}
+                  staged={staged}
+                  busy={busy}
+                  syncStatus={syncStatus}
+                  requirementLocked={isTemplateMode}
+                  onCommit={(applyDiff, amend) => { void commit(applyDiff, amend) }}
+                  onDiscard={() => { void discard() }}
+                  onVisualReview={() => { void runVisualReview() }}
+                  visualReviewDisabled={turnRunning || visualReviewBusy}
+                />
+              </>
             )}
         />
         <AnchorComposer
@@ -2565,7 +2756,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           bridge={bridge}
           running={turnRunning || busy}
           limits={imageLimits}
-          onSend={sendCoDesign}
+          onSend={handleComposerSend}
           {...(activePage === undefined ? {} : { page: { id: activePage.pageId, name: activePage.pageName } })}
           onJumpToPage={switchPage}
           onAnchorsChange={setAnchors}

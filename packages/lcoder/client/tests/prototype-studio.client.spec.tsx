@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostEvent, RemoteResult, StreamFrame } from '@maniu/desktop/contract'
 import { translate, type Translate } from '../src/locale.ts'
 import type { ChatPendingImage } from '../src/chat/composer.ts'
+import type { PrototypeVisualAuditResult } from '@maniu/desktop/contract'
 import type { StagedPrototype } from '../src/prototype/remote.ts'
 import type { PrototypeTemplate } from '../src/prototype/templates.ts'
 import {
@@ -600,6 +601,145 @@ describe('点选截图与视觉复核', () => {
     await click('studio-visual-review')
     expect(element('studio-notice')?.textContent).toContain('截图不可用')
     expect(calls.filter(call => call.namespace === 'session' && call.method === 'prompt')).toHaveLength(1)
+  })
+})
+
+describe('半静默视觉体检自愈', () => {
+  const AUDIT_ISSUE = {
+    kind: 'low-contrast' as const,
+    message: '文字对比度不足（1.2:1），低于 2.6:1 的可读下限',
+    domPath: 'body > p.slogan',
+    css: 'color: #ffffff; background-color: #ffffff',
+  }
+  const DIRTY: PrototypeVisualAuditResult = {
+    issues: [AUDIT_ISSUE],
+    unionRect: { x: 0, y: 0, width: 320, height: 140 },
+    snapshot: SNAPSHOT,
+  }
+  const RESIDUAL: PrototypeVisualAuditResult = {
+    issues: [{ ...AUDIT_ISSUE, message: '内容横向溢出（超出 24px）', kind: 'overflow' }],
+    snapshot: SNAPSHOT,
+  }
+
+  /** 跑完一个普通回合；宿主暂存出 VISUAL。 */
+  async function stageTurn(): Promise<void> {
+    const input = element('studio-instruction-input') as HTMLInputElement
+    await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, '把轮播改成高对比度')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click('studio-send-instruction')
+    state.staged = VISUAL
+    emitEvent('api-session/status', 'chat-1', true)
+    await flush()
+    emitEvent('api-session/status', 'chat-1', false)
+    await flush()
+  }
+
+  /** 等过 180ms 的体检延迟并完成状态更新。 */
+  async function settleVisualAudit(): Promise<void> {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)) })
+    await flush()
+  }
+
+  function auditBridge(results: readonly (PrototypeVisualAuditResult | null)[]): {
+    readonly bridge: StudioBridge
+    readonly audit: ReturnType<typeof vi.fn>
+    readonly marks: ReturnType<typeof vi.fn>
+  } {
+    const remaining = [...results]
+    const audit = vi.fn(async () => remaining.shift() ?? null)
+    const marks = vi.fn(async () => {})
+    const bridge: StudioBridge = { ...makeStreamBridge(), runVisualAudit: audit, markAuditPaths: marks }
+    return { bridge, audit, marks }
+  }
+
+  function promptCalls(): readonly CallRecord[] {
+    return calls.filter(call => call.namespace === 'session' && call.method === 'prompt')
+  }
+
+  it('0 异常时完全静默：不渲染状态条，也不额外追修', async () => {
+    state.staged = null
+    const { bridge, audit, marks } = auditBridge([{ issues: [] }])
+    await renderApp(bridge)
+    await stageTurn()
+    marks.mockClear()
+    await settleVisualAudit()
+
+    expect(audit).toHaveBeenCalledWith([...VISUAL.changedDomPaths])
+    expect(marks).not.toHaveBeenCalled()
+    expect(element('studio-visual-audit-strip')).toBeNull()
+    expect(promptCalls()).toHaveLength(1)
+  })
+
+  it('有异常先标红并带图自动追修一轮，修好后转可折叠绿条', async () => {
+    state.staged = null
+    const { bridge, audit, marks } = auditBridge([DIRTY, { issues: [] }])
+    await renderApp(bridge)
+    await stageTurn()
+    await settleVisualAudit()
+
+    expect(marks).toHaveBeenCalledWith([AUDIT_ISSUE.domPath])
+    const fixing = element('studio-visual-audit-strip')
+    expect(fixing?.getAttribute('data-state')).toBe('fixing')
+    expect(fixing?.textContent).toContain('正在看图自动修正')
+    expect(promptCalls()).toHaveLength(2)
+    const promptCall = promptCalls()[1]
+    const promptArgs = promptCall?.args
+    const request: Record<string, unknown> | undefined =
+      isRecord(promptArgs) && isRecord(promptArgs['request']) ? promptArgs['request'] : undefined
+    const content: unknown = request?.['content']
+    const parts: readonly unknown[] = Array.isArray(content) ? content : []
+    expect(parts.length).toBeGreaterThan(0)
+    const text = parts.find(part => isRecord(part) && part.type === 'text')
+    expect(isRecord(text) ? text.text : '').toContain('【自动修复视觉异常】')
+    expect(parts.filter(part => isRecord(part) && part.type === 'image')).toHaveLength(1)
+
+    // 自动追修回合结束：体检 0 异常，绿条可展开看修前问题。
+    emitEvent('api-session/status', 'chat-1', true)
+    await flush()
+    emitEvent('api-session/status', 'chat-1', false)
+    await flush()
+    await settleVisualAudit()
+    const fixed = element('studio-visual-audit-strip')
+    expect(fixed?.getAttribute('data-state')).toBe('fixed')
+    expect(fixed?.textContent).toContain('已自动修正')
+    expect(promptCalls()).toHaveLength(2)
+    expect(audit).toHaveBeenCalledTimes(2)
+
+    await click('studio-visual-audit-toggle')
+    expect(element('studio-visual-audit-issues')?.textContent).toContain('文字对比度不足')
+  })
+
+  it('自愈后仍有异常转残留并停止循环，重试可再修一轮', async () => {
+    state.staged = null
+    const { bridge, audit, marks } = auditBridge([DIRTY, RESIDUAL, DIRTY])
+    await renderApp(bridge)
+    await stageTurn()
+    marks.mockClear()
+    await settleVisualAudit()
+
+    emitEvent('api-session/status', 'chat-1', true)
+    await flush()
+    emitEvent('api-session/status', 'chat-1', false)
+    await flush()
+    await settleVisualAudit()
+
+    const residual = element('studio-visual-audit-strip')
+    expect(residual?.getAttribute('data-state')).toBe('residual')
+    expect(residual?.textContent).toContain('停止自动修复')
+    expect(element('studio-visual-audit-retry')).not.toBeNull()
+    // 严格 1 轮：残留后不再自动发送第三次。
+    expect(promptCalls()).toHaveLength(2)
+    expect(marks).toHaveBeenCalledTimes(2)
+
+    await click('studio-visual-audit-retry')
+    await settleVisualAudit()
+    expect(audit).toHaveBeenCalledTimes(3)
+    expect(promptCalls()).toHaveLength(3)
+    expect(element('studio-visual-audit-strip')?.getAttribute('data-state')).toBe('fixing')
   })
 })
 

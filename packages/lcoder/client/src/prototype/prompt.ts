@@ -10,6 +10,7 @@ import type { PrototypeDevice } from './recommend.ts'
 import type { PrototypeStyleSummary } from './remote.ts'
 import { TEMPLATE_SCOPE_ID } from './remote.ts'
 import type { RuntimeAuditIssue } from './runtime-audit.ts'
+import type { PrototypeVisualAuditIssue } from '@maniu/desktop/contract'
 import {
   templateDesignGuide,
   templateName,
@@ -1017,6 +1018,34 @@ function runtimeAuditIssueLine(issue: RuntimeAuditIssue, index: number): string 
   return `${String(index + 1)}. ${label}${details.length === 0 ? '' : `：${details.join('；')}`}`
 }
 
+/** 视觉体检问题的一行模型可读描述。 */
+function visualAuditIssueLine(issue: PrototypeVisualAuditIssue, index: number): string {
+  const kind = issue.kind === 'low-contrast'
+    ? '低对比度'
+    : issue.kind === 'overlap'
+      ? '控件遮挡'
+      : issue.kind === 'overflow'
+        ? '横向溢出'
+        : '运行时报错'
+  const css = issue.css === undefined || issue.css === '' ? '' : `；关键样式：${issue.css}`
+  return `${String(index + 1)}. [${kind}] DOM 路径：${issue.domPath}；现象：${issue.message}${css}`
+}
+
+/**
+ * 拼视觉体检的自动修复指令：只修列出的异常，不改其它区域。
+ * @param issues - 体检发现的问题。
+ * @returns 发给协作会话的紧凑修复指令。
+ */
+export function buildStudioVisualAutoHealPrompt(issues: readonly PrototypeVisualAuditIssue[]): string {
+  if (issues.length === 0) return ''
+  return [
+    `【自动修复视觉异常】本轮页面体检发现 ${String(issues.length)} 处显示异常，请先看附图确认症状，再查源码定位根因后修复：`,
+    ...issues.map(visualAuditIssueLine),
+    '只修上面列出的异常；不要重排无关区块、不要改业务文案与导航结构，也不要为了省事用 `!important` 堆补丁。',
+    '修完用 1 到 2 句话说明根因与修法，再列具体改动。',
+  ].join('\n')
+}
+
 /** 运行期自动修复的输入：当前原型 HTML 与自检发现的问题。 */
 export interface PrototypeRuntimeFixInput {
   readonly currentHtml: string
@@ -1082,6 +1111,8 @@ export interface StudioCoDesignInput {
   readonly hasVisualSnapshots?: boolean | undefined
   /** 本轮是整页视觉复核：以资深 UI/UX 评审视角只修明显问题。 */
   readonly visualReviewMode?: boolean | undefined
+  /** 视觉体检发现的问题；有值时注入一轮自动修复指令。 */
+  readonly visualAuditIssues?: readonly PrototypeVisualAuditIssue[] | undefined
 }
 
 /**
@@ -1214,6 +1245,9 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       '- 没有明显问题时不要为了凑改动而改；直接用一两句话告知「当前视觉已干净，无需改动」，不调用 prototype_stage。',
     ]
     : []
+  const visualAuditBlock = input.visualAuditIssues === undefined || input.visualAuditIssues.length === 0
+    ? []
+    : ['', buildStudioVisualAutoHealPrompt(input.visualAuditIssues)]
 
   const requirementLines = (() => {
     const lines: string[] = []
@@ -1256,6 +1290,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ...(uxTip === '' ? [] : ['', '【UX 组件要点】', uxTip]),
     ...visualSnapshotBlock,
     ...visualReviewBlock,
+    ...visualAuditBlock,
     '',
     '【交付要求】',
     ...requirementLines,

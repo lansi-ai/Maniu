@@ -344,6 +344,35 @@ describe('原型协作提示词', () => {
     expect(plain).not.toContain('【看图诊断与根因修复】')
   })
 
+  it('视觉体检问题拼成紧凑自动修复指令，只修列出的异常', () => {
+    const prompt = buildStudioCoDesignPrompt({
+      requirementId: 'REQ-01',
+      requirementTitle: '商城首页',
+      baselineNote: '当前基准：暂存版 HTML。',
+      instruction: '自动修复视觉异常',
+      anchors: [],
+      hasVisualSnapshots: true,
+      visualAuditIssues: [
+        {
+          kind: 'low-contrast',
+          message: '文字对比度不足（1.2:1），低于 2.6:1 的可读下限',
+          domPath: 'body > p.slogan',
+          css: 'color: #ffffff; background-color: #ffffff',
+        },
+        {
+          kind: 'overflow',
+          message: '内容横向溢出（超出 24px）',
+          domPath: 'body > div.card',
+        },
+      ],
+    })
+    expect(prompt).toContain('【自动修复视觉异常】')
+    expect(prompt).toContain('[低对比度] DOM 路径：body > p.slogan')
+    expect(prompt).toContain('[横向溢出] DOM 路径：body > div.card')
+    expect(prompt).toContain('只修上面列出的异常')
+    expect(prompt).toContain('不要重排无关区块')
+  })
+
   it('修改意见命中轮播时附一条组件要点，普通改字改分类时不附', () => {
     const carousel = buildStudioCoDesignPrompt({
       requirementId: 'REQ-01',

@@ -31,6 +31,10 @@ export const IPC_CHANNELS = {
   prototypeSelection: 'lcoder:prototype-selection',
   /** 工作台请求截取当前激活预览的整页渲染图。 */
   prototypeStudioCapturePreview: 'lcoder:prototype-studio-capture-preview',
+  /** 工作台请求跑一次 DOM 视觉体检并返回问题清单与整页图。 */
+  prototypeStudioRunVisualAudit: 'lcoder:prototype-studio-run-visual-audit',
+  /** 主进程下发到原型画布的体检标注路径；空数组清除红框。 */
+  prototypeStudioAuditMarks: 'lcoder:prototype-studio-audit-marks',
   /** 主窗请求打开 Prototype Studio 多视图工作台。 */
   prototypeStudioOpen: 'lcoder:prototype-studio-open',
   /** 切换工作台的视图模式。 */
@@ -222,6 +226,33 @@ export interface PrototypeSelectionSnapshot {
   readonly height: number
 }
 
+/** DOM 视觉体检能报出的问题类别。 */
+export const PROTOTYPE_VISUAL_AUDIT_KINDS = ['low-contrast', 'overlap', 'overflow', 'runtime-error'] as const
+
+/** 视觉体检问题类别。 */
+export type PrototypeVisualAuditIssueKind = (typeof PROTOTYPE_VISUAL_AUDIT_KINDS)[number]
+
+/** 一条视觉体检问题；message 是已算好数字的人话摘要。 */
+export interface PrototypeVisualAuditIssue {
+  readonly kind: PrototypeVisualAuditIssueKind
+  readonly message: string
+  /** 问题元素从 body 起的 DOM 路径。 */
+  readonly domPath: string
+  /** 关键计算样式摘要；便于模型定位。 */
+  readonly css?: string
+  /** 问题元素视口矩形；用于画红框与计算截图范围。 */
+  readonly rect?: PrototypeSelectionRect
+}
+
+/** 一次视觉体检的结果；有异常时附整页渲染图。 */
+export interface PrototypeVisualAuditResult {
+  readonly issues: readonly PrototypeVisualAuditIssue[]
+  /** 所有问题矩形的并集（外扩并裁剪到视口）；没有矩形时缺省。 */
+  readonly unionRect?: PrototypeSelectionRect
+  /** 整页截图；没有异常或截图失败时缺省。 */
+  readonly snapshot?: PrototypeSelectionSnapshot
+}
+
 /** 独立预览窗口点选元素的上报信息；只含元素自身，不含宿主或页面外数据。 */
 export interface PrototypeSelectionInfo {
   /** 从 body 到元素的 DOM 路径；元素级修改按它定位。 */
@@ -387,6 +418,14 @@ export interface LcoderApi {
   onPrototypeSelection(listener: (info: PrototypeSelectionInfo) => void): () => void
   /** 截取当前工作台激活预览的整页渲染图；未打开或截图失败时返回 null。 */
   capturePrototypeStudioPreview(): Promise<PrototypeSelectionSnapshot | null>
+  /**
+   * 跑一次 DOM 视觉体检；有异常时附整页截图。
+   * @param scopePaths - 只检查这些 DOM 路径的子树；空数组检查整页。
+   * @returns 体检结果；工作台未打开或超时返回 null。
+   */
+  runPrototypeStudioVisualAudit(scopePaths?: readonly string[]): Promise<PrototypeVisualAuditResult | null>
+  /** 在暂存画布上标红体检问题区域；空数组清除红框。 */
+  markPrototypeStudioAuditPaths(paths: readonly string[]): Promise<void>
   /** 打开 Prototype Studio 多视图工作台；只由主窗口调用。 */
   openPrototypeStudio(request: PrototypeStudioOpenRequest): Promise<void>
   /** 切换工作台的视图模式。 */

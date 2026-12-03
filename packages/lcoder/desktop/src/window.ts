@@ -329,6 +329,8 @@ export interface PrototypeStudioController {
   uiWebContents(): WebContents | undefined
   /** 当前激活的预览画布 webContents；整页视觉复核的截图目标。 */
   previewWebContents(): WebContents | undefined
+  /** 在预览画布上标红体检问题区域；空数组清除。 */
+  markAuditPaths(paths: readonly string[]): void
   /** 移除子视图与 resize 监听；由窗口 closed 事件调用，不销毁协作界面视图。 */
   dispose(): void
 }
@@ -595,6 +597,12 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     floatingRect() { return disposed ? undefined : floating },
     uiWebContents() { return disposed ? undefined : uiView.webContents },
     previewWebContents() { return disposed ? undefined : afterView.webContents },
+    markAuditPaths(paths) {
+      if (disposed || window.isDestroyed()) return
+      for (const view of [afterView, ...(beforeView === undefined ? [] : [beforeView])]) {
+        if (!view.webContents.isDestroyed()) view.webContents.send(IPC_CHANNELS.prototypeStudioAuditMarks, [...paths])
+      }
+    },
     dispose() {
       if (disposed) return
       disposed = true

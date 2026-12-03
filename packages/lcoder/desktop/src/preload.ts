@@ -6,7 +6,7 @@ import type {
   CloseRequest, DesktopLocaleId, DesktopPreferences, DirectoryPickResult, EventOutcome, HostEvent, HostState,
   HostWaterfall, HostWaterfallCancel, LcoderApi, ProjectRunnerSnapshot, PrototypeSelectionInfo,
   PrototypeSelectionSnapshot, PrototypeStudioDockAction, PrototypeStudioDockState, PrototypeStudioFloatingRect,
-  PrototypeStudioPageInfo, RemoteResult, StreamFrame, UpdateCheck, WindowStateInfo,
+  PrototypeStudioPageInfo, PrototypeVisualAuditResult, RemoteResult, StreamFrame, UpdateCheck, WindowStateInfo,
 } from './contract.ts'
 
 function onHostState(listener: (state: HostState) => void): () => void {
@@ -125,6 +125,13 @@ const api: LcoderApi = {
   onPrototypeSelection,
   capturePrototypeStudioPreview: () =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioCapturePreview) as Promise<PrototypeSelectionSnapshot | null>,
+  runPrototypeStudioVisualAudit: (scopePaths?: readonly string[]) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.prototypeStudioRunVisualAudit,
+      scopePaths === undefined ? [] : [...scopePaths],
+    ) as Promise<PrototypeVisualAuditResult | null>,
+  markPrototypeStudioAuditPaths: (paths: readonly string[]) =>
+    ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioAuditMarks, [...paths]) as Promise<void>,
   openPrototypeStudio: request => ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioOpen, request) as Promise<void>,
   setPrototypeStudioMode: mode => ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSetMode, mode) as Promise<void>,
   setPrototypeStudioInteraction: mode =>

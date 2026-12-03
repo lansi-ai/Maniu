@@ -13,6 +13,7 @@ import type {
   LcoderApi,
   PrototypeSelectionRect,
   PrototypeSelectionSnapshot,
+  PrototypeVisualAuditResult,
   RemoteResult,
   StreamFrame,
 } from '@maniu/desktop/contract'
@@ -82,6 +83,8 @@ export interface StudioHostApi {
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
   setPrototypeStudioFloatingBounds(bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined>
   capturePrototypeStudioPreview(): Promise<PrototypeSelectionSnapshot | null>
+  runPrototypeStudioVisualAudit(scopePaths?: readonly string[]): Promise<PrototypeVisualAuditResult | null>
+  markPrototypeStudioAuditPaths(paths: readonly string[]): Promise<void>
   onPrototypeSelection(listener: (info: StudioSelectionInfo) => void): () => void
   onPrototypeStudioPageChanged(listener: (info: StudioPageChangeInfo) => void): () => void
   /** 请求主窗恢复并切到指定会话。 */
@@ -107,6 +110,8 @@ export interface StudioBridge {
   readonly highlightPrototypeStudioPaths?: StudioHostApi['highlightPrototypeStudioPaths']
   readonly setPrototypeStudioFloatingBounds?: StudioHostApi['setPrototypeStudioFloatingBounds']
   readonly capturePreview?: StudioHostApi['capturePrototypeStudioPreview']
+  readonly runVisualAudit?: StudioHostApi['runPrototypeStudioVisualAudit']
+  readonly markAuditPaths?: StudioHostApi['markPrototypeStudioAuditPaths']
   readonly focusSessionInMainWindow?: StudioHostApi['focusSessionInMainWindow']
 }
 
@@ -135,6 +140,8 @@ export function studioBridge(): StudioBridge | undefined {
     highlightPrototypeStudioPaths: paths => host.highlightPrototypeStudioPaths(paths),
     setPrototypeStudioFloatingBounds: bounds => host.setPrototypeStudioFloatingBounds(bounds),
     capturePreview: () => host.capturePrototypeStudioPreview(),
+    runVisualAudit: scopePaths => host.runPrototypeStudioVisualAudit(scopePaths),
+    markAuditPaths: paths => host.markPrototypeStudioAuditPaths(paths),
     focusSessionInMainWindow: sessionId => host.focusSessionInMainWindow(sessionId),
   }
 }

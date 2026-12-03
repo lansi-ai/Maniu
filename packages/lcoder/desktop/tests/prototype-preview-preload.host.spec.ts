@@ -13,14 +13,38 @@ vi.mock('electron', () => ({
 await import('../src/prototype-preview-preload.ts')
 
 const exposedEntry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'lcoderPrototypePreview')
+const auditEntry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'lcoderAudit')
 /** 订阅发生在模块加载时；先留存监听器，避免 beforeEach 清空调用记录后拿不到。 */
 const inspectListenerCall = electron.on.mock.calls.find(
   call => call[0] === IPC_CHANNELS.prototypeStudioInspectControl,
+)
+const auditListenerCall = electron.on.mock.calls.find(
+  call => call[0] === IPC_CHANNELS.prototypeStudioAuditMarks,
 )
 
 function exposed(): Record<string, (info: PrototypeSelectionInfo) => Promise<void>> {
   if (exposedEntry === undefined) throw new Error('没有暴露专用预览 API')
   return exposedEntry[1] as Record<string, (info: PrototypeSelectionInfo) => Promise<void>>
+}
+
+/** contextBridge 暴露的只读体检结果形状；测试只断言关心的字段。 */
+interface AuditProbe {
+  readonly issues: readonly { readonly kind: string; readonly message: string; readonly domPath: string }[]
+  readonly unionRect?: { readonly x: number }
+}
+
+/** 取 contextBridge 暴露的只读体检入口。 */
+function auditApi(): { run: (scopePaths?: readonly string[]) => AuditProbe } {
+  if (auditEntry === undefined) throw new Error('没有暴露视觉体检入口')
+  return auditEntry[1] as { run: (scopePaths?: readonly string[]) => AuditProbe }
+}
+
+/** 触发 preload 订阅的体检红框下行控制。 */
+function sendAuditMarks(payload: unknown): void {
+  const entry = auditListenerCall
+  if (entry === undefined) throw new Error('没有订阅体检红框控制')
+  const listener = entry[1] as (event: unknown, value: unknown) => void
+  listener({}, payload)
 }
 
 function toggle(): HTMLButtonElement {
@@ -39,10 +63,15 @@ function resetInteractions(): void {
   button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks()
   electron.invoke.mockResolvedValue(undefined)
   resetInteractions()
+  // 换页清空上一用例留下的运行时报错；每次用不同页 id 才能触发清理。
+  document.body.setAttribute('data-active-page', `test-page-${String(Date.now())}`)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  document.body.removeAttribute('data-active-page')
+  vi.clearAllMocks()
   // preload 在 DOM 已就绪时也会安装检查器；重复派发是空操作。
   document.dispatchEvent(new Event('DOMContentLoaded'))
 })
@@ -447,6 +476,51 @@ describe('prototype-preview-preload', () => {
 
     toggle().click()
     expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+  })
+
+  it('暴露只读视觉体检入口，运行结果含问题与矩形并集', async () => {
+    document.body.innerHTML = '<div id="bad" style="color:#fff">白字</div>'
+    const bad = document.querySelector<HTMLElement>('#bad')
+    if (bad === null) throw new Error('missing bad')
+    Object.defineProperty(bad, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ x: 10, y: 20, left: 10, top: 20, right: 110, bottom: 60, width: 100, height: 40, toJSON: () => ({}) }),
+    })
+
+    const report = auditApi().run()
+    expect(report.issues.map(issue => issue.kind)).toEqual(['low-contrast'])
+    expect(report.unionRect?.x).toBe(0)
+  })
+
+  it('脚本报错进入体检；换页后清空，旧页错误不带到新页', async () => {
+    window.dispatchEvent(new ErrorEvent('error', { message: 'TypeError: boom' }))
+    expect(auditApi().run().issues.some(issue => issue.message.includes('TypeError: boom'))).toBe(true)
+
+    document.body.setAttribute('data-active-page', 'audit-page-9')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(auditApi().run().issues.some(issue => issue.message.includes('TypeError: boom'))).toBe(false)
+    document.body.removeAttribute('data-active-page')
+  })
+
+  it('体检红框按问题路径绘制，空数组清除', () => {
+    document.body.innerHTML = '<div id="bad" style="color:#fff">白字</div>'
+    const bad = document.querySelector<HTMLElement>('#bad')
+    if (bad === null) throw new Error('missing bad')
+    Object.defineProperty(bad, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ x: 24, y: 30, left: 24, top: 30, right: 144, bottom: 70, width: 120, height: 40, toJSON: () => ({}) }),
+    })
+    const issue = auditApi().run().issues[0]
+    if (issue === undefined) throw new Error('缺少体检问题')
+
+    sendAuditMarks([issue.domPath])
+    const mark = document.querySelector<HTMLElement>('[data-testid="lcoder-audit-mark"]')
+    expect(mark).not.toBeNull()
+    expect(mark?.style.border).toContain('dashed')
+    expect(mark?.style.left).toBe('24px')
+
+    sendAuditMarks([])
+    expect(document.querySelector('[data-testid="lcoder-audit-mark"]')).toBeNull()
   })
 })
 

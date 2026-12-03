@@ -103,10 +103,10 @@ describe('lcoder:prototype-selection-report', () => {
     expect(electron.send).toHaveBeenCalledExactlyOnceWith(IPC_CHANNELS.prototypeSelection, info)
   })
 
-  it('非法载荷抛错且不转发', () => {
+  it('非法载荷抛错且不转发', async () => {
     const report = install()(IPC_CHANNELS.prototypeSelectionReport)
-    expect(() => report({}, { domPath: '', html: 'x', css: 'y' })).toThrow(/不合法/)
-    expect(() => report({}, { domPath: 'x', html: 1, css: 'y' })).toThrow(/不合法/)
+    await expect(report({}, { domPath: '', html: 'x', css: 'y' })).rejects.toThrow(/不合法/)
+    await expect(report({}, { domPath: 'x', html: 1, css: 'y' })).rejects.toThrow(/不合法/)
     expect(electron.send).not.toHaveBeenCalled()
   })
 

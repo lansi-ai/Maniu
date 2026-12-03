@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../src/contract.ts'
-import type { PrototypeSelectionInfo } from '../src/contract.ts'
+import type { PrototypeSelectionInfo, PrototypeVisualAuditResult } from '../src/contract.ts'
 
 const electron = vi.hoisted(() => ({
   handle: vi.fn(),
@@ -44,6 +44,7 @@ const studio = vi.hoisted(() => {
     floatingRect: vi.fn(() => ({ x: 1, y: 2, width: 300, height: 240 })),
     uiWebContents: () => uiWebContents,
     previewWebContents: () => preview,
+    markAuditPaths: vi.fn(),
     dispose: vi.fn(),
   }
   /** 触发窗口事件；返回该事件收到的参数，用来断言 preventDefault。 */
@@ -364,6 +365,56 @@ describe('整页预览截图', () => {
     studio.preview.capturePage.mockResolvedValue(mockImage(1600, 1000))
     studio.previewState.destroyed = true
     expect(await get(IPC_CHANNELS.prototypeStudioCapturePreview)({})).toBeNull()
+  })
+
+  it('视觉体检执行画布脚本，0 异常不带截图，有异常按并集截 768 宽图', async () => {
+    const get = install()
+    get(IPC_CHANNELS.prototypeStudioOpen)({}, VALID)
+
+    studio.preview.executeJavaScript.mockResolvedValue({ issues: [] })
+    const clean = await get(IPC_CHANNELS.prototypeStudioRunVisualAudit)({}, ['body > div'])
+    expect(studio.preview.executeJavaScript).toHaveBeenCalledWith(
+      'window.lcoderAudit && window.lcoderAudit.run(["body > div"])',
+      true,
+    )
+    expect(clean).toEqual({ issues: [] })
+    expect(studio.preview.capturePage).not.toHaveBeenCalled()
+
+    const issue = { kind: 'low-contrast', message: '文字对比度不足（1.2:1）', domPath: 'body > p' }
+    studio.preview.executeJavaScript.mockResolvedValue({
+      issues: [issue],
+      unionRect: { x: 10, y: 20, width: 300, height: 120 },
+    })
+    const dirty = await get(IPC_CHANNELS.prototypeStudioRunVisualAudit)({}) as PrototypeVisualAuditResult | null
+    expect(studio.preview.capturePage).toHaveBeenCalledWith({ x: 10, y: 20, width: 300, height: 120 })
+    expect(dirty?.issues).toEqual([issue])
+    expect(dirty?.snapshot).toMatchObject({ mediaType: 'image/png', width: 768 })
+  })
+
+  it('脚本报错、返回非法形状或预览销毁时体检返回 null', async () => {
+    const get = install()
+    get(IPC_CHANNELS.prototypeStudioOpen)({}, VALID)
+
+    studio.preview.executeJavaScript.mockRejectedValue(new Error('boom'))
+    expect(await get(IPC_CHANNELS.prototypeStudioRunVisualAudit)({})).toBeNull()
+
+    studio.preview.executeJavaScript.mockResolvedValue({ nope: true })
+    expect(await get(IPC_CHANNELS.prototypeStudioRunVisualAudit)({})).toBeNull()
+
+    studio.previewState.destroyed = true
+    expect(await get(IPC_CHANNELS.prototypeStudioRunVisualAudit)({})).toBeNull()
+  })
+
+  it('体检标注路径校验后转发给当前画布，空数组清除', () => {
+    const get = install()
+    get(IPC_CHANNELS.prototypeStudioOpen)({}, VALID)
+    const mark = get(IPC_CHANNELS.prototypeStudioAuditMarks)
+    mark({}, ['body > p'])
+    expect(studio.controller.markAuditPaths).toHaveBeenCalledWith(['body > p'])
+    mark({}, [])
+    expect(studio.controller.markAuditPaths).toHaveBeenLastCalledWith([])
+    expect(() => mark({}, 'body > p')).toThrow(/标注/)
+    expect(() => mark({}, [1])).toThrow(/标注/)
   })
 })
 

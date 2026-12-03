@@ -9,7 +9,13 @@
  */
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from './contract.ts'
-import type { PrototypeSelectionInfo, PrototypeSelectionRect } from './contract.ts'
+import type { PrototypeSelectionInfo, PrototypeSelectionRect, PrototypeVisualAuditIssue, PrototypeVisualAuditResult } from './contract.ts'
+import {
+  clearVisualAuditRuntimeErrors,
+  prototypeDomPathOf,
+  recordVisualAuditRuntimeError,
+  runPrototypeVisualAudit,
+} from './prototype-visual-audit.ts'
 
 const MAX_HTML_CHARS = 8000
 const MAX_CSS_CHARS = 4000
@@ -42,6 +48,29 @@ const api = {
 }
 contextBridge.exposeInMainWorld('lcoderPrototypePreview', api)
 
+/**
+ * 视觉体检入口：只返回只读结果，不暴露删除/写入 DOM 的能力。
+ * 页面与工作台都拿不到宿主的其它接口。
+ */
+const auditApi = {
+  run: (scopePaths?: unknown): PrototypeVisualAuditResult => runAudit(scopePaths),
+}
+contextBridge.exposeInMainWorld('lcoderAudit', auditApi)
+
+/** 收紧页面传入的体检范围；非数组按整页处理。 */
+function runAudit(scopePaths: unknown): PrototypeVisualAuditResult {
+  const paths: string[] = []
+  if (Array.isArray(scopePaths)) {
+    for (const path of scopePaths) {
+      if (typeof path !== 'string') continue
+      paths.push(path.slice(0, 2000))
+    }
+  }
+  const result = runPrototypeVisualAudit(paths)
+  lastAuditIssues = result.issues
+  return result
+}
+
 // 工作台下行控制只进隔离世界，不进 contextBridge：原型页面拿不到这些能力。
 ipcRenderer.on(IPC_CHANNELS.prototypeStudioInspectControl, (_event, payload: unknown) => {
   if (!isRecord(payload)) return
@@ -65,99 +94,22 @@ ipcRenderer.on(IPC_CHANNELS.prototypeStudioInspectControl, (_event, payload: unk
   applyHighlightPaths(paths)
 })
 
+// 体检红框下行：只接受字符串数组，空数组清除全部标注。
+ipcRenderer.on(IPC_CHANNELS.prototypeStudioAuditMarks, (_event, payload: unknown) => {
+  if (!Array.isArray(payload)) return
+  const paths: string[] = []
+  for (const path of payload) {
+    if (typeof path !== 'string') continue
+    paths.push(path.slice(0, 2000))
+  }
+  applyAuditMarks(paths)
+})
+
+/** 去掉脚本与事件属性再截断：上报给模型的只有元素标记与样式，不带可执行内容。 */
 function safeName(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, '')
 }
 
-/** 元素的单段标识：标签、可选 id、首个 class 与在兄弟元素中的 nth-child。 */
-function segmentOf(element: Element): string {
-  const tag = element.tagName.toLowerCase()
-  const id = safeName(element.getAttribute('id') ?? '')
-  const firstClass = safeName((element.getAttribute('class') ?? '').trim().split(/\s+/)[0] ?? '')
-  const parent = element.parentElement
-  const nth = parent === null ? 1 : Array.from(parent.children).indexOf(element) + 1
-  return `${tag}${id === '' ? '' : `#${id}`}${firstClass === '' ? '' : `.${firstClass}`}:nth-child(${String(nth)})`
-}
-
-/** 模板画布的设备外壳与画框：它们只是预览容器，不进元素路径。 */
-const CANVAS_WRAPPER_CLASSES = new Set([
-  'lcoder-phone', 'lcoder-desktop', 'lcoder-canvas', 'lcoder-inf-scaler', 'lcoder-inf-frame',
-])
-/** 设备正文容器：元素走到这里就停，路径从正文容器内部起算。 */
-const CANVAS_BODY_CLASSES = new Set(['lcoder-phone-body', 'lcoder-desktop-body'])
-
-/** 元素是否带模板画布外壳的类名或 chrome 标记。 */
-function isCanvasWrapper(element: Element): boolean {
-  if (element.hasAttribute('data-lcoder-canvas-chrome')) return true
-  for (const name of element.classList) {
-    if (CANVAS_WRAPPER_CLASSES.has(name)) return true
-  }
-  return false
-}
-
-/** 元素是否是设备正文容器（手机/宽屏正文），路径到这里截止。 */
-function isCanvasBody(element: Element): boolean {
-  for (const name of element.classList) {
-    if (CANVAS_BODY_CLASSES.has(name)) return true
-  }
-  return false
-}
-
-/** 元素向上最近的模板页 section；元素本身是 section 时返回自身。 */
-function templateSectionOf(element: Element): Element | null {
-  let current: Element | null = element
-  while (current !== null) {
-    const tag = current.tagName.toLowerCase()
-    if (tag === 'section' && current.hasAttribute('data-tpl-page-id')) return current
-    if (tag === 'body' || tag === 'html') return null
-    current = current.parentElement
-  }
-  return null
-}
-
-/**
- * section 内部的短路径：从元素往上走到设备正文容器为止，跳过画框与 chrome 容器。
- * @param element - 目标元素（不含 section 本身）。
- * @param section - 所在模板页 section。
- * @returns 以 ` > ` 连接的子路径；没有可表达的内容时为空串。
- */
-function sectionInnerPath(element: Element, section: Element): string {
-  const parts: string[] = []
-  let current: Element | null = element
-  while (current !== null && current !== section) {
-    if (isCanvasBody(current)) break
-    if (!isCanvasWrapper(current)) parts.unshift(segmentOf(current))
-    current = current.parentElement
-  }
-  return parts.join(' > ')
-}
-
-/** 从 body（不含 html）到元素的 DOM 路径。 */
-function domPathOf(element: Element): string {
-  // 模板壳：页根固定成 section 选择器，页内元素只带正文容器内的短路径。
-  const section = templateSectionOf(element)
-  if (section !== null) {
-    const pageId = (section.getAttribute('data-tpl-page-id') ?? '').trim()
-    if (pageId !== '') {
-      const root = `section[data-tpl-page-id="${pageId}"]`
-      if (element === section) return root
-      const inner = sectionInnerPath(element, section)
-      return inner === '' ? root : `${root} > ${inner}`
-    }
-  }
-  const parts: string[] = []
-  let current: Element | null = element
-  while (current !== null) {
-    const tag = current.tagName.toLowerCase()
-    if (tag === 'html') break
-    parts.unshift(segmentOf(current))
-    if (tag === 'body') break
-    current = current.parentElement
-  }
-  return parts.join(' > ')
-}
-
-/** 去掉脚本与事件属性再截断：上报给模型的只有元素标记与样式，不带可执行内容。 */
 function safeHtml(html: string): string {
   return html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
@@ -247,7 +199,7 @@ function selectionRectOf(element: Element): PrototypeSelectionRect | undefined {
 function report(element: Element): void {
   const rect = selectionRectOf(element)
   const info: PrototypeSelectionInfo = {
-    domPath: domPathOf(element),
+    domPath: prototypeDomPathOf(element),
     html: safeHtml(element.outerHTML),
     css: cssOf(element),
     label: labelOf(element),
@@ -468,7 +420,50 @@ function applyHighlightPaths(paths: readonly string[]): void {
   const wanted = new Set(paths)
   for (const element of document.querySelectorAll('*')) {
     if (!(element instanceof HTMLElement)) continue
-    if (wanted.has(domPathOf(element))) markChanged(element)
+    if (wanted.has(prototypeDomPathOf(element))) markChanged(element)
+  }
+}
+
+/** 最近一次视觉体检的问题；标注红框按它取矩形。 */
+let lastAuditIssues: readonly PrototypeVisualAuditIssue[] = []
+let auditMarkEls: HTMLElement[] = []
+
+/** 清掉全部体检红框。 */
+function clearAuditMarks(): void {
+  for (const element of auditMarkEls) element.remove()
+  auditMarkEls = []
+}
+
+/**
+ * 给体检问题区域画红色虚线框；只挂视觉层，不拦截点击。
+ * @param paths - 要标注的 DOM 路径；空数组清除。
+ */
+function applyAuditMarks(paths: readonly string[]): void {
+  clearAuditMarks()
+  if (paths.length === 0) return
+  const wanted = new Set(paths)
+  for (const issue of lastAuditIssues) {
+    if (!wanted.has(issue.domPath) || issue.rect === undefined) continue
+    const mark = document.createElement('div')
+    mark.setAttribute('data-testid', 'lcoder-audit-mark')
+    mark.setAttribute('data-lcoder-audit-mark', 'true')
+    mark.setAttribute('data-dom-path', issue.domPath)
+    mark.title = issue.message
+    mark.style.cssText = [
+      'position:fixed',
+      `left:${String(issue.rect.x)}px`,
+      `top:${String(issue.rect.y)}px`,
+      `width:${String(issue.rect.width)}px`,
+      `height:${String(issue.rect.height)}px`,
+      'border:2px dashed #ef4444',
+      'border-radius:8px',
+      'background:rgba(239,68,68,.08)',
+      'pointer-events:none',
+      'z-index:2147483000',
+      'box-sizing:border-box',
+    ].join(';')
+    document.documentElement.append(mark)
+    auditMarkEls.push(mark)
   }
 }
 
@@ -596,6 +591,8 @@ function hideHintForStudio(): void {
 /** 把原型脚本的运行时报错节流展示到顶部提示条，避免点击无反应却静默无提示。 */
 function recordRuntimeError(message: string): void {
   errorCount += 1
+  // 体检也要看到同一批脚本报错；展示仍按原来的节流规则。
+  recordVisualAuditRuntimeError(message)
   const now = Date.now()
   if (errorCount > 1 && now - lastErrorPaintAt < ERROR_THROTTLE_MS) return
   lastErrorPaintAt = now
@@ -680,6 +677,8 @@ function reportActivePage(): void {
   const pageId = (document.body.getAttribute('data-active-page') ?? '').trim()
   if (pageId === '' || pageId === reportedPageId) return
   reportedPageId = pageId
+  // 换页后旧页的脚本报错不再算到新页头上。
+  clearVisualAuditRuntimeErrors()
   ipcRenderer.send(IPC_CHANNELS.prototypeStudioPageChanged, { pageId })
 }
 
