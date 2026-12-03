@@ -425,6 +425,38 @@ describe('prototype_stage 的 patches 在现有原型上做局部修改', () => 
     expect(stored?.changedDomPaths).toEqual([H1_PATH, NAV_PATH])
   })
 
+  it('replace 允许单个根元素内部嵌套同名标签', async () => {
+    const { spec, id } = makeSpec()
+    seedCommitted(spec, id)
+    const replacement = '<div><div class="inner"><span>ok</span></div></div>'
+
+    const result = await callStage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['换成嵌套结构'],
+      patches: [{ domPath: FOOTER_PATH, action: 'replace', newHtml: replacement }],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(readStagedPrototype(spec, id)?.html).toBe(injectPrototypeRuntimeShell(
+      HTML.replace('<footer>页脚</footer>', replacement)))
+  })
+
+  it('replace 仍拒绝两个并列根元素', async () => {
+    const { spec, id } = makeSpec()
+    seedCommitted(spec, id)
+    const stagedPath = join(spec, 'prototypes', id, 'staged.json')
+
+    await expect(callStage(spec, {
+      requirementId: id,
+      changeKind: 'visual',
+      summary: ['换成并列结构'],
+      patches: [{ domPath: FOOTER_PATH, action: 'replace', newHtml: '<div>a</div><div>b</div>' }],
+    })).rejects.toThrow(/只能替换一个元素/)
+    expect(existsSync(stagedPath)).toBe(false)
+    expect(readFileSync(join(spec, 'prototypes', id, 'index.html'), 'utf8')).toBe(HTML)
+  })
+
   it('没传 html 时以暂存版为基准，而不是磁盘正式版', async () => {
     const { spec, id } = makeSpec()
     seedCommitted(spec, id)

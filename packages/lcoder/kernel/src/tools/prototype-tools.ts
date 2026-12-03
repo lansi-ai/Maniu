@@ -441,14 +441,16 @@ function injectStageExtras(
 /** 校验模型给出的新元素片段：单个成对闭合的根元素，且无脚本与外链。 */
 function assertNewHtml(newHtml: string, tool = 'prototype_patch'): string {
   const html = newHtml.trim()
-  const match = /^<([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>([\s\S]*)<\/\1\s*>$/.exec(html)
-  if (match === null) {
-    throw new Error(`${tool} 的 newHtml 必须是单个标签成对闭合的 HTML 片段`)
-  }
-  const tag = match[1] ?? ''
-  const inner = match[2] ?? ''
-  if (new RegExp(`</${tag}\\s*>`, 'i').test(inner)) {
-    throw new Error(`${tool} 的 newHtml 只能替换一个元素`)
+  const tokens = scanTags(html)
+  const open = tokens[0]
+  // 根元素必须在片段开头；它配对的闭标签必须是最后一个标签并收在片段末尾，
+  // 这样根内嵌套同名标签（如 div 里再套 div）不会被误判成多个并列元素。
+  const closeIndex = open === undefined || open.closing || open.start !== 0
+    ? undefined
+    : matchingCloseIndex(tokens, 0)
+  const close = closeIndex === undefined ? undefined : tokens[closeIndex]
+  if (close === undefined || closeIndex !== tokens.length - 1 || close.end !== html.length) {
+    throw new Error(`${tool} 的 newHtml 必须是单个标签成对闭合的 HTML 片段 / 只能替换一个元素`)
   }
   if (/<script\b|<iframe\b|<object\b|<embed\b/i.test(html)
     || /\b(?:href|src)\s*=\s*["']\s*https?:\/\//i.test(html)
