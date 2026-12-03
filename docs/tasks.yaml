@@ -4656,6 +4656,18 @@ tracks:
       inferred: false
       note: "改了什么：SHARED_SPECIMEN_BASE_CSS 用 0,2,0 选择器追加 .ui-hero-card .ui-kpi 透明底与继承字色，修复红卡内三块白底白字；Studio 发送按钮改 28×28 圆形 ArrowUp 纯图标（发送中 Loader2）并锁定 disabled 颜色；保存文案统一「保存/另存」；模型芯片父提交已实现 150px 省略，本轮补 controls/footer nowrap 保证单行；初始容量在无流数据时取目录 contextWindow，仍无容量则首轮前隐藏胶囊，不再出现 0 / —；spec 补发送纯图标、发送中、无容量隐藏 3 例。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 78 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 与 build:check 通过，rebuild client 完成并重启；云端 design-system dry-run 为 UNCHANGED 11（KPI 规则属共享 CSS，不随 payload 上传），故未执行 overwrite。未验项：真机浅色主题视觉。未 push。"
 
+    - id: T-413
+      title: 修复 Studio 发送按钮图标被全局按钮色碾压
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-412]
+      inferred: false
+      note: "修复 styles.css 的 #root button:not(.button) 权重压过 .studio-send-button，导致 ↑ 黑底黑图标。改了什么：studio.css 的 .studio-send-button、:hover:not(:disabled)、:disabled 三条选择器提升为 #root button.studio-send-button（权重 1,1,1），保持 --primary-pill-fg 反色，未用 !important；未改 anchor-composer（复用 .button 会引入 HeroUI 变体样式，改动面更大）；spec 增加 1 条 CSS 红线断言。实际命令与结果：实现线 prototype-studio 79 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 79 例通过，rebuild client 完成并重启。未验项：真机浅色/暗夜视觉。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
