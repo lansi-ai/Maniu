@@ -13,6 +13,7 @@ body:has(.studio-app) #root {
 }
 
 .studio-app {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -32,6 +33,37 @@ body:has(.studio-app) #root {
   min-height: 0;
   max-height: 100%;
   overflow: hidden;
+}
+
+/* 分屏中缝：右栏左缘 6px 的拖拽带，悬停/拖动时亮 2px 主题色竖线。
+   只有非置顶浮窗才渲染；浮窗态宽度由宿主浮窗矩形决定。 */
+.studio-split-resizer {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  z-index: 30;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.studio-split-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 140ms ease;
+}
+
+.studio-split-resizer:hover::after,
+.studio-split-resizer-dragging::after {
+  background: var(--accent, #2563eb);
 }
 
 .studio-app-pinned {
@@ -74,12 +106,11 @@ body:has(.studio-app) #root {
   flex-shrink: 0;
 }
 
-/* 顶栏、单行工具条、暂存条、输入区与保存栏都不参与收缩：只有对话流滚动。 */
+/* 顶栏、单行工具条、暂存条与输入区都不参与收缩：只有对话流滚动。 */
 .studio-head,
 .studio-compact-bar,
 .studio-staged-bar,
-.studio-composer,
-.studio-template-save {
+.studio-composer {
   flex-shrink: 0;
 }
 
@@ -106,8 +137,9 @@ body:has(.studio-app) #root {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 /* 模板名与紧凑编辑图标：弹层相对这层定位，长名称不挤压右侧动作。 */
@@ -695,38 +727,6 @@ body:has(.studio-app) #root {
   background: var(--glass-nav-hover);
 }
 
-/* 模板保存栏：无外框，只用一条细分隔线收尾，亮暗统一。 */
-.studio-template-save {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex: none;
-  flex-shrink: 0;
-  padding: 8px 4px 2px;
-  border: 0;
-  border-top: 1px solid var(--glass-divider);
-  border-radius: 0;
-  background: transparent;
-}
-
-.studio-template-save-info {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.studio-template-save-actions {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 6px;
-  white-space: nowrap;
-}
-
 .studio-diff-toggle,
 .studio-segment {
   border: 1px solid var(--glass-outline);
@@ -787,13 +787,64 @@ body:has(.studio-app) #root {
   color: var(--foreground);
 }
 
+/* 顶栏保存图标：有改动用主题柔和底 + 主题色图标 + 右上角圆点；无改动透明灰态禁用。
+   styles.css 的 `#root button:not(.button)` 会覆盖前景色，这里用同权重锁住。 */
+#root button.studio-head-save {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.4;
+  cursor: not-allowed;
+  transition: background 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+#root button.studio-head-save-dirty {
+  background: var(--accent-soft, rgba(37, 99, 235, 0.12));
+  color: var(--accent, #2563eb);
+  opacity: 1;
+  cursor: pointer;
+}
+
+/* 悬停反转成实心主题色 + 白图标，和原型一致；禁用态不会走到这里。 */
+#root button.studio-head-save-dirty:hover:not(:disabled) {
+  background: var(--accent, #2563eb);
+  color: #ffffff;
+}
+
+.studio-head-save-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent, #2563eb);
+  box-shadow: 0 0 0 1.5px var(--glass-inset-soft, #f4f5f7);
+}
+
+#root button.studio-head-save-dirty:hover .studio-head-save-dot {
+  background: #ffffff;
+  box-shadow: 0 0 0 1.5px var(--accent, #2563eb);
+}
+
 /* 通用图标 Tooltip：默认向下右对齐展开，贴最右也不越界；文案统一走 locale。
    按钮自带 overflow: hidden（HeroUI .button）会裁掉绝对定位的气泡，必须显式放开。 */
 .studio-icon-button[data-tip],
 .studio-style-trigger[data-tip],
 .studio-title-edit[data-tip],
 .studio-attach-image[data-tip],
-.studio-open-in-chat[data-tip] {
+.studio-open-in-chat[data-tip],
+.studio-head-save[data-tip] {
   position: relative;
   overflow: visible;
 }
@@ -807,7 +858,9 @@ body:has(.studio-app) #root {
 .studio-attach-image[data-tip]:hover::after,
 .studio-attach-image[data-tip]:focus-visible::after,
 .studio-open-in-chat[data-tip]:hover::after,
-.studio-open-in-chat[data-tip]:focus-visible::after {
+.studio-open-in-chat[data-tip]:focus-visible::after,
+.studio-head-save[data-tip]:hover::after,
+.studio-head-save[data-tip]:focus-visible::after {
   content: attr(data-tip);
   position: absolute;
   top: calc(100% + 6px);
@@ -842,6 +895,7 @@ body:has(.studio-app) #root {
   right: auto;
 }
 
+/* 暂存条退后：透明底、无全边框，只用一条底部分隔线收尾，让顶栏保存图标抢回主位。 */
 .studio-staged-bar {
   display: flex;
   align-items: center;
@@ -849,10 +903,11 @@ body:has(.studio-app) #root {
   gap: 6px;
   min-width: 0;
   flex-shrink: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 12px;
-  background: var(--glass-inset-soft);
+  padding: 2px 4px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--glass-divider);
+  border-radius: 0;
+  background: transparent;
 }
 
 .studio-compare-status {
@@ -884,49 +939,79 @@ body:has(.studio-app) #root {
   white-space: nowrap;
 }
 
+/* 撤销暂存：白底轻描边次级按钮，字号压到与分段一致。 */
+#root button.studio-staged-discard {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--glass-outline-strong, rgba(15, 23, 42, 0.16));
+  border-radius: 8px;
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+#root button.studio-staged-discard:hover:not(:disabled) {
+  background: var(--glass-nav-hover);
+  color: var(--foreground);
+}
+
+/* 对比分段与布局分段同一套微槽：radius 9、2px 内缩、浅灰底，选中纯白浮起。 */
 .studio-segmented {
   display: inline-flex;
   flex-shrink: 0;
   gap: 2px;
   padding: 2px;
-  border-radius: 999px;
-  background: var(--glass-slot);
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.055);
   white-space: nowrap;
+}
+
+.dark .studio-segmented,
+[data-theme='dark'] .studio-segmented {
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .studio-segment {
   border-color: transparent;
+  border-radius: 7px;
   background: transparent;
-  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 9px;
   white-space: nowrap;
 }
 
 .studio-segment-on {
-  background: var(--glass-slot-active-bg);
-  color: var(--glass-slot-active-fg);
-  box-shadow: var(--glass-slot-active-shadow);
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10);
 }
 
-/* 变更结果仍是浮起的白卡；对话流本身退回柔和底座，不再套一层白底边框。 */
+/* 变更结果仍是浮起的白卡，左侧主题色条标明「这是本轮结果」；对话流退回柔和底座。 */
 .studio-change-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--glass-outline);
-  border-radius: 12px;
+  border-left: 3px solid var(--accent, #2563eb);
+  border-radius: 11px;
   background: var(--glass-surface-elevated);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
-/* 对话流吃掉剩余高度并自己滚动；其余区域保持自然高度，输入区固定沉底。 */
+/* 对话流吃掉剩余高度并自己滚动；拉开呼吸感，其余区域保持自然高度。 */
 .studio-thread {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
   flex: 1 1 0;
   min-height: 0;
-  padding: 4px 2px;
+  padding: 12px 4px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -941,11 +1026,11 @@ body:has(.studio-app) #root {
   flex-direction: column;
   gap: 8px;
   margin-top: auto;
-  padding: 10px 12px 8px;
+  padding: 12px 14px 10px;
   border: 1.5px solid var(--glass-outline-strong, rgba(15, 23, 42, 0.18));
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--glass-surface-elevated);
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -979,6 +1064,7 @@ body:has(.studio-app) #root {
 .studio-change-card h4 {
   margin: 0;
   font-size: 13px;
+  font-weight: 700;
 }
 
 /* 暂存卡底栏：幽灵按钮把次级动作收在卡片内部。 */
@@ -1205,18 +1291,20 @@ body:has(.studio-app) #root {
   color: var(--muted);
 }
 
-/* 本轮已发出的意见：主题底色消息卡，锚点与逐项要求成对对齐。 */
+/* 本轮已发出的意见：右对齐纯白浮卡，右上圆角收口，读起来像用户自己的话。 */
 .studio-user-turn {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  align-self: flex-end;
+  max-width: 88%;
   padding: 9px 12px;
   border: 1px solid var(--glass-outline);
-  border-left: 3px solid var(--glass-slot-active-bg, var(--foreground));
-  border-radius: 10px;
-  background: var(--glass-slot);
-  font-size: 12px;
-  line-height: 1.55;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--glass-surface-elevated);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .studio-user-instruction {
@@ -1316,7 +1404,7 @@ body:has(.studio-app) #root {
 /* 这一轮的耗时角标：只说明耗时，助手回复不再被它折叠。 */
 .studio-turn-badge {
   align-self: flex-start;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -1446,6 +1534,8 @@ body:has(.studio-app) #root {
   padding: 6px 8px;
   border-radius: 8px;
   background: var(--glass-inset-soft);
+  font-size: 13px;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1624,15 +1714,15 @@ body:has(.studio-app) #root {
 /* 唯一主输入框铺满卡片；焦点环由整张卡的 :focus-within 提供。 */
 .studio-instruction-input {
   width: 100%;
-  min-height: 44px;
+  min-height: 50px;
   padding: 4px 2px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--foreground);
   font: inherit;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.55;
   outline: none;
   resize: none;
 }
@@ -1683,8 +1773,8 @@ body:has(.studio-app) #root {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 999px;

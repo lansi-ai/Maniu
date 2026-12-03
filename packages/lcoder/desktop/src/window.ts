@@ -213,6 +213,10 @@ const STUDIO_COMPARE_RATIO_MIN = 0.25
 const STUDIO_COMPARE_RATIO_MAX = 0.75
 /** 协作界面最小宽度，窄窗时优先保证它可读。 */
 export const STUDIO_UI_MIN_WIDTH = 340
+/** 拖拽调宽后的右栏上限；更宽会把左画布挤到 360px 以下。 */
+export const STUDIO_UI_MAX_WIDTH = 640
+/** 左画布保留的最小宽度：右栏再宽也不能把它压没。 */
+export const STUDIO_CANVAS_MIN_WIDTH = 360
 /** 全屏置顶浮窗与窗边的间距。 */
 export const STUDIO_FLOATING_MARGIN = 24
 /** 浮窗展开时的默认宽高。 */
@@ -227,6 +231,22 @@ export const DEFAULT_FLOATING_BOUNDS: PrototypeStudioFloatingBounds = {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
+}
+
+/**
+ * 分屏右栏宽度：优先用户拖拽的覆盖值，否则按画布比例推；再钳进 340–640px，
+ * 同时给左画布留出至少 360px。窄窗时下限优先，右栏仍保持可读。
+ * @param width - 窗口内容宽度。
+ * @param override - 用户拖拽后的期望宽度；未拖过时缺省。
+ * @returns 右栏实际宽度。
+ */
+export function studioPanelWidth(width: number, override?: number): number {
+  const w = Math.max(0, Math.floor(width))
+  const max = Math.max(STUDIO_UI_MIN_WIDTH, Math.min(STUDIO_UI_MAX_WIDTH, w - STUDIO_CANVAS_MIN_WIDTH))
+  const wanted = override !== undefined && Number.isFinite(override)
+    ? override
+    : w - Math.round(w * STUDIO_CANVAS_RATIO)
+  return clamp(wanted, STUDIO_UI_MIN_WIDTH, max)
 }
 
 /** 算全屏置顶模式的协作浮窗矩形；负 x/y 由窗口尺寸推出贴右/贴上的坐标。 */
@@ -257,6 +277,7 @@ function floatingRect(width: number, height: number, bounds: PrototypeStudioFloa
  * @param height - 窗口内容高度。
  * @param bounds - 全屏置顶模式的浮窗位置与尺寸。
  * @param compareRatio - 并排对比时左画布占对比总宽的比例，钳位在 `[0.25, 0.75]`。
+ * @param panelWidthOverride - 用户拖拽后的右栏宽度；缺省按画布比例推算。
  * @returns 各视图的矩形与左画布可见性。
  */
 export function studioLayout(
@@ -265,6 +286,7 @@ export function studioLayout(
   height: number,
   bounds: PrototypeStudioFloatingBounds = DEFAULT_FLOATING_BOUNDS,
   compareRatio = 0.5,
+  panelWidthOverride?: number,
 ): StudioLayout {
   const w = Math.max(0, Math.floor(width))
   const h = Math.max(0, Math.floor(height))
@@ -290,7 +312,7 @@ export function studioLayout(
       ui: floatingRect(w, h, bounds),
     }
   }
-  const uiWidth = clamp(w - Math.round(w * STUDIO_CANVAS_RATIO), STUDIO_UI_MIN_WIDTH, w)
+  const uiWidth = studioPanelWidth(w, panelWidthOverride)
   const canvasWidth = w - uiWidth
   const ui: StudioRect = { x: canvasWidth, y: 0, width: uiWidth, height: h }
   if (mode === 'compare-side-by-side') {
@@ -323,6 +345,8 @@ export interface PrototypeStudioController {
   setFloatingBounds(bounds: PrototypeStudioFloatingBounds): void
   /** 按像素增量微调并排对比的左右比例，钳位在 `[0.25, 0.75]` 后重新布局。 */
   nudgeCompareRatio(deltaPx: number): void
+  /** 按像素增量调整分屏右栏宽度；结果钳在 340–640px 并给左画布留足 360px。 */
+  resizePanel(deltaX: number): void
   /** 全屏置顶时协作界面的实际矩形；其它模式或未布局过时为空。 */
   floatingRect(): StudioRect | undefined
   /** 协作界面 webContents；点选上报的转发目标，销毁后返回 undefined。 */
@@ -444,6 +468,8 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   let interaction: PrototypeInteractionMode = 'interact'
   let bounds: PrototypeStudioFloatingBounds = { ...DEFAULT_FLOATING_BOUNDS }
   let compareRatio = 0.5
+  /** 用户拖拽后的右栏宽度；undefined 表示按画布比例推。 */
+  let panelWidthOverride: number | undefined
   let afterZoom = 1
   let beforeZoom = 1
   let floating: StudioRect | undefined
@@ -513,7 +539,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     if (disposed || window.isDestroyed()) return
     // 无边框窗口的 getSize 含不可见缩放边；按真实客户区算，画布底部才不被裁掉。
     const size = window.getContentSize()
-    const rects = studioLayout(mode, size[0] ?? 0, size[1] ?? 0, bounds, compareRatio)
+    const rects = studioLayout(mode, size[0] ?? 0, size[1] ?? 0, bounds, compareRatio, panelWidthOverride)
     floating = isFloatingMode(mode) ? rects.ui : undefined
     const comparing = isCompareMode(mode)
     afterZoom = comparing ? zoomForComparePane(rects.after.width) : 1
@@ -590,8 +616,16 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       const w = Math.max(0, Math.floor(size[0] ?? 0))
       const totalCompareWidth = mode === 'compare-fullscreen-pinned'
         ? Math.max(1, w - STUDIO_COMPARE_GAP)
-        : Math.max(1, w - clamp(w - Math.round(w * STUDIO_CANVAS_RATIO), STUDIO_UI_MIN_WIDTH, w) - STUDIO_COMPARE_GAP)
+        : Math.max(1, w - studioPanelWidth(w, panelWidthOverride) - STUDIO_COMPARE_GAP)
       compareRatio = clamp(compareRatio + deltaPx / totalCompareWidth, STUDIO_COMPARE_RATIO_MIN, STUDIO_COMPARE_RATIO_MAX)
+      layout()
+    },
+    resizePanel(deltaX) {
+      if (disposed || window.isDestroyed() || !Number.isFinite(deltaX)) return
+      const size = window.getContentSize()
+      const w = Math.max(0, Math.floor(size[0] ?? 0))
+      // deltaX 是向右为正的指针增量：右栏宽度反向变化，向左拖更宽。
+      panelWidthOverride = studioPanelWidth(w, panelWidthOverride) - deltaX
       layout()
     },
     floatingRect() { return disposed ? undefined : floating },

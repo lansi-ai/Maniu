@@ -55,6 +55,8 @@ export const IPC_CHANNELS = {
   prototypeStudioRestore: 'lcoder:prototype-studio-restore',
   /** 原型画布 preload 单向通知主进程微调并排对比的左右比例。 */
   prototypeStudioCompareResize: 'lcoder:prototype-studio-compare-resize',
+  /** 协作界面单向通知主进程按像素增量调整分屏右栏宽度。 */
+  prototypeStudioResizePanel: 'lcoder:prototype-studio-resize-panel',
   /** 原型画布 preload 单向通知主进程 body 激活页变化（画布内点导航切页）。 */
   prototypeStudioPageChanged: 'lcoder:prototype-studio-page-changed',
   /** 工作台请求主窗恢复并聚焦到指定会话。 */
@@ -442,6 +444,11 @@ export interface LcoderApi {
    * @returns 应用后的实际矩形，负坐标已解析；工作台未打开时为空。
    */
   setPrototypeStudioFloatingBounds(bounds: PrototypeStudioFloatingBounds): Promise<PrototypeStudioFloatingRect | undefined>
+  /**
+   * 按像素增量拖动分屏右栏宽度；主进程把结果钳在 340–640px 内。
+   * @param deltaX - 指针水平增量；向左拖动为负，右栏变宽。
+   */
+  resizePrototypeStudioPanel(deltaX: number): void
   /**
    * 订阅 Prototype Studio 的停靠状态；返回取消订阅函数。
    * @param listener - 收到最新停靠状态的渲染端回调。
