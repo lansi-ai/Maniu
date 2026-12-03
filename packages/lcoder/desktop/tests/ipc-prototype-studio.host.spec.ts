@@ -70,13 +70,28 @@ type StudioUiReader = ReturnType<typeof registerIpc>
 /** 最近一次注册返回的协作界面读取器；主进程用它决定广播目标。 */
 let reader: StudioUiReader | undefined
 
-function makeWindow(): { readonly window: BrowserWindow; readonly once: ReturnType<typeof vi.fn> } {
+function makeWindow(): {
+  readonly window: BrowserWindow
+  readonly once: ReturnType<typeof vi.fn>
+  readonly isMinimized: ReturnType<typeof vi.fn>
+  readonly restore: ReturnType<typeof vi.fn>
+  readonly show: ReturnType<typeof vi.fn>
+  readonly focus: ReturnType<typeof vi.fn>
+} {
   const once = vi.fn()
+  const isMinimized = vi.fn(() => false)
+  const restore = vi.fn()
+  const show = vi.fn()
+  const focus = vi.fn()
   const window = {} as BrowserWindow
   Object.defineProperty(window, 'webContents', { value: { send: electron.send } })
   Object.defineProperty(window, 'isDestroyed', { value: () => false })
   Object.defineProperty(window, 'once', { value: once })
-  return { window, once }
+  Object.defineProperty(window, 'isMinimized', { value: isMinimized })
+  Object.defineProperty(window, 'restore', { value: restore })
+  Object.defineProperty(window, 'show', { value: show })
+  Object.defineProperty(window, 'focus', { value: focus })
+  return { window, once, isMinimized, restore, show, focus }
 }
 
 const MAIN = makeWindow()
@@ -293,6 +308,34 @@ describe('工作台广播目标', () => {
     ]) {
       expect(STUDIO_BROADCAST_CHANNELS.has(channel)).toBe(false)
     }
+  })
+})
+
+describe('主窗聚焦会话', () => {
+  it('会话标识非空时恢复最小化主窗并聚焦，再把会话转发给主窗渲染端', () => {
+    const get = install()
+    MAIN.isMinimized.mockReturnValueOnce(true)
+    get(IPC_CHANNELS.focusSessionInMainWindow)({}, 'session-1')
+    expect(MAIN.restore).toHaveBeenCalledTimes(1)
+    expect(MAIN.show).toHaveBeenCalledTimes(1)
+    expect(MAIN.focus).toHaveBeenCalledTimes(1)
+    expect(electron.send).toHaveBeenLastCalledWith(IPC_CHANNELS.focusSession, 'session-1')
+
+    // 主窗未最小化时不再 restore，但依然前置并转发。
+    get(IPC_CHANNELS.focusSessionInMainWindow)({}, 'session-2')
+    expect(MAIN.restore).toHaveBeenCalledTimes(1)
+    expect(MAIN.show).toHaveBeenCalledTimes(2)
+    expect(electron.send).toHaveBeenLastCalledWith(IPC_CHANNELS.focusSession, 'session-2')
+  })
+
+  it('空白或非字符串会话标识拒绝，且不唤醒主窗、不转发', () => {
+    const focus = install()(IPC_CHANNELS.focusSessionInMainWindow)
+    expect(() => focus({}, '')).toThrow(/会话/)
+    expect(() => focus({}, '   ')).toThrow(/会话/)
+    expect(() => focus({}, 42)).toThrow(/会话/)
+    expect(() => focus({}, null)).toThrow(/会话/)
+    expect(MAIN.show).not.toHaveBeenCalled()
+    expect(electron.send).not.toHaveBeenCalled()
   })
 })
 

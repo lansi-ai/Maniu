@@ -102,6 +102,8 @@ let highlightCalls: string[][]
 let modeCalls: string[]
 let boundsCalls: StudioFloatingBounds[]
 let interactionCalls: string[]
+/** 每次「在主窗口打开」请求的会话号。 */
+let focusSessionCalls: string[]
 let selectionListeners: Array<(info: StudioSelectionInfo) => void>
 let pageChangeListeners: Array<(info: StudioPageChangeInfo) => void>
 let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
@@ -200,6 +202,7 @@ function makeBridge(): StudioBridge {
     onWaterfall: () => () => {},
     onWaterfallCancel: () => () => {},
     eventResult: vi.fn(async () => {}),
+    focusSessionInMainWindow: vi.fn(async (sessionId: string) => { focusSessionCalls.push(sessionId) }),
   }
 }
 
@@ -217,6 +220,7 @@ beforeEach(() => {
   modeCalls = []
   boundsCalls = []
   interactionCalls = []
+  focusSessionCalls = []
   selectionListeners = []
   pageChangeListeners = []
   frameListeners = []
@@ -1695,6 +1699,22 @@ describe('模板精调独立会话', () => {
     expect(calls.filter(call => call.namespace === 'session' && call.method === 'create')).toHaveLength(2)
     expect(lastSessionPromptId()).toBe('chat-2')
   })
+
+  it('无协作会话时 studio-open-in-chat 禁用，建会后点击请求主窗打开该会话', async () => {
+    const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (base === undefined) throw new Error('缺少内置零售模板')
+    seedTemplate(base)
+    await renderTemplateStudioApp(makeStreamBridge())
+    const open = (): HTMLButtonElement => element('studio-open-in-chat') as HTMLButtonElement
+    expect(open()).not.toBeNull()
+    expect(open().disabled).toBe(true)
+    expect(open().getAttribute('aria-label')).toBe(t('studio.openInChat'))
+
+    await sendAnchorNote('把主按钮改成主色')
+    expect(open().disabled).toBe(false)
+    await click('studio-open-in-chat')
+    expect(focusSessionCalls).toEqual(['chat-1'])
+  })
 })
 
 describe('原型岗位专属模型', () => {
@@ -1988,6 +2008,7 @@ describe('Studio 参考图上传', () => {
 
     const input = element('studio-instruction-input') as HTMLInputElement
     await act(async () => {
+      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
       setter?.call(input, '参考这两张图改轮播')
       input.dispatchEvent(new Event('input', { bubbles: true }))

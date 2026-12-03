@@ -296,6 +296,7 @@ describe('新会话绑定当前项目', () => {
         eventResult: async () => {},
         window: async () => {},
         onCloseRequest: () => () => {},
+        onFocusSession: () => () => {},
         confirmClose: async () => {},
         windowState: () => () => {},
         windowStateNow: async () => ({ maximized: false, fullscreen: false }),

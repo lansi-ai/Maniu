@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
 import {
-  ChevronDown, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil,
+  ChevronDown, ExternalLink, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil,
 } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
@@ -2020,6 +2020,24 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 onPress={startNewChat}
               >
                 <MessageSquarePlus aria-hidden="true" size={16} />
+              </Button>
+            )}
+            {bridge?.focusSessionInMainWindow !== undefined && (
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                className="studio-icon-button studio-open-in-chat"
+                data-testid="studio-open-in-chat"
+                data-tip={t('studio.openInChat')}
+                aria-label={t('studio.openInChat')}
+                isDisabled={chatSessionId === null}
+                onPress={() => {
+                  if (chatSessionId === null) return
+                  void bridge.focusSessionInMainWindow?.(chatSessionId)
+                }}
+              >
+                <ExternalLink aria-hidden="true" size={16} />
               </Button>
             )}
             <Button

@@ -340,7 +340,7 @@ describe('原型协作提示词', () => {
     expect(prompt).not.toContain('prototype_draft')
   })
 
-  it('多页模板提示词走三级策略：复杂交互组件用 pageId + pageHtml，并附 CSS 变量速查表', () => {
+  it('多页模板提示词走三级策略：点选元素用 patches + extraCss/extraScript，整页重排才用 pageId + pageHtml', () => {
     const prompt = buildStudioCoDesignPrompt({
       requirementId: '__template__',
       requirementTitle: '__template__',
@@ -353,9 +353,13 @@ describe('原型协作提示词', () => {
       ],
       activePageId: 'tpl-page-1',
     })
-    // 三级策略只出现一次：静态替换走 patches，复杂交互组件或单页重排走 pageId + pageHtml，跨页才传整份 HTML。
+    // 三级策略只出现一次：静态替换与点选元素走 patches，整页多处不相邻重排才用 pageId + pageHtml，跨页才传整份 HTML。
     expect(prompt.split('三级修改策略')).toHaveLength(2)
     expect(prompt.split('①')).toHaveLength(2)
+    expect(prompt).toContain('patches（replace 锚点）+ extraCss + extraScript')
+    expect(prompt).toContain('不读 runtime shell')
+    expect(prompt).toContain('不重吐 pageHtml')
+    expect(prompt).toContain('仅整页多处不相邻重排才用 pageId + pageHtml')
     expect(prompt).toContain('pageId + pageHtml')
     expect(prompt).toContain('轮播')
     expect(prompt).toContain('严禁为了凑 patches 手写大段内联 style 与 onclick')

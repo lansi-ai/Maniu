@@ -77,6 +77,8 @@ export interface StudioHostApi {
   setPrototypeStudioFloatingBounds(bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined>
   onPrototypeSelection(listener: (info: StudioSelectionInfo) => void): () => void
   onPrototypeStudioPageChanged(listener: (info: StudioPageChangeInfo) => void): () => void
+  /** 请求主窗恢复并切到指定会话。 */
+  focusSessionInMainWindow(sessionId: string): Promise<void>
 }
 
 /** 工作室需要的宿主方法；全部可选，宿主缺项时界面按不可用降级。 */
@@ -97,6 +99,7 @@ export interface StudioBridge {
   readonly loadPrototypeStudioHtml?: StudioHostApi['loadPrototypeStudioHtml']
   readonly highlightPrototypeStudioPaths?: StudioHostApi['highlightPrototypeStudioPaths']
   readonly setPrototypeStudioFloatingBounds?: StudioHostApi['setPrototypeStudioFloatingBounds']
+  readonly focusSessionInMainWindow?: StudioHostApi['focusSessionInMainWindow']
 }
 
 /**
@@ -123,5 +126,6 @@ export function studioBridge(): StudioBridge | undefined {
     loadPrototypeStudioHtml: payload => host.loadPrototypeStudioHtml(payload),
     highlightPrototypeStudioPaths: paths => host.highlightPrototypeStudioPaths(paths),
     setPrototypeStudioFloatingBounds: bounds => host.setPrototypeStudioFloatingBounds(bounds),
+    focusSessionInMainWindow: sessionId => host.focusSessionInMainWindow(sessionId),
   }
 }

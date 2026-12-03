@@ -126,6 +126,7 @@ beforeEach(() => {
       eventResult: eventResultMock = vi.fn(async () => {}),
       window: async () => {},
       onCloseRequest: () => () => {},
+      onFocusSession: () => () => {},
       confirmClose: async () => {},
       windowState: () => () => {},
       windowStateNow: async () => ({ maximized: false, fullscreen: false }),

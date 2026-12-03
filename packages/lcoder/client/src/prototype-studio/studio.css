@@ -780,6 +780,31 @@ body:has(.studio-app) #root {
   box-shadow: var(--glass-slot-active-shadow);
 }
 
+/* 跳转主窗会话：Tooltip 向下右对齐展开，贴最右也不越界。 */
+.studio-open-in-chat {
+  position: relative;
+}
+
+.studio-open-in-chat[data-tip]:hover::after,
+.studio-open-in-chat[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 80;
+  padding: 3px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 6px;
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: var(--glass-card-shadow);
+  pointer-events: none;
+}
+
 .studio-staged-bar {
   display: flex;
   align-items: center;

@@ -293,6 +293,7 @@ function installMinimalWindowApi(): void {
       eventResult: async () => {},
       window: async () => {},
       onCloseRequest: () => () => {},
+      onFocusSession: () => () => {},
       confirmClose: async () => {},
       windowState: () => () => {},
       windowStateNow: async () => ({ maximized: false, fullscreen: false }),

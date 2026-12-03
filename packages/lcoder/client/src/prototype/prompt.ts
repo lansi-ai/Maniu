@@ -1120,10 +1120,10 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
 
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。把单个元素改成带交互的复杂组件（轮播、弹窗、抽屉、Tab、步骤条）时，优先用 patches + extraCss/extraScript 局部完成：newHtml 只放组件结构，局部样式与轻量脚本分别放 extraCss、extraScript，避免重吐整页。'
   // 多页模板的三级策略只在这里出现一次：模板结构段不再重复，避免同一套规则占两遍长度。
-  const multiPageStrategy = '三级修改策略（从轻到重）：① 只改文案、样式、删元素或简单静态替换 → 用 prototype_stage 的 patches（1 步完成，不必先读文件）；② 新增或改造交互组件（轮播、弹窗、抽屉、Tab 切换、步骤条、倒计时）或单页重排 → 用 prototype_stage 的 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框），优先复用内置 .ui-* 类并补少量局部 <style> 与 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 跨多页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
+  const multiPageStrategy = '三级修改策略（从轻到重）：① 只改文案、样式、删元素或简单静态替换 → 用 prototype_stage 的 patches（1 步完成，不必先读文件）；② 点选单个元素改造成复杂交互组件（轮播、弹窗、抽屉、Tab 切换、步骤条、倒计时）→ 直接 patches（replace 锚点）+ extraCss + extraScript 一步完成，不必读整页、不读 runtime shell、不重吐 pageHtml：newHtml 只放组件结构，局部样式与轻量脚本分别放 extraCss、extraScript，优先复用内置 .ui-* 类，严禁为了凑 patches 手写大段内联 style 与 onclick；仅整页多处不相邻重排才用 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框）；③ 跨多页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
   const wholePageRule = multiPage
     ? multiPageStrategy
-    : '按三级策略从轻到重：① 只改文案、改样式、删元素或简单静态替换时，优先用 patches（1 步完成，不必先读文件）；② 把单个元素改成带交互的复杂组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时）时，优先 patches + extraCss/extraScript 局部完成，避免重吐整页；整页重排时再用 prototype_stage 的 pageId + pageHtml 提交该页，页内写干净的局部 <style> 与轻量自包含 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
+    : '按三级策略从轻到重：① 只改文案、改样式、删元素或简单静态替换时，优先用 patches（1 步完成，不必先读文件）；② 把点选元素改造成复杂交互组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时）时，直接 patches（replace 锚点）+ extraCss + extraScript 一步完成，不必读整页、不读 runtime shell、不重吐 pageHtml；整页多处不相邻重排时才用 prototype_stage 的 pageId + pageHtml 提交该页，页内写干净的局部 <style> 与轻量自包含 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
   const summaryRule = isTemplate
     ? '暂存条目 requirementId 固定填 "__template__"；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。'
     : `暂存条目 requirementId 填 ${input.requirementId}；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。`

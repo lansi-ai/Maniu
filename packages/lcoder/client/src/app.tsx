@@ -231,6 +231,9 @@ export function App(): JSX.Element {
   const windowState = useWindowState()
   const [showWelcome, setShowWelcome] = useState(() => !welcomeSeen(browserStorage()))
   const [sessions, setSessions] = useState<readonly SessionSummary[]>([])
+  /** 最新会话列表：Studio 跳转回调在异步刷新后仍要判断目标会话是否已在列表里。 */
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
   // 多步原型生成里的中间子会话：它们结束时不算「刚完成的工作」，不触发全局去验收提示。
   const [quietSessions, setQuietSessions] = useState<ReadonlySet<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
@@ -1171,6 +1174,20 @@ export function App(): JSX.Element {
     selectSession(sessionId)
     setPage('chat')
   }, [selectSession])
+
+  /**
+   * 工作室请求在主窗打开协作会话：列表里没有时先刷新，再切到对话页选中它。
+   * @param sessionId - 工作室当前的协作会话号。
+   */
+  const focusSessionInMainWindow = useCallback(async (sessionId: string): Promise<void> => {
+    if (!sessionsRef.current.some(item => item.sessionId === sessionId)) await loadSessions()
+    openSession(sessionId)
+  }, [loadSessions, openSession])
+
+  useEffect(() => {
+    const off = window.lcoder.onFocusSession((sessionId) => { void focusSessionInMainWindow(sessionId) })
+    return off
+  }, [focusSessionInMainWindow])
 
   // 切到对话页时把最近一次后台运行的会话带到眼前：active 为空或已结束时直接打开它，
   // 用户不必在「流程执行记录」里自己找正在跑的生成会话。

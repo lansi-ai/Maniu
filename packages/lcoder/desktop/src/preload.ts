@@ -76,6 +76,12 @@ function onProjectRunnerState(listener: (snapshot: ProjectRunnerSnapshot) => voi
   return () => { ipcRenderer.removeListener(IPC_CHANNELS.projectRunnerState, handler) }
 }
 
+function onFocusSession(listener: (sessionId: string) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, sessionId: string): void => { listener(sessionId) }
+  ipcRenderer.on(IPC_CHANNELS.focusSession, handler)
+  return () => { ipcRenderer.removeListener(IPC_CHANNELS.focusSession, handler) }
+}
+
 /** 界面字号换算出的页面缩放下限；更小的值会让自绘标题栏命中区过窄。 */
 const MIN_UI_SCALE = 0.8
 
@@ -139,6 +145,9 @@ const api: LcoderApi = {
   projectRunnerStatus: workspacePath =>
     ipcRenderer.invoke(IPC_CHANNELS.projectRunnerStatus, workspacePath) as Promise<ProjectRunnerSnapshot>,
   onProjectRunnerState,
+  focusSessionInMainWindow: sessionId =>
+    ipcRenderer.invoke(IPC_CHANNELS.focusSessionInMainWindow, sessionId) as Promise<void>,
+  onFocusSession,
   openExternalUrl: url => ipcRenderer.invoke(IPC_CHANNELS.openExternalUrl, url) as Promise<void>,
 }
 

@@ -51,6 +51,10 @@ export const IPC_CHANNELS = {
   prototypeStudioCompareResize: 'lcoder:prototype-studio-compare-resize',
   /** 原型画布 preload 单向通知主进程 body 激活页变化（画布内点导航切页）。 */
   prototypeStudioPageChanged: 'lcoder:prototype-studio-page-changed',
+  /** 工作台请求主窗恢复并聚焦到指定会话。 */
+  focusSessionInMainWindow: 'lcoder:focus-session-in-main-window',
+  /** 主进程把「聚焦会话」请求转发给主窗渲染端。 */
+  focusSession: 'lcoder:focus-session',
   /** 启动受控项目预览进程。 */
   projectRunnerStart: 'lcoder:project-runner-start',
   /** 停止受控项目预览进程。 */
@@ -390,6 +394,13 @@ export interface LcoderApi {
    * @param listener - 收到最新激活页 id 的渲染端回调。
    */
   onPrototypeStudioPageChanged(listener: (info: PrototypeStudioPageInfo) => void): () => void
+  /**
+   * 恢复并聚焦主窗口，再请求主窗切换到指定会话。
+   * @param sessionId - 要打开的会话标识；空白值由主进程拒绝。
+   */
+  focusSessionInMainWindow(sessionId: string): Promise<void>
+  /** 订阅主窗聚焦会话请求；返回取消订阅函数。 */
+  onFocusSession(listener: (sessionId: string) => void): () => void
   /** 启动指定工作目录在 `.spec/env.yaml` 中登记的预览命令。 */
   projectRunnerStart(workspacePath: string, commandId?: string): Promise<ProjectRunnerSnapshot>
   /** 停止指定工作目录的预览进程树。 */

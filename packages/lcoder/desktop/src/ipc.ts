@@ -467,6 +467,16 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
       ...(studioRequirementId === undefined ? {} : { requirementId: studioRequirementId }),
     })
   })
+  ipcMain.handle(IPC_CHANNELS.focusSessionInMainWindow, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 会话标识不合法')
+    // 工作台可能盖住主窗：先恢复并前置主窗，再让渲染端切换会话。
+    const target = deps.window()
+    if (target === undefined || target.isDestroyed()) return
+    if (target.isMinimized()) target.restore()
+    target.show()
+    target.focus()
+    target.webContents.send(IPC_CHANNELS.focusSession, value)
+  })
   ipcMain.handle(IPC_CHANNELS.projectRunnerStart, (_event: IpcMainInvokeEvent, workspacePath: unknown, commandId?: unknown) => {
     if (typeof workspacePath !== 'string' || workspacePath.trim() === '') {
       throw new Error('lcoder: 项目目录不合法')

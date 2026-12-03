@@ -2282,6 +2282,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'studio.templateTitle': 'Template refinement mode',
   'studio.templateSessionTitle': 'Template refinement · {name}',
   'studio.newChat': 'Start new chat',
+  'studio.openInChat': 'Open in main window chat',
   'studio.templateCapsule': '💬 Template refinement mode · Expand',
   'studio.templateDiscard': '↺ Undo staged change',
   'studio.templateDiscardDone': 'Staged change undone; the canvas shows the originally selected template page.',
