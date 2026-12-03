@@ -4714,6 +4714,18 @@ tracks:
       inferred: false
       note: "改了什么：新增 desktop/prototype-visual-audit.ts（4 项低误报规则：低对比在 backgroundImage 非空时跳过并按 2.6/2.2 阈值报警、绝对/固定浮层压文本交集≥12×10 且覆盖≥20%、横向溢出>6px 且排除可滚动/省略、运行时错误与 undefined/NaN/[object Object]；去重上限 4 并计算 unionRect +24px 裁剪）；preload 暴露 window.lcoderAudit.run 并支持 auditMarkPaths 红色虚线标注；ipc 新增 runVisualAudit（executeJavaScript 2000ms 超时，issues>0 按 unionRect 截图，768/512KiB 守卫）；studio 半静默自愈状态机（idle/fixing/fixed/residual，autoHealDoneRef 严格 1 轮，0 异常完全静默，有异常带图追修，残留给重试，手动修改/切会话重置并清红框）；提示词与词典补齐。实际命令与结果：同分支阶段 2 提交，desktop 全量 180 例含新增审计 spec、studio 85 例、build:check 2/2；主检出合入后审计/studio/remote 三份 spec 122 例通过，rebuild 与重启完成。已知取舍：红框用独立 auditMarks 通道与 fixed 覆盖层而非 outline。未验项：真实 Electron 审计与截图效果。未 push。"
 
+    - id: T-418
+      title: Studio 配色层级与多锚点胶囊输入卡收口
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-417]
+      inferred: false
+      note: "改了什么：studio.css 全部 --muted-foreground 改 var(--muted)（含 placeholder 与多份 CSS 排查）；单页/画布分段改无边框微槽（浅色 rgba(15,23,42,.055)、暗色 rgba(255,255,255,.07)，按钮 26px/7px，选中白底轻投影）；多锚点改方案 A：无锚点直接不渲染、删除逐行小输入框与提示行，锚点改为横向胶囊（#N + 截断名 + ×，带 snapshot 时 hover 浮出局部截图卡，无解释副文），点胶囊向唯一主框插入 #N 前缀，末尾清空按钮；发送禁用改 running 或空文本且无图；移除未改动时的云端官方模板底栏提示；layoutCanvas 改「画布 / Canvas」、placeholder 合并按住 Alt 提示，删除孤立键 anchorEmpty/anchorNotePlaceholder/anchorSnapshotAttached/officialHintOverride（另清 officialHint/saveBarUntouched/anchorSnapshotRemove/instructionPlaceholderSupplement）；spec 按新交互改写。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 85 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 与 build:check 通过，rebuild client 完成并重启。偏差：主输入框由 input 改 textarea；多页页面胶囊保留在胶囊组内。未验项：真机亮暗视觉。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
