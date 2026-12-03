@@ -1428,6 +1428,273 @@ body:has(.studio-app) #root {
   opacity: 0.7;
 }
 
+/* ── 思考等级芯片与上下文控制胶囊 ───────────────────────────────── */
+.studio-chip-wrap,
+.studio-context-wrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.studio-reasoning-chip,
+.studio-context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 999px;
+  background: var(--glass-surface);
+  color: var(--muted-foreground, var(--foreground));
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.studio-reasoning-chip:hover,
+.studio-reasoning-chip[aria-expanded='true'],
+.studio-context-chip:hover,
+.studio-context-chip[aria-expanded='true'] {
+  border-color: var(--glass-outline-strong, var(--glass-outline));
+  color: var(--foreground);
+}
+
+.studio-reasoning-chip[data-level='low'] {
+  border-color: rgba(34, 197, 94, 0.3);
+  background: rgba(34, 197, 94, 0.1);
+  color: #86efac;
+}
+
+.studio-reasoning-chip[data-level='medium'] {
+  border-color: rgba(59, 130, 246, 0.32);
+  background: rgba(59, 130, 246, 0.1);
+  color: #93c5fd;
+}
+
+.studio-reasoning-chip[data-level='high'] {
+  border-color: rgba(168, 85, 247, 0.34);
+  background: rgba(168, 85, 247, 0.12);
+  color: #d8b4fe;
+}
+
+.studio-reasoning-chip[data-level='off'] {
+  color: var(--muted-foreground, var(--foreground));
+}
+
+.studio-context-wrap { margin-left: auto; }
+
+.studio-context-chip {
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-popover-up {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 210px;
+  padding: 6px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 12px;
+  background: var(--glass-surface-elevated);
+  box-shadow: var(--glass-card-shadow);
+}
+
+.studio-context-wrap > .studio-popover-up {
+  left: auto;
+  right: 0;
+}
+
+.studio-popover-head {
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--glass-outline);
+  color: var(--muted-foreground, var(--foreground));
+  font-size: 11px;
+}
+
+.studio-reasoning-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.studio-reasoning-option:hover,
+.studio-reasoning-option-on {
+  border-color: rgba(59, 130, 246, 0.4);
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.studio-reasoning-option-sub {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted-foreground, var(--foreground));
+  font-size: 10.5px;
+}
+
+.studio-context-popover {
+  width: 248px;
+}
+
+.studio-context-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted-foreground, var(--foreground));
+  font-size: 11px;
+}
+
+.studio-context-meta strong {
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-context-bar-bg {
+  height: 6px;
+  margin: 7px 0 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.studio-context-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+  transition: width 250ms ease;
+}
+
+.studio-context-hint {
+  margin: 0 0 9px;
+  color: var(--muted-foreground, var(--foreground));
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.studio-context-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.studio-context-action {
+  height: 28px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 7px;
+  background: var(--glass-slot);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.studio-context-action:hover:not(:disabled) {
+  border-color: rgba(59, 130, 246, 0.5);
+  color: #93c5fd;
+}
+
+.studio-context-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── 参考图缩略图与上传入口 ─────────────────────────────────────── */
+.studio-attach-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-image-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 9px;
+  background: var(--glass-slot);
+  color: var(--muted-foreground, var(--foreground));
+  font-size: 11px;
+}
+
+.studio-image-thumb {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.studio-image-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-image-remove {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.studio-image-remove:hover {
+  color: var(--foreground);
+}
+
+.studio-attach-input {
+  display: none;
+}
+
+.studio-attach-image {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--glass-outline);
+  border-radius: 999px;
+  background: var(--glass-slot);
+  color: var(--muted-foreground, var(--foreground));
+  cursor: pointer;
+}
+
+.studio-attach-image:hover:not(:disabled) {
+  border-color: rgba(59, 130, 246, 0.5);
+  color: var(--foreground);
+}
+
+.studio-attach-image:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .studio-model-options {
   position: absolute;
   left: 0;

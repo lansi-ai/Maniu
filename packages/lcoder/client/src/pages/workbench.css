@@ -2025,6 +2025,51 @@
 .talent-model-option { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talent-model-option-muted { color: var(--muted); }
 
+/* ── T-409 岗位默认思考等级：五段选择器与卡片轻量胶囊 ─────────────── */
+.builtin-model-card { flex-wrap: wrap; }
+.builtin-model-card .hint-text { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.talent-effort-picker {
+  display: inline-grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 240px;
+  max-width: 100%;
+}
+.talent-effort-option {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.talent-effort-option:hover { color: var(--foreground); border-color: color-mix(in oklab, var(--accent) 45%, var(--separator)); }
+.talent-effort-option-on {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--separator));
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  color: var(--accent-soft-foreground, var(--foreground));
+  font-weight: 600;
+}
+.talent-effort-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.talent-effort-pill[data-effort='low'] { border-color: rgba(34, 197, 94, 0.3); background: rgba(34, 197, 94, 0.09); color: #15803d; }
+.talent-effort-pill[data-effort='medium'] { border-color: rgba(59, 130, 246, 0.3); background: rgba(59, 130, 246, 0.1); color: #1d4ed8; }
+.talent-effort-pill[data-effort='high'] { border-color: rgba(168, 85, 247, 0.32); background: rgba(168, 85, 247, 0.1); color: #7e22ce; }
+.talent-card-model { flex-wrap: wrap; gap: 6px; }
+
 /* ── T-257 批次 2 / T-276：HeroUI v3 启动项目向导（纯白/半透精简版） ── */
 .glass-modal .glass-modal-panel.intake-modal-panel { width: min(92vw, 560px); max-width: min(92vw, 560px); }
 .intake-head-row { display: inline-flex; align-items: center; gap: 8px; }

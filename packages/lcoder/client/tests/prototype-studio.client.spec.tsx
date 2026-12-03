@@ -110,6 +110,8 @@ let eventListeners: Array<(event: HostEvent) => void>
 let selectModelFails: boolean
 /** `session/modelCatalog` 的返回值；默认读不到任何可选模型。 */
 let modelCatalogValue: unknown
+/** `session/projections` 的返回值；默认没有上下文用量。 */
+let projectionsValue: unknown
 /** 新建会话依次返回 chat-1、chat-2……，便于区分「复用」与「新建」。 */
 let createCount: number
 
@@ -155,12 +157,16 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
     return { ok: true, value: { sessionId: `chat-${String(createCount)}` } }
   }
   if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: modelCatalogValue }
+  if (namespace === 'session' && method === 'projections') return { ok: true, value: projectionsValue }
   if (namespace === 'session' && method === 'selectModel') {
     if (selectModelFails) return { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
     const request = isRecord(args) && isRecord(args.request) ? args.request : {}
     return { ok: true, value: { selected: { provider: request.provider, model: request.model } } }
   }
   if (namespace === 'session' && method === 'prompt') return { ok: true, value: {} }
+  if (namespace === 'commands' && method === 'execute') {
+    return { ok: true, value: { result: { kind: 'success', text: 'compacted' } } }
+  }
   return { ok: true, value: {} }
 }
 
@@ -217,6 +223,7 @@ beforeEach(() => {
   eventListeners = []
   selectModelFails = false
   modelCatalogValue = {}
+  projectionsValue = null
   createCount = 0
   localStorage.clear()
   container = document.createElement('div')
@@ -362,7 +369,7 @@ describe('锚点输入区', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await click('studio-send-instruction')
-    expect(onSend).toHaveBeenCalledWith('把按钮改成主色', [])
+    expect(onSend).toHaveBeenCalledWith('把按钮改成主色', [], [])
     expect(input.value).toBe('')
   })
 
@@ -1861,6 +1868,143 @@ describe('Studio 模型透明切换', () => {
     })
   })
 })
+describe('Studio 思考等级与上下文控制', () => {
+  /** 目录里一个声明了四档思考等级的模型。 */
+  function reasoningCatalog(defaultEffort = 'medium'): unknown {
+    return {
+      default: { provider: 'lcoder-cloud', model: 'deepseek-v4.1-flash' },
+      routableProviders: ['lcoder-cloud'],
+      groups: [{
+        id: 'lcoder-cloud',
+        name: '慢牛云',
+        models: [
+          { id: 'hy4-flash-free', name: 'HY4-Flash-Free' },
+          {
+            id: 'deepseek-v4.1-flash',
+            name: 'DeepSeek V4.1 Flash',
+            reasoning: {
+              efforts: [
+                { id: 'off', name: '关闭' },
+                { id: 'low', name: '低' },
+                { id: 'medium', name: '中' },
+                { id: 'high', name: '高' },
+              ],
+              defaultEffort,
+            },
+          },
+        ],
+      }],
+      failures: [],
+    }
+  }
+
+  it('模型声明思考等级时显示纯文字芯片，切换后立即把等级写回会话', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    modelCatalogValue = reasoningCatalog('medium')
+    await renderApp(makeBridge(), 'scope-url')
+
+    // 原型岗位缺省推荐「低」，优先于模型目录的默认档。
+    expect(element('studio-reasoning-chip')?.textContent).toContain('思考：低')
+    await click('studio-reasoning-chip')
+    expect(element('studio-reasoning-menu')).not.toBeNull()
+    await click('studio-reasoning-option-high')
+
+    expect(element('studio-reasoning-chip')?.textContent).toContain('思考：高')
+    expect(element('studio-reasoning-chip')?.getAttribute('data-level')).toBe('high')
+    const selected = calls.filter(call => call.namespace === 'session' && call.method === 'selectModel').at(-1)
+    expect(selected?.args.request).toEqual({
+      sessionId: 'chat-old',
+      provider: 'lcoder-cloud',
+      model: 'deepseek-v4.1-flash',
+      reasoningEffort: 'high',
+    })
+  })
+
+  it('模型未声明思考等级时不显示思考芯片', async () => {
+    modelCatalogValue = {
+      default: { provider: 'lcoder-cloud', model: 'hy4-flash-free' },
+      routableProviders: ['lcoder-cloud'],
+      groups: [{ id: 'lcoder-cloud', name: '慢牛云', models: [{ id: 'hy4-flash-free', name: 'HY4-Flash-Free' }] }],
+      failures: [],
+    }
+    await renderApp(makeBridge(), 'scope-url')
+    expect(element('studio-reasoning-chip')).toBeNull()
+  })
+
+  it('上下文胶囊显示用量，手动压缩走 /compact 命令，清空重开复用新会话逻辑', async () => {
+    localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
+    projectionsValue = {
+      kind: 'sequenced',
+      asOfSeq: 3,
+      values: { contextPressure: { projectedTokens: 28_000, contextWindow: 1_000_000 } },
+    }
+    const bridge = makeStreamBridge()
+    await renderApp(bridge, 'scope-url')
+
+    expect(element('studio-context-chip')?.textContent).toContain('28k / 1M')
+    await click('studio-context-chip')
+    expect(element('studio-context-popover')).not.toBeNull()
+    await click('studio-context-compact')
+
+    const compacted = calls.find(call => call.namespace === 'commands' && call.method === 'execute')
+    expect(compacted?.args).toMatchObject({ agentId: 'chat-old', line: '/compact' })
+    expect(element('studio-notice')?.textContent).toContain('已手动压缩')
+
+    await click('studio-context-chip')
+    await click('studio-context-new')
+    expect(bridge.cancelStream).toHaveBeenCalledWith('stream-1')
+    expect(element('studio-notice')?.textContent).toContain('已清空上下文')
+  })
+})
+
+describe('Studio 参考图上传', () => {
+  /** 模拟文件选择器选中一批图片。 */
+  async function selectImages(files: readonly File[]): Promise<void> {
+    const input = element('studio-attach-image-input') as HTMLInputElement
+    expect(input).not.toBeNull()
+    Object.defineProperty(input, 'files', { configurable: true, value: files })
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+  }
+
+  it('选图与 Ctrl+V 粘贴的参考图都随消息作为多模态附件发送', async () => {
+    await renderApp(makeBridge(), 'scope-url')
+
+    await selectImages([new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], '轮播参考图.png', { type: 'image/png' })])
+    expect(elements('studio-image-chip')).toHaveLength(1)
+
+    const pasted = new File([new Uint8Array([0xff, 0xd8, 0xff])], '粘贴截图.jpg', { type: 'image/jpeg' })
+    const paste = new Event('paste', { bubbles: true })
+    Object.defineProperty(paste, 'clipboardData', { configurable: true, value: { files: [pasted] } })
+    await act(async () => {
+      element('studio-anchor-composer')?.dispatchEvent(paste)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(elements('studio-image-chip')).toHaveLength(2)
+
+    const input = element('studio-instruction-input') as HTMLInputElement
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, '参考这两张图改轮播')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click('studio-send-instruction')
+
+    const promptCall = calls.find(call => call.namespace === 'session' && call.method === 'prompt')
+    const request = isRecord(promptCall?.args) && isRecord(promptCall.args.request) ? promptCall.args.request : undefined
+    const content = request?.content
+    expect(Array.isArray(content)).toBe(true)
+    const imageParts = (content as readonly unknown[]).filter(part => isRecord(part) && part.type === 'image')
+    expect(imageParts).toHaveLength(2)
+    expect(imageParts[0]).toMatchObject({ mediaType: 'image/png', name: '轮播参考图.png' })
+    expect(imageParts[1]).toMatchObject({ mediaType: 'image/jpeg', name: '粘贴截图.jpg' })
+  })
+})
+
 /** 带跟随流的宿主替身：开流顺序进 order，帧与事件交给测试触发。 */
 function makeStreamBridge(order?: string[]): StudioBridge {
   return {
@@ -1922,7 +2066,7 @@ describe('发送时序', () => {
 
     // 会话、模型对齐与跟随流都先于 prompt 就绪，宿主那次 running=true 才不会被漏掉。
     // 挂载时先读一次目录供模型芯片展示；发送时目录已空，只能在建会话后复用这份快照。
-    expect(order).toEqual(['session/modelCatalog', 'session/create', 'openStream', 'session/prompt'])
+    expect(order).toEqual(['session/modelCatalog', 'session/create', 'openStream', 'session/prompt', 'session/projections'])
     expect(element('studio-turn-running')).not.toBeNull()
   })
 })

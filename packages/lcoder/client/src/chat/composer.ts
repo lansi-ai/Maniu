@@ -62,6 +62,8 @@ export function imageLimitsOf(projected: unknown): ChatImageLimits {
 export interface ChatModelChoice {
   readonly provider: string
   readonly model: string
+  /** 与模型一起记录的思考等级；没有记录时沿用模型默认。 */
+  readonly reasoningEffort?: string
 }
 
 /** 选择来源：会话自己记过，或退回目录默认。 */
@@ -70,6 +72,19 @@ export type ChatModelSource = 'session' | 'default'
 /** 输入区要显示的当前模型。 */
 export interface ChatModelSelectionView extends ChatModelChoice {
   readonly source: ChatModelSource
+}
+
+/** 模型声明的一档思考等级。 */
+export interface ChatReasoningEffort {
+  readonly id: string
+  readonly name: string
+  readonly description?: string
+}
+
+/** 模型声明的思考等级集合；没有该字段表示模型不支持切换。 */
+export interface ChatModelReasoning {
+  readonly efforts: readonly ChatReasoningEffort[]
+  readonly defaultEffort?: string
 }
 
 /**
@@ -89,7 +104,14 @@ export function currentChatModel(
 
 function choiceOf(value: unknown): ChatModelChoice | undefined {
   if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.model !== 'string') return undefined
-  return { provider: value.provider, model: value.model }
+  const reasoningEffort = typeof value.reasoningEffort === 'string' && value.reasoningEffort !== ''
+    ? value.reasoningEffort
+    : undefined
+  return {
+    provider: value.provider,
+    model: value.model,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+  }
 }
 
 /**
@@ -106,6 +128,64 @@ export function recordedModelOf(projected: unknown): ChatModelChoice | null {
 export interface ChatModelOption extends ChatModelChoice {
   readonly providerName: string
   readonly modelName: string
+  /** 模型声明的思考等级；缺省表示不支持思考等级切换。 */
+  readonly reasoning?: ChatModelReasoning
+}
+
+/**
+ * 读目录里的模型思考等级声明；结构不完整时按不支持处理。
+ * @param value - `session/modelCatalog` 里的 `reasoning` 字段。
+ * @returns 思考等级声明；没有可用档位时为 undefined。
+ */
+function reasoningOf(value: unknown): ChatModelReasoning | undefined {
+  if (!isRecord(value) || !Array.isArray(value.efforts)) return undefined
+  const efforts = value.efforts.flatMap((effort) => {
+    if (!isRecord(effort) || typeof effort.id !== 'string' || effort.id === '') return []
+    const name = typeof effort.name === 'string' && effort.name !== '' ? effort.name : effort.id
+    const description = typeof effort.description === 'string' && effort.description !== ''
+      ? effort.description
+      : undefined
+    return [{
+      id: effort.id,
+      name,
+      ...(description === undefined ? {} : { description }),
+    }]
+  })
+  if (efforts.length === 0) return undefined
+  const defaultEffort = typeof value.defaultEffort === 'string' && value.defaultEffort !== ''
+    ? value.defaultEffort
+    : undefined
+  return {
+    efforts,
+    ...(defaultEffort === undefined ? {} : { defaultEffort }),
+  }
+}
+
+/**
+ * 模型是否支持思考等级切换。
+ * @param option - 目录里的模型；undefined 表示当前没有模型。
+ * @returns 有声明档位时为 true。
+ */
+export function supportsReasoning(option: ChatModelOption | undefined): boolean {
+  return option?.reasoning !== undefined && option.reasoning.efforts.length > 0
+}
+
+/**
+ * 当前模型应使用的思考等级：会话记录优先，其次模型默认档。
+ * @param option - 当前模型。
+ * @param recorded - 当前选择里记录的等级。
+ * @returns 可用的等级 id；模型不支持时 undefined。
+ */
+export function effectiveReasoningEffort(
+  option: ChatModelOption | undefined,
+  recorded?: string,
+): string | undefined {
+  if (!supportsReasoning(option) || option === undefined) return undefined
+  const efforts = option.reasoning?.efforts ?? []
+  if (recorded !== undefined && efforts.some(effort => effort.id === recorded)) return recorded
+  const fallback = option.reasoning?.defaultEffort
+  if (fallback !== undefined && efforts.some(effort => effort.id === fallback)) return fallback
+  return efforts[0]?.id
 }
 
 /** 云端发布的一条模型；展示名只用于界面。 */
@@ -165,7 +245,17 @@ export function reconcileChatModel(
     return { selection: { ...first, source: 'default' }, dropped: null, select: first }
   }
   const found = options.find(option => option.provider === recorded.provider && option.model === recorded.model)
-  if (found !== undefined) return { selection: { ...found, source: 'session' }, dropped: null, select: null }
+  if (found !== undefined) {
+    return {
+      selection: {
+        ...found,
+        source: 'session',
+        ...(recorded.reasoningEffort === undefined ? {} : { reasoningEffort: recorded.reasoningEffort }),
+      },
+      dropped: null,
+      select: null,
+    }
+  }
   return { selection: { ...first, source: 'default' }, dropped: recorded, select: first }
 }
 
@@ -191,11 +281,13 @@ export function modelCatalogOf(value: unknown): ChatModelCatalog {
       if (!Array.isArray(group.models)) continue
       for (const model of group.models) {
         if (!isRecord(model) || typeof model.id !== 'string') continue
+        const reasoning = reasoningOf(model.reasoning)
         options.push({
           provider: group.id,
           model: model.id,
           providerName,
           modelName: typeof model.name === 'string' ? model.name : model.id,
+          ...(reasoning === undefined ? {} : { reasoning }),
         })
       }
     }
@@ -271,6 +363,20 @@ export function contextUsageOf(projected: unknown): ChatContextUsage {
 export function formatTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`
   if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`
+  return String(Math.max(0, Math.round(tokens)))
+}
+
+/**
+ * token 数压成紧凑芯片文案：28k / 1M。
+ * @param tokens - token 数。
+ * @returns 去掉多余小数位的缩写。
+ */
+export function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const millions = tokens / 1_000_000
+    return `${Number.isInteger(millions) ? String(millions) : millions.toFixed(1)}M`
+  }
+  if (tokens >= 1_000) return `${String(Math.round(tokens / 1_000))}k`
   return String(Math.max(0, Math.round(tokens)))
 }
 

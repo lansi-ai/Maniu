@@ -12,6 +12,7 @@ import {
   resolveRoleModel,
   ROLE_MODELS_STORAGE_KEY,
   setRoleModel,
+  setRoleReasoning,
 } from '../src/talents/role-models.ts'
 import type { TalentsHandle } from '../src/talents/use-talents.ts'
 
@@ -184,6 +185,39 @@ describe('岗位模型绑定存储', () => {
     expect(readRoleModels()).toEqual({ 'maniu-review': { provider: 'p2', model: 'm2' } })
     expect(resolveRoleModel(undefined)).toBeNull()
   })
+
+  it('思考等级随岗位绑定读写，换模型时保留，旧数据缺省为跟随全局', () => {
+    setRoleModel('maniu-pm', {
+      provider: 'p1',
+      model: 'm1',
+      reasoningEffort: 'high',
+    })
+    expect(resolveRoleModel('maniu-pm')).toEqual({ provider: 'p1', model: 'm1', reasoningEffort: 'high' })
+
+    // 换模型不清掉已配置的思考等级。
+    setRoleModel('maniu-pm', { provider: 'p2', model: 'm2' })
+    expect(resolveRoleModel('maniu-pm')).toEqual({ provider: 'p2', model: 'm2', reasoningEffort: 'high' })
+
+    // 只改等级也保留模型。
+    setRoleReasoning('maniu-pm', 'low')
+    expect(resolveRoleModel('maniu-pm')).toEqual({ provider: 'p2', model: 'm2', reasoningEffort: 'low' })
+    setRoleReasoning('maniu-pm', undefined)
+    expect(resolveRoleModel('maniu-pm')).toEqual({ provider: 'p2', model: 'm2' })
+
+    // 旧数据只有模型字段：照常读出，等级按跟随处理。
+    localStorage.setItem(ROLE_MODELS_STORAGE_KEY, JSON.stringify({
+      'maniu-review': { provider: 'p1', model: 'm1', reasoningEffort: 'unknown' },
+    }))
+    expect(resolveRoleModel('maniu-review')).toEqual({ provider: 'p1', model: 'm1' })
+  })
+
+  it('模型跟随全局时仍可单独保存思考等级', () => {
+    setRoleReasoning('maniu-pm', 'medium')
+    expect(resolveRoleModel('maniu-pm')).toEqual({ provider: '', model: '', reasoningEffort: 'medium' })
+    expect(JSON.parse(localStorage.getItem(ROLE_MODELS_STORAGE_KEY) ?? '{}')).toEqual({
+      'maniu-pm': { provider: '', model: '', reasoningEffort: 'medium' },
+    })
+  })
 })
 
 describe('内置岗位模型下拉', () => {
@@ -225,5 +259,39 @@ describe('内置岗位模型下拉', () => {
     expect(drawer).not.toBeNull()
     const picker = drawer?.querySelector<HTMLElement>('[data-testid="builtin-model-select-maniu-pm"]')
     expect(picker?.textContent).toContain('DeepSeek · DeepSeek Chat')
+  })
+
+  it('抽屉五段选择器保存默认思考等级，卡片底部立即显示生效等级', async () => {
+    setRoleModel('maniu-pm', { provider: 'deepseek-account', model: 'deepseek-chat', label: 'DeepSeek · DeepSeek Chat' })
+    await render(handleOf())
+
+    expect(element('talent-effort-pill')?.textContent).toContain('思考：跟随')
+    const card = container.querySelector<HTMLElement>('[data-testid="builtin-card"][data-builtin-id="maniu-pm"]')
+    await clickNode(card)
+
+    const picker = element('talent-effort-picker')
+    expect(picker).not.toBeNull()
+    expect(picker?.querySelectorAll('[data-testid^="talent-effort-picker-"]')).toHaveLength(5)
+    await clickNode(element('talent-effort-picker-high'))
+
+    expect(JSON.parse(localStorage.getItem(ROLE_MODELS_STORAGE_KEY) ?? '{}')).toEqual({
+      'maniu-pm': {
+        provider: 'deepseek-account',
+        model: 'deepseek-chat',
+        label: 'DeepSeek · DeepSeek Chat',
+        reasoningEffort: 'high',
+      },
+    })
+    expect(element('talent-effort-pill')?.textContent).toContain('思考：高')
+    expect(element('talent-effort-pill')?.getAttribute('data-effort')).toBe('high')
+
+    await clickNode(element('talent-effort-picker-inherit'))
+    expect(JSON.parse(localStorage.getItem(ROLE_MODELS_STORAGE_KEY) ?? '{}')).toEqual({
+      'maniu-pm': {
+        provider: 'deepseek-account',
+        model: 'deepseek-chat',
+        label: 'DeepSeek · DeepSeek Chat',
+      },
+    })
   })
 })
