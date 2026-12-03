@@ -110,6 +110,8 @@ let eventListeners: Array<(event: HostEvent) => void>
 let selectModelFails: boolean
 /** `session/modelCatalog` 的返回值；默认读不到任何可选模型。 */
 let modelCatalogValue: unknown
+/** 新建会话依次返回 chat-1、chat-2……，便于区分「复用」与「新建」。 */
+let createCount: number
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -148,7 +150,10 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
     state.committedHtml = '<html><body>恢复版</body></html>'
     return { ok: true, value: { restoredAt: '2026-11-23T02:00:00.000Z', html: state.committedHtml } }
   }
-  if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'chat-1' } }
+  if (namespace === 'session' && method === 'create') {
+    createCount += 1
+    return { ok: true, value: { sessionId: `chat-${String(createCount)}` } }
+  }
   if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: modelCatalogValue }
   if (namespace === 'session' && method === 'selectModel') {
     if (selectModelFails) return { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
@@ -212,6 +217,7 @@ beforeEach(() => {
   eventListeners = []
   selectModelFails = false
   modelCatalogValue = {}
+  createCount = 0
   localStorage.clear()
   container = document.createElement('div')
   document.body.append(container)
@@ -1588,6 +1594,14 @@ async function sendAnchorNote(text: string): Promise<void> {
   await click('studio-send-instruction')
 }
 
+/** 取最后一次 session/prompt 用的会话号。 */
+function lastSessionPromptId(): string {
+  const call = calls.filter(entry => entry.namespace === 'session' && entry.method === 'prompt').at(-1)
+  return isRecord(call?.args.request) && typeof call.args.request.sessionId === 'string'
+    ? call.args.request.sessionId
+    : ''
+}
+
 describe('模板精调独立会话', () => {
   /** 按模板写一套 `__template__` 上下文；scope 固定在 URL 带来的 scope-template。 */
   function seedTemplate(template: PrototypeTemplate): TemplateStudioContext {
@@ -1603,50 +1617,76 @@ describe('模板精调独立会话', () => {
     return context
   }
 
-  it('不复用普通聊天旧会话，首次新建并按模板设置语义标题，同模板多轮复用', async () => {
+  /** 用宿主运行态事件收束本轮，让发送入口与新会话按钮恢复可用。 */
+  async function settleTurn(sessionId: string): Promise<void> {
+    emitEvent('api-session/status', sessionId, true)
+    await flush()
+    emitEvent('api-session/status', sessionId, false)
+    await flush()
+  }
+
+  it('打开不继承旧 chatSessionId，首轮新建并按模板命名，同窗第二轮复用', async () => {
     const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
     if (base === undefined) throw new Error('缺少内置零售模板')
     const context = seedTemplate(base)
-    // 普通聊天与旧模板作用域都留着旧会话，模板精调都不该读到。
+    // 普通聊天、旧模板作用域与当前模板槽位都留着旧会话，模板精调都不该读到。
     localStorage.setItem('lcoder.studio.session.REQ-01', 'chat-old')
     localStorage.setItem('lcoder.studio.session.__template__.scope-template', 'template-old')
+    localStorage.setItem(chatSessionStorageKey('__template__', 'scope-template', context.templateId), 'template-slot-old')
 
-    await renderTemplateStudioApp(makeBridge())
+    const bridge = makeStreamBridge()
+    await renderTemplateStudioApp(bridge)
+    // 打开时没有会话：既不建会话，也不跟随旧会话流。
+    expect((element('studio-new-chat') as HTMLButtonElement).disabled).toBe(true)
+    expect(calls.some(call => call.namespace === 'session' && call.method === 'create')).toBe(false)
+    expect(bridge.openStream).not.toHaveBeenCalled()
+
     await sendAnchorNote('把主按钮改成主色')
 
-    expect(calls.some(call => call.namespace === 'session' && call.method === 'create')).toBe(true)
+    expect(calls.filter(call => call.namespace === 'session' && call.method === 'create')).toHaveLength(1)
     const renamed = calls.find(call => call.namespace === 'session' && call.method === 'rename')
     expect(isRecord(renamed?.args.request) && renamed?.args.request.title)
       .toBe(t('studio.templateSessionTitle', { name: context.templateName }))
+    expect(lastSessionPromptId()).toBe('chat-1')
     expect(localStorage.getItem(chatSessionStorageKey('__template__', 'scope-template', context.templateId)))
       .toBe('chat-1')
 
-    // 同一模板重新进入：命中按 scope+template 绑定的会话，不再新建。
-    const createsBefore = calls.filter(call => call.namespace === 'session' && call.method === 'create').length
-    await renderTemplateStudioApp(makeBridge())
+    // 同一次打开期间的第二轮继续复用内存里的 chat-1，不再新建。
+    await settleTurn('chat-1')
     await sendAnchorNote('再把卡片间距调大')
-    expect(calls.filter(call => call.namespace === 'session' && call.method === 'create')).toHaveLength(createsBefore)
+    expect(calls.filter(call => call.namespace === 'session' && call.method === 'create')).toHaveLength(1)
+    expect(lastSessionPromptId()).toBe('chat-1')
   })
 
-  it('换模板开新会话，并按新模板名重设语义标题', async () => {
+  it('点 studio-new-chat 断开旧跟随流并清空线程记录，下一条消息新建会话', async () => {
     const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
     if (base === undefined) throw new Error('缺少内置零售模板')
     seedTemplate(base)
-    await renderTemplateStudioApp(makeBridge())
+    const bridge = makeStreamBridge()
+    await renderTemplateStudioApp(bridge)
+    const newChat = (): HTMLButtonElement => element('studio-new-chat') as HTMLButtonElement
+    expect(newChat().disabled).toBe(true)
+
     await sendAnchorNote('把主按钮改成主色')
+    // 运行中不能换会话：按钮保持禁用。
+    expect(newChat().disabled).toBe(true)
+    await settleTurn('chat-1')
+    expect(elements('studio-round')).toHaveLength(1)
+    expect(newChat().disabled).toBe(false)
 
-    const other: PrototypeTemplate = { ...base, id: 'tpl-second', name: '第二套零售模板' }
-    seedTemplate(other)
-    await renderTemplateStudioApp(makeBridge())
-    await sendAnchorNote('调整首页信息层级')
+    const loadsBefore = loadCalls.length
+    await click('studio-new-chat')
+    expect(newChat().disabled).toBe(true)
+    expect(bridge.cancelStream).toHaveBeenCalledWith('stream-1')
+    // 线程展示记录清空，但画布与暂存保持原样。
+    expect(elements('studio-round')).toHaveLength(0)
+    expect(element('studio-user-turn')).toBeNull()
+    expect(state.staged).toBe(VISUAL)
+    expect(loadCalls.length).toBe(loadsBefore)
 
-    const createCalls = calls.filter(call => call.namespace === 'session' && call.method === 'create')
-    expect(createCalls).toHaveLength(2)
-    const renamed = calls.filter(call => call.namespace === 'session' && call.method === 'rename').at(-1)
-    expect(isRecord(renamed?.args.request) && renamed?.args.request.title)
-      .toBe(t('studio.templateSessionTitle', { name: '第二套零售模板' }))
-    expect(localStorage.getItem(chatSessionStorageKey('__template__', 'scope-template', 'tpl-second')))
-      .toBe('chat-1')
+    await sendAnchorNote('重新开始')
+    expect(calls.filter(call => call.namespace === 'session' && call.method === 'create')).toHaveLength(2)
+    expect(lastSessionPromptId()).toBe('chat-2')
   })
 })
 

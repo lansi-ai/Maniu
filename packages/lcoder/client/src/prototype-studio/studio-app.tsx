@@ -6,7 +6,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
-import { GitCompareArrows, Maximize2, Minimize2, Palette, PanelRightClose, Pencil, ChevronDown } from 'lucide-react'
+import {
+  ChevronDown, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil,
+} from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
@@ -382,8 +384,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   )
   /** 会话绑定用的模板 id：进入时的模板决定会话，保存为本地副本后不切会话。 */
   const templateIdForSession = loadedTemplateContext?.templateId ?? ''
+  // 模板精调每次打开都从干净会话开始：不读旧存储续接历史，首轮发送时才新建。
   const [chatSessionId, setChatSessionId] = useState<string | null>(
-    () => resolveStudioSessionId(requirementId, undefined, scopeSessionId, templateIdForSession),
+    () => (isTemplateMode
+      ? null
+      : resolveStudioSessionId(requirementId, undefined, scopeSessionId, templateIdForSession)),
   )
   const chatSessionIdRef = useRef(chatSessionId)
   chatSessionIdRef.current = chatSessionId
@@ -471,8 +476,12 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
   /** 协作会话的跟随流；由本组件打开并交给协作流消费，保证发言前流已在。 */
   const [followStreamId, setFollowStreamId] = useState<string | null>(null)
+  /** 协作流代次：换会话时重挂协作流组件，清空上一段线程的展示记录。 */
+  const [threadEpoch, setThreadEpoch] = useState(0)
   const streamRef = useRef<{ readonly sessionId: string; readonly id: string } | null>(null)
   const openingRef = useRef<{ readonly sessionId: string; readonly promise: Promise<string | null> } | null>(null)
+  /** 开流代次：点「新会话」后旧开流回执迟到时直接丢弃，不能把旧流再挂回来。 */
+  const streamEpochRef = useRef(0)
   /** 探测计数按本轮 sentAt 记账，换一轮就重新数。 */
   const probeRef = useRef<{ readonly sentAt: number; readonly stopped: number } | null>(null)
   const tRef = useRef(t)
@@ -581,6 +590,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const stagedReadDisposedRef = useRef(false)
   /** 读取标记要经函数返回：静态分析会把闭包里的 ref 误判成恒 false。 */
   const isStagedReadDisposed = (): boolean => stagedReadDisposedRef.current
+  /** 点「新会话」把会话号清空时不重读暂存，避免画布从修改前跳回修改后。 */
+  const skipStagedReadRef = useRef(false)
 
   /** 模板精调是否有多页上下文；只按引用读取，避免载入回调随上下文变化重建。 */
   const templateModeRef = useRef(false)
@@ -1433,6 +1444,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       setFollowStreamId(null)
       void bridge?.cancelStream?.(opened.id)
     }
+    const epoch = streamEpochRef.current
     const promise = openStream('session', 'follow', {
       request: {
         address: { kind: 'session', sessionId: sid },
@@ -1442,6 +1454,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         maxMessages: 20,
       },
     }).then((id) => {
+      // 期间用户已经点了「新会话」：这份旧流不能再挂回来。
+      if (streamEpochRef.current !== epoch) {
+        void bridge?.cancelStream?.(id)
+        return null
+      }
       streamRef.current = { sessionId: sid, id }
       setFollowStreamId(id)
       return id
@@ -1453,6 +1470,27 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     return promise
   }, [bridge])
 
+  /**
+   * 开启一段全新的模板精调会话：断开旧跟随流，清空会话引用与线程展示记录。
+   *
+   * 画布与暂存保持原样，下一条消息才会按新上下文新建 maniu-prototype 会话。
+   */
+  const startNewChat = useCallback((): void => {
+    if (turnRunning || busy || chatSessionIdRef.current === null) return
+    streamEpochRef.current += 1
+    const opened = streamRef.current
+    streamRef.current = null
+    openingRef.current = null
+    probeRef.current = null
+    if (opened !== null) void bridge?.cancelStream?.(opened.id)
+    setFollowStreamId(null)
+    skipStagedReadRef.current = true
+    chatSessionIdRef.current = null
+    setChatSessionId(null)
+    setTurn(undefined)
+    setThreadEpoch(epoch => epoch + 1)
+  }, [bridge, busy, turnRunning])
+
   // 进入即跟随已有会话：历史回合能回显，实时进度也不用等下一次发送。
   useEffect(() => {
     if (chatSessionId === null) return
@@ -1461,6 +1499,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
   // 首帧读暂存：先激活协作会话，再读暂存并画到画布。
   useEffect(() => {
+    // 新会话把会话号清空的那一帧只清线程，不动画布与暂存。
+    if (skipStagedReadRef.current) {
+      skipStagedReadRef.current = false
+      return
+    }
     stagedReadDisposedRef.current = false
     void (async () => {
       if (chatSessionId !== null) await openFollowStream(chatSessionId)
@@ -1794,6 +1837,21 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 onPress={toggleFloating}
               >
                 <PanelRightClose aria-hidden="true" size={16} />
+              </Button>
+            )}
+            {isTemplateMode && (
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                className="studio-icon-button"
+                data-testid="studio-new-chat"
+                aria-label={t('studio.newChat')}
+                isDisabled={turnRunning || busy || chatSessionId === null}
+                ref={(node) => { if (node !== null) node.title = t('studio.newChat') }}
+                onPress={startNewChat}
+              >
+                <MessageSquarePlus aria-hidden="true" size={16} />
               </Button>
             )}
             <Button
@@ -2172,6 +2230,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         )}
 
         <CoDesignThread
+          key={threadEpoch}
           t={t}
           bridge={bridge}
           sessionId={chatSessionId}

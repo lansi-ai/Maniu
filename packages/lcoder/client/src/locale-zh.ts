@@ -2251,6 +2251,7 @@ export const ZH = {
   'studio.title': '原型协作 · {id}',
   'studio.templateTitle': '模板精调模式',
   'studio.templateSessionTitle': '模板精调 · {name}',
+  'studio.newChat': '开始新会话',
   'studio.templateCapsule': '💬 模板精调模式 · 展开',
   'studio.templateDiscard': '↺ 撤销暂存',
   'studio.templateDiscardDone': '已撤销暂存，画布恢复为最初选中的模板页。',

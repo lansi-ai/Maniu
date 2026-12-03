@@ -1119,8 +1119,10 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const uxTip = formatUxComponentTip(retrieveUxGuidance({ query: instructionBlock, maxComponents: 1 }))
 
   const patchRule = '不要直接覆盖正式版 HTML，也不要自行改动需求正文；优先用 prototype_stage 的 patches 做局部修改：每条 patch 给 domPath 与 action——remove 删除该元素，replace 同时给 newHtml 换成新片段，style 同时给 newCss 只改它的内联样式；这类改动不用重吐整份 HTML。'
+  // 多页模板的三级策略只在这里出现一次：模板结构段不再重复，避免同一套规则占两遍长度。
+  const multiPageStrategy = '三级修改策略（从轻到重）：① 只改文案、样式、删元素或简单静态替换 → 用 prototype_stage 的 patches（1 步完成，不必先读文件）；② 新增或改造交互组件（轮播、弹窗、抽屉、Tab 切换、步骤条、倒计时）或单页重排 → 用 prototype_stage 的 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框），优先复用内置 .ui-* 类并补少量局部 <style> 与 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 跨多页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
   const wholePageRule = multiPage
-    ? '按三级策略从轻到重：① 只改文案、改样式、删元素或简单静态替换时，优先用 patches（1 步完成，不必先读文件）；② 新增或改造带交互的复杂组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时等需要局部样式或脚本），或单页整体重排时，直接用 prototype_stage 的 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框），页内写干净的局部 <style> 与轻量自包含 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 多页同时改动或跨页结构变化时，才把完整多页 HTML 传给 prototype_stage。'
+    ? multiPageStrategy
     : '按三级策略从轻到重：① 只改文案、改样式、删元素或简单静态替换时，优先用 patches（1 步完成，不必先读文件）；② 新增或改造带交互的复杂组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时等需要局部样式或脚本），或整页重排时，直接用 prototype_stage 的 pageId + pageHtml 提交该页，页内写干净的局部 <style> 与轻量自包含 <script>，严禁为了凑 patches 手写大段内联 style 与 onclick；③ 只有大范围跨区块改版（大多数区块都要变）才把完整 html 传给 prototype_stage。'
   const summaryRule = isTemplate
     ? '暂存条目 requirementId 固定填 "__template__"；summary 给 1 到 4 条人话要点，让人不看代码就知道改了什么。'
@@ -1143,6 +1145,32 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       '- 每次调用 prototype_stage 都必须传 requirementId: "__template__"，不要传 portal，也不要传 requirementProposedContent。',
     ]
     : []
+  // 锚点全部落在同一页时只突出目标页，其余页压缩成一行映射，避免每页都占一整行。
+  const anchorPageIds = [...new Set(
+    input.anchors
+      .map(anchor => anchor.pageId?.trim() ?? '')
+      .filter(pageId => pageId !== ''),
+  )]
+  const anchorsOnOnePage = input.anchors.length > 0
+    && input.anchors.every(anchor => (anchor.pageId?.trim() ?? '') !== '')
+    && anchorPageIds.length === 1
+  const focusPage = anchorsOnOnePage
+    ? templatePageList.find(page => page.pageId === anchorPageIds[0])
+    : undefined
+  const pageLines = focusPage === undefined
+    ? [
+      '涉及页面清单：',
+      ...templatePageList.map(page => `- 【${page.pageName}】data-tpl-page-id=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`),
+    ]
+    : [
+      `本轮目标页：【${focusPage.pageName}】data-tpl-page-id=${focusPage.pageId}（${focusPage.portal === 'mobile' ? '移动端' : 'PC 端'}）`,
+      ...(() => {
+        const others = templatePageList.filter(page => page.pageId !== focusPage.pageId)
+        return others.length === 0
+          ? ['其余页面：无']
+          : [`其余页面（本轮保持原样）：${others.map(page => `${page.pageName}=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`).join('、')}`]
+      })(),
+    ]
   const templatePagesBlock = multiPage
     ? [
       '',
@@ -1151,49 +1179,40 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       ...(input.activePageId === undefined
         ? []
         : [`本轮从页面 ${templatePageList.find(page => page.pageId === input.activePageId)?.pageName ?? input.activePageId} 发起。`]),
-      '涉及页面清单：',
-      ...templatePageList.map(page => `- 【${page.pageName}】data-tpl-page-id=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`),
+      ...pageLines,
       '- 每条批注都标注了所属页面；必须在同一份多页源码内同步更新所有涉及的页面 section。',
       '- 页面内跳转按钮/导航项用 data-go-page="<pageId 或页面名>" 标注目标页，点它会按页面 id 或页面名切到对应页面。',
-      '- 三级修改策略（从轻到重）：',
-      '  · ① 只改文案、改样式、删元素或简单静态替换：优先用 prototype_stage 的 patches（1 步完成，不必先读文件）。',
-      '  · ② 新增或改造带交互的复杂组件（轮播、弹窗、抽屉、Tab 切换、步骤表单、倒计时等需要局部样式或脚本），或单页整体重排：直接用 prototype_stage 的 pageId + pageHtml 提交该页（pageId 填该页 data-tpl-page-id，pageHtml 填该页 section 内的完整正文，不要带 section 外层与设备框），页内写干净的局部 <style> 与轻量自包含 <script>；严禁为了凑 patches 手写大段内联 style 与 onclick。',
-      '  · ③ 多页同时改动或跨页结构变化：才把完整多页 HTML 传给 prototype_stage。',
       '- 保留其余未涉及页面的内容以及 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变。',
       '- 模板源码内不要写设备画框、无限画布节点、连线脚本或 lcoder-inf-manifest；这些由 Studio 现场套壳。',
       '- 不要把模板拆成多个单页文件：单页 pageHtml 与整份 HTML 都必须是同一份多页源码的组成部分。',
       '- 速查 CSS 变量：--bg-canvas、--bg-surface、--accent、--text-primary、--text-secondary、--border-subtle、--radius-card。',
+      '- 速查内置组件类：.ui-carousel（含 track/slide/arrow 44px 热区/dots/dot）、.ui-stepper、.ui-empty、.ui-kpi、.ui-hero-card、.ui-card-grid-2、.ui-icon-grid、.ui-subtabs、.ui-record-list、.ui-table、.ui-btn-primary；直接复用这些类，不要为查样式反复 file_search index.html。',
       '- 跨页跳转：给按钮/导航项加 data-go-page="<目标 pageId 或页面名>"，由 Studio 负责切页。',
       '- 检索纪律：模板源码不含外部组件库或预设轮播/切页脚本，不要为查找这类脚本反复 file_search / file_read __template__/index.html。',
     ]
     : []
 
-  const requirementLines = input.anchors.length === 0
-    ? [
-      '1. 先判断这一轮要不要动原型：用户若只是打招呼、询问现状或闲聊，没有提出任何修改要求，就不调用任何工具、也不改原型，用 1 到 2 句自然简短的话直接回复（例如请他按住 Alt 点选想改的元素，或直接说出想改哪里）。',
-      `2. 确实要改时${patchRule}`,
-      `3. ${wholePageRule}`,
-      `4. ${summaryRule}`,
-      '5. changedDomPaths 填本轮实际改动区域的 DOM 路径；只改样式也要填。',
-      `6. ${kindRule}`,
-      `7. ${tokenRule}`,
-      `8. ${retryRule}`,
-      `9. ${removeRule}`,
-      `10. ${noAskRule}`,
-      `11. ${reportRule}`,
-    ]
-    : [
-      `1. 这一轮有明确的点选元素，按修改意见改这些元素：${patchRule}`,
-      `2. ${wholePageRule}`,
-      `3. ${summaryRule}`,
-      '4. changedDomPaths 填本轮实际改动区域的 DOM 路径，优先取上面点选锚点的 domPath；只改样式也要填。',
-      `5. ${kindRule}`,
-      `6. ${tokenRule}`,
-      `7. ${retryRule}`,
-      `8. ${removeRule}`,
-      `9. ${noAskRule}`,
-      `10. ${reportRule}`,
-    ]
+  // 三级策略统一收进交付要求：多页模板只出现一次，单页/项目原型仍保留 patches 细则。
+  const requirementLines = (() => {
+    const lines: string[] = []
+    const add = (text: string): void => { lines.push(`${String(lines.length + 1)}. ${text}`) }
+    if (input.anchors.length === 0) {
+      add('先判断这一轮要不要动原型：用户若只是打招呼、询问现状或闲聊，没有提出任何修改要求，就不调用任何工具、也不改原型，用 1 到 2 句自然简短的话直接回复（例如请他按住 Alt 点选想改的元素，或直接说出想改哪里）。')
+      add(`确实要改时${multiPage ? multiPageStrategy : patchRule}`)
+    } else {
+      add(`这一轮有明确的点选元素，按修改意见改这些元素：${multiPage ? multiPageStrategy : patchRule}`)
+    }
+    if (!multiPage) add(wholePageRule)
+    add(summaryRule)
+    add('changedDomPaths 填本轮实际改动区域的 DOM 路径，优先取上面点选锚点的 domPath；只改样式也要填。')
+    add(kindRule)
+    add(tokenRule)
+    add(retryRule)
+    add(removeRule)
+    add(noAskRule)
+    add(reportRule)
+    return lines
+  })()
 
   return [
     isTemplate

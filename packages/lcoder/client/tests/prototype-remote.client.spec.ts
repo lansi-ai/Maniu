@@ -353,13 +353,21 @@ describe('原型协作提示词', () => {
       ],
       activePageId: 'tpl-page-1',
     })
-    // 三级策略：静态替换走 patches，复杂交互组件或单页重排走 pageId + pageHtml，跨页才传整份 HTML。
-    expect(prompt).toContain('三级修改策略')
-    expect(prompt).toContain('①')
+    // 三级策略只出现一次：静态替换走 patches，复杂交互组件或单页重排走 pageId + pageHtml，跨页才传整份 HTML。
+    expect(prompt.split('三级修改策略')).toHaveLength(2)
+    expect(prompt.split('①')).toHaveLength(2)
     expect(prompt).toContain('pageId + pageHtml')
     expect(prompt).toContain('轮播')
     expect(prompt).toContain('严禁为了凑 patches 手写大段内联 style 与 onclick')
-    expect(prompt).toContain('多页同时改动或跨页结构变化')
+    expect(prompt).toContain('跨多页结构变化')
+    // 内置组件速查：直接复用，不再为查样式反复读模板源码。
+    expect(prompt).toContain('.ui-carousel')
+    expect(prompt).toContain('44px 热区')
+    expect(prompt).toContain('.ui-stepper')
+    expect(prompt).toContain('.ui-empty')
+    expect(prompt).toContain('直接复用这些类')
+    // 提示词明显收敛：去掉重复策略与逐页罗列后总长度受控。
+    expect(prompt.length).toBeLessThan(3600)
     // 组件库不存在的新组件允许基于 CSS 变量在当前页内自包含实现。
     expect(prompt).toContain('允许基于现有 CSS 变量在当前页内自包含实现')
     // CSS 变量与跨页跳转速查表。
@@ -370,6 +378,48 @@ describe('原型协作提示词', () => {
     // 检索纪律：不要为查找轮播/切页脚本反复读模板源码。
     expect(prompt).toContain('file_search')
     expect(prompt).toContain('__template__/index.html')
+  })
+
+  it('锚点全在同一页时突出目标页，其余页压成一行紧凑映射', () => {
+    const pages = [
+      { pageId: 'tpl-page-1', pageName: '首页', portal: 'mobile' as const },
+      { pageId: 'tpl-page-2', pageName: '订单', portal: 'desktop' as const },
+      { pageId: 'tpl-page-3', pageName: '我的', portal: 'mobile' as const },
+    ]
+    const anchor = {
+      domPath: 'body > div.hero',
+      html: '<div class="hero" />',
+      css: 'padding: 16px',
+      label: '核心数值卡',
+      pageId: 'tpl-page-1',
+      pageName: '首页',
+      note: '改成深灰高级感卡片',
+    }
+    const singlePage = buildStudioCoDesignPrompt({
+      requirementId: '__template__',
+      requirementTitle: '__template__',
+      baselineNote: '当前基准：多页模板。',
+      instruction: '',
+      anchors: [anchor, { ...anchor, domPath: 'body > div.kpi', label: '指标卡' }],
+      templatePages: pages,
+    })
+    expect(singlePage).toContain('本轮目标页：【首页】data-tpl-page-id=tpl-page-1（移动端）')
+    expect(singlePage).toContain('其余页面（本轮保持原样）：订单=tpl-page-2（PC 端）、我的=tpl-page-3（移动端）')
+    expect(singlePage).not.toContain('涉及页面清单：')
+    // 页面清单只剩两行（目标页 + 其余页映射），不再每页各占一行。
+    expect(singlePage.split('\n').filter(line => line.startsWith('- 【'))).toHaveLength(0)
+
+    // 锚点分散在多个页面时才回到逐页清单，长度随之变长。
+    const spread = buildStudioCoDesignPrompt({
+      requirementId: '__template__',
+      requirementTitle: '__template__',
+      baselineNote: '当前基准：多页模板。',
+      instruction: '',
+      anchors: [anchor, { ...anchor, domPath: 'body > div.order', pageId: 'tpl-page-2', pageName: '订单' }],
+      templatePages: pages,
+    })
+    expect(spread).toContain('涉及页面清单：')
+    expect(spread.split('\n').filter(line => line.startsWith('- 【'))).toHaveLength(3)
   })
 })
 
