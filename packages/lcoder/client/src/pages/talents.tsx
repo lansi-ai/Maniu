@@ -15,7 +15,12 @@ import {
 } from '../talents/model.ts'
 import { personaSummaryKeyOf, toolCopyKeyOf, toolShortKeyOf } from '../talents/detail-copy.ts'
 import type { BuiltinDetailState, TalentsHandle } from '../talents/use-talents.ts'
-import { useRoleModels, type RoleModelBinding } from '../talents/role-models.ts'
+import {
+  setRoleReasoning,
+  useRoleModels,
+  type RoleModelBinding,
+  type RoleReasoningEffort,
+} from '../talents/role-models.ts'
 import { loadModelSettings, type ProviderRow } from '../settings/model-settings.ts'
 import { TalentForm, type TalentFormValue } from './talent-form.tsx'
 import { DetailDrawer } from './detail-drawer.tsx'
@@ -100,7 +105,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
 
   const modelLabelOf = (presetId: string): string => {
     const binding = roleModelOf(presetId)
-    if (binding === undefined) return t('talents.modelGlobal')
+    if (binding === undefined || binding.provider === '' || binding.model === '') return t('talents.modelGlobal')
     const provider = modelRows.find(item => item.provider === binding.provider)
     if (provider === undefined) return binding.label ?? `${binding.provider} · ${binding.model}`
     const model = provider.models.find(item => item.id === binding.model)
@@ -126,7 +131,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
   const roleModelPicker = (presetId: string, testId: string): JSX.Element => {
     const binding = roleModelOf(presetId)
     const label = modelLabelOf(presetId)
-    const selectedKey = binding === undefined
+    const selectedKey = binding === undefined || binding.provider === '' || binding.model === ''
       ? GLOBAL_MODEL_KEY
       : `${binding.provider}\u0000${binding.model}`
     return (
@@ -185,6 +190,67 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
             </Dropdown.Menu>
           </Dropdown.Popover>
         </Dropdown>
+      </span>
+    )
+  }
+
+  /** 思考等级显示名；undefined 表示跟随全局/模型默认。 */
+  const effortLabel = (effort: RoleReasoningEffort | undefined): string => {
+    if (effort === 'off') return t('talents.effortOff')
+    if (effort === 'low') return t('talents.effortLow')
+    if (effort === 'medium') return t('talents.effortMedium')
+    if (effort === 'high') return t('talents.effortHigh')
+    return t('talents.effortInherit')
+  }
+
+  /** 五段思考等级选择器：跟随、关、低、中、高。 */
+  const effortPicker = (presetId: string): JSX.Element => {
+    const binding = roleModelOf(presetId)
+    const current = binding?.reasoningEffort
+    const choices: readonly { readonly value: RoleReasoningEffort | undefined; readonly key: MessageKey }[] = [
+      { value: undefined, key: 'talents.effortInherit' },
+      { value: 'off', key: 'talents.effortOff' },
+      { value: 'low', key: 'talents.effortLow' },
+      { value: 'medium', key: 'talents.effortMedium' },
+      { value: 'high', key: 'talents.effortHigh' },
+    ]
+    return (
+      <div
+        className="talent-effort-picker"
+        data-testid="talent-effort-picker"
+        role="group"
+        aria-label={t('talents.effortLabel')}
+      >
+        {choices.map(choice => (
+          <button
+            key={choice.key}
+            type="button"
+            className={choice.value === current ? 'talent-effort-option talent-effort-option-on' : 'talent-effort-option'}
+            data-testid={`talent-effort-picker-${choice.value ?? 'inherit'}`}
+            aria-pressed={choice.value === current}
+            onClick={(event) => {
+              event.stopPropagation()
+              setRoleReasoning(presetId, choice.value)
+            }}
+          >
+            {t(choice.key)}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  /** 卡片底部的生效思考等级胶囊。 */
+  const effortPill = (presetId: string): JSX.Element => {
+    const effort = roleModelOf(presetId)?.reasoningEffort
+    return (
+      <span
+        className="talent-effort-pill"
+        data-testid="talent-effort-pill"
+        data-effort={effort ?? 'inherit'}
+        title={t('talents.effortLabel')}
+      >
+        {t('talents.effortPill', { level: effortLabel(effort) })}
       </span>
     )
   }
@@ -382,6 +448,7 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
           </Card.Content>
           <Card.Footer className="talent-actions talent-card-model">
             {roleModelPicker(row.id, `builtin-model-select-${row.id}`)}
+            {effortPill(row.id)}
           </Card.Footer>
         </Card>
       </article>
@@ -434,6 +501,11 @@ export function TalentsPage(props: TalentsPageProps): JSX.Element {
         <section className="builtin-model-card" data-testid="builtin-model-binding">
           <span className="builtin-model-card-label">{t('talents.modelBindingHint')}</span>
           {roleModelPicker(row.id, `builtin-model-select-${row.id}`)}
+        </section>
+        <section className="builtin-model-card" data-testid="builtin-effort-binding">
+          <span className="builtin-model-card-label">{t('talents.effortLabel')}</span>
+          {effortPicker(row.id)}
+          <p className="hint-text">{t('talents.effortHint')}</p>
         </section>
         {row.broken === undefined ? null : (
           <p className="problem" data-testid="builtin-detail-broken">{t('talents.builtinBroken', { detail: row.broken })}</p>

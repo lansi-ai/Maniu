@@ -1211,15 +1211,28 @@ textarea:focus-visible,
   transition: transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .ui-carousel-slide {
+  box-sizing: border-box;
   display: flex;
   flex: 0 0 100%;
   min-width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 18px 18px 18px;
+  /* 左右留出 44px 箭头热区，底部留出指示点高度；固定四边距避免叠字。 */
+  padding: 18px 48px 34px;
   background: var(--accent);
   color: var(--accent-fg);
+}
+.ui-carousel-slide > * { min-width: 0; }
+/* 轮播帧内的徽章/标签不跟随 flex 拉伸，按内容宽度贴左对齐。 */
+.ui-carousel-slide .ui-carousel-kicker,
+.ui-carousel-slide .ui-chip,
+.ui-carousel-slide .ui-badge,
+.ui-carousel-slide .ui-tag {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  flex: 0 0 auto;
 }
 .ui-carousel-slide.s1 { background: var(--accent-soft); color: var(--fg); }
 .ui-carousel-slide.s2 { background: var(--bg-subtle); color: var(--fg); }

@@ -1,12 +1,14 @@
 /** 输入区：附件、模型 chip、上下文用量、发送与停止。 */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
 import { Button, ListBox, Select } from '@heroui/react'
-import { ArrowUp, Plus } from 'lucide-react'
+import { ArrowUp, ChevronDown, Plus } from 'lucide-react'
+import type { MessageKey } from '../locale.ts'
 import type { Translate } from '../locale.ts'
 import {
-  attachmentsReady, checkImageCandidate, formatBytes, formatTokens, promptIsEmpty, uploadedFile,
+  attachmentsReady, checkImageCandidate, effectiveReasoningEffort, formatBytes, formatCompactTokens,
+  formatTokens, promptIsEmpty, supportsReasoning, uploadedFile,
   type ChatImageLimits, type ChatImageMediaType, type ChatModelAvailability, type ChatModelOption,
   type ChatModelSelectionView, type ChatContextUsage, type ChatPendingAttachment, type ChatPendingFile,
   type ChatPendingImage,
@@ -30,7 +32,11 @@ export interface ComposerProps {
   readonly onSend: (text: string, attachments: readonly ChatPendingAttachment[]) => Promise<boolean>
   readonly onStop: () => void
   /** 切换模型；返回 true 表示宿主已接受。 */
-  readonly onSelectModel: (provider: string, model: string) => Promise<boolean>
+  readonly onSelectModel: (provider: string, model: string, reasoningEffort?: string) => Promise<boolean>
+  /** 手动压缩当前会话上下文；返回 true 表示宿主已接受。 */
+  readonly onCompactContext: () => Promise<boolean>
+  /** 清空上下文并新开一条干净会话；返回 true 表示已切换。 */
+  readonly onRestartSession: () => Promise<boolean>
 }
 
 function imageIdOf(): string {
@@ -42,6 +48,39 @@ function fileIdOf(): string {
 }
 
 const IMAGE_MEDIA_TYPES: readonly ChatImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+
+/** 输入区思考等级菜单的固定四档。 */
+const REASONING_CHOICES: readonly {
+  readonly id: 'off' | 'low' | 'medium' | 'high'
+  readonly labelKey: MessageKey
+  readonly chipKey: MessageKey
+}[] = [
+  { id: 'off', labelKey: 'chat.reasoningOff', chipKey: 'chat.reasoningOffChip' },
+  { id: 'low', labelKey: 'chat.reasoningLow', chipKey: 'chat.reasoningLowChip' },
+  { id: 'medium', labelKey: 'chat.reasoningMedium', chipKey: 'chat.reasoningMediumChip' },
+  { id: 'high', labelKey: 'chat.reasoningHigh', chipKey: 'chat.reasoningHighChip' },
+]
+
+/**
+ * 思考等级芯片文案。
+ * @param t - 词典。
+ * @param effort - 等级 id。
+ * @returns 短标签。
+ */
+function reasoningTextOf(t: Translate, effort: string): string {
+  const choice = REASONING_CHOICES.find(item => item.id === effort)
+  return choice === undefined ? effort : t(choice.chipKey)
+}
+
+/**
+ * 上下文占用百分比；容量未知时按 0 显示。
+ * @param usage - 已用与容量。
+ * @returns 0 到 100 的整数。
+ */
+function contextPercentOf(usage: ChatContextUsage): number {
+  if (usage.used === undefined || usage.window === undefined || usage.window <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round((usage.used / usage.window) * 100)))
+}
 
 /** 图片类型白名单判定；浏览器给的 type 可能是空串。 */
 function imageMediaOf(type: string): ChatImageMediaType | null {
@@ -93,11 +132,15 @@ function AttachmentChip({ attachment, t, onRemove, onRetry }: {
  */
 export function Composer({
   t, sessionId, running, sending, limits, models, selection, availability, usage,
-  composerRef, ensureSession, onSend, onStop, onSelectModel,
+  composerRef, ensureSession, onSend, onStop, onSelectModel, onCompactContext, onRestartSession,
 }: ComposerProps): JSX.Element {
   const [attachments, setAttachments] = useState<readonly ChatPendingAttachment[]>([])
   const [problem, setProblem] = useState<string | null>(null)
   const [modelBusy, setModelBusy] = useState(false)
+  const [reasoningOpen, setReasoningOpen] = useState(false)
+  const [contextOpen, setContextOpen] = useState(false)
+  /** 本输入区刚选过的思考等级；选择投影回来之前先用它撑住界面。 */
+  const [effortChoice, setEffortChoice] = useState<{ readonly key: string; readonly effort: string } | null>(null)
   const filesRef = useRef(new Map<string, File>())
   const inputRef = useRef<HTMLInputElement>(null)
   const submittingRef = useRef(false)
@@ -208,12 +251,51 @@ export function Composer({
     }
   }
 
+  const selectionKey = selection === undefined ? '' : `${selection.provider}\u0000${selection.model}`
+  const selectedOption = models.find(item => `${item.provider}\u0000${item.model}` === selectionKey)
+  /** 会话记录/模型默认决定的等级；本输入区刚选过时优先用临时值。 */
+  const projectedEffort = effectiveReasoningEffort(selectedOption, selection?.reasoningEffort)
+  const currentEffort = effortChoice !== null && effortChoice.key === selectionKey
+    ? effortChoice.effort
+    : projectedEffort
+
+  useEffect(() => {
+    if (effortChoice === null || effortChoice.key === selectionKey) return
+    setEffortChoice(null)
+  }, [effortChoice, selectionKey])
+
   const pickModel = async (key: string): Promise<void> => {
     const option = models.find(item => `${item.provider}\u0000${item.model}` === key)
     if (option === undefined || modelBusy) return
     setModelBusy(true)
-    await onSelectModel(option.provider, option.model)
+    const declared = option.reasoning?.efforts.some(item => item.id === currentEffort) === true
+    await onSelectModel(option.provider, option.model, declared ? currentEffort : undefined)
     setModelBusy(false)
+  }
+
+  /** 切换当前模型的思考等级并立即写回会话。 */
+  const pickReasoning = (effort: string): void => {
+    if (selection === undefined || selectedOption === undefined || modelBusy) return
+    if (!supportsReasoning(selectedOption)) return
+    setReasoningOpen(false)
+    setEffortChoice({ key: selectionKey, effort })
+    void onSelectModel(selection.provider, selection.model, effort)
+  }
+
+  /** 手动压缩上下文；失败时在输入区给出提示。 */
+  const compact = async (): Promise<void> => {
+    setContextOpen(false)
+    setProblem(null)
+    const accepted = await onCompactContext()
+    if (!accepted) setProblem(t('chat.contextCompactFailed'))
+  }
+
+  /** 清空上下文并新开会话。 */
+  const restart = async (): Promise<void> => {
+    setContextOpen(false)
+    setProblem(null)
+    const accepted = await onRestartSession()
+    if (!accepted) setProblem(t('chat.contextRestartFailed'))
   }
 
   const selectModel = (key: unknown): void => {
@@ -221,9 +303,7 @@ export function Composer({
     void pickModel(key)
   }
 
-  const selectionKey = selection === undefined ? '' : `${selection.provider}\u0000${selection.model}`
   const knownSelection = models.some(item => `${item.provider}\u0000${item.model}` === selectionKey)
-  const selectedOption = models.find(item => `${item.provider}\u0000${item.model}` === selectionKey)
   const selectionLabel = selection === undefined
     ? t('chat.modelEmpty')
     : selectedOption === undefined
@@ -323,11 +403,91 @@ export function Composer({
               </Select.Popover>
             </Select>
           </div>
+          {selectedOption !== undefined && supportsReasoning(selectedOption) && currentEffort !== undefined && (
+            <div className="composer-chip-wrap">
+              <button
+                type="button"
+                className="composer-reasoning-chip"
+                data-testid="composer-reasoning-chip"
+                data-level={currentEffort}
+                aria-expanded={reasoningOpen}
+                aria-label={t('chat.reasoningAria')}
+                onClick={() => { setReasoningOpen(open => !open) }}
+              >
+                {t('chat.reasoningChip', { level: reasoningTextOf(t, currentEffort) })}
+                <ChevronDown size={11} aria-hidden="true" />
+              </button>
+              {reasoningOpen && (
+                <div className="composer-popover-up" data-testid="composer-reasoning-menu" role="listbox" aria-label={t('chat.reasoningMenuTitle')}>
+                  <span className="composer-popover-head">{t('chat.reasoningMenuTitle')}</span>
+                  {REASONING_CHOICES.map(choice => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      role="option"
+                      className={choice.id === currentEffort
+                        ? 'composer-reasoning-option composer-reasoning-option-on'
+                        : 'composer-reasoning-option'}
+                      data-testid={`composer-reasoning-option-${choice.id}`}
+                      aria-selected={choice.id === currentEffort}
+                      onClick={() => { pickReasoning(choice.id) }}
+                    >
+                      {t(choice.labelKey)}
+                      {choice.id === currentEffort && <span aria-hidden="true">✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
         <div className="composer-toolbar-right">
-          <span className="context-usage" data-testid="context-usage" data-known={usage.used === undefined ? 'false' : 'true'}>
-            {usageText}
-          </span>
+          <div className="composer-chip-wrap">
+            <button
+              type="button"
+              className="composer-context-chip"
+              data-testid="composer-context-chip"
+              data-known={usage.used === undefined ? 'false' : 'true'}
+              aria-expanded={contextOpen}
+              aria-label={t('chat.contextChipAria')}
+              onClick={() => { setContextOpen(open => !open) }}
+            >
+              {`${formatCompactTokens(usage.used ?? 0)} / ${usage.window === undefined ? '—' : formatCompactTokens(usage.window)}`}
+              <ChevronDown size={11} aria-hidden="true" />
+            </button>
+            {contextOpen && (
+              <div className="composer-popover-up composer-context-popover" data-testid="composer-context-popover" role="dialog" aria-label={t('chat.contextChipAria')}>
+                <div className="composer-context-meta">
+                  <span>{t('chat.contextPanelTitle')}</span>
+                  <strong>{t('chat.contextPercent', { percent: String(contextPercentOf(usage)) })}</strong>
+                </div>
+                <div className="composer-context-bar-bg">
+                  <div className="composer-context-bar-fill" style={{ width: `${String(contextPercentOf(usage))}%` }} />
+                </div>
+                <span className="context-usage" data-testid="context-usage" data-known={usage.used === undefined ? 'false' : 'true'}>
+                  {usageText}
+                </span>
+                <div className="composer-context-actions">
+                  <button
+                    type="button"
+                    className="composer-context-action"
+                    data-testid="composer-context-compact"
+                    onClick={() => { void compact() }}
+                  >
+                    {t('chat.contextCompact')}
+                  </button>
+                  <button
+                    type="button"
+                    className="composer-context-action"
+                    data-testid="composer-context-restart"
+                    onClick={() => { void restart() }}
+                  >
+                    {t('chat.contextRestart')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           {running ? (
             <Button
               className="composer-stop"

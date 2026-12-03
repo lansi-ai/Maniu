@@ -6,7 +6,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button } from '@heroui/react'
+import { ImagePlus } from 'lucide-react'
 import type { Translate } from '../locale.ts'
+import {
+  CHAT_FALLBACK_IMAGE_LIMITS,
+  checkImageCandidate,
+  formatBytes,
+  type ChatImageLimits,
+  type ChatImageMediaType,
+  type ChatPendingImage,
+} from '../chat/composer.ts'
+import { readImageBase64 } from '../chat/attachments.ts'
 import type { StudioBridge, StudioSelectionInfo } from './bridge.ts'
 
 /** 点选锚点与该元素的专属修改要求；note 为空表示没为这一项单独指定。 */
@@ -30,8 +40,14 @@ export interface AnchorComposerProps {
   readonly bridge?: StudioBridge | undefined
   /** 正在跑模型回合时锁住发送，避免同一轮重复提交。 */
   readonly running: boolean
-  /** 发送一轮修改意见；返回 true 表示已被会话接受，此时清空全局意见、锚点与各自的要求。 */
-  readonly onSend: (instruction: string, anchors: readonly StudioAnchorDraft[]) => Promise<boolean>
+  /** 发送一轮修改意见；返回 true 表示已被会话接受，此时清空全局意见、锚点、参考图与各自的要求。 */
+  readonly onSend: (
+    instruction: string,
+    anchors: readonly StudioAnchorDraft[],
+    images: readonly ChatPendingImage[],
+  ) => Promise<boolean>
+  /** 参考图上限；缺省用宿主安全默认值。 */
+  readonly limits?: ChatImageLimits | undefined
   /** 多页模板当前页；新点选的锚点自动绑定到它。 */
   readonly page?: AnchorComposerPage | undefined
   /** 点批注卡片上的页面胶囊切回对应页。 */
@@ -56,6 +72,14 @@ export function appendAnchor(
   return [...current, incoming]
 }
 
+/** 参考图类型白名单；浏览器给的 type 可能是空串。 */
+const IMAGE_MEDIA_TYPES: readonly ChatImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+
+/** 一份稳定的图片 id；同一轮内只用于列表键。 */
+function imageIdOf(): string {
+  return `studio-image-${String(crypto.getRandomValues(new Uint32Array(1))[0] ?? 0)}`
+}
+
 /**
  * 画协作流输入区。
  * @param props - 词典、宿主桥与发送回调。
@@ -64,11 +88,15 @@ export function appendAnchor(
 export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   const { t, bridge, running } = props
   const [anchors, setAnchors] = useState<readonly StudioAnchorDraft[]>([])
+  const [images, setImages] = useState<readonly ChatPendingImage[]>([])
   const [instruction, setInstruction] = useState('')
   const [sending, setSending] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
   const pageRef = useRef(props.page)
   pageRef.current = props.page
   const notifyAnchors = props.onAnchorsChange
+  const limits = props.limits ?? CHAT_FALLBACK_IMAGE_LIMITS
 
   useEffect(() => {
     const unsubscribe = bridge?.onPrototypeSelection?.((info) => {
@@ -97,16 +125,60 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   }
 
   const anchorNotes = anchors.filter(anchor => (anchor.note ?? '').trim() !== '')
-  const canSend = instruction.trim() !== '' || anchorNotes.length > 0
+  const canSend = instruction.trim() !== '' || anchorNotes.length > 0 || images.length > 0
+
+  /**
+   * 把一批浏览器文件加入参考图列表；非图片与超限项给出可读问题。
+   * @param files - 文件选择或粘贴带来的文件。
+   */
+  const addImages = async (files: readonly File[]): Promise<void> => {
+    setProblem(null)
+    let next = images
+    for (const file of files) {
+      const mediaType = IMAGE_MEDIA_TYPES.find(known => known === file.type)
+      if (mediaType === undefined) {
+        setProblem(t('chat.attachUnsupported'))
+        continue
+      }
+      const rejection = checkImageCandidate(mediaType, file.size, next, limits)
+      if (rejection !== null) {
+        setProblem(rejection.kind === 'unsupported-type'
+          ? t('chat.attachUnsupported')
+          : rejection.kind === 'too-large'
+            ? t('chat.attachTooLarge', { limit: formatBytes(rejection.limit) })
+            : rejection.kind === 'too-many'
+              ? t('chat.attachTooMany', { count: rejection.limit })
+              : t('chat.attachTotalTooLarge', { limit: formatBytes(rejection.limit) }))
+        continue
+      }
+      try {
+        const data = await readImageBase64(file)
+        const image: ChatPendingImage = {
+          id: imageIdOf(),
+          kind: 'image',
+          name: file.name,
+          bytes: file.size,
+          mediaType,
+          data,
+        }
+        next = [...next, image]
+        setImages(next)
+      } catch (cause: unknown) {
+        setProblem(cause instanceof Error ? cause.message : String(cause))
+      }
+    }
+  }
 
   const send = async (): Promise<void> => {
     if (!canSend || running || sending) return
     setSending(true)
     try {
-      const accepted = await props.onSend(instruction.trim(), anchors)
+      const accepted = await props.onSend(instruction.trim(), anchors, images)
       if (!accepted) return
       setInstruction('')
       setAnchors([])
+      setImages([])
+      setProblem(null)
     } finally {
       setSending(false)
     }
@@ -115,7 +187,18 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   const busy = running || sending
 
   return (
-    <section className="studio-composer" data-testid="studio-anchor-composer">
+    <section
+      className="studio-composer"
+      data-testid="studio-anchor-composer"
+      onPaste={(event) => {
+        const files = event.clipboardData.files
+        if (files.length === 0) return
+        const picked = [...files]
+        if (!picked.some(file => file.type.startsWith('image/'))) return
+        event.preventDefault()
+        void addImages(picked)
+      }}
+    >
       {anchors.length === 0
         ? <p className="studio-anchor-hint" data-testid="studio-anchor-empty">{t('studio.anchorEmpty')}</p>
         : (
@@ -179,7 +262,55 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
         })}
       </div>
 
+      {images.length === 0 ? null : (
+        <div className="studio-attach-strip" data-testid="studio-attach-strip">
+          {images.map(image => (
+            <span className="studio-image-chip" data-testid="studio-image-chip" key={image.id}>
+              <img
+                className="studio-image-thumb"
+                src={`data:${image.mediaType};base64,${image.data}`}
+                alt={t('studio.attachImageName', { name: image.name })}
+              />
+              <span className="studio-image-name" title={image.name}>{image.name}</span>
+              <button
+                type="button"
+                className="studio-image-remove"
+                data-testid="studio-image-remove"
+                aria-label={t('studio.removeImage')}
+                onClick={() => { setImages(current => current.filter(item => item.id !== image.id)) }}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {problem === null ? null : <p className="studio-notice" data-testid="studio-attach-problem">{problem}</p>}
       <div className="studio-instruction-row">
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
+          className="studio-attach-input"
+          data-testid="studio-attach-image-input"
+          onChange={(event) => {
+            const files = event.target.files === null ? [] : [...event.target.files]
+            event.target.value = ''
+            void addImages(files)
+          }}
+        />
+        <button
+          type="button"
+          className="studio-attach-image"
+          data-testid="studio-attach-image"
+          aria-label={t('studio.attachImage')}
+          title={t('studio.attachImageHint')}
+          disabled={busy}
+          onClick={() => { imageInputRef.current?.click() }}
+        >
+          <ImagePlus size={14} aria-hidden="true" />
+        </button>
         <input
           className="studio-instruction-input"
           data-testid="studio-instruction-input"

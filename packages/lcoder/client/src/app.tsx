@@ -60,7 +60,7 @@ import { useSessionControl } from './chat/use-session-control.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from './shell/op-live-feed.ts'
 import { createFrameBatcher, type FrameBatcher } from './chat/stream-batch.ts'
 import { useTalents } from './talents/use-talents.ts'
-import { resolveRoleModel } from './talents/role-models.ts'
+import { recommendedReasoningEffort, resolveRoleModel } from './talents/role-models.ts'
 import { studioDockApi } from './prototype-studio/dock-api.ts'
 import { INTAKE_PRESET_ID, isIntakePreset } from './talents/model.ts'
 import { hasIntakeWork } from './intake/eligibility.ts'
@@ -669,9 +669,27 @@ export function App(): JSX.Element {
   const applyRoleModel = useCallback(async (sessionId: string, agentPreset?: string): Promise<boolean> => {
     const binding = resolveRoleModel(agentPreset)
     if (binding === null) return false
+    const effort = binding.reasoningEffort ?? recommendedReasoningEffort(agentPreset)
     try {
+      // 只配置了思考等级、模型仍跟随全局时，用目录默认模型承载这一等级。
+      let provider = binding.provider
+      let model = binding.model
+      if (provider === '' || model === '') {
+        if (effort === undefined) return false
+        const answer = await window.lcoder.call('session', 'modelCatalog', {}).catch(() => null)
+        const view = modelCatalogOf(answer?.ok === true ? answer.value : undefined)
+        const target = view.defaultChoice ?? view.options[0]
+        if (target === undefined) return false
+        provider = target.provider
+        model = target.model
+      }
       await window.lcoder.call('session', 'selectModel', {
-        request: { sessionId, provider: binding.provider, model: binding.model },
+        request: {
+          sessionId,
+          provider,
+          model,
+          ...(effort === undefined ? {} : { reasoningEffort: effort }),
+        },
       })
     } catch (error: unknown) {
       // 绑定失效或宿主拒收：不影响后续提示词。
@@ -691,9 +709,15 @@ export function App(): JSX.Element {
    */
   const alignRestoredSessionModel = useCallback(async (sessionId: string, agentPreset?: string): Promise<void> => {
     const binding = resolveRoleModel(agentPreset)
-    if (binding !== null) {
+    const effort = binding?.reasoningEffort ?? recommendedReasoningEffort(agentPreset)
+    if (binding !== null && binding.provider !== '' && binding.model !== '') {
       const accepted = await window.lcoder.call('session', 'selectModel', {
-        request: { sessionId, provider: binding.provider, model: binding.model },
+        request: {
+          sessionId,
+          provider: binding.provider,
+          model: binding.model,
+          ...(effort === undefined ? {} : { reasoningEffort: effort }),
+        },
       }).catch(() => null)
       if (accepted?.ok === true) return
     }
@@ -702,7 +726,12 @@ export function App(): JSX.Element {
     const target = reconcileChatModel(view.defaultChoice ?? null, view.options).select
     if (target === null) return
     await window.lcoder.call('session', 'selectModel', {
-      request: { sessionId, provider: target.provider, model: target.model },
+      request: {
+        sessionId,
+        provider: target.provider,
+        model: target.model,
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
+      },
     }).catch(() => undefined)
   }, [catalog.value])
 
@@ -838,6 +867,28 @@ export function App(): JSX.Element {
     if (!answer.ok) setNotice(`${answer.error.code}: ${answer.error.message}`)
   }, [])
 
+  /** 手动压缩当前会话上下文：宿主以 `/compact` 命令提供等价接口。 */
+  const compactContext = useCallback(async (): Promise<boolean> => {
+    const sessionId = activeRef.current
+    if (sessionId === null) return false
+    const outcome = await runCommand(sessionId, '/compact')
+    if (!outcome.ok) {
+      setNotice(`${t('chat.contextCompactFailed')} ${outcome.text}`)
+      return false
+    }
+    setNotice(t('chat.contextCompactDone'))
+    return true
+  }, [t])
+
+  /** 清空上下文：新开一条干净会话；画布与历史都由宿主保留。 */
+  const restartSession = useCallback(async (): Promise<boolean> => {
+    if (sendingRef.current) return false
+    const created = await createAndSelect()
+    if (created === null) return false
+    setNotice(t('chat.contextRestartDone'))
+    return true
+  }, [createAndSelect, t])
+
   const rename = useCallback(async (title: string): Promise<boolean> => {
     const sessionId = activeRef.current
     if (sessionId === null) return false
@@ -868,10 +919,19 @@ export function App(): JSX.Element {
     if (ids.length > 0) setAnswerIds(ids)
   }, [])
 
-  const selectModel = useCallback(async (provider: string, model: string): Promise<boolean> => {
+  const selectModel = useCallback(async (
+    provider: string,
+    model: string,
+    reasoningEffort?: string,
+  ): Promise<boolean> => {
     const sessionId = activeRef.current ?? await createAndSelect()
     if (sessionId === null) return false
-    const request = { sessionId, provider, model }
+    const request = {
+      sessionId,
+      provider,
+      model,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    }
     let answer = await window.lcoder.call('session', 'selectModel', { request })
     // 云路由的模型目录由 `/v1/models` 同步进宿主；目录还没热时先刷一次再重试一次。
     if (!answer.ok && provider.startsWith('lcoder-cloud') && answer.error.code === 'session/model-unavailable') {
@@ -1223,12 +1283,16 @@ export function App(): JSX.Element {
   const cloudRoute = catalogView.options.find(option => option.provider.startsWith('lcoder-cloud'))
   const cloudProviderId = cloudRoute?.provider ?? 'lcoder-cloud'
   const cloudProviderName = cloudRoute?.providerName ?? cloudProviderId
-  const cloudOptions = useMemo(
-    () => cloudModels.list.kind === 'ready'
+  const cloudOptions = useMemo(() => {
+    const base = cloudModels.list.kind === 'ready'
       ? cloudModelOptions(cloudModels.list.models, cloudProviderId, cloudProviderName)
-      : [],
-    [cloudModels.list, cloudProviderId, cloudProviderName],
-  )
+      : []
+    // 云端模型列表只给展示名；思考等级仍以宿主目录声明的档位为准。
+    return base.map((option) => {
+      const host = catalogView.options.find(item => item.provider === option.provider && item.model === option.model)
+      return host?.reasoning === undefined ? option : { ...option, reasoning: host.reasoning }
+    })
+  }, [catalogView.options, cloudModels.list, cloudProviderId, cloudProviderName])
   const cloudReconcile = useMemo(
     () => cloudModels.list.kind === 'ready'
       ? reconcileChatModel(recorded, cloudOptions)
@@ -1811,6 +1875,8 @@ export function App(): JSX.Element {
                   onRename={rename}
                   ensureSession={ensureSession}
                   onSelectModel={selectModel}
+                  onCompactContext={compactContext}
+                  onRestartSession={restartSession}
                 />
               )}
 

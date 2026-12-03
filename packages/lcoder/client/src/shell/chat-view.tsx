@@ -21,6 +21,9 @@ import { Composer } from './composer.tsx'
 import { ChatTranscript } from './chat-transcript.tsx'
 import { PendingCards, type AnswerResult } from './pending-cards.tsx'
 
+/** 未注入上下文控制时的安全默认：不执行任何宿主操作。 */
+const NO_CONTEXT_ACTION = (): Promise<boolean> => Promise.resolve(false)
+
 /** 对话页属性。 */
 export interface ChatViewProps {
   readonly t: Translate
@@ -51,7 +54,11 @@ export interface ChatViewProps {
   readonly onStop: () => void
   readonly onRename: (title: string) => Promise<boolean>
   readonly ensureSession: () => Promise<string | null>
-  readonly onSelectModel: (provider: string, model: string) => Promise<boolean>
+  readonly onSelectModel: (provider: string, model: string, reasoningEffort?: string) => Promise<boolean>
+  /** 手动压缩当前会话上下文；缺省时控制卡按不可用处理。 */
+  readonly onCompactContext?: (() => Promise<boolean>) | undefined
+  /** 清空上下文并新开一条干净会话；缺省时控制卡按不可用处理。 */
+  readonly onRestartSession?: (() => Promise<boolean>) | undefined
   /** 打开某一轮编排的总览。 */
   readonly onSelectRun?: ((runId: string) => void) | undefined
   /** 面包屑上下步跳转到另一个子窗口。 */
@@ -299,7 +306,10 @@ function RunBreadcrumb(props: {
 export function ChatView({
   t, sessions, active, chat, notice, sending, running, limits, models, selection,
   availability, usage, composerRef, talentNames, titles, pending, onAnswer, onSend, onStop,
-  onRename, ensureSession, onSelectModel, runs = [], activeRunId = null, onSelectRun, onSelectSession,
+  onRename, ensureSession, onSelectModel,
+  onCompactContext = NO_CONTEXT_ACTION,
+  onRestartSession = NO_CONTEXT_ACTION,
+  runs = [], activeRunId = null, onSelectRun, onSelectSession,
 }: ChatViewProps): JSX.Element {
   const activeSession = sessions.find(item => item.sessionId === active) ?? null
   const firstRow = chat.rows.find(row => row.kind === 'user')
@@ -454,6 +464,8 @@ export function ChatView({
                     onSend={onSend}
                     onStop={onStop}
                     onSelectModel={onSelectModel}
+                    onCompactContext={onCompactContext}
+                    onRestartSession={onRestartSession}
                   />
                 </div>
               </div>

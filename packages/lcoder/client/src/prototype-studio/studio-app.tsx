@@ -13,7 +13,18 @@ import type { Translate } from '../locale.ts'
 import { translate, type MessageKey } from '../locale.ts'
 import { resolveAppearance, usePreferences } from '../prefs.ts'
 import { cloudFace } from '../account/cloud.ts'
-import { modelCatalogOf, type ChatModelCatalog, type ChatModelOption } from '../chat/composer.ts'
+import {
+  buildPromptContent,
+  CHAT_FALLBACK_IMAGE_LIMITS,
+  contextUsageOf,
+  formatCompactTokens,
+  modelCatalogOf,
+  type ChatContextUsage,
+  type ChatModelCatalog,
+  type ChatModelOption,
+  type ChatPendingImage,
+} from '../chat/composer.ts'
+import type { ChatImageLimits } from '../chat/composer.ts'
 import { buildStudioCoDesignPrompt } from '../prototype/prompt.ts'
 import { extractNeutralPatternHtml } from '../prototype/pattern-extract.ts'
 import { DEFAULT_CANVAS_MOBILE_SIZE } from '../prototype/infinite-canvas.ts'
@@ -42,7 +53,13 @@ import {
   type PrototypeTemplateDraft,
   type TemplateIndustryCategory,
 } from '../prototype/templates.ts'
-import { ROLE_MODELS_STORAGE_KEY, useRoleModels, type RoleModelBinding } from '../talents/role-models.ts'
+import {
+  recommendedReasoningEffort,
+  ROLE_MODELS_STORAGE_KEY,
+  useRoleModels,
+  type RoleModelBinding,
+  type RoleReasoningEffort,
+} from '../talents/role-models.ts'
 import { currentPresetId } from '../talents/model.ts'
 import {
   overrideFailureText,
@@ -224,10 +241,16 @@ async function selectStudioSessionModel(
   sid: string,
   provider: string,
   model: string,
+  reasoningEffort?: string,
 ): Promise<boolean> {
   try {
     const answer = await invoke('session', 'selectModel', {
-      request: { sessionId: sid, provider, model },
+      request: {
+        sessionId: sid,
+        provider,
+        model,
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      },
     })
     if (!answer.ok) return false
     const value: unknown = answer.value
@@ -268,6 +291,40 @@ async function readStudioModelCatalog(invoke: UnaryCall): Promise<unknown> {
 /** Studio 岗位固定使用的 preset id。 */
 const STUDIO_ROLE_PRESET = 'maniu-prototype'
 
+/** 思考等级菜单固定四档：关闭、低、中、高。 */
+const STUDIO_REASONING_CHOICES: readonly {
+  readonly id: RoleReasoningEffort
+  readonly labelKey: MessageKey
+  readonly descKey: MessageKey
+  readonly chipKey: MessageKey
+}[] = [
+  { id: 'off', labelKey: 'studio.reasoningOff', descKey: 'studio.reasoningOffDesc', chipKey: 'studio.reasoningOffChip' },
+  { id: 'low', labelKey: 'studio.reasoningLow', descKey: 'studio.reasoningLowDesc', chipKey: 'studio.reasoningLowChip' },
+  { id: 'medium', labelKey: 'studio.reasoningMedium', descKey: 'studio.reasoningMediumDesc', chipKey: 'studio.reasoningMediumChip' },
+  { id: 'high', labelKey: 'studio.reasoningHigh', descKey: 'studio.reasoningHighDesc', chipKey: 'studio.reasoningHighChip' },
+]
+
+/**
+ * 思考等级芯片文案；未知等级回退成原始 id。
+ * @param t - 词典。
+ * @param effort - 当前等级。
+ * @returns 可直接显示的短标签。
+ */
+function reasoningText(t: Translate, effort: string): string {
+  const choice = STUDIO_REASONING_CHOICES.find(item => item.id === effort)
+  return choice === undefined ? effort : t(choice.chipKey)
+}
+
+/**
+ * 上下文占用百分比；没有容量信息时按 0 显示，不冒充已满。
+ * @param usage - 已用与容量。
+ * @returns 0 到 100 的整数。
+ */
+function contextPercentOf(usage: ChatContextUsage): number {
+  if (usage.used === undefined || usage.window === undefined || usage.window <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round((usage.used / usage.window) * 100)))
+}
+
 /** 有效模型的来源：手动切换、岗位绑定或目录默认。 */
 export type StudioModelSource = 'manual' | 'role' | 'default'
 
@@ -278,6 +335,8 @@ export interface StudioModelResolution {
   readonly providerName: string
   readonly modelName: string
   readonly source: StudioModelSource
+  /** 当前模型声明的思考等级；缺省表示不支持切换。 */
+  readonly reasoning?: ChatModelOption['reasoning']
 }
 
 /**
@@ -302,9 +361,10 @@ export function resolveStudioModel(
       providerName: manual.providerName,
       modelName: manual.modelName,
       source: 'manual',
+      ...(manual.reasoning === undefined ? {} : { reasoning: manual.reasoning }),
     }
   }
-  if (role !== null) {
+  if (role !== null && role.provider !== '' && role.model !== '') {
     const option = catalog.options.find(item => item.provider === role.provider && item.model === role.model)
     return {
       provider: role.provider,
@@ -312,6 +372,7 @@ export function resolveStudioModel(
       providerName: option?.providerName ?? role.provider,
       modelName: option?.modelName ?? role.label ?? role.model,
       source: 'role',
+      ...(option?.reasoning === undefined ? {} : { reasoning: option.reasoning }),
     }
   }
   const defaultChoice = catalog.defaultChoice
@@ -326,6 +387,7 @@ export function resolveStudioModel(
     providerName: option.providerName,
     modelName: option.modelName,
     source: 'default',
+    ...(option.reasoning === undefined ? {} : { reasoning: option.reasoning }),
   }
 }
 
@@ -342,9 +404,10 @@ async function ensureSessionModel(
   invoke: UnaryCall,
   sid: string,
   target: StudioModelResolution | null,
+  reasoningEffort?: string,
 ): Promise<boolean> {
   if (target === null) return false
-  return selectStudioSessionModel(invoke, sid, target.provider, target.model)
+  return selectStudioSessionModel(invoke, sid, target.provider, target.model, reasoningEffort)
 }
 
 /** 把模型来源映射成词典键。 */
@@ -402,12 +465,42 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const [manualModel, setManualModel] = useState<ChatModelOption | null>(null)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [modelNotice, setModelNotice] = useState<string | null>(null)
+  /** 本 Studio 会话内手动选过的思考等级：优先于岗位绑定与模型默认。 */
+  const [manualReasoningEffort, setManualReasoningEffort] = useState<RoleReasoningEffort | null>(null)
+  const [reasoningPickerOpen, setReasoningPickerOpen] = useState(false)
+  /** 上下文用量：来自 `contextPressure` 投影，读不到时保持空。 */
+  const [contextUsage, setContextUsage] = useState<ChatContextUsage>({})
+  const [contextPanelOpen, setContextPanelOpen] = useState(false)
   const effectiveModel = useMemo(
     () => resolveStudioModel(manualModel, roleBinding, modelCatalog),
     [manualModel, modelCatalog, roleBinding],
   )
   const effectiveModelRef = useRef<StudioModelResolution | null>(effectiveModel)
   effectiveModelRef.current = effectiveModel
+  /** 当前生效的思考等级：手动、岗位绑定、原型岗位推荐、模型默认依次回退。 */
+  const currentReasoningEffort = useMemo<RoleReasoningEffort | undefined>(() => {
+    const reasoning = effectiveModel?.reasoning
+    if (reasoning === undefined || reasoning.efforts.length === 0) return undefined
+    const declared = reasoning.efforts.map(effort => effort.id)
+    const candidates: readonly (RoleReasoningEffort | undefined)[] = [
+      manualReasoningEffort ?? undefined,
+      roleBinding?.reasoningEffort,
+      recommendedReasoningEffort(STUDIO_ROLE_PRESET),
+      reasoning.defaultEffort === 'off' || reasoning.defaultEffort === 'low'
+        || reasoning.defaultEffort === 'medium' || reasoning.defaultEffort === 'high'
+        ? reasoning.defaultEffort
+        : undefined,
+    ]
+    for (const candidate of candidates) {
+      if (candidate !== undefined && declared.includes(candidate)) return candidate
+    }
+    const first = reasoning.efforts.find(effort => effort.id === 'off' || effort.id === 'low'
+      || effort.id === 'medium' || effort.id === 'high')
+    return first === undefined ? undefined : first.id as RoleReasoningEffort
+  }, [effectiveModel, manualReasoningEffort, roleBinding?.reasoningEffort])
+  const currentReasoningEffortRef = useRef<RoleReasoningEffort | undefined>(currentReasoningEffort)
+  currentReasoningEffortRef.current = currentReasoningEffort
+  const imageLimits: ChatImageLimits = CHAT_FALLBACK_IMAGE_LIMITS
   /** 上一次用于提示比较的有效模型键；首帧只记基线，不弹「已切换」。 */
   const previousModelKeyRef = useRef<string | null>(null)
 
@@ -695,6 +788,24 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setCommittedHtml(view.committedHtml)
     return view
   }, [invoke, requirementId, withRemoteSession])
+
+  /** 读一次协作会话的上下文占用；会话未建或宿主不提供投影时保持未知。 */
+  const refreshContextUsage = useCallback(async (): Promise<void> => {
+    const sid = chatSessionIdRef.current
+    if (sid === null) {
+      setContextUsage({})
+      return
+    }
+    try {
+      const answer = await invoke('session', 'projections', { request: { sessionId: sid } })
+      if (!answer.ok) return
+      const value: unknown = answer.value
+      const values = isRecord(value) && isRecord(value.values) ? value.values : undefined
+      setContextUsage(contextUsageOf(values?.contextPressure))
+    } catch (error: unknown) {
+      void error
+    }
+  }, [invoke])
 
   /** 把一份暂存视图画到左侧画布：有暂存就默认展示修改后版本并高亮改动区域。 */
   const showStagedView = useCallback((view: PrototypeStagedView): void => {
@@ -1489,13 +1600,16 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setChatSessionId(null)
     setTurn(undefined)
     setThreadEpoch(epoch => epoch + 1)
+    setContextUsage({})
+    setContextPanelOpen(false)
   }, [bridge, busy, turnRunning])
 
   // 进入即跟随已有会话：历史回合能回显，实时进度也不用等下一次发送。
   useEffect(() => {
     if (chatSessionId === null) return
     void openFollowStream(chatSessionId)
-  }, [chatSessionId, openFollowStream])
+    void refreshContextUsage()
+  }, [chatSessionId, openFollowStream, refreshContextUsage])
 
   // 首帧读暂存：先激活协作会话，再读暂存并画到画布。
   useEffect(() => {
@@ -1596,7 +1710,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     return stopped >= STOPPED_PROBES_BEFORE_COMPLETE
   }, [invoke, requirementId, withRemoteSession])
 
-  const sendCoDesign = async (instruction: string, anchors: readonly StudioAnchorDraft[]): Promise<boolean> => {
+  const sendCoDesign = async (
+    instruction: string,
+    anchors: readonly StudioAnchorDraft[],
+    images: readonly ChatPendingImage[] = [],
+  ): Promise<boolean> => {
     const prompt = buildStudioCoDesignPrompt({
       requirementId,
       requirementTitle: requirementId,
@@ -1619,14 +1737,15 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const sid = await ensureChatSession()
     if (sid === null) return false
     // 复用旧会话时也要再对齐一次：上一轮之后岗位绑定或目录默认可能刚改过，
-    // 旧会话也可能还记着已下线模型；每次发送都显式切到当前有效模型。
-    await ensureSessionModel(invoke, sid, effectiveModelRef.current)
+    // 旧会话也可能还记着已下线模型；每次发送都显式切到当前有效模型与思考等级。
+    await ensureSessionModel(invoke, sid, effectiveModelRef.current, currentReasoningEffortRef.current)
     await openFollowStream(sid)
     setNotice(undefined)
     // 发出时刻取在发消息之前：此后的运行态回执与实时帧才属于本轮。
     const sentAt = Date.now()
+    const content = buildPromptContent(prompt, images)
     const accepted = await invoke('session', 'prompt', {
-      request: { requestId: requestId(), sessionId: sid, mode: 'queue', content: [{ type: 'text', text: prompt }] },
+      request: { requestId: requestId(), sessionId: sid, mode: 'queue', content },
     })
     if (!accepted.ok) {
       setNotice(`${accepted.error.code}: ${accepted.error.message}`)
@@ -1644,7 +1763,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     void refreshStaged().then(showStagedView).catch((cause: unknown) => {
       setNotice(cause instanceof Error ? cause.message : String(cause))
     })
-  }, [refreshStaged, showStagedView])
+    void refreshContextUsage()
+  }, [refreshContextUsage, refreshStaged, showStagedView])
 
   /**
    * 手动切换模型：记为本 Studio 会话的选择，并立刻同步到当前协作会话。
@@ -1653,9 +1773,57 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const chooseModel = (option: ChatModelOption): void => {
     setManualModel(option)
     setModelPickerOpen(false)
+    setReasoningPickerOpen(false)
     setModelNotice(null)
     const sid = chatSessionIdRef.current
-    if (sid !== null && sid !== '') void selectStudioSessionModel(invoke, sid, option.provider, option.model)
+    const effort = currentReasoningEffortRef.current
+    const declared = option.reasoning?.efforts.some(item => item.id === effort) === true
+    if (sid !== null && sid !== '') {
+      void selectStudioSessionModel(invoke, sid, option.provider, option.model, declared ? effort : undefined)
+    }
+  }
+
+  /** 手动切换思考等级：记住本轮选择，并立即同步到当前协作会话。 */
+  const chooseReasoningEffort = (effort: RoleReasoningEffort): void => {
+    setManualReasoningEffort(effort)
+    setReasoningPickerOpen(false)
+    const model = effectiveModelRef.current
+    const sid = chatSessionIdRef.current
+    if (sid !== null && sid !== '' && model !== null) {
+      void selectStudioSessionModel(invoke, sid, model.provider, model.model, effort)
+      setNotice(t('studio.reasoningApplied', { level: reasoningText(t, effort) }))
+    }
+  }
+
+  /** 手动压缩协作会话上下文：走宿主 `/compact` 命令，成功后重读用量。 */
+  const compactContext = async (): Promise<void> => {
+    const sid = chatSessionIdRef.current
+    if (sid === null) return
+    setContextPanelOpen(false)
+    try {
+      const answer = await invoke('commands', 'execute', {
+        agentId: sid,
+        line: '/compact',
+        submittedAttachments: [],
+      })
+      if (!answer.ok) {
+        setNotice(t('studio.contextCompactFailed', { detail: `${answer.error.code}: ${answer.error.message}` }))
+        return
+      }
+      setNotice(t('studio.contextCompactDone'))
+      await refreshContextUsage()
+    } catch (cause: unknown) {
+      setNotice(t('studio.contextCompactFailed', {
+        detail: cause instanceof Error ? cause.message : String(cause),
+      }))
+    }
+  }
+
+  /** 清空上下文并重开：复用新会话逻辑，画布与暂存保持原样。 */
+  const restartContext = (): void => {
+    if (turnRunning || busy || chatSessionIdRef.current === null) return
+    startNewChat()
+    setNotice(t('studio.contextRestartDone'))
   }
 
   const modeLabel = isFullscreen ? t('studio.exitFullscreen') : t('studio.enterFullscreen')
@@ -2309,6 +2477,91 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               </div>
             )}
           </div>
+          {effectiveModel?.reasoning !== undefined && currentReasoningEffort !== undefined && (
+            <div className="studio-chip-wrap">
+              <button
+                type="button"
+                className="studio-reasoning-chip"
+                data-testid="studio-reasoning-chip"
+                data-level={currentReasoningEffort}
+                aria-expanded={reasoningPickerOpen}
+                aria-label={t('studio.reasoningAria')}
+                onClick={() => { setReasoningPickerOpen(open => !open) }}
+              >
+                {t('studio.reasoningChip', { level: reasoningText(t, currentReasoningEffort) })}
+                <ChevronDown size={11} aria-hidden="true" />
+              </button>
+              {reasoningPickerOpen && (
+                <div className="studio-popover-up studio-reasoning-menu" data-testid="studio-reasoning-menu" role="listbox" aria-label={t('studio.reasoningMenuTitle')}>
+                  <span className="studio-popover-head">{t('studio.reasoningMenuTitle')}</span>
+                  {STUDIO_REASONING_CHOICES.map(choice => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      role="option"
+                      className={choice.id === currentReasoningEffort
+                        ? 'studio-reasoning-option studio-reasoning-option-on'
+                        : 'studio-reasoning-option'}
+                      data-testid={`studio-reasoning-option-${choice.id}`}
+                      aria-selected={choice.id === currentReasoningEffort}
+                      onClick={() => { chooseReasoningEffort(choice.id) }}
+                    >
+                      <span>
+                        {t(choice.labelKey)}
+                        <span className="studio-reasoning-option-sub">{t(choice.descKey)}</span>
+                      </span>
+                      {choice.id === currentReasoningEffort && <span aria-hidden="true">✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="studio-context-wrap">
+            <button
+              type="button"
+              className="studio-context-chip"
+              data-testid="studio-context-chip"
+              aria-expanded={contextPanelOpen}
+              aria-label={t('studio.contextChipAria')}
+              onClick={() => { setContextPanelOpen(open => !open) }}
+            >
+              {`${formatCompactTokens(contextUsage.used ?? 0)} / ${contextUsage.window === undefined ? '—' : formatCompactTokens(contextUsage.window)}`}
+              <ChevronDown size={11} aria-hidden="true" />
+            </button>
+            {contextPanelOpen && (
+              <div className="studio-popover-up studio-context-popover" data-testid="studio-context-popover" role="dialog" aria-label={t('studio.contextChipAria')}>
+                <div className="studio-context-meta">
+                  <span>{t('studio.contextUsage')}</span>
+                  <strong>{t('studio.contextPercent', { percent: contextPercentOf(contextUsage) })}</strong>
+                </div>
+                <div className="studio-context-bar-bg">
+                  <div className="studio-context-bar-fill" style={{ width: `${String(contextPercentOf(contextUsage))}%` }} />
+                </div>
+                <p className="studio-context-hint">{t('studio.contextHint')}</p>
+                <div className="studio-context-actions">
+                  <button
+                    type="button"
+                    className="studio-context-action"
+                    data-testid="studio-context-compact"
+                    disabled={turnRunning || busy || chatSessionId === null}
+                    onClick={() => { void compactContext() }}
+                  >
+                    {t('studio.contextCompact')}
+                  </button>
+                  <button
+                    type="button"
+                    className="studio-context-action"
+                    data-testid="studio-context-new"
+                    disabled={turnRunning || busy || chatSessionId === null}
+                    onClick={restartContext}
+                  >
+                    {t('studio.contextRestart')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           {modelNotice !== null && (
             <div className="studio-model-change-notice" data-testid="studio-model-change-notice" role="status">
               <span>{modelNotice}</span>
@@ -2328,6 +2581,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           t={t}
           bridge={bridge}
           running={turnRunning || busy}
+          limits={imageLimits}
           onSend={sendCoDesign}
           {...(activePage === undefined ? {} : { page: { id: activePage.pageId, name: activePage.pageName } })}
           onJumpToPage={switchPage}
