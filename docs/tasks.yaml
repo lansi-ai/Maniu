@@ -4726,6 +4726,18 @@ tracks:
       inferred: false
       note: "改了什么：studio.css 全部 --muted-foreground 改 var(--muted)（含 placeholder 与多份 CSS 排查）；单页/画布分段改无边框微槽（浅色 rgba(15,23,42,.055)、暗色 rgba(255,255,255,.07)，按钮 26px/7px，选中白底轻投影）；多锚点改方案 A：无锚点直接不渲染、删除逐行小输入框与提示行，锚点改为横向胶囊（#N + 截断名 + ×，带 snapshot 时 hover 浮出局部截图卡，无解释副文），点胶囊向唯一主框插入 #N 前缀，末尾清空按钮；发送禁用改 running 或空文本且无图；移除未改动时的云端官方模板底栏提示；layoutCanvas 改「画布 / Canvas」、placeholder 合并按住 Alt 提示，删除孤立键 anchorEmpty/anchorNotePlaceholder/anchorSnapshotAttached/officialHintOverride（另清 officialHint/saveBarUntouched/anchorSnapshotRemove/instructionPlaceholderSupplement）；spec 按新交互改写。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 85 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 与 build:check 通过，rebuild client 完成并重启。偏差：主输入框由 input 改 textarea；多页页面胶囊保留在胶囊组内。未验项：真机亮暗视觉。未 push。"
 
+    - id: T-419
+      title: patch 样式脚本按锚点去重并注入真实变量
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-414]
+      inferred: false
+      note: "修复 prototype_stage 多轮追加 style/script 互相覆盖与 style 属性重复拼接，以及提示词未告知模板真实 CSS 变量。改了什么：injectStageExtras 按 patchKey（patches[0].domPath 规范化或 pageId）原地替换并清理历史无键块；action:'style' 改 Map 合并去重；prompt 增 extractCssCustomProperties（首个 style 的 :root，去重≤30）并在 tokenRule 明确「仅限这些变量」，studio-app 从当前基准 HTML 提取传入；Tooltip 一并修复（5 类 data-tip 补 position relative/overflow visible、标题铅笔左对齐、参考图向上左对齐、移除重复 title）。实际命令与结果：实现线 fast-check kernel 定向 0（17 例）、prompt 6 例、tooltip 3 例、build:check 2/2、git diff check 0；主检出合入后三份 spec 26 例通过、build:check 2/2，rebuild kernel 完成。偏差：去重键属性值转义 & < > \" 以免质量门禁解析开标签出错；多页速查的变量行按真实变量清单替换。未验项：真机视觉与 tooltip 交互仅 CSS 断言。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
