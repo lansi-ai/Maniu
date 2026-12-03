@@ -1973,6 +1973,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                   type="button"
                   className="studio-title-edit"
                   data-testid="studio-template-meta-trigger"
+                  data-tip={t('studio.metaEditTrigger')}
                   aria-label={t('studio.metaEditTrigger')}
                   title={t('studio.metaEditTrigger')}
                   aria-expanded={templateMetaOpen}
@@ -2076,6 +2077,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 variant="ghost"
                 className="studio-icon-button"
                 data-testid="studio-floating-collapse"
+                data-tip={t('studio.collapsePanel')}
                 aria-expanded
                 aria-label={t('studio.collapsePanel')}
                 ref={(node) => { if (node !== null) node.title = t('studio.collapsePanel') }}
@@ -2091,6 +2093,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 variant="ghost"
                 className="studio-icon-button"
                 data-testid="studio-new-chat"
+                data-tip={t('studio.newChat')}
                 aria-label={t('studio.newChat')}
                 isDisabled={turnRunning || busy || chatSessionId === null}
                 ref={(node) => { if (node !== null) node.title = t('studio.newChat') }}
@@ -2123,6 +2126,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               variant={isComparing ? 'primary' : 'ghost'}
               className={isComparing ? 'studio-icon-button studio-icon-button-active' : 'studio-icon-button'}
               data-testid="studio-compare-toggle"
+              data-tip={compareLabel}
               data-active={isComparing ? 'true' : 'false'}
               aria-label={compareLabel}
               aria-pressed={isComparing}
@@ -2138,6 +2142,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               variant="ghost"
               className="studio-icon-button"
               data-testid="studio-mode-toggle"
+              data-tip={modeLabel}
               data-mode={viewMode}
               aria-label={modeLabel}
               ref={(node) => { if (node !== null) node.title = modeLabel }}
@@ -2197,6 +2202,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               type="button"
               className={stylePanelOpen ? 'studio-style-trigger studio-style-trigger-open' : 'studio-style-trigger'}
               data-testid="studio-style-trigger"
+              data-tip={t('studio.styleTriggerTooltip')}
               aria-expanded={stylePanelOpen}
               aria-haspopup="dialog"
               aria-label={t('studio.styleTriggerTooltip')}

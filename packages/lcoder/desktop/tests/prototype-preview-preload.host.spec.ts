@@ -373,6 +373,47 @@ describe('prototype-preview-preload', () => {
     toggle().click()
     expect(document.documentElement.getAttribute('data-lcoder-select-mode')).toBeNull()
   })
+
+  it('Alt keydown 注入准星光标样式并把根属性置为 true', () => {
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }))
+
+    const style = document.querySelector<HTMLStyleElement>('style[data-lcoder-picker-cursor]')
+    if (style === null) throw new Error('没有注入准星光标样式')
+    expect(style.textContent).toContain('html[data-lcoder-picker-active="true"]')
+    expect(style.textContent).toContain('cursor: crosshair !important')
+    expect(style.textContent).toContain('[data-testid="prototype-preview-hint"] button')
+    expect(style.textContent).toContain('cursor: pointer !important')
+    expect(document.documentElement.getAttribute('data-lcoder-picker-active')).toBe('true')
+  })
+
+  it('Alt keyup 与窗口 blur 撤销准星根属性，样式保留供下次复用', () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }))
+    expect(document.documentElement.getAttribute('data-lcoder-picker-active')).toBe('true')
+
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true }))
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }))
+    expect(document.documentElement.getAttribute('data-lcoder-picker-active')).toBe('true')
+
+    window.dispatchEvent(new Event('blur'))
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+    expect(document.querySelector('style[data-lcoder-picker-cursor]')).not.toBeNull()
+  })
+
+  it('选择模式开启时松开 Alt 仍保持准星，直到退出选择模式', () => {
+    toggle().click()
+    expect(document.documentElement.getAttribute('data-lcoder-picker-active')).toBe('true')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true }))
+    expect(document.documentElement.getAttribute('data-lcoder-picker-active')).toBe('true')
+
+    toggle().click()
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+  })
 })
 
 /** 触发 preload 订阅的工作台检查器控制。 */

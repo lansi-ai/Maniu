@@ -57,7 +57,8 @@ body:has(.studio-app) #root {
   overflow: hidden;
   border: 1px solid var(--glass-outline);
   border-radius: 16px;
-  background: var(--glass-surface);
+  /* 右栏整体是柔和浅灰底座；深色由 --glass-inset-soft 对应的深灰 token 接管。 */
+  background: var(--glass-inset-soft, #f4f5f7);
   box-shadow: var(--glass-card-shadow);
 }
 
@@ -127,21 +128,7 @@ body:has(.studio-app) #root {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted-foreground, var(--foreground));
   cursor: pointer;
-}
-
-.studio-title-edit:hover,
-.studio-title-edit[aria-expanded='true'] {
-  border-color: var(--glass-outline);
-  background: var(--glass-slot);
-  color: var(--foreground);
 }
 
 /* 模板信息弹层：贴着标题下方浮出，字段一列排布，限高滚动。 */
@@ -221,10 +208,12 @@ body:has(.studio-app) #root {
   flex-shrink: 0;
   gap: 6px;
   min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 12px;
-  background: var(--glass-inset-soft);
+  /* 工具条不再套灰色底盒：透明、无边框，只用一条底部分隔线收尾。 */
+  padding: 0 2px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--glass-divider);
+  border-radius: 0;
+  background: transparent;
 }
 
 /* 左侧页面下拉触发：当前页名 + 序号/总页数，超长靠省略号。 */
@@ -277,13 +266,14 @@ body:has(.studio-app) #root {
   display: inline-flex;
   flex: none;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--glass-outline);
-  border-radius: 8px;
-  background: var(--glass-slot);
+  /* 分段控件去掉灰底盒，选中态靠白色浮起按钮表达。 */
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
-.studio-layout-btn {
+#root button.studio-layout-btn {
   padding: 3px 9px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -296,37 +286,29 @@ body:has(.studio-app) #root {
   cursor: pointer;
 }
 
-.studio-layout-btn-on {
-  background: var(--glass-slot-active-bg);
-  color: var(--glass-slot-active-fg);
-  box-shadow: var(--glass-slot-active-shadow);
+#root button.studio-layout-btn:hover:not(:disabled):not(.studio-layout-btn-on) {
+  border-color: transparent;
+  background: var(--glass-nav-hover);
+  color: var(--foreground);
 }
 
-.studio-layout-btn:disabled {
+#root button.studio-layout-btn-on {
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+#root button.studio-layout-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* 右侧外观图标：弹出主题、素材与主色。 */
+/* 右侧外观图标：弹出主题、素材与主色；底色与悬停由统一图标规范提供。 */
 .studio-style-trigger {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--glass-outline);
-  border-radius: 8px;
-  background: var(--glass-surface-elevated);
-  color: var(--muted-foreground, var(--foreground));
   cursor: pointer;
-}
-
-.studio-style-trigger:hover,
-.studio-style-trigger-open {
-  border-color: var(--glass-slot-active-bg, #006fee);
-  background: rgba(0, 111, 238, 0.10);
-  color: var(--foreground);
 }
 
 /* 顶栏弹层：贴着工具条下方浮出，限高滚动，避免被面板裁切。 */
@@ -756,35 +738,67 @@ body:has(.studio-app) #root {
   background: var(--glass-nav-hover);
 }
 
-/* 顶栏图标按钮：32×32 圆角，悬停与高亮沿用 Glass token。 */
-.studio-icon-button {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
+/* 统一图标按钮规范：透明底 + 透明边框，悬停/展开/激活才浮一层淡灰。
+   `#root button:not(.button)` 的权重是 (1,1,1)，前景、底色与边框的覆写统一带 #root 前缀。 */
+#root button.studio-icon-button,
+#root button.studio-style-trigger,
+#root button.studio-title-edit,
+#root button.studio-attach-image {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, var(--foreground));
+  border-radius: 8px;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+/* 顶栏与工具栏图标统一 28×28；标题旁铅笔保持 22×22，输入栏参考图按钮沿用 26×26。 */
+#root button.studio-icon-button,
+#root button.studio-style-trigger {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
   padding: 0;
-  border: 1px solid var(--glass-outline);
-  border-radius: 10px;
-  background: var(--glass-surface-elevated);
+}
+
+#root button.studio-title-edit {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0;
+}
+
+#root button.studio-icon-button:hover,
+#root button.studio-icon-button[aria-expanded='true'],
+#root button.studio-icon-button[data-active='true'],
+#root button.studio-icon-button-active,
+#root button.studio-style-trigger:hover,
+#root button.studio-style-trigger[aria-expanded='true'],
+#root button.studio-style-trigger-open,
+#root button.studio-title-edit:hover,
+#root button.studio-title-edit[aria-expanded='true'],
+#root button.studio-attach-image:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--glass-nav-hover);
   color: var(--foreground);
 }
 
-.studio-icon-button:hover {
-  background: var(--glass-nav-hover);
-}
-
-.studio-icon-button-active,
-.studio-icon-button[data-active='true'] {
-  border-color: transparent;
-  background: var(--glass-slot-active-bg);
-  color: var(--glass-slot-active-fg);
-  box-shadow: var(--glass-slot-active-shadow);
-}
-
-/* 跳转主窗会话：Tooltip 向下右对齐展开，贴最右也不越界。 */
-.studio-open-in-chat {
+/* 通用图标 Tooltip：向下右对齐展开，贴最右也不越界；文案统一走 locale。 */
+.studio-icon-button[data-tip],
+.studio-style-trigger[data-tip],
+.studio-title-edit[data-tip],
+.studio-attach-image[data-tip],
+.studio-open-in-chat[data-tip] {
   position: relative;
 }
 
+.studio-icon-button[data-tip]:hover::after,
+.studio-icon-button[data-tip]:focus-visible::after,
+.studio-style-trigger[data-tip]:hover::after,
+.studio-style-trigger[data-tip]:focus-visible::after,
+.studio-title-edit[data-tip]:hover::after,
+.studio-title-edit[data-tip]:focus-visible::after,
+.studio-attach-image[data-tip]:hover::after,
+.studio-attach-image[data-tip]:focus-visible::after,
 .studio-open-in-chat[data-tip]:hover::after,
 .studio-open-in-chat[data-tip]:focus-visible::after {
   content: attr(data-tip);
@@ -870,8 +884,8 @@ body:has(.studio-app) #root {
   box-shadow: var(--glass-slot-active-shadow);
 }
 
-.studio-change-card,
-.studio-thread {
+/* 变更结果仍是浮起的白卡；对话流本身退回柔和底座，不再套一层白底边框。 */
+.studio-change-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -879,12 +893,20 @@ body:has(.studio-app) #root {
   border: 1px solid var(--glass-outline);
   border-radius: 12px;
   background: var(--glass-surface-elevated);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
 /* 对话流吃掉剩余高度并自己滚动；其余区域保持自然高度，输入区固定沉底。 */
 .studio-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   flex: 1 1 0;
   min-height: 0;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   overflow-y: auto;
 }
 
@@ -897,15 +919,23 @@ body:has(.studio-app) #root {
   gap: 8px;
   margin-top: auto;
   padding: 10px 12px 8px;
-  border: 1px solid var(--glass-outline);
+  border: 1.5px solid var(--glass-outline-strong, rgba(15, 23, 42, 0.18));
   border-radius: 14px;
   background: var(--glass-surface-elevated);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
   transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+/* 深色下换深灰浮卡与更深投影，避免白卡刺眼。 */
+.dark .studio-composer,
+[data-theme='dark'] .studio-composer {
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
 }
 
 .studio-composer:focus-within {
   border-color: var(--accent, #2563eb);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12), 0 2px 10px rgba(15, 23, 42, 0.06);
 }
 
 /* 底栏常驻：面板展开或对话变长时只有对话流滚动，保存栏与提示不被裁掉。 */
@@ -1723,17 +1753,7 @@ body:has(.studio-app) #root {
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted-foreground, var(--foreground));
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.studio-attach-image:hover:not(:disabled) {
-  background: var(--glass-slot);
-  color: var(--foreground);
 }
 
 .studio-attach-image:disabled {

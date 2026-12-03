@@ -324,6 +324,7 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
             type="button"
             className="studio-attach-image"
             data-testid="studio-attach-image"
+            data-tip={t('studio.attachImage')}
             aria-label={t('studio.attachImage')}
             title={t('studio.attachImageHint')}
             disabled={busy}

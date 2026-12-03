@@ -22,6 +22,14 @@ const LABEL_CHILD_SELECTOR = 'h1,h2,h3,h4,h5,h6,button,label,strong,th,td,span'
 const HIGHLIGHT_OUTLINE = '2px solid #4f8cff'
 const CHANGED_OUTLINE = '2px dashed rgba(245, 158, 11, .95)'
 const HINT_TEXT = '按住 Alt 点击元素选中并交给 AI 修改 · 或直接点击操作原型'
+/** 准星光标只挂在根节点属性上；提示条整体恢复 auto，其中按钮保持 pointer。 */
+const PICKER_CURSOR_STYLE = [
+  'html[data-lcoder-picker-active="true"],',
+  'html[data-lcoder-picker-active="true"] * { cursor: crosshair !important; }',
+  '[data-testid="prototype-preview-hint"],',
+  '[data-testid="prototype-preview-hint"] * { cursor: auto !important; }',
+  '[data-testid="prototype-preview-hint"] button { cursor: pointer !important; }',
+].join('\n')
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -229,6 +237,7 @@ let previousOutline = ''
 let previousPriority = ''
 let altHeld = false
 let selectionMode = false
+let pickerCursorStyle: HTMLStyleElement | undefined
 let suppressSubmit = false
 let hintBar: HTMLElement | undefined
 /** 提示条顶部说明行；工作台画布有自己的交互条，这一行要收起。 */
@@ -449,9 +458,30 @@ function isSelectionClick(event: MouseEvent): boolean {
   return event.altKey || altHeld || selectionMode
 }
 
+/**
+ * 选择态准星光标：Alt 按住或选择模式开启时注入样式并点亮根属性，退出后只撤属性。
+ * 样式元素挂在 documentElement 上，原型重写 body 也不会丢。
+ */
+function syncPickerCursor(): void {
+  const root = document.documentElement
+  if (!altHeld && !selectionMode) {
+    root.removeAttribute('data-lcoder-picker-active')
+    return
+  }
+  if (pickerCursorStyle === undefined) {
+    const style = document.createElement('style')
+    style.setAttribute('data-lcoder-picker-cursor', '')
+    style.textContent = PICKER_CURSOR_STYLE
+    root.append(style)
+    pickerCursorStyle = style
+  }
+  root.setAttribute('data-lcoder-picker-active', 'true')
+}
+
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key !== 'Alt') return
   altHeld = true
+  syncPickerCursor()
   // Alt 是选择元素的修饰键：按键本身不交给窗口，避免弹出原生菜单栏抢走焦点。
   event.preventDefault()
 }
@@ -460,12 +490,14 @@ function onKeyUp(event: KeyboardEvent): void {
   if (event.key !== 'Alt') return
   event.preventDefault()
   altHeld = false
+  syncPickerCursor()
   if (!selectionMode) clearHighlight()
 }
 
 /** Alt+Tab 等切换窗口可能收不到 keyup，失焦时重置按键态与高亮。 */
 function onBlur(): void {
   altHeld = false
+  syncPickerCursor()
   if (!selectionMode) clearHighlight()
 }
 
@@ -513,6 +545,7 @@ function paintSelectMode(next: boolean): void {
 function setSelectionMode(next: boolean): void {
   selectionMode = next
   paintSelectMode(next)
+  syncPickerCursor()
   if (selectModeToggle !== undefined) {
     selectModeToggle.textContent = selectModeLabel()
     selectModeToggle.setAttribute('aria-pressed', String(next))
