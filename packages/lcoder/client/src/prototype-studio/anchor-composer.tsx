@@ -5,7 +5,6 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
-import { Button } from '@heroui/react'
 import { ArrowUp, ImagePlus, Loader2 } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import {
@@ -128,17 +127,6 @@ export function mergePendingImages(
 }
 
 /**
- * 去掉锚点携带的截图，保留锚点本身与逐项要求。
- * @param anchor - 原点选锚点。
- * @returns 不带 snapshot 的新锚点。
- */
-function withoutSnapshot(anchor: StudioAnchorDraft): StudioAnchorDraft {
-  const { snapshot, ...rest } = anchor
-  void snapshot
-  return rest
-}
-
-/**
  * 画协作流输入区。
  * @param props - 词典、宿主桥与发送回调。
  * @returns 输入区。
@@ -151,6 +139,7 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const instructionRef = useRef<HTMLTextAreaElement | null>(null)
   const pageRef = useRef(props.page)
   pageRef.current = props.page
   const notifyAnchors = props.onAnchorsChange
@@ -177,13 +166,16 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
     setAnchors(current => current.filter(anchor => anchor.pageId !== droppedPageId))
   }, [droppedPageId])
 
-  /** 只改一个锚点的专属要求；其它锚点的输入保持原样。 */
-  const setAnchorNote = (domPath: string, note: string): void => {
-    setAnchors(current => current.map(anchor => (anchor.domPath === domPath ? { ...anchor, note } : anchor)))
-  }
+  const canSend = instruction.trim() !== '' || images.length > 0
 
-  const anchorNotes = anchors.filter(anchor => (anchor.note ?? '').trim() !== '')
-  const canSend = instruction.trim() !== '' || anchorNotes.length > 0 || images.length > 0
+  /** 点胶囊把锚点编号插入唯一主输入框；已有内容且不以换行结尾时另起一行。 */
+  const insertAnchorToken = (index: number): void => {
+    const token = `#${String(index + 1)} `
+    setInstruction(current => (current === ''
+      ? token
+      : `${current}${current.endsWith('\n') ? '' : '\n'}${token}`))
+    instructionRef.current?.focus()
+  }
 
   /**
    * 把一批浏览器文件加入参考图列表；非图片与超限项给出可读问题。
@@ -264,93 +256,79 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
         void addImages(picked)
       }}
     >
-      {anchors.length === 0
-        ? <p className="studio-anchor-hint" data-testid="studio-anchor-empty">{t('studio.anchorEmpty')}</p>
-        : (
-          <div className="studio-anchor-head" data-testid="studio-anchor-head">
-            <span className="studio-anchor-count" data-testid="studio-anchors-count">
-              {t('studio.anchorsSelected', { count: anchors.length })}
-            </span>
-            <Button size="sm" variant="ghost" data-testid="studio-anchors-clear" isDisabled={busy} onPress={() => { setAnchors([]) }}>
-              {t('studio.clearAnchors')}
-            </Button>
-          </div>
-        )}
-
-      <div className="studio-anchor-list" data-testid="studio-anchor-list">
-        {anchors.map((anchor, index) => {
-          const label = anchor.label === undefined || anchor.label === '' ? anchor.domPath : anchor.label
-          const pageName = anchor.pageName ?? ''
-          const pageId = anchor.pageId ?? ''
-          return (
-            <div
-              key={anchor.domPath}
-              className={pageName === '' ? 'studio-anchor-item' : 'studio-anchor-item has-page'}
-              data-dom-path={anchor.domPath}
-            >
-              {pageName === '' ? null : (
-                <button
-                  type="button"
-                  className="studio-anchor-page"
-                  data-testid="studio-anchor-page"
-                  data-page-id={pageId}
-                  title={t('studio.anchorPageChip', { name: pageName })}
-                  onClick={() => { if (pageId !== '') props.onJumpToPage?.(pageId) }}
-                >
-                  {pageName}
-                </button>
-              )}
-              <div className="studio-anchor-main">
-                <span className="studio-anchor-chip" data-testid="studio-anchor-chip" data-dom-path={anchor.domPath} title={label}>
-                  <span className="studio-anchor-index">{`#${String(index + 1)}`}</span>
-                  <span className="studio-anchor-name">{label}</span>
-                </span>
-                {anchor.snapshot === undefined ? null : (
+      {anchors.length === 0 ? null : (
+        <div className="studio-anchor-list" data-testid="studio-anchor-list">
+          {anchors.map((anchor, index) => {
+            const label = anchor.label === undefined || anchor.label === '' ? anchor.domPath : anchor.label
+            const pageName = anchor.pageName ?? ''
+            const pageId = anchor.pageId ?? ''
+            return (
+              <span className="studio-anchor-group" key={anchor.domPath}>
+                {pageName === '' ? null : (
                   <button
                     type="button"
-                    className="studio-anchor-snapshot"
-                    data-testid="studio-anchor-snapshot"
-                    data-dom-path={anchor.domPath}
-                    title={t('studio.anchorSnapshotRemove')}
-                    aria-label={t('studio.anchorSnapshotRemove')}
-                    onClick={() => {
-                      setAnchors(current => current.map(item => (
-                        item.domPath === anchor.domPath ? withoutSnapshot(item) : item
-                      )))
-                    }}
+                    className="studio-anchor-page"
+                    data-testid="studio-anchor-page"
+                    data-page-id={pageId}
+                    title={t('studio.anchorPageChip', { name: pageName })}
+                    onClick={() => { if (pageId !== '') props.onJumpToPage?.(pageId) }}
                   >
-                    <img
-                      className="studio-anchor-snapshot-thumb"
-                      src={`data:${anchor.snapshot.mediaType};base64,${anchor.snapshot.dataBase64}`}
-                      alt=""
-                      aria-hidden="true"
-                    />
-                    <span className="studio-anchor-snapshot-note">{t('studio.anchorSnapshotAttached')}</span>
+                    {pageName}
                   </button>
                 )}
-              </div>
-              <input
-                className="studio-anchor-note"
-                data-testid="studio-anchor-note"
-                data-dom-path={anchor.domPath}
-                value={anchor.note ?? ''}
-                placeholder={t('studio.anchorNotePlaceholder')}
-                aria-label={t('studio.anchorNotePlaceholder')}
-                onChange={(event) => { setAnchorNote(anchor.domPath, event.target.value) }}
-              />
-              <button
-                type="button"
-                className="studio-anchor-remove"
-                data-testid="studio-anchor-remove"
-                aria-label={t('studio.removeAnchor')}
-                onClick={() => { setAnchors(current => current.filter(item => item.domPath !== anchor.domPath)) }}
-              >
-                ×
-              </button>
-            </div>
-          )
-        })}
-      </div>
+                <span
+                  className="studio-anchor-chip"
+                  data-testid="studio-anchor-chip"
+                  data-dom-path={anchor.domPath}
+                  title={label}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => { insertAnchorToken(index) }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    insertAnchorToken(index)
+                  }}
+                >
+                  <span className="studio-anchor-index">{`#${String(index + 1)}`}</span>
+                  <span className="studio-anchor-name">{label}</span>
+                  {anchor.snapshot === undefined ? null : (
+                    <span className="studio-anchor-preview" data-testid="studio-anchor-preview" aria-hidden="true">
+                      <img
+                        className="studio-anchor-preview-img"
+                        src={`data:${anchor.snapshot.mediaType};base64,${anchor.snapshot.dataBase64}`}
+                        alt=""
+                      />
+                      <span className="studio-anchor-preview-caption">{`#${String(index + 1)} ${label}`}</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="studio-anchor-remove"
+                    data-testid="studio-anchor-remove"
+                    aria-label={t('studio.removeAnchor')}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setAnchors(current => current.filter(item => item.domPath !== anchor.domPath))
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
+              </span>
+            )
+          })}
+          <button
+            type="button"
+            className="studio-anchors-clear"
+            data-testid="studio-anchors-clear"
+            disabled={busy}
+            onClick={() => { setAnchors([]) }}
+          >
+            {t('studio.clearAnchors')}
+          </button>
+        </div>
+      )}
 
       {images.length === 0 ? null : (
         <div className="studio-attach-strip" data-testid="studio-attach-strip">
@@ -377,12 +355,14 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
       )}
       {problem === null ? null : <p className="studio-notice" data-testid="studio-attach-problem">{problem}</p>}
       {props.notice}
-      <input
+      <textarea
+        ref={instructionRef}
         className="studio-instruction-input"
         data-testid="studio-instruction-input"
         value={instruction}
-        placeholder={anchors.length === 0 ? t('studio.instructionPlaceholder') : t('studio.instructionPlaceholderSupplement')}
-        aria-label={anchors.length === 0 ? t('studio.instructionPlaceholder') : t('studio.instructionPlaceholderSupplement')}
+        rows={2}
+        placeholder={t('studio.instructionPlaceholder')}
+        aria-label={t('studio.instructionPlaceholder')}
         onChange={(event) => { setInstruction(event.target.value) }}
       />
       {/* 唯一一张输入卡：输入、参考图、模型、思考、上下文与发送都收在这张卡里。 */}

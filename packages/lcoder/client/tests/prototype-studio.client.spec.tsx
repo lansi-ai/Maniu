@@ -277,6 +277,17 @@ async function clickSelector(selector: string): Promise<void> {
   await flush()
 }
 
+/** 往唯一主输入框写一轮修改意见（textarea 需要原生 setter 才能触发 React onChange）。 */
+async function typeInstruction(value: string): Promise<void> {
+  const input = element('studio-instruction-input') as HTMLTextAreaElement
+  expect(input).not.toBeNull()
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+    setter?.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 /** 页面下拉是弹层：未展开时先点触发按钮。 */
 async function openPagePicker(): Promise<void> {
   if (element('studio-page-bar') === null) await click('studio-page-picker-trigger')
@@ -365,8 +376,9 @@ describe('锚点输入区', () => {
     const onSend = vi.fn(async () => true)
     await render(<AnchorComposer t={t} bridge={bridge} running={false} onSend={onSend} />)
 
-    // 没选锚点时只留一行 Alt 点选提示；试玩 / 点选按钮已移除。
-    expect(element('studio-anchor-empty')?.textContent).toContain('按住 Alt')
+    // 没选锚点时不渲染胶囊条，唯一主输入框的 placeholder 仍提示按住 Alt 点选。
+    expect(element('studio-anchor-list')).toBeNull()
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).placeholder).toContain('按住 Alt')
     expect(element('studio-interaction-toggle')).toBeNull()
     expect(element('studio-interaction-interact')).toBeNull()
     expect(element('studio-interaction-select')).toBeNull()
@@ -374,30 +386,24 @@ describe('锚点输入区', () => {
     emitSelection('body > button', '登录')
     emitSelection('body > button', '重复点选')
     emitSelection('form > input', '邮箱')
+    expect(element('studio-anchor-list')).not.toBeNull()
     expect(elements('studio-anchor-chip')).toHaveLength(2)
     expect(elements('studio-anchor-chip').map(node => node.textContent).join(' ')).toContain('登录')
     // 名称胶囊给出全称，超宽时靠 CSS 省略。
     expect(elements('studio-anchor-chip')[0]?.getAttribute('title')).toBe('登录')
-    expect(element('studio-anchors-count')?.textContent).toContain('2')
-    expect(element('studio-anchor-empty')).toBeNull()
 
     const removeButtons = elements('studio-anchor-remove')
     await act(async () => { removeButtons[0]?.click() })
     expect(elements('studio-anchor-chip')).toHaveLength(1)
     await click('studio-anchors-clear')
     expect(elements('studio-anchor-chip')).toHaveLength(0)
+    expect(element('studio-anchor-list')).toBeNull()
     expect(interactionCalls).toEqual([])
 
-    const input = element('studio-instruction-input') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '把按钮改成主色')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('把按钮改成主色')
     await click('studio-send-instruction')
     expect(onSend).toHaveBeenCalledWith('把按钮改成主色', [], [])
-    expect(input.value).toBe('')
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('')
   })
 
   it('运行中锁住发送入口', async () => {
@@ -436,13 +442,7 @@ describe('锚点输入区', () => {
     const onSend = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve }))
     await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
 
-    const input = element('studio-instruction-input') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '把按钮改成主色')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('把按钮改成主色')
     await click('studio-send-instruction')
 
     const sending = element('studio-send-instruction') as HTMLButtonElement
@@ -455,52 +455,59 @@ describe('锚点输入区', () => {
     expect(element('studio-send-instruction')?.querySelector('.studio-send-spinner')).toBeNull()
   })
 
-  it('每个锚点渲染独立输入框，只填逐锚点意见也能发送并绑定到提示词', async () => {
-    const onSend = vi.fn(async (_instruction: string, _anchors: readonly StudioAnchorDraft[]): Promise<boolean> => true)
+  it('唯一主输入框按 #编号写多处修改，点胶囊插入编号并并入点选截图', async () => {
+    const onSend = vi.fn(async (
+      _instruction: string,
+      _anchors: readonly StudioAnchorDraft[],
+      _images: readonly ChatPendingImage[],
+    ): Promise<boolean> => true)
     await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
 
-    emitSelection('body > div.mini:nth-child(1)', '本月已提交报销总额')
+    emitSelectionSnapshot('body > div.mini:nth-child(1)', '本月已提交报销总额')
     emitSelection('body > section.card:nth-child(2)', '待审批列表')
 
-    const notes = elements('studio-anchor-note') as HTMLInputElement[]
-    expect(notes).toHaveLength(2)
-    expect(notes.map(note => note.getAttribute('data-dom-path'))).toEqual([
-      'body > div.mini:nth-child(1)', 'body > section.card:nth-child(2)',
-    ])
-    expect(notes[0]?.placeholder).toContain('针对此元素怎么改')
-    expect((element('studio-instruction-input') as HTMLInputElement).placeholder).toContain('补充整体修改意见（可选）')
+    // 旧版逐锚点小输入框已删除，锚点只以胶囊条形式出现。
+    expect(element('studio-anchor-note')).toBeNull()
+    expect(element('studio-anchor-list')).not.toBeNull()
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).placeholder).toContain('按住 Alt')
 
-    const type = async (input: HTMLInputElement, value: string): Promise<void> => {
-      await act(async () => {
-        // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-        setter?.call(input, value)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-      })
-    }
-    await type(notes[0] as HTMLInputElement, '改成主色按钮')
-    await type(notes[1] as HTMLInputElement, '按提交时间倒序')
+    const preview = element('studio-anchor-preview')
+    expect(preview).not.toBeNull()
+    expect(preview?.querySelector('img')?.getAttribute('src')).toBe(`data:image/png;base64,${SNAPSHOT.dataBase64}`)
+    expect(preview?.textContent).toContain('#1 本月已提交报销总额')
 
-    // 全局意见留空也能发送：判定只看逐锚点意见。
+    // 点第 1 颗胶囊插入 `#1 `，再点第 2 颗自动换行追加 `#2 `。
+    await click('studio-anchor-chip')
+    const input = element('studio-instruction-input') as HTMLTextAreaElement
+    expect(input.value).toBe('#1 ')
+    expect(document.activeElement).toBe(input)
+    await act(async () => { elements('studio-anchor-chip')[1]?.click() })
+    expect(input.value).toBe('#1 \n#2 ')
+
+    await typeInstruction('#1 改成主色按钮\n#2 按提交时间倒序')
     expect((element('studio-send-instruction') as HTMLButtonElement).disabled).toBe(false)
     await click('studio-send-instruction')
     expect(onSend).toHaveBeenCalledTimes(1)
     const first = onSend.mock.calls[0]
     if (first === undefined) throw new Error('缺少发送调用')
-    const [, sent] = first
-    expect(sent.map(anchor => anchor.note)).toEqual(['改成主色按钮', '按提交时间倒序'])
+    const [instruction, sent, images] = first
+    expect(instruction).toBe('#1 改成主色按钮\n#2 按提交时间倒序')
+    expect(sent.map(anchor => anchor.note)).toEqual([undefined, undefined])
+    expect(images).toHaveLength(1)
+    expect(images[0]).toMatchObject({
+      kind: 'image', mediaType: 'image/png', name: '#1 本月已提交报销总额.png', data: SNAPSHOT.dataBase64,
+    })
 
     const prompt = buildStudioCoDesignPrompt({
       requirementId: 'REQ-01',
       requirementTitle: 'REQ-01',
       baselineNote: '当前基准：本轮暂存版 HTML。',
-      instruction: '',
+      instruction,
       anchors: sent,
     })
-    expect(prompt).toContain('用户对该元素的修改指令：改成主色按钮')
-    expect(prompt).toContain('用户对该元素的修改指令：按提交时间倒序')
-    expect(prompt).toContain('#1 本月已提交报销总额：改成主色按钮')
-    expect(prompt).toContain('#2 待审批列表：按提交时间倒序')
+    expect(prompt).toContain('#1 改成主色按钮')
+    expect(prompt).toContain('#2 按提交时间倒序')
+    expect(prompt).toContain('用户对该元素的修改指令：')
   })
 })
 
@@ -514,18 +521,12 @@ describe('点选截图与视觉复核', () => {
     await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
 
     emitSelectionSnapshot('body > div.banner:nth-child(1)', '顶部轮播图')
-    const snapshot = element('studio-anchor-snapshot')
-    expect(snapshot).not.toBeNull()
-    expect(snapshot?.textContent).toContain('已附点选渲染图')
-    expect(snapshot?.querySelector('img')?.getAttribute('src')).toBe(`data:image/png;base64,${SNAPSHOT.dataBase64}`)
+    const preview = element('studio-anchor-preview')
+    expect(preview).not.toBeNull()
+    expect(preview?.textContent).toContain('#1 顶部轮播图')
+    expect(preview?.querySelector('img')?.getAttribute('src')).toBe(`data:image/png;base64,${SNAPSHOT.dataBase64}`)
 
-    const input = element('studio-instruction-input') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '白字看不清，修一下')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('白字看不清，修一下')
     await click('studio-send-instruction')
 
     const sent = onSend.mock.calls[0]
@@ -537,29 +538,23 @@ describe('点选截图与视觉复核', () => {
     })
   })
 
-  it('点缩略图只撤掉截图保留锚点，× 才移除整个锚点', async () => {
+  it('带截图胶囊只提供上方预览，× 一次移除整个锚点', async () => {
     const onSend = vi.fn(async (): Promise<boolean> => true)
     await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
     emitSelectionSnapshot('body > div.banner:nth-child(1)', '顶部轮播图')
 
-    await click('studio-anchor-snapshot')
+    expect(element('studio-anchor-preview')).not.toBeNull()
     expect(element('studio-anchor-snapshot')).toBeNull()
-    expect(element('studio-anchor-chip')).not.toBeNull()
 
     await click('studio-anchor-remove')
     expect(element('studio-anchor-chip')).toBeNull()
+    expect(element('studio-anchor-preview')).toBeNull()
   })
 
   it('一键视觉复核截整页图并带图发起一轮评审，截图不可用只提示不发空请求', async () => {
     /** 先跑完一个普通回合，让改动卡与视觉复核入口出现在线程里。 */
     const stageTurn = async (): Promise<void> => {
-      const input = element('studio-instruction-input') as HTMLInputElement
-      await act(async () => {
-        // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-        setter?.call(input, '把轮播间距调大')
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-      })
+      await typeInstruction('把轮播间距调大')
       await click('studio-send-instruction')
       state.staged = VISUAL
       emitEvent('api-session/status', 'chat-1', true)
@@ -623,13 +618,7 @@ describe('半静默视觉体检自愈', () => {
 
   /** 跑完一个普通回合；宿主暂存出 VISUAL。 */
   async function stageTurn(): Promise<void> {
-    const input = element('studio-instruction-input') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '把轮播改成高对比度')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('把轮播改成高对比度')
     await click('studio-send-instruction')
     state.staged = VISUAL
     emitEvent('api-session/status', 'chat-1', true)
@@ -892,13 +881,7 @@ describe('暂存控制条', () => {
     await renderApp(bridge)
     expect(element('studio-change-card-visual')).toBeNull()
 
-    const input = element('studio-instruction-input') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '把主按钮改成主色')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('把主按钮改成主色')
     await click('studio-send-instruction')
     expect(element('studio-turn-running')).not.toBeNull()
 
@@ -1108,16 +1091,6 @@ describe('多页模板联合精调', () => {
 
   function renderMultiTemplate(bridge: StudioBridge, canManage = true): Promise<void> {
     return renderTemplateStudioApp(bridge, canManage)
-  }
-
-  async function typeNote(value: string): Promise<void> {
-    const note = element('studio-anchor-note') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(note, value)
-      note.dispatchEvent(new Event('input', { bubbles: true }))
-    })
   }
 
   async function typePageName(value: string): Promise<void> {
@@ -1337,7 +1310,7 @@ describe('多页模板联合精调', () => {
     await click('studio-anchor-page')
     expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${context.pages[2]?.pageId}"`)
 
-    await typeNote('改成深灰高级感卡片')
+    await typeInstruction('#1 改成深灰高级感卡片')
     await click('studio-send-instruction')
     const promptCall = calls.find(call => call.namespace === 'session' && call.method === 'prompt')
     const request = isRecord(promptCall?.args.request) ? promptCall?.args.request : undefined
@@ -1347,7 +1320,7 @@ describe('多页模板联合精调', () => {
     expect(text).toContain(`【${context.pages[2]?.pageName}】`)
     expect(text).toContain(`data-tpl-page-id=${context.pages[2]?.pageId}`)
     expect(text).toContain('保留其余未涉及页面')
-    expect(text).toContain('用户对该元素的修改指令：改成深灰高级感卡片')
+    expect(text).toContain('#1 改成深灰高级感卡片')
   })
 
   it('顶栏无截断大按钮，底部保存栏可仅保存本机', async () => {
@@ -1432,7 +1405,8 @@ describe('多页模板联合精调', () => {
     await renderMultiTemplate(makeBridge())
 
     expect(element('studio-template-save-local')?.textContent).toContain('另存')
-    expect(element('studio-template-save-info')?.textContent).toContain('来自官方模板')
+    // 无改动时底栏留空，只保留保存按钮的「另存」语义。
+    expect(element('studio-template-save-info')?.textContent).toBe('')
     expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
 
     // 元信息改动让保存变可用，但文案仍按官方模板说明是「另存」。
@@ -1867,13 +1841,7 @@ describe('协作对话会话隔离', () => {
         listener({ domPath: 'body > div.mini:nth-child(1)', html: '<div />', css: 'color: #333', label: '本月已提交报销总额' })
       }
     })
-    const note = element('studio-anchor-note') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(note, '改成主色按钮')
-      note.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('#1 改成主色按钮')
     await click('studio-send-instruction')
 
     const created = calls.find(call => call.namespace === 'session' && call.method === 'create')
@@ -1887,8 +1855,8 @@ describe('协作对话会话隔离', () => {
     expect(request?.sessionId).not.toBe('scope-url')
     const content = Array.isArray(request?.content) ? request.content : []
     const text = isRecord(content[0]) && typeof content[0].text === 'string' ? content[0].text : ''
-    expect(text).toContain('用户对该元素的修改指令：改成主色按钮')
-    expect(text).toContain('#1 本月已提交报销总额：改成主色按钮')
+    expect(text).toContain('用户对该元素的修改指令：')
+    expect(text).toContain('#1 改成主色按钮')
 
     // 对话流立刻回显本轮锚点与要求，并进入运行进度。
     const turn = element('studio-user-turn')
@@ -1906,14 +1874,7 @@ async function sendAnchorNote(text: string): Promise<void> {
       listener({ domPath: 'body > button', html: '<button />', css: 'color: #333', label: '提交按钮' })
     }
   })
-  const note = element('studio-anchor-note') as HTMLInputElement
-  expect(note).not.toBeNull()
-  await act(async () => {
-    // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-    setter?.call(note, text)
-    note.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  await typeInstruction(`#1 ${text}`)
   await click('studio-send-instruction')
 }
 
@@ -2372,13 +2333,7 @@ describe('Studio 参考图上传', () => {
     await flush()
     expect(elements('studio-image-chip')).toHaveLength(2)
 
-    const input = element('studio-instruction-input') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '参考这两张图改轮播')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('参考这两张图改轮播')
     await click('studio-send-instruction')
 
     const promptCall = calls.find(call => call.namespace === 'session' && call.method === 'prompt')
@@ -2442,13 +2397,7 @@ describe('发送时序', () => {
     }
     await render(<PrototypeStudioApp requirementId="REQ-01" t={t} bridge={bridge} call={call} />)
 
-    const input = element('studio-instruction-input') as HTMLInputElement
-    await act(async () => {
-      // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-      setter?.call(input, '把主按钮改成主色')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await typeInstruction('把主按钮改成主色')
     await click('studio-send-instruction')
 
     // 会话、模型对齐与跟随流都先于 prompt 就绪，宿主那次 running=true 才不会被漏掉。
