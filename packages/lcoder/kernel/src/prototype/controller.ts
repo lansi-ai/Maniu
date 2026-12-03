@@ -33,10 +33,12 @@ import { injectPrototypeRuntimeShell } from './runtime-shell.js'
 import { assertFetchableUrl, isHtmlBody, PrototypeError, summarizeHtml } from './summary.js'
 import type { StyleSummary } from './summary.js'
 import {
-  adoptPrototype, clearPrototype, commitStagedPrototype, discardStagedPrototype,
+  adoptPrototype, clearPrototype, clearTemplateWorkspace, commitStagedPrototype, discardStagedPrototype,
   listSnapshots as listPrototypeSnapshots, readPrototypeHtml, readSnapshotHtml, readStagedPrototype,
   restoreSnapshot as restorePrototypeSnapshot, writeAtomic, writeDesignSystemPack, writePrototypeRef,
+  writeTemplateWorkspace,
 } from './store.js'
+import { splitTemplateHtmlToWorkspace } from './template-workspace.js'
 import type {
   PrototypeAdoptInput, PrototypeClearInput, PrototypeCommitStagedInput, PrototypeCommitResult,
   PrototypeGetSnapshotInput, PrototypeGetSnapshotValue,
@@ -94,7 +96,9 @@ export class PrototypeController extends TypertRemoteService {
    * 把模板预览页种进 `.spec/prototypes/__template__/index.html`，供 Studio 从干净页面开始精调。
    *
    * 每次播种先丢弃旧暂存，保证重新打开模板时看到的就是当前选中的模板页；
-   * 只写模板保留作用域，不碰任何需求或项目级正式原型。
+   * 多页模板同时拆成 `manifest.json`、`tokens.css` 与 `pages/<pageId>.html`，
+   * 之后按页修改只落一页，不必重吐整份 HTML。只写模板保留作用域，不碰任何需求或
+   * 项目级正式原型。
    * @param input - 会话号与模板预览 HTML。
    * @returns 成功标记。
    * @throws {RemoteError} `PROTOTYPE/NO_WORKSPACE`，或 HTML 为空、写盘失败折成的 `PROTOTYPE/FAILED`。
@@ -106,7 +110,10 @@ export class PrototypeController extends TypertRemoteService {
       if (input.html.trim() === '') {
         throw new PrototypeError('模板页面为空，无法在 Studio 中精调', 'PROTOTYPE/FAILED')
       }
+      const workspace = splitTemplateHtmlToWorkspace(input.html)
       discardStagedPrototype(root, TEMPLATE_SCOPE_DIR)
+      clearTemplateWorkspace(root)
+      if (workspace !== null) writeTemplateWorkspace(root, workspace)
       writeAtomic(prototypePath(root, TEMPLATE_SCOPE_DIR, 'index.html'), injectPrototypeRuntimeShell(input.html))
       return { ok: true }
     })

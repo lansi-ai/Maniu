@@ -30,6 +30,26 @@ export const PROJECT_SCOPE_DIR = '__project__'
  */
 export const TEMPLATE_SCOPE_DIR = '__template__'
 
+/**
+ * 模板多文件工作区的固定文件名与目录段：清单、基础样式与逐页正文。
+ *
+ * 模板精调只在 `__template__` 作用域落这套文件，`index.html` 仍是供渲染与
+ * 云端保存识别的完整多页 HTML；工作区的分页文件只是同一份内容的可编辑拆片。
+ */
+export const TEMPLATE_MANIFEST_FILE = 'manifest.json'
+
+/** 模板工作区的基础样式文件名；不含运行时外壳与页级局部样式。 */
+export const TEMPLATE_TOKENS_FILE = 'tokens.css'
+
+/** 模板工作区的逐页正文目录段。 */
+export const TEMPLATE_PAGES_DIR = 'pages'
+
+/** 模板工作区的页级暂存目录段；丢弃暂存时整目录删除。 */
+export const TEMPLATE_STAGED_DIR = 'staged'
+
+/** 模板页 id 允许的形态：它同时是文件名，不能含分隔符、点号或引号。 */
+const TEMPLATE_PAGE_ID = /^[A-Za-z0-9_-]{1,64}$/
+
 /** 分端暂存目录在项目级作用域下的固定段。 */
 export const PORTALS_DIR = 'portals'
 
@@ -281,4 +301,87 @@ export function assertSnapshotId(value: string): string {
  */
 export function prototypeSnapshotPath(specRoot: string, scopeDir: string, snapshotId: string): string {
   return prototypePath(specRoot, scopeDir, HISTORY_DIR, `${assertSnapshotId(snapshotId)}.html`)
+}
+
+/**
+ * 校验一个模板页 id：只允许字母、数字、下划线与短横，拒绝分隔符与点号。
+ * @param value - 来自界面、模型或磁盘文件名的页面 id。
+ * @returns 原样返回校验过的页面 id。
+ * @throws 页面 id 为空或含路径字符。
+ */
+export function assertTemplatePageId(value: string): string {
+  const id = value.trim()
+  if (!TEMPLATE_PAGE_ID.test(id)) {
+    throw new Error('prototype: 模板页 id 只能由字母、数字、下划线与短横组成（1 到 64 位）')
+  }
+  return id
+}
+
+/**
+ * 解析模板工作区内的一条路径，并确认它没有跳出 `__template__` 目录。
+ * @param specRoot - 规格根。
+ * @param segments - 模板作用域内的相对段，如 `manifest.json`、`pages/tpl-page-1.html`。
+ * @returns 目标绝对路径。
+ * @throws 绝对路径、`..` 越界或空段。
+ */
+export function templateWorkspacePath(specRoot: string, ...segments: readonly string[]): string {
+  return prototypePath(specRoot, TEMPLATE_SCOPE_DIR, ...segments)
+}
+
+/**
+ * 模板工作区清单的落点：`.spec/prototypes/__template__/manifest.json`。
+ * @param specRoot - 规格根。
+ * @returns 清单文件的绝对路径。
+ */
+export function templateManifestPath(specRoot: string): string {
+  return templateWorkspacePath(specRoot, TEMPLATE_MANIFEST_FILE)
+}
+
+/**
+ * 模板基础样式的落点：`.spec/prototypes/__template__/tokens.css`。
+ * @param specRoot - 规格根。
+ * @returns 基础样式文件的绝对路径。
+ */
+export function templateTokensPath(specRoot: string): string {
+  return templateWorkspacePath(specRoot, TEMPLATE_TOKENS_FILE)
+}
+
+/**
+ * 模板逐页正文目录：`.spec/prototypes/__template__/pages/`。
+ * @param specRoot - 规格根。
+ * @returns 逐页正文目录的绝对路径。
+ */
+export function templatePagesDir(specRoot: string): string {
+  return templateWorkspacePath(specRoot, TEMPLATE_PAGES_DIR)
+}
+
+/**
+ * 单页正文的落点：`.spec/prototypes/__template__/pages/<pageId>.html`。
+ * @param specRoot - 规格根。
+ * @param pageId - 待校验的模板页 id。
+ * @returns 该页正文文件的绝对路径。
+ * @throws 页面 id 不合法。
+ */
+export function templatePagePath(specRoot: string, pageId: string): string {
+  return templateWorkspacePath(specRoot, TEMPLATE_PAGES_DIR, `${assertTemplatePageId(pageId)}.html`)
+}
+
+/**
+ * 模板页级暂存目录：`.spec/prototypes/__template__/staged/`。
+ * @param specRoot - 规格根。
+ * @returns 暂存目录的绝对路径。
+ */
+export function templateStagedDir(specRoot: string): string {
+  return templateWorkspacePath(specRoot, TEMPLATE_STAGED_DIR)
+}
+
+/**
+ * 单页暂存的落点：`.spec/prototypes/__template__/staged/<pageId>.html`。
+ * @param specRoot - 规格根。
+ * @param pageId - 待校验的模板页 id。
+ * @returns 该页暂存文件的绝对路径。
+ * @throws 页面 id 不合法。
+ */
+export function templateStagedPagePath(specRoot: string, pageId: string): string {
+  return templateWorkspacePath(specRoot, TEMPLATE_STAGED_DIR, `${assertTemplatePageId(pageId)}.html`)
 }

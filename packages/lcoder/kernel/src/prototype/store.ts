@@ -22,14 +22,21 @@ import { listRequirementIds, loadRequirement, patchRequirementDraft, saveRequire
 import type { RequirementPrototype } from '../schema/spec.js'
 import { PrototypeError } from './summary.js'
 import {
-  designSystemDir, isProjectScopeDir, MAX_SNAPSHOTS, PROJECT_SCOPE_DIR, prototypeHistoryDir, prototypePath,
+  assertTemplatePageId, designSystemDir, isProjectScopeDir, isTemplateScopeDir, MAX_SNAPSHOTS, PROJECT_SCOPE_DIR,
+  prototypeHistoryDir, prototypePath,
   prototypePortalChunkPath, prototypePortalChunksDir, prototypePortalPath, prototypePortalShellPath,
-  prototypeSnapshotPath, prototypeStagedPath,
+  prototypeSnapshotPath, prototypeStagedPath, TEMPLATE_SCOPE_DIR,
+  templateManifestPath, templatePagePath, templatePagesDir, templateStagedDir, templateStagedPagePath, templateTokensPath,
 } from './paths.js'
 import type { DesignSystemPortal, PrototypePortalSlot } from './paths.js'
+import { injectPrototypeRuntimeShell } from './runtime-shell.js'
+import {
+  assembleTemplateHtmlFromWorkspace, parseTemplateWorkspaceManifest, splitTemplateHtmlToWorkspace,
+} from './template-workspace.js'
+import type { TemplateWorkspaceManifest, TemplateWorkspaceSplit } from './template-workspace.js'
 import { StagedPrototypeSchema } from './types.js'
 import type {
-  PrototypeCommitOptions, PrototypeCommitResult, PrototypeRestoreSnapshotValue,
+  PrototypeChangeKind, PrototypeCommitOptions, PrototypeCommitResult, PrototypeRestoreSnapshotValue,
   PrototypeSnapshotMeta, RequirementSyncStatus, StagedPrototype,
 } from './types.js'
 
@@ -168,12 +175,21 @@ function readStagedPrototypeAt(specRoot: string, scopeDir: string): StagedProtot
 }
 
 /**
- * 删掉一个作用域目录自己的暂存文件；没有时是无操作。
+ * 删掉一个作用域目录自己的暂存文件；模板作用域连同 `staged/` 逐页暂存一起清空。
  * @param specRoot - 规格根。
  * @param scopeDir - 作用域目录名。
  */
 function discardStagedAt(specRoot: string, scopeDir: string): void {
   rmSync(prototypeStagedPath(specRoot, scopeDir), { force: true })
+  if (isTemplateScopeDir(scopeDir)) clearTemplateStagedPages(specRoot)
+}
+
+/**
+ * 清空模板工作区的逐页暂存目录；目录不存在时是无操作。
+ * @param specRoot - 规格根。
+ */
+function clearTemplateStagedPages(specRoot: string): void {
+  rmSync(templateStagedDir(specRoot), { recursive: true, force: true })
 }
 
 /**
@@ -314,6 +330,129 @@ export function writeStagedPrototype(specRoot: string, scopeDir: string, staged:
 }
 
 /**
+ * 清掉模板工作区现有的清单、基础样式与逐页正文；播种新模板前调用，避免旧页残留。
+ *
+ * 只处理 `__template__` 作用域；逐页暂存不在这里清，由 `discardStagedPrototype` 负责。
+ * @param specRoot - 规格根。
+ */
+export function clearTemplateWorkspace(specRoot: string): void {
+  rmSync(templateManifestPath(specRoot), { force: true })
+  rmSync(templateTokensPath(specRoot), { force: true })
+  rmSync(templatePagesDir(specRoot), { recursive: true, force: true })
+}
+
+/**
+ * 原子写一套模板工作区：先清空旧 `pages/`，再写清单、基础样式与逐页正文。
+ * @param specRoot - 规格根。
+ * @param workspace - 拆分结果。
+ */
+export function writeTemplateWorkspace(specRoot: string, workspace: TemplateWorkspaceSplit): void {
+  rmSync(templatePagesDir(specRoot), { recursive: true, force: true })
+  writeAtomic(templateManifestPath(specRoot), JSON.stringify(workspace.manifest, null, 2))
+  writeAtomic(templateTokensPath(specRoot), workspace.tokensCss)
+  for (const [pageId, pageHtml] of Object.entries(workspace.pages)) {
+    writeAtomic(templatePagePath(specRoot, pageId), pageHtml)
+  }
+}
+
+/**
+ * 读模板工作区清单；尚未播种成多页模板时返回 undefined。
+ * @param specRoot - 规格根。
+ * @returns 校验后的清单，或 undefined。
+ */
+export function readTemplateWorkspaceManifest(specRoot: string): TemplateWorkspaceManifest | undefined {
+  const path = templateManifestPath(specRoot)
+  if (!existsSync(path)) return undefined
+  return parseTemplateWorkspaceManifest(readFileSync(path, 'utf8'))
+}
+
+/**
+ * 读出模板工作区的逐页暂存正文。
+ * @param specRoot - 规格根。
+ * @returns pageId 到正文的映射；目录不存在时为空对象。
+ */
+function readTemplateStagedPages(specRoot: string): Record<string, string> {
+  const dir = templateStagedDir(specRoot)
+  if (!existsSync(dir)) return {}
+  const pages: Record<string, string> = {}
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.html')) continue
+    const pageId = name.slice(0, -'.html'.length)
+    try {
+      assertTemplatePageId(pageId)
+    } catch {
+      continue
+    }
+    pages[pageId] = readFileSync(join(dir, name), 'utf8')
+  }
+  return pages
+}
+
+/** 按页暂存一次模板改动的输入。 */
+export interface StagedTemplatePageWriteInput {
+  /** 要替换正文的模板页 id；必须已在 `manifest.json` 里登记。 */
+  readonly pageId: string
+  /** 该页 section 内的新正文；页级样式与脚本应一并带上。 */
+  readonly pageHtml: string
+  readonly changeKind: PrototypeChangeKind
+  /** 1–4 条给人读的改动摘要。 */
+  readonly summary: readonly string[]
+  readonly changedDomPaths: readonly string[]
+}
+
+/**
+ * 只改模板的一页：先原子写 `staged/<pageId>.html`，再用工作区拼回完整暂存 HTML。
+ *
+ * 基线取当前暂存版（没有则取播种的 `index.html`），所以连续按页修改不会丢上一页的
+ * 暂存；拼装时逐页正文会自动加 `@scope`，再把运行时外壳注入 `staged.json` 的 HTML，
+ * 其余页与 section 属性保持原样。正式版与需求正文不受影响。
+ * @param specRoot - 规格根。
+ * @param input - 页面 id、正文、改动性质、摘要与改动路径。
+ * @returns 写入的暂存原型。
+ * @throws 页面 id 不合法、模板工作区不存在或清单里没有该页。
+ */
+export function writeStagedTemplatePage(specRoot: string, input: StagedTemplatePageWriteInput): StagedPrototype {
+  const pageId = assertTemplatePageId(input.pageId)
+  const manifest = readTemplateWorkspaceManifest(specRoot)
+  if (manifest === undefined) {
+    throw new PrototypeError(
+      '模板还没有多页工作区，请重新打开模板后再按页修改',
+      'PROTOTYPE/FAILED',
+    )
+  }
+  if (!manifest.pages.some(page => page.pageId === pageId)) {
+    throw new PrototypeError(
+      `模板工作区里没有 pageId 为「${pageId}」的页面，请先在画布确认页面后重试`,
+      'PROTOTYPE/FAILED',
+    )
+  }
+  const previous = readStagedPrototypeAt(specRoot, TEMPLATE_SCOPE_DIR)
+  const baseHtml = previous?.html ?? readPrototypeHtmlAt(specRoot, TEMPLATE_SCOPE_DIR)
+  const base = baseHtml === undefined ? null : splitTemplateHtmlToWorkspace(baseHtml)
+
+  writeAtomic(templateStagedPagePath(specRoot, pageId), input.pageHtml)
+
+  const tokensPath = templateTokensPath(specRoot)
+  const tokensCss = existsSync(tokensPath) ? readFileSync(tokensPath, 'utf8') : base?.tokensCss ?? ''
+  const html = injectPrototypeRuntimeShell(assembleTemplateHtmlFromWorkspace({
+    manifest,
+    tokensCss,
+    basePages: base?.pages ?? {},
+    stagedPages: readTemplateStagedPages(specRoot),
+  }))
+  const staged: StagedPrototype = {
+    requirementId: TEMPLATE_SCOPE_DIR,
+    html,
+    changeKind: input.changeKind,
+    summary: input.summary,
+    changedDomPaths: [...new Set([`section[data-tpl-page-id="${pageId}"]`, ...input.changedDomPaths])],
+    createdAt: new Date().toISOString(),
+  }
+  writeStagedPrototype(specRoot, TEMPLATE_SCOPE_DIR, staged)
+  return staged
+}
+
+/**
  * 原子写一份分端原型到 `portals/<user|admin>.html`；不碰 `staged.json` 与正式版。
  * @param specRoot - 规格根。
  * @param portal - 端；只接受 `user` 或 `admin`。
@@ -445,6 +584,8 @@ export function discardStagedPrototype(specRoot: string, scopeDir: string): void
     return existsSync(path) ? dir : undefined
   })
   if (hit !== undefined) discardStagedAt(specRoot, hit.value)
+  // 逐页暂存可能与 staged.json 不同步落盘：模板作用域无条件清目录，避免残留页混回下次拼装。
+  if (isTemplateScopeDir(scopeDir)) clearTemplateStagedPages(specRoot)
 }
 
 /**
