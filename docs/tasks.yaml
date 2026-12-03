@@ -4668,6 +4668,18 @@ tracks:
       inferred: false
       note: "修复 styles.css 的 #root button:not(.button) 权重压过 .studio-send-button，导致 ↑ 黑底黑图标。改了什么：studio.css 的 .studio-send-button、:hover:not(:disabled)、:disabled 三条选择器提升为 #root button.studio-send-button（权重 1,1,1），保持 --primary-pill-fg 反色，未用 !important；未改 anchor-composer（复用 .button 会引入 HeroUI 变体样式，改动面更大）；spec 增加 1 条 CSS 红线断言。实际命令与结果：实现线 prototype-studio 79 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 79 例通过，rebuild client 完成并重启。未验项：真机浅色/暗夜视觉。未 push。"
 
+    - id: T-414
+      title: patches 允许同名嵌套的单根片段
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-408]
+      inferred: false
+      note: "修复 assertNewHtml 用 </tag> 正则误拦同名嵌套单根片段（如轮播卡 div 套 div），导致复合组件 patches 全失败。改了什么：改用 scanTags 与 matchingCloseIndex(tokens,0)，要求首 token 为根开标签且唯一闭合为最后 token 并覆盖全文，否则报「必须是单个标签成对闭合的 HTML 片段 / 只能替换一个元素」；禁脚本/外链/体积检查不变；补嵌套允许与并列拒绝两例。实际命令与结果：claim 38 秒，fast-check kernel 定向 0（37 例），git diff check 0；主检出合入后 prototype-stage 37 例通过，rebuild kernel 完成并重启，pool-slot-1 已 release。未验项：真实模型复合组件 patches 端到端。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
