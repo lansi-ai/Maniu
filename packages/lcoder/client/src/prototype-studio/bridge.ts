@@ -82,6 +82,8 @@ export interface StudioHostApi {
   loadPrototypeStudioHtml(payload: StudioHtmlPayload): Promise<void>
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
   setPrototypeStudioFloatingBounds(bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined>
+  /** 按像素增量拖动分屏右栏宽度；向左为负，宿主钳在 340–640px 内。 */
+  resizePrototypeStudioPanel(deltaX: number): void
   capturePrototypeStudioPreview(): Promise<PrototypeSelectionSnapshot | null>
   runPrototypeStudioVisualAudit(scopePaths?: readonly string[]): Promise<PrototypeVisualAuditResult | null>
   markPrototypeStudioAuditPaths(paths: readonly string[]): Promise<void>
@@ -109,6 +111,7 @@ export interface StudioBridge {
   readonly loadPrototypeStudioHtml?: StudioHostApi['loadPrototypeStudioHtml']
   readonly highlightPrototypeStudioPaths?: StudioHostApi['highlightPrototypeStudioPaths']
   readonly setPrototypeStudioFloatingBounds?: StudioHostApi['setPrototypeStudioFloatingBounds']
+  readonly resizeStudioPanel?: StudioHostApi['resizePrototypeStudioPanel']
   readonly capturePreview?: StudioHostApi['capturePrototypeStudioPreview']
   readonly runVisualAudit?: StudioHostApi['runPrototypeStudioVisualAudit']
   readonly markAuditPaths?: StudioHostApi['markPrototypeStudioAuditPaths']
@@ -139,6 +142,11 @@ export function studioBridge(): StudioBridge | undefined {
     loadPrototypeStudioHtml: payload => host.loadPrototypeStudioHtml(payload),
     highlightPrototypeStudioPaths: paths => host.highlightPrototypeStudioPaths(paths),
     setPrototypeStudioFloatingBounds: bounds => host.setPrototypeStudioFloatingBounds(bounds),
+    // 只把有限数字交给宿主：拖拽过程中的异常坐标直接丢弃，不让主进程收到 NaN。
+    resizeStudioPanel: (deltaX) => {
+      if (!Number.isFinite(deltaX)) return
+      host.resizePrototypeStudioPanel(deltaX)
+    },
     capturePreview: () => host.capturePrototypeStudioPreview(),
     runVisualAudit: scopePaths => host.runPrototypeStudioVisualAudit(scopePaths),
     markAuditPaths: paths => host.markPrototypeStudioAuditPaths(paths),

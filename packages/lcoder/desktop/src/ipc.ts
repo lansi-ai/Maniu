@@ -618,6 +618,10 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     if (!isRecord(value) || typeof value.deltaX !== 'number' || !Number.isFinite(value.deltaX)) return
     prototypeStudio?.nudgeCompareRatio(value.deltaX)
   })
+  ipcMain.on(IPC_CHANNELS.prototypeStudioResizePanel, (_event, value: unknown) => {
+    if (!isRecord(value) || typeof value.deltaX !== 'number' || !Number.isFinite(value.deltaX)) return
+    prototypeStudio?.resizePanel(value.deltaX)
+  })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioRestore, (_event: IpcMainInvokeEvent, value: unknown) => {
     const action = isDockAction(value) ? value : undefined
     if (action === undefined) throw new Error('lcoder: 停靠动作不合法')

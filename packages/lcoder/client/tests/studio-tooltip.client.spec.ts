@@ -16,10 +16,22 @@ function declarationBlock(css: string, selector: string): string {
 describe('Studio 图标 Tooltip', () => {
   const css = readFileSync(STUDIO_CSS, 'utf8')
 
-  it('五个 data-tip 按钮放开 overflow，气泡不再被 HeroUI .button 裁切', () => {
+  it('五个 data-tip 按钮与顶栏保存图标放开 overflow，气泡不再被 HeroUI .button 裁切', () => {
     const button = declarationBlock(css, '.studio-icon-button[data-tip],')
+    expect(button).toContain('.studio-head-save[data-tip]')
     expect(button).toContain('position: relative')
     expect(button).toContain('overflow: visible')
+  })
+
+  it('顶栏保存图标锁定前景色：有改动用主题色，禁用态灰态', () => {
+    const base = declarationBlock(css, '#root button.studio-head-save {')
+    expect(base).toContain('color: var(--muted)')
+    expect(base).toContain('opacity: 0.4')
+    expect(base).toContain('cursor: not-allowed')
+
+    const dirty = declarationBlock(css, '#root button.studio-head-save-dirty {')
+    expect(dirty).toContain('background: var(--accent-soft')
+    expect(dirty).toContain('color: var(--accent')
   })
 
   it('图标按钮与调色板保持向下右对齐', () => {

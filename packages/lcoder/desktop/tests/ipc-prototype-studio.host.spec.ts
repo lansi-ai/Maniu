@@ -41,6 +41,7 @@ const studio = vi.hoisted(() => {
     highlightPaths: vi.fn(),
     setFloatingBounds: vi.fn(),
     nudgeCompareRatio: vi.fn(),
+    resizePanel: vi.fn(),
     floatingRect: vi.fn(() => ({ x: 1, y: 2, width: 300, height: 240 })),
     uiWebContents: () => uiWebContents,
     previewWebContents: () => preview,
@@ -495,6 +496,22 @@ describe('对比模式、中缝调宽与主题同步', () => {
     resizeListener({}, { deltaX: '24' })
     resizeListener({}, null)
     expect(studio.controller.nudgeCompareRatio).not.toHaveBeenCalled()
+  })
+
+  it('panel-resize 只接受有限 deltaX，并转发给工作台的 resizePanel', () => {
+    install()(IPC_CHANNELS.prototypeStudioOpen)({}, VALID)
+    const onEntry = electron.on.mock.calls.find(call => call[0] === IPC_CHANNELS.prototypeStudioResizePanel)
+    if (onEntry === undefined) throw new Error('没有注册 prototypeStudioResizePanel')
+    const resizeListener = onEntry[1] as Handler
+    resizeListener({}, { deltaX: -36 })
+    expect(studio.controller.resizePanel).toHaveBeenCalledExactlyOnceWith(-36)
+
+    studio.controller.resizePanel.mockClear()
+    resizeListener({}, { deltaX: Number.NaN })
+    resizeListener({}, { deltaX: Number.POSITIVE_INFINITY })
+    resizeListener({}, { deltaX: '-36' })
+    resizeListener({}, null)
+    expect(studio.controller.resizePanel).not.toHaveBeenCalled()
   })
 
   it('preferencesWrite 同步 nativeTheme.themeSource', () => {

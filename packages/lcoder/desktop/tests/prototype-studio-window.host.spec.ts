@@ -117,7 +117,8 @@ vi.mock('electron', () => ({
 }))
 
 const {
-  createPrototypeStudioWindow, studioLayout, DEFAULT_FLOATING_BOUNDS, STUDIO_COLLAPSED_HEIGHT, STUDIO_COMPARE_GAP,
+  createPrototypeStudioWindow, studioLayout, studioPanelWidth, DEFAULT_FLOATING_BOUNDS, STUDIO_COLLAPSED_HEIGHT,
+  STUDIO_COMPARE_GAP, STUDIO_UI_MAX_WIDTH, STUDIO_UI_MIN_WIDTH,
 } = await import('../src/window.ts')
 
 type FakeView = InstanceType<typeof electron.FakeCanvasView>
@@ -194,6 +195,23 @@ describe('studioLayout', () => {
     expect(a).toEqual(b)
     expect(studioLayout('split', 800, 600).ui.width).toBe(340)
     expect(studioLayout('split', 800, 600).after.width).toBe(460)
+  })
+
+  it('拖拽覆盖值优先于画布比例，钳在 340–640px 且给左画布留足 360px', () => {
+    expect(studioPanelWidth(1440)).toBe(461)
+    expect(studioPanelWidth(1440, 520)).toBe(520)
+    expect(studioPanelWidth(1440, 2000)).toBe(STUDIO_UI_MAX_WIDTH)
+    expect(studioPanelWidth(1440, 10)).toBe(STUDIO_UI_MIN_WIDTH)
+    // 窄窗时上限让位给左画布 360px：1000 宽最多只能给右栏 640。
+    expect(studioPanelWidth(1000, 900)).toBe(640)
+    expect(studioPanelWidth(700, 900)).toBe(STUDIO_UI_MIN_WIDTH)
+
+    const rects = studioLayout('split', 1440, 900, DEFAULT_FLOATING_BOUNDS, 0.5, 520)
+    expect(rects.ui).toEqual({ x: 920, y: 0, width: 520, height: 900 })
+    expect(rects.after).toEqual({ x: 0, y: 0, width: 920, height: 900 })
+    expect(studioLayout('compare-side-by-side', 1440, 900, DEFAULT_FLOATING_BOUNDS, 0.5, 520).ui.width).toBe(520)
+    // 浮窗模式不吃拖拽宽度。
+    expect(studioLayout('fullscreen-pinned', 1440, 900, DEFAULT_FLOATING_BOUNDS, 0.5, 520).ui.width).toBe(380)
   })
 })
 
@@ -465,6 +483,26 @@ describe('createPrototypeStudioWindow', () => {
     studio.nudgeCompareRatio(-3000)
     expect(before.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 359, height: 900 })
     expect(after.setBounds).toHaveBeenLastCalledWith({ x: 363, y: 0, width: 1077, height: 900 })
+  })
+
+  it('resizePanel 按指针增量反向调整右栏宽度并钳在 340–640px', () => {
+    const studio = createPrototypeStudioWindow(REQUEST)
+    const [after, ui] = [viewAt(0), viewAt(1)]
+    // 1440 宽默认右栏 461px；向左拖 100px 变宽到 561px。
+    studio.resizePanel(-100)
+    expect(ui.setBounds).toHaveBeenLastCalledWith({ x: 879, y: 0, width: 561, height: 900 })
+    expect(after.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 879, height: 900 })
+    // 继续向左拖到上限：640px，左画布仍有 800px。
+    studio.resizePanel(-5000)
+    expect(ui.setBounds).toHaveBeenLastCalledWith({ x: 800, y: 0, width: 640, height: 900 })
+    // 向右拖到下限：340px。
+    studio.resizePanel(5000)
+    expect(ui.setBounds).toHaveBeenLastCalledWith({ x: 1100, y: 0, width: 340, height: 900 })
+    // 非有限数字不重排。
+    const calls = ui.setBounds.mock.calls.length
+    studio.resizePanel(Number.NaN)
+    studio.resizePanel(Number.POSITIVE_INFINITY)
+    expect(ui.setBounds.mock.calls.length).toBe(calls)
   })
 
   it('窗口背景色随 nativeTheme 切换并在 closed 时移除监听', () => {

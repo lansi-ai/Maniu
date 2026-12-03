@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
 import {
-  ChevronDown, ExternalLink, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil,
+  ChevronDown, ExternalLink, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil, Save,
 } from 'lucide-react'
 import type { StreamFrame, PrototypeVisualAuditIssue } from '@maniu/desktop/contract'
 import type { Translate } from '../locale.ts'
@@ -106,6 +106,12 @@ const FLOATING_EXPANDED = { width: 380, height: 520 } as const
 const FLOATING_COLLAPSED = { width: 260, height: 48 } as const
 /** 贴边默认间距，与桌面端 STUDIO_FLOATING_MARGIN 一致。 */
 const FLOATING_MARGIN = 24
+
+/** 分屏右栏宽度的偏好存储键：松手写入，下次打开按差值恢复。 */
+export const STUDIO_PANEL_WIDTH_KEY = 'lcoder.studio.panelWidth'
+/** 右栏可拖范围，与桌面端 window.ts 的 STUDIO_UI_MIN/MAX_WIDTH 保持一致。 */
+const STUDIO_PANEL_MIN_WIDTH = 340
+const STUDIO_PANEL_MAX_WIDTH = 640
 
 /** 主题工具条可选主色：与素材库编辑器保持同一组色板。 */
 const STUDIO_ACCENT_CHOICES: readonly string[] = ['#006FEE', '#7C3AED', '#E1251B', '#059669', '#D97706', '#18181B']
@@ -734,6 +740,16 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   } | null>(null)
   /** 拖完松手会紧跟一次 click；这一次点击不该触发折叠或展开。 */
   const suppressClickRef = useRef(false)
+  /** 分屏右栏拖拽：指针增量按 rAF 合并，松手时再写一次偏好存储。 */
+  const splitResizeRef = useRef<{
+    readonly pointerId: number
+    readonly startScreenX: number
+    lastScreenX: number
+    pending: number
+    frame: number | null
+    readonly startWidth: number
+  } | null>(null)
+  const [splitDragging, setSplitDragging] = useState(false)
   /** 首帧读取的卸载标记：effect 重跑或组件卸载后丢弃迟到的回执。 */
   const stagedReadDisposedRef = useRef(false)
   /** 读取标记要经函数返回：静态分析会把闭包里的 ref 误判成恒 false。 */
@@ -1833,6 +1849,8 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     options: {
       readonly visualReviewMode?: boolean
       readonly visualAuditIssues?: readonly PrototypeVisualAuditIssue[]
+      /** 线程里回显的短指令；缺省回显完整指令。视觉复核只回显「视觉复核」。 */
+      readonly echoInstruction?: string
     } = {},
   ): Promise<boolean> => {
     const cssVariables = extractCssCustomProperties(staged?.html ?? committedHtml ?? '')
@@ -1879,7 +1897,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       return false
     }
     // 只有宿主接受之后才回显本轮：接受前到达的实时帧属于上一轮或排队噪声，不能算到本轮头上。
-    setTurn({ instruction, anchors, sentAt })
+    setTurn({ instruction: options.echoInstruction ?? instruction, anchors, sentAt })
     return true
   }
 
@@ -1907,7 +1925,11 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       }
       setNotice(undefined)
       resetVisualAudit()
-      await sendCoDesign(t('studio.visualReviewPrompt'), [], [image], { visualReviewMode: true })
+      await sendCoDesign(t('studio.visualReviewPrompt'), [], [image], {
+        visualReviewMode: true,
+        // 线程里只回显一行「视觉复核」：完整提示词是给模型的，不铺进对话流。
+        echoInstruction: t('studio.visualReview'),
+      })
     } catch (cause: unknown) {
       setNotice(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -2072,10 +2094,120 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setNotice(t('studio.contextRestartDone'))
   }
 
+  /**
+   * 恢复上次拖出的右栏宽度：协作界面本身铺满右栏，视口宽度就是右栏宽度，
+   * 因此把「当前视口 − 记忆宽度」作为增量交给宿主重排，不额外定义绝对值通道。
+   */
+  useEffect(() => {
+    const resize = bridge?.resizeStudioPanel
+    if (resize === undefined) return
+    let stored: number | undefined
+    try {
+      const raw = localStorage.getItem(STUDIO_PANEL_WIDTH_KEY)
+      const parsed = raw === null ? Number.NaN : Number(raw)
+      if (Number.isFinite(parsed)) stored = parsed
+    } catch {
+      stored = undefined
+    }
+    if (stored === undefined) return
+    const width = Math.min(STUDIO_PANEL_MAX_WIDTH, Math.max(STUDIO_PANEL_MIN_WIDTH, Math.round(stored)))
+    const current = Math.round(window.innerWidth)
+    if (Math.abs(current - width) < 1) return
+    resize(current - width)
+  }, [bridge])
+
+  /** 中缝按下：捕获指针并记下屏幕坐标起点；浮窗态没有这个入口。 */
+  const beginSplitResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0 || bridge?.resizeStudioPanel === undefined) return
+    event.preventDefault()
+    const node = event.currentTarget
+    // jsdom 与老版本 Chromium 没有指针捕获：有就用，没有也不影响拖拽主流程。
+    if (typeof node.setPointerCapture === 'function') node.setPointerCapture(event.pointerId)
+    splitResizeRef.current = {
+      pointerId: event.pointerId,
+      startScreenX: event.screenX,
+      lastScreenX: event.screenX,
+      pending: 0,
+      frame: null,
+      startWidth: Math.min(STUDIO_PANEL_MAX_WIDTH, Math.max(STUDIO_PANEL_MIN_WIDTH, Math.round(window.innerWidth))),
+    }
+    setSplitDragging(true)
+  }
+
+  /**
+   * 拖动中缝：用 screenX 增量而不是 clientX，右栏变宽时元素自身在移动，
+   * clientX 会跟着漂；同一帧内的多次移动合并成一次宿主调用。
+   */
+  const moveSplitResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const state = splitResizeRef.current
+    if (state === null || state.pointerId !== event.pointerId) return
+    const step = event.screenX - state.lastScreenX
+    state.lastScreenX = event.screenX
+    if (step === 0) return
+    state.pending += step
+    if (state.frame !== null) return
+    state.frame = requestAnimationFrame(() => {
+      const current = splitResizeRef.current
+      if (current === null) return
+      current.frame = null
+      const deltaX = current.pending
+      current.pending = 0
+      if (deltaX !== 0) bridge?.resizeStudioPanel?.(deltaX)
+    })
+  }
+
+  /** 松开中缝：冲掉最后一帧增量，按起点与终点重算宽度并记进偏好存储。 */
+  const endSplitResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const state = splitResizeRef.current
+    if (state === null || state.pointerId !== event.pointerId) return
+    splitResizeRef.current = null
+    if (state.frame !== null) cancelAnimationFrame(state.frame)
+    if (state.pending !== 0) bridge?.resizeStudioPanel?.(state.pending)
+    const node = event.currentTarget
+    if (typeof node.hasPointerCapture === 'function' && node.hasPointerCapture(event.pointerId)
+      && typeof node.releasePointerCapture === 'function') {
+      node.releasePointerCapture(event.pointerId)
+    }
+    setSplitDragging(false)
+    const width = Math.min(
+      STUDIO_PANEL_MAX_WIDTH,
+      Math.max(STUDIO_PANEL_MIN_WIDTH, state.startWidth + (state.startScreenX - state.lastScreenX)),
+    )
+    try {
+      localStorage.setItem(STUDIO_PANEL_WIDTH_KEY, String(Math.round(width)))
+    } catch {
+      // 偏好存储不可用时只是不记忆宽度，不影响本次拖拽结果。
+    }
+  }
+
   const modeLabel = isFullscreen ? t('studio.exitFullscreen') : t('studio.enterFullscreen')
   const compareLabel = staged === null
     ? t('studio.quickCompareUnavailable')
     : t(isComparing ? 'studio.exitCompare' : 'studio.toggleCompare')
+
+  /** 顶栏保存入口的语义：单页模板存为官方母版，云端模板落本机覆盖，其余按官方/自建分流。 */
+  const headSaveKind = templateContext === null
+    ? 'official-pattern'
+    : cloudManagedTemplate ? 'save-override' : officialTemplate ? 'save-as-mine' : 'save'
+  /** 有未保存改动才点亮保存图标：正文精调、增删页或元信息/主题改动都算。 */
+  const headSaveDirty = templateContext === null
+    ? staged !== null || committedHtml !== null
+    : refinedCount > 0 || templateDirty || templateMetaDirty
+  const headSaveEnabled = (templateContext !== null || maintenance) && headSaveDirty && !saveBusy && !busy
+  const headSaveCount = Math.max(1, refinedCount)
+  const headSaveTip = headSaveDirty
+    ? t('studio.saveTipRefined', { count: headSaveCount })
+    : t('studio.saveTip')
+
+  /** 顶栏保存图标复用原保存入口的回调，单页模板仍存为官方母版。 */
+  const runHeadSave = (): void => {
+    if (!headSaveEnabled) return
+    if (templateContext === null) {
+      openOfficialPatternEditor()
+      return
+    }
+    saveTemplateChanges()
+  }
 
   /** 把当前暂存或正式版原型抽成中性骨架，预填单页模板编辑器。 */
   const openOfficialPatternEditor = (): void => {
@@ -2106,6 +2238,20 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
   return (
     <div className={`studio-app${isFullscreen ? ' studio-app-pinned' : ''}`} data-testid="studio-app" data-requirement-id={requirementId}>
+      {!isFullscreen && (
+        <div
+          className={splitDragging ? 'studio-split-resizer studio-split-resizer-dragging' : 'studio-split-resizer'}
+          data-testid="studio-split-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('studio.splitResizerTip')}
+          title={t('studio.splitResizerTip')}
+          onPointerDown={beginSplitResize}
+          onPointerMove={moveSplitResize}
+          onPointerUp={endSplitResize}
+          onPointerCancel={endSplitResize}
+        />
+      )}
       {isFullscreen && floatingCollapsed && (
         <button
           type="button"
@@ -2318,6 +2464,25 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
             >
               {isFullscreen ? <Minimize2 aria-hidden="true" size={16} /> : <Maximize2 aria-hidden="true" size={16} />}
             </Button>
+            {isTemplateMode && (templateContext !== null || maintenance) && (
+              <button
+                type="button"
+                className={headSaveEnabled ? 'studio-head-save studio-head-save-dirty' : 'studio-head-save'}
+                data-testid="studio-head-save"
+                data-dirty={headSaveDirty ? 'true' : 'false'}
+                data-save-kind={headSaveKind}
+                data-save-testid={templateContext === null ? 'studio-save-official-pattern' : 'studio-template-save-local'}
+                data-tip={headSaveTip}
+                aria-label={headSaveTip}
+                disabled={!headSaveEnabled}
+                onClick={runHeadSave}
+              >
+                <Save aria-hidden="true" size={15} />
+                {headSaveEnabled && (
+                  <span className="studio-head-save-dot" data-testid="studio-head-save-dot" aria-hidden="true" />
+                )}
+              </button>
+            )}
           </div>
         </header>
 
@@ -2658,7 +2823,14 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                   {t('studio.confirmCommit')}
                 </Button>
               )}
-              <Button size="sm" variant={isTemplateMode ? 'primary' : 'secondary'} data-testid="studio-discard-staged" isDisabled={busy} onPress={() => { void discard() }}>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="studio-staged-discard"
+                data-testid="studio-discard-staged"
+                isDisabled={busy}
+                onPress={() => { void discard() }}
+              >
                 {t(isTemplateMode ? 'studio.templateDiscard' : 'studio.discard')}
               </Button>
             </div>
@@ -2929,51 +3101,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               </div>
             )}
         />
-
-        {isTemplateMode && (
-          <div className="studio-template-save" data-testid="studio-template-save">
-            <span className="studio-template-save-info" data-testid="studio-template-save-info">
-              {templateMetaDirty || (templateDirty && refinedCount === 0)
-                ? t('studio.metaDirtyHint')
-                : refinedPageIds.size === 0 && removedPageCount > 0
-                  ? t('studio.saveBarStructure')
-                  : refinedCount === 0
-                    ? ''
-                    : t('studio.saveBarRefined', { count: refinedCount })}
-            </span>
-            <div className="studio-template-save-actions">
-              {templateContext === null ? (
-                maintenance && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    data-testid="studio-save-official-pattern"
-                    isDisabled={staged === null && committedHtml === null}
-                    onPress={openOfficialPatternEditor}
-                  >
-                    {t('studio.saveOfficialPattern')}
-                  </Button>
-                )
-              ) : (
-                <>
-                  <Button
-                    size="sm"
-                    variant={cloudManagedTemplate ? 'primary' : 'secondary'}
-                    data-testid="studio-template-save-local"
-                    isDisabled={(refinedCount === 0 && !templateDirty) || saveBusy || busy}
-                    onPress={saveTemplateChanges}
-                  >
-                    {cloudManagedTemplate
-                      ? t('studio.saveLocalOverride')
-                      : officialTemplate
-                        ? t('studio.saveAsMine')
-                        : t('studio.saveMineChanges')}
-                  </Button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
 
         {notice !== undefined && <p className="studio-notice" data-testid="studio-notice">{notice}</p>}
       </div>

@@ -45,6 +45,7 @@ import {
   PrototypeStudioApp,
   resolveRemoteSessionIds,
   resolveStudioSessionId,
+  STUDIO_PANEL_WIDTH_KEY,
 } from '../src/prototype-studio/studio-app.tsx'
 import { StudioDock } from '../src/prototype-studio/studio-dock.tsx'
 import { ROLE_MODELS_STORAGE_KEY } from '../src/talents/role-models.ts'
@@ -112,6 +113,8 @@ let highlightCalls: string[][]
 let modeCalls: string[]
 let boundsCalls: StudioFloatingBounds[]
 let interactionCalls: string[]
+/** 分屏中缝拖拽交给宿主的像素增量。 */
+let panelResizeCalls: number[]
 /** 每次「在主窗口打开」请求的会话号。 */
 let focusSessionCalls: string[]
 let selectionListeners: Array<(info: StudioSelectionInfo) => void>
@@ -190,6 +193,7 @@ function makeBridge(): StudioBridge {
       boundsCalls.push(bounds)
       return undefined
     }),
+    resizeStudioPanel: vi.fn((deltaX: number) => { panelResizeCalls.push(deltaX) }),
     onPrototypeSelection: (listener: (info: StudioSelectionInfo) => void) => {
       selectionListeners.push(listener)
       return () => {
@@ -228,6 +232,7 @@ beforeEach(() => {
   modeCalls = []
   boundsCalls = []
   interactionCalls = []
+  panelResizeCalls = []
   focusSessionCalls = []
   selectionListeners = []
   pageChangeListeners = []
@@ -282,6 +287,7 @@ async function typeInstruction(value: string): Promise<void> {
   const input = element('studio-instruction-input') as HTMLTextAreaElement
   expect(input).not.toBeNull()
   await act(async () => {
+    // oxlint-disable-next-line typescript/unbound-method -- 原生 value setter 要用 call 绑定到该输入框。
     const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
     setter?.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -583,6 +589,8 @@ describe('点选截图与视觉复核', () => {
     expect(isRecord(text) ? text.text : '').toContain('整页视觉复核')
     expect(isRecord(text) ? text.text : '').toContain('【视觉复核】')
     expect(parts.filter(part => isRecord(part) && part.type === 'image')).toHaveLength(1)
+    // 对对话流只回显一行「视觉复核」：完整提示词只发给模型，不铺进用户气泡。
+    expect(elements('studio-user-turn').at(-1)?.textContent).toBe('视觉复核')
 
     // 换一个截图不可用的宿主：同一路径只提示，不再发空请求。
     calls = []
@@ -1043,10 +1051,12 @@ describe('模板精调模式', () => {
     expect(lastPrototypeInput('getStaged')?.requirementId).toBe('__template__')
     expect(element('studio-title')?.textContent).toContain('模板精调模式')
     expect(element('studio-template-mode')).toBeNull()
-    // 顶栏不再放大按钮；单选一页模板的保存入口下沉到输入区下方。
+    // 顶栏不再放大按钮；模板模式的保存入口只剩最右那颗图标，单页模板走官方母版。
     expect(element('studio-head-actions')?.querySelector('[data-testid="studio-save-official-pattern"]')).toBeNull()
-    expect(element('studio-save-official-pattern')).not.toBeNull()
-    expect(element('studio-template-save-info')).not.toBeNull()
+    expect(element('studio-head-save')?.getAttribute('data-save-kind')).toBe('official-pattern')
+    expect(element('studio-head-save')?.getAttribute('data-save-testid')).toBe('studio-save-official-pattern')
+    expect(element('studio-head-save')?.closest('[data-testid="studio-head-actions"]')).not.toBeNull()
+    expect(element('studio-template-save')).toBeNull()
 
     // 模板作用域没有正式版与需求正文：提交正式版入口不出现，只留下撤销暂存。
     expect(element('studio-commit-staged')).toBeNull()
@@ -1063,6 +1073,66 @@ describe('模板精调模式', () => {
     expect(lastPrototypeInput('discardStaged')?.requirementId).toBe('__template__')
     expect(loadCalls.at(-1)).toMatchObject({ html: state.committedHtml })
     expect(element('studio-notice')?.textContent).toContain('最初选中的模板页')
+  })
+})
+
+describe('分屏右栏拖拽调宽', () => {
+  const initialWidth = window.innerWidth
+
+  /** jsdom 没有 PointerEvent 构造器；MouseEvent 带上 screenX 同样能触发 React 的 pointer 监听。 */
+  function pointerEvent(type: string, screenX: number): MouseEvent {
+    return new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, screenX })
+  }
+
+  /** 覆盖视口宽度：组件按 innerWidth 推当前右栏宽度。 */
+  function setViewportWidth(width: number): void {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: initialWidth })
+  })
+
+  it('分屏显示中缝、置顶浮窗隐藏；拖动按 screenX 增量节流上报并在松手后记忆宽度', async () => {
+    setViewportWidth(520)
+    await renderApp(makeBridge())
+    const resizer = element('studio-split-resizer')
+    expect(resizer).not.toBeNull()
+    expect(resizer?.getAttribute('role')).toBe('separator')
+    expect(resizer?.getAttribute('aria-orientation')).toBe('vertical')
+
+    await act(async () => {
+      resizer?.dispatchEvent(pointerEvent('pointerdown', 500))
+      resizer?.dispatchEvent(pointerEvent('pointermove', 490))
+      resizer?.dispatchEvent(pointerEvent('pointermove', 460))
+    })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
+    // 同一帧内的两次移动合并成一次 -40：向左拖，右栏变宽。
+    expect(panelResizeCalls).toEqual([-40])
+
+    await act(async () => { resizer?.dispatchEvent(pointerEvent('pointerup', 460)) })
+    // 起点 520 + 40 = 560；只有松手才写偏好存储。
+    expect(localStorage.getItem(STUDIO_PANEL_WIDTH_KEY)).toBe('560')
+
+    await click('studio-mode-toggle')
+    expect(element('studio-split-resizer')).toBeNull()
+  })
+
+  it('打开时按记忆宽度与当前视口的差值恢复右栏，越界值按 340–640 钳位', async () => {
+    setViewportWidth(600)
+    localStorage.setItem(STUDIO_PANEL_WIDTH_KEY, '480')
+    await renderApp(makeBridge())
+    expect(panelResizeCalls).toEqual([120])
+
+    panelResizeCalls = []
+    await act(async () => { root.unmount() })
+    container.remove()
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    localStorage.setItem(STUDIO_PANEL_WIDTH_KEY, '9999')
+    await renderApp(makeBridge())
+    expect(panelResizeCalls).toEqual([600 - 640])
   })
 })
 
@@ -1323,7 +1393,7 @@ describe('多页模板联合精调', () => {
     expect(text).toContain('#1 改成深灰高级感卡片')
   })
 
-  it('顶栏无截断大按钮，底部保存栏可仅保存本机', async () => {
+  it('顶栏保存图标可仅保存本机，底部保存栏已移除', async () => {
     const { html } = multiPageFixture()
     state.committedHtml = html
     state.staged = {
@@ -1334,15 +1404,19 @@ describe('多页模板联合精调', () => {
     await renderMultiTemplate(makeBridge())
 
     expect(element('studio-head-actions')?.querySelector('[data-testid="studio-save-official-pattern"]')).toBeNull()
-    expect(element('studio-template-save')).not.toBeNull()
-    expect(element('studio-template-save-info')?.textContent).toContain('已精调 1 个页面')
+    expect(element('studio-head-save')).not.toBeNull()
+    expect(element('studio-template-save')).toBeNull()
+    // 原保存 testid 作为兼容别名保留，老选择器仍能认出这颗按钮。
+    expect(element('studio-head-save')?.getAttribute('data-save-testid')).toBe('studio-template-save-local')
+    expect(element('studio-head-save')?.getAttribute('data-tip')).toContain('已精调 1 个页面')
+    expect(element('studio-head-save-dot')).not.toBeNull()
     await openPagePicker()
     expect(element('studio-page-refined')).not.toBeNull()
-    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
     // 内置模板没有云端 id：只提供本机保存。
     expect(element('studio-template-upload-cloud')).toBeNull()
 
-    await click('studio-template-save-local')
+    await click('studio-head-save')
     const stored = loadPrototypeTemplates().userTemplates
     expect(stored).toHaveLength(1)
     expect(stored[0]?.pages.some(page => page.customHtml !== undefined)).toBe(true)
@@ -1356,7 +1430,7 @@ describe('多页模板联合精调', () => {
     await renderMultiTemplate(makeBridge())
 
     expect(element('studio-template-meta-popover')).toBeNull()
-    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
     await click('studio-template-meta-trigger')
     expect(element('studio-template-meta-popover')).not.toBeNull()
 
@@ -1365,7 +1439,7 @@ describe('多页模板联合精调', () => {
     await click('studio-template-meta-apply')
     expect(element('studio-template-meta-error')?.textContent).toContain('请填写模板名称')
     expect(element('studio-template-meta-popover')).not.toBeNull()
-    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
 
     await typeMetaField('studio-template-meta-name', '我的零售模板')
     await chooseMetaCategory('custom')
@@ -1383,10 +1457,10 @@ describe('多页模板联合精调', () => {
       designGuide: '保留卡片层级与主色。',
     })
     expect(element('studio-title')?.textContent).toBe('我的零售模板')
-    expect(element('studio-template-save-info')?.textContent).toContain('未保存的修改')
-    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
+    expect(element('studio-head-save')?.getAttribute('data-tip')).toContain('保存')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
 
-    await click('studio-template-save-local')
+    await click('studio-head-save')
     const saved = loadPrototypeTemplates().userTemplates
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({
@@ -1404,17 +1478,19 @@ describe('多页模板联合精调', () => {
     state.staged = null
     await renderMultiTemplate(makeBridge())
 
-    expect(element('studio-template-save-local')?.textContent).toContain('另存')
-    // 无改动时底栏留空，只保留保存按钮的「另存」语义。
-    expect(element('studio-template-save-info')?.textContent).toBe('')
-    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(true)
+    expect(element('studio-head-save')?.getAttribute('data-save-kind')).toBe('save-as-mine')
+    // 无改动时保存图标是灰态禁用，提示就是一句「保存」。
+    expect(element('studio-head-save')?.getAttribute('data-tip')).toBe('保存')
+    expect(element('studio-head-save-dot')).toBeNull()
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
 
-    // 元信息改动让保存变可用，但文案仍按官方模板说明是「另存」。
+    // 元信息改动让保存变可用，但语义仍按官方模板是「另存」。
     await click('studio-template-meta-trigger')
     await typeMetaField('studio-template-meta-summary', '官方模板另存后的简介')
     await click('studio-template-meta-apply')
-    expect(element('studio-template-save-local')?.textContent).toContain('另存')
-    await click('studio-template-save-local')
+    expect(element('studio-head-save')?.getAttribute('data-save-kind')).toBe('save-as-mine')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
+    await click('studio-head-save')
 
     const created = loadPrototypeTemplates().userTemplates
     expect(created).toHaveLength(1)
@@ -1422,13 +1498,13 @@ describe('多页模板联合精调', () => {
       builtin: false,
       templateId: created[0]?.id,
     })
-    expect(element('studio-template-save-local')?.textContent).toContain('保存')
+    expect(element('studio-head-save')?.getAttribute('data-save-kind')).toBe('save')
 
     // 再改一次信息并保存：更新同一份本地副本，不再新建。
     await click('studio-template-meta-trigger')
     await typeMetaField('studio-template-meta-summary', '更新后的简介')
     await click('studio-template-meta-apply')
-    await click('studio-template-save-local')
+    await click('studio-head-save')
 
     const after = loadPrototypeTemplates().userTemplates
     expect(after).toHaveLength(1)
@@ -1457,9 +1533,9 @@ describe('多页模板联合精调', () => {
     // Studio 只负责本地保存：上传与强制覆盖入口都已移除。
     expect(element('studio-template-upload-cloud')).toBeNull()
     expect(element('studio-template-force-cloud')).toBeNull()
-    expect(element('studio-template-save-local')?.textContent).toContain('保存')
+    expect(element('studio-head-save')?.getAttribute('data-save-kind')).toBe('save-override')
 
-    await click('studio-template-save-local')
+    await click('studio-head-save')
     const override = readCloudOverrides().find(item => item.id === 'res_tpl')
     expect(override).toBeDefined()
     expect(override?.kind).toBe('prototype-template')
@@ -1489,8 +1565,8 @@ describe('多页模板联合精调', () => {
     }
     await renderMultiTemplate(makeBridge(), false)
 
-    expect(element('studio-template-save-local')?.textContent).toContain('另存')
-    await click('studio-template-save-local')
+    expect(element('studio-head-save')?.getAttribute('data-save-kind')).toBe('save-as-mine')
+    await click('studio-head-save')
 
     const created = loadPrototypeTemplates().userTemplates
     expect(created).toHaveLength(1)
@@ -1498,12 +1574,12 @@ describe('多页模板联合精调', () => {
     const context = loadTemplateStudioContext('scope-template')
     expect(context?.templateId).toBe(created[0]?.id)
     expect(context?.cloudId).toBeUndefined()
-    expect(element('studio-template-save-local')?.textContent).toContain('保存')
+    expect(element('studio-head-save')?.getAttribute('data-save-kind')).toBe('save')
 
     await click('studio-template-meta-trigger')
     await typeMetaField('studio-template-meta-summary', '普通用户改过的简介')
     await click('studio-template-meta-apply')
-    await click('studio-template-save-local')
+    await click('studio-head-save')
     const after = loadPrototypeTemplates().userTemplates
     expect(after).toHaveLength(1)
     expect(after[0]?.id).toBe(created[0]?.id)
@@ -1535,8 +1611,8 @@ describe('多页模板联合精调', () => {
     expect(loadCalls.at(-1)?.html).toContain(`data-active-page="${added?.pageId}"`)
     expect(element('studio-current-page')?.textContent).toBe('优惠券中心')
     expect(element('studio-notice')?.textContent).toContain('优惠券中心')
-    expect(element('studio-template-save-info')?.textContent).toContain('已精调')
-    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
+    expect(element('studio-head-save')?.getAttribute('data-tip')).toContain('已精调')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
     // 新页集合已种进模板基线，下一轮 AI 的基准包含新页。
     const seeded = calls.filter(call => call.namespace === 'prototype' && call.method === 'seedTemplateStage').at(-1)
     const seededHtml = isRecord(seeded?.args.input) && typeof seeded.args.input.html === 'string'
@@ -1596,8 +1672,8 @@ describe('多页模板联合精调', () => {
     await typePageName('优惠券中心')
     await click('studio-page-add-confirm')
 
-    expect((element('studio-template-save-local') as HTMLButtonElement).disabled).toBe(false)
-    await click('studio-template-save-local')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
+    await click('studio-head-save')
 
     const stored = loadPrototypeTemplates().userTemplates
     expect(stored).toHaveLength(1)
