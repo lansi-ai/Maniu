@@ -4621,6 +4621,29 @@ tracks:
       inferred: false
       note: "客户端工单。改了什么：Studio 与主对话加纯文字思考等级芯片（studio/composer-reasoning-chip，仅模型支持时显示，低绿中蓝高紫关灰），菜单关/低/中/高并立即 selectModel(reasoningEffort)；上下文胶囊（studio/composer-context-chip）显示已用与上限，弹层含用量进度条、手动压缩（走既有 /compact 命令）与清空重开；Studio 输入框支持图片按钮 studio-attach-image 与 Ctrl+V 粘贴，复用 chat/attachments，缩略图芯片可删并随 prompt 发送；人才库角色绑定增 reasoningEffort（旧数据兼容），详情加 talent-effort-picker 五段，卡片显示等级胶囊，建会话与 Studio 精调建会应用（maniu-prototype 缺省 low）；修复 .ui-carousel 叠字（slide padding 18/48/34、标签 fit-content）；prompt 补 patches+extraCss/extraScript 局部交互组件约定；双语补键。实际命令与结果：实现线 i18n 1318 文件 0、studio 73 例与 talents 7 例全 0、build:check 2/2、git diff check 0；主检出合入后两份 spec 80 例与 build:check 2/2 通过，rebuild client 完成并重启，实测 .dsh-home 合成 profile 含 reasoningEfforts。已知取舍：宿主无 session/compact Remote，手动压缩走 /compact 命令；上下文用量取 session/projections 的 contextPressure，无数据时显示 0 / —。未验项：1280×800 与 1100×660 真机视觉与主对话 composer 新交互。未 push。"
 
+    - id: T-410
+      title: Studio 一键跳转主窗口会话
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-409]
+      inferred: false
+      note: "改了什么：desktop contract/preload 新增 focusSessionInMainWindow 与 onFocusSession 通道，ipc.ts handler 校验 sessionId、恢复并聚焦主窗后向主窗发 focusSession（main.ts 未改，沿用既有窗口动作模式）；client bridge 透传，app.tsx 收到后切对话视图并选中会话（列表缺先刷新）；Studio 顶栏新增 studio-open-in-chat（ExternalLink），无会话或无桥时禁用；prompt 明确单元素改复杂组件走 patches（replace 锚点）+ extraCss + extraScript，不读整页不重吐 pageHtml；9 个挂载 App 的 spec 补 onFocusSession 替身。实际命令与结果：实现线 i18n 1318 文件 0、desktop 157 例、prototype-studio 74 例、build:check 2/2、git diff check 0；主检出合入后 prototype-studio 74 例与 desktop IPC spec 通过，rebuild lcoder-desktop 完成。未验项：真机点击链路与窗口前置视觉。未 push。"
+    - id: T-411
+      title: 轮播箭头与上下文用量修复并合并输入卡
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-410]
+      inferred: false
+      note: "改了什么：.ui-carousel-arrow:active 改为 translateY(-50%) scale(0.96)，按下不再下跳；Studio 移除不存在的 session/projections 调用，改从跟随流 snapshot/projection 的 contextPressure、request/context 与 assistant/message.usage.totalTokens 实时更新上下文，未建会话或首轮前按目录 contextWindow 显示 0 / 1M；底部移除独立模型/思考/上下文卡片，合并为一张输入卡底行（参考图、纯模型名下拉、思考·低、28k / 1M 弹层压缩/清空重开、实心发送），保存栏改细分割条；chat/composer 同步思考文案；spec 新增流式上下文用例。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 75 例与 chat-composer 14 例 0、build:check 2/2、git diff check 0；主检出合入后 spec 与 build:check 通过，rebuild client 完成并重启；云端 design-system dry-run 为 UNCHANGED 11（轮播样式属共享 CSS，不随素材 payload 上传，无需 overwrite）。已知取舍：宿主 modelCatalog 类型未声明 contextWindow，客户端按可选字段解析，真实宿主是否下发未验。未验项：真机浅/暗视觉与真实上下文链路。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
