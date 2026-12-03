@@ -4598,6 +4598,29 @@ tracks:
       inferred: false
       note: "提速工单，来源 208s 轮播图真实会话。改了什么：模板精调打开时 chatSessionId 初始化为 null，不再从 localStorage 继承跨天旧会话，首轮自动新建并按 studio.templateSessionTitle 命名，同窗多轮继续复用内存引用，非模板模式保持原复用；顶栏新增 studio-new-chat（MessageSquarePlus）在运行中或未开始对话时禁用，点击断开跟随流、清空会话与线程记录但不动画布与暂存；提示词删除重复三级策略并统一到交付要求（patch → pageId+pageHtml → 整份 html），速查表补 .ui-carousel/.ui-stepper/.ui-empty/.ui-kpi 等内置类并提醒勿反复 file_search，同页锚点时压缩其余页清单；双语补 studio.newChat。实际命令与结果：实现线 i18n 1318 文件 0、studio 69 例与 remote 27 例全 0、build:check 2/2、git diff check 0；主检出合入后两份 spec 96 例与 build:check 2/2 通过，rebuild client 完成并重启。偏差：旧用例重新打开同模板复用会话按新行为改为同窗复用。未验项：真机新对话按钮与提示词实际长度需实测。未 push。"
 
+    - id: T-408
+      title: patches 支持局部样式脚本并解析思考等级
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-407]
+      inferred: false
+      note: "底座工单。改了什么：prototype_stage 在 patches 非空时支持 extraCss/extraScript，按 patch 的 section[data-tpl-page-id] 挂到该页末尾（无页作用域挂 body 前），固定标记 data-lcoder-patch-style/script，照常过 validatePrototypeHtml；CloudModel 增可选 reasoningEfforts，解析 lcoder.reasoningEfforts 与顶层/snake_case（数组按同名映射、对象按等级拼写），merge 有则刷新无则保留；profile 为 deepseek-v4.1-flash 声明 low/medium/high 与 compat.supportsReasoningEffort。实际命令与结果：claim 53 秒，fast-check kernel 0（86 文件 1089 用例），git diff check 0；主检出合入后 prototype-stage 与 cloud-model-sync 50 例通过，rebuild kernel 完成，pool-slot-1 已 release。云端核对：LCoder-cloud /v1/chat/completions 白名单已放行 reasoning_effort 且原值透传，/v1/models 已下发 lcoder.reasoningEfforts（云端仓 69afb98），本轮无需改云端代码；若运行进程早于该提交需重启云端一次。偏差：跨多页 patches 会逐页各挂一份；解析接受 llm-pi-ai 全部合法等级。未验项：真实网关带 reasoning_effort 的端到端。未 push。"
+    - id: T-409
+      title: 思考等级上下文控制与 Studio 参考图
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-408]
+      inferred: false
+      note: "客户端工单。改了什么：Studio 与主对话加纯文字思考等级芯片（studio/composer-reasoning-chip，仅模型支持时显示，低绿中蓝高紫关灰），菜单关/低/中/高并立即 selectModel(reasoningEffort)；上下文胶囊（studio/composer-context-chip）显示已用与上限，弹层含用量进度条、手动压缩（走既有 /compact 命令）与清空重开；Studio 输入框支持图片按钮 studio-attach-image 与 Ctrl+V 粘贴，复用 chat/attachments，缩略图芯片可删并随 prompt 发送；人才库角色绑定增 reasoningEffort（旧数据兼容），详情加 talent-effort-picker 五段，卡片显示等级胶囊，建会话与 Studio 精调建会应用（maniu-prototype 缺省 low）；修复 .ui-carousel 叠字（slide padding 18/48/34、标签 fit-content）；prompt 补 patches+extraCss/extraScript 局部交互组件约定；双语补键。实际命令与结果：实现线 i18n 1318 文件 0、studio 73 例与 talents 7 例全 0、build:check 2/2、git diff check 0；主检出合入后两份 spec 80 例与 build:check 2/2 通过，rebuild client 完成并重启，实测 .dsh-home 合成 profile 含 reasoningEfforts。已知取舍：宿主无 session/compact Remote，手动压缩走 /compact 命令；上下文用量取 session/projections 的 contextPressure，无数据时显示 0 / —。未验项：1280×800 与 1100×660 真机视觉与主对话 composer 新交互。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
