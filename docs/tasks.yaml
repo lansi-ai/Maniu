@@ -4586,6 +4586,18 @@ tracks:
       inferred: false
       note: "修复桌面端每次重启覆盖 cordis.patch.yml 导致默认模型与用户设置丢失。改了什么：materializeReleaseProfile 落盘前解析旧文件，抽出纯函数 mergeUserOverridesIntoReleasePatch(releaseYaml, existingYaml, cloudBaseUrl)；用 release-baseline-digests 摘要区分基线换版与用户改动，user-overrides 以下整块保留；agent-default-model 取最后一条 provider/model 非空的覆盖追加到末尾（优先于出厂值）；llm-pi-ai 自定义 provider 与 models 保留但 lcoder-cloud.baseURL 与控制器 baseUrl 强制按本次启动地址物化；其他改过的命名空间整块保留；旧文件不合法时 warn 并回退纯基线。实际命令与结果：claim 45 秒，fast-check desktop 定向 0（profile 20 例）、git diff check 0；主检出合入后 profile.host 20 例通过，rebuild lcoder-desktop 完成并重启，pool-slot-1 已 release。已知取舍：未引入 YAML 库，用结构检查加规范化文本摘要比对，不做字段级合并；跨大版本且旧文件无摘要时可能把旧基线块当用户改动。未验项：真机重启与设置页写回端到端。未 push。"
 
+    - id: T-407
+      title: Studio 模板精调改轻装会话并瘦身提示词
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-03'
+      date: '2026-12-03'
+      dep: [T-393]
+      inferred: false
+      note: "提速工单，来源 208s 轮播图真实会话。改了什么：模板精调打开时 chatSessionId 初始化为 null，不再从 localStorage 继承跨天旧会话，首轮自动新建并按 studio.templateSessionTitle 命名，同窗多轮继续复用内存引用，非模板模式保持原复用；顶栏新增 studio-new-chat（MessageSquarePlus）在运行中或未开始对话时禁用，点击断开跟随流、清空会话与线程记录但不动画布与暂存；提示词删除重复三级策略并统一到交付要求（patch → pageId+pageHtml → 整份 html），速查表补 .ui-carousel/.ui-stepper/.ui-empty/.ui-kpi 等内置类并提醒勿反复 file_search，同页锚点时压缩其余页清单；双语补 studio.newChat。实际命令与结果：实现线 i18n 1318 文件 0、studio 69 例与 remote 27 例全 0、build:check 2/2、git diff check 0；主检出合入后两份 spec 96 例与 build:check 2/2 通过，rebuild client 完成并重启。偏差：旧用例重新打开同模板复用会话按新行为改为同窗复用。未验项：真机新对话按钮与提示词实际长度需实测。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
