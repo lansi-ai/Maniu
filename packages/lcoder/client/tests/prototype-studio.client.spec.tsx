@@ -124,6 +124,8 @@ let selectedAnchorCalls: StudioSelectedAnchor[][]
 let hoveredAnchorCalls: (string | null)[]
 /** 一键同类的下发路径。 */
 let selectSimilarCalls: string[]
+/** 锚点定位请求的路径。 */
+let focusAnchorCalls: string[]
 let selectionListeners: Array<(info: StudioSelectionInfo) => void>
 let pageChangeListeners: Array<(info: StudioPageChangeInfo) => void>
 let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
@@ -201,6 +203,7 @@ function makeBridge(): StudioBridge {
     }),
     setHoveredAnchor: vi.fn(async (domPath: string | null) => { hoveredAnchorCalls.push(domPath) }),
     selectSimilarAnchors: vi.fn(async (domPath: string) => { selectSimilarCalls.push(domPath) }),
+    focusAnchor: vi.fn(async (domPath: string) => { focusAnchorCalls.push(domPath) }),
     setPrototypeStudioFloatingBounds: vi.fn(async (bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined> => {
       boundsCalls.push(bounds)
       return undefined
@@ -249,6 +252,7 @@ beforeEach(() => {
   selectedAnchorCalls = []
   hoveredAnchorCalls = []
   selectSimilarCalls = []
+  focusAnchorCalls = []
   selectionListeners = []
   pageChangeListeners = []
   frameListeners = []
@@ -457,6 +461,17 @@ describe('锚点输入区', () => {
     expect(selectedAnchorCalls.at(-1)).toEqual([{ domPath: 'form > input', index: 1 }])
     await click('studio-anchors-clear')
     expect(selectedAnchorCalls.at(-1)).toEqual([])
+  })
+
+  it('点输入卡胶囊同时请求画布居中定位，并保留插入 #编号', async () => {
+    const bridge = makeBridge()
+    await renderApp(bridge)
+    emitSelection('body > button', '登录')
+    await flush()
+
+    await click('studio-anchor-chip')
+    expect(focusAnchorCalls).toEqual(['body > button'])
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('#1 ')
   })
 
   it('最新锚点 similarCount>=2 且未全选时出现同类按钮，点击下发目标路径', async () => {
@@ -2872,6 +2887,40 @@ describe('协作流实时进度', () => {
     const replies = elements('studio-turn-brief').map(node => node.textContent).join(' | ')
     expect(replies).toContain('已经把主按钮改成主色')
     expect(replies).toContain('卡片间距已调大')
+  })
+
+  it('历史气泡的已发锚点标签是按钮，点击请求画布定位并闪烁', async () => {
+    const bridge = makeStreamBridge()
+    const sentAt = Date.now()
+    const anchor: StudioAnchorDraft = {
+      domPath: 'section[data-tpl-page-id="tpl-page-1"] > button#go',
+      html: '<button id="go" />',
+      css: 'color: #333',
+      label: '提交',
+      pageId: 'tpl-page-1',
+    }
+    await render(
+      <CoDesignThread
+        t={t}
+        bridge={bridge}
+        sessionId="chat-1"
+        streamId="stream-1"
+        turn={{ instruction: '改成主色', anchors: [anchor], sentAt }}
+        onStageComplete={vi.fn()}
+        onFocusAnchor={(domPath) => { void bridge.focusAnchor?.(domPath) }}
+      />,
+    )
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: { turn: 1 } } })
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 2, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
+    await flush()
+    expect(elements('studio-round')).toHaveLength(1)
+
+    await click('studio-user-anchor-label')
+    expect(focusAnchorCalls).toEqual([anchor.domPath])
+    const css = readFileSync(resolve(process.cwd(), 'packages/lcoder/client/src/prototype-studio/studio.css'), 'utf8')
+    expect(css).toContain('#root button.studio-user-anchor-label {')
+    const start = css.indexOf('#root button.studio-user-anchor-label {')
+    expect(css.slice(start, css.indexOf('}', start))).toContain('cursor: pointer')
   })
 
   it('补放历史 turn/start 与 turn/end 不会把新轮次判成 0 秒完成', async () => {

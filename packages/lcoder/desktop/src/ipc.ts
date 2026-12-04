@@ -637,6 +637,10 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 同类选择路径不合法')
     prototypeStudio?.selectSimilarAnchors(value.slice(0, 2000))
   })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioFocusAnchor, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 锚点定位路径不合法')
+    prototypeStudio?.focusAnchor(value.slice(0, 2000))
+  })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSetFloatingBounds, (_event: IpcMainInvokeEvent, value: unknown) => {
     const bounds = floatingBoundsOf(value)
     if (bounds === undefined) throw new Error('lcoder: 浮窗位置不合法')

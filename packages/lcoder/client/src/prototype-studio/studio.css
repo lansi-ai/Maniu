@@ -1421,6 +1421,30 @@ body:has(.studio-app) #root {
   white-space: nowrap;
 }
 
+/* 已发锚点是可点按钮：沿用气泡文字色，悬停轻高亮；同权重压过全局按钮规则。 */
+#root button.studio-user-anchor-label {
+  justify-self: start;
+  max-width: 100%;
+  padding: 0 4px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+#root button.studio-user-anchor-label:hover {
+  background: var(--glass-nav-hover);
+  color: var(--accent, #2563eb);
+}
+
 .studio-user-anchor-note {
   color: var(--muted);
   word-break: break-word;

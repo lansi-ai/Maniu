@@ -147,6 +147,8 @@ const api: LcoderApi = {
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioHoverAnchor, domPath) as Promise<void>,
   selectSimilarAnchors: (domPath: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSelectSimilar, domPath) as Promise<void>,
+  focusAnchor: (domPath: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioFocusAnchor, domPath) as Promise<void>,
   setPrototypeStudioFloatingBounds: bounds =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSetFloatingBounds, bounds) as Promise<PrototypeStudioFloatingRect | undefined>,
   // 拖拽调宽是高频单向通知：只认有限数字，非数字直接丢弃，不做往返等待。

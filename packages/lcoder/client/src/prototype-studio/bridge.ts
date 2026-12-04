@@ -92,6 +92,7 @@ export interface StudioHostApi {
   syncSelectedAnchors(anchors: readonly StudioSelectedAnchor[]): Promise<void>
   setHoveredAnchor(domPath: string | null): Promise<void>
   selectSimilarAnchors(domPath: string): Promise<void>
+  focusAnchor(domPath: string): Promise<void>
   setPrototypeStudioFloatingBounds(bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined>
   /** 按像素增量拖动分屏右栏宽度；向左为负，宿主钳在 340–640px 内。 */
   resizePrototypeStudioPanel(deltaX: number): void
@@ -124,6 +125,7 @@ export interface StudioBridge {
   readonly syncSelectedAnchors?: StudioHostApi['syncSelectedAnchors']
   readonly setHoveredAnchor?: StudioHostApi['setHoveredAnchor']
   readonly selectSimilarAnchors?: StudioHostApi['selectSimilarAnchors']
+  readonly focusAnchor?: StudioHostApi['focusAnchor']
   readonly setPrototypeStudioFloatingBounds?: StudioHostApi['setPrototypeStudioFloatingBounds']
   readonly resizeStudioPanel?: StudioHostApi['resizePrototypeStudioPanel']
   readonly capturePreview?: StudioHostApi['capturePrototypeStudioPreview']
@@ -158,6 +160,7 @@ export function studioBridge(): StudioBridge | undefined {
     syncSelectedAnchors: anchors => host.syncSelectedAnchors(anchors),
     setHoveredAnchor: domPath => host.setHoveredAnchor(domPath),
     selectSimilarAnchors: domPath => host.selectSimilarAnchors(domPath),
+    focusAnchor: domPath => host.focusAnchor(domPath),
     setPrototypeStudioFloatingBounds: bounds => host.setPrototypeStudioFloatingBounds(bounds),
     // 只把有限数字交给宿主：拖拽过程中的异常坐标直接丢弃，不让主进程收到 NaN。
     resizeStudioPanel: (deltaX) => {

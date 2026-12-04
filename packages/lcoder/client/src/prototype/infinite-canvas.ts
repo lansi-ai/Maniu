@@ -1163,6 +1163,29 @@ function canvasRuntimeScript(t: Translate): string {
   window.addEventListener('message', function (event) {
     var data = event && event.data;
     if (!data || typeof data !== 'object') return;
+    if (data.type === 'lcoder-focus-element') {
+      var focusPageId = String(data.pageId || '');
+      if (focusPageId !== '' && focusPageId !== state.selected) selectPage(focusPageId);
+      if (!isCanvas()) return;
+      var focusRect = data.rect;
+      if (focusRect === null || typeof focusRect !== 'object') return;
+      var focusX = Number(focusRect.x);
+      var focusY = Number(focusRect.y);
+      var focusWidth = Number(focusRect.width);
+      var focusHeight = Number(focusRect.height);
+      if (!isFinite(focusX) || !isFinite(focusY) || !isFinite(focusWidth) || !isFinite(focusHeight)) return;
+      var focusView = rect();
+      var focusScale = state.scale < 0.85 ? 0.85 : state.scale;
+      var worldX = (focusX + focusWidth / 2 - state.x) / state.scale;
+      var worldY = (focusY + focusHeight / 2 - state.y) / state.scale;
+      world.style.transition = 'transform .28s ease';
+      state.scale = focusScale;
+      state.x = focusView.w / 2 - worldX * focusScale;
+      state.y = focusView.h / 2 - worldY * focusScale;
+      applyTransform();
+      window.setTimeout(function () { world.style.transition = ''; }, 320);
+      return;
+    }
     if (data.type === 'lcoder-switch-page') {
       selectPage(String(data.pageId || ''));
       if (isCanvas()) focusBoard(state.selected);

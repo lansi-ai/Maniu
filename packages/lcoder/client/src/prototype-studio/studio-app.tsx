@@ -1021,6 +1021,21 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     loadHtml(showingBefore ? committedHtml : staged?.html ?? committedHtml, committedHtml)
   }
 
+  /**
+   * 点锚点时让画布居中定位并闪烁：单页模式先切到目标页，再交给画布定位。
+   * 画布总览由无限画布自己选中 pageId，不在这里抢切换。
+   * @param domPath - 锚点 DOM 路径。
+   * @param pageId - 锚点所属模板页 id；普通原型缺省。
+   */
+  const focusAnchorOnCanvas = (domPath: string, pageId?: string): void => {
+    const targetPageId = pageId?.trim() ?? ''
+    const currentPageId = activePageIdRef.current ?? ''
+    if (canvasLayoutRef.current === 'single' && targetPageId !== '' && targetPageId !== currentPageId) {
+      switchPage(targetPageId)
+    }
+    void bridge?.focusAnchor?.(domPath)
+  }
+
   /** 选中某一端的第一个页面；只在双端模板里出现。 */
   const selectPortal = (portal: 'mobile' | 'desktop'): void => {
     const first = templatePages.find(page => page.portal === portal)
@@ -2912,6 +2927,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           onStageComplete={refreshAfterTurn}
           onRunningChange={setTurnRunning}
           onProbeComplete={probeTurnComplete}
+          onFocusAnchor={focusAnchorOnCanvas}
           changeCard={staged === null
             ? undefined
             : (
@@ -2999,6 +3015,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
             ? {}
             : { pages: templatePages.map(page => ({ id: page.pageId, name: page.pageName })) })}
           onJumpToPage={switchPage}
+          onFocusAnchor={focusAnchorOnCanvas}
           onAnchorsChange={setAnchors}
           {...(droppedPageId === undefined ? {} : { droppedPageId })}
           modelControls={(

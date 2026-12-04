@@ -39,6 +39,15 @@ const SELECTED_STYLE_CSS = [
   '[data-lcoder-selected-badge]{position:absolute;top:-18px;left:-8px;z-index:20;box-sizing:border-box;min-width:44px;height:40px;padding:0 12px;border-radius:999px;background:#2563eb;color:#fff;font:700 24px/1 system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(37,99,235,.45);pointer-events:none;user-select:none;white-space:nowrap;}',
 ].join('\n')
 
+/** 锚点定位高亮时长；与样式里的动画时长保持一致。 */
+const FOCUS_FLASH_MS = 1200
+
+/** 定位高亮样式：蓝色外扩光环，只作视觉提示，不改元素布局。 */
+const FOCUS_STYLE_CSS = [
+  '[data-lcoder-focus-flash]{outline:2px solid #2563eb !important;outline-offset:2px !important;animation:lcoder-focus-flash 1.2s ease-out !important;}',
+  '@keyframes lcoder-focus-flash{0%{box-shadow:0 0 0 0 rgba(37,99,235,.55);}70%{box-shadow:0 0 0 14px rgba(37,99,235,0);}100%{box-shadow:0 0 0 0 rgba(37,99,235,0);}}',
+].join('\n')
+
 /** 准星光标只挂在根节点属性上；提示条整体恢复 auto，其中按钮保持 pointer。 */
 const PICKER_CURSOR_STYLE = [
   'html[data-lcoder-picker-active="true"],',
@@ -85,6 +94,10 @@ function runAudit(scopePaths: unknown): PrototypeVisualAuditResult {
 // 工作台下行控制只进隔离世界，不进 contextBridge：原型页面拿不到这些能力。
 ipcRenderer.on(IPC_CHANNELS.prototypeStudioInspectControl, (_event, payload: unknown) => {
   if (!isRecord(payload)) return
+  if (typeof payload.focusDomPath === 'string' && payload.focusDomPath.trim() !== '') {
+    focusDomPath(payload.focusDomPath.slice(0, 2000))
+    return
+  }
   if (typeof payload.compareBadge === 'string') {
     const edge = payload.resizeEdge === 'left' || payload.resizeEdge === 'right' ? payload.resizeEdge : undefined
     applyCompareOverlay(payload.compareBadge, edge)
@@ -243,11 +256,15 @@ function reportedHtmlOf(element: Element): string {
   if (!(clone instanceof Element)) return safeHtml(element.outerHTML)
   clone.removeAttribute('data-lcoder-selected-index')
   clone.removeAttribute('data-lcoder-selected-relative')
+  clone.removeAttribute('data-lcoder-focus-flash')
   for (const node of clone.querySelectorAll('[data-lcoder-selected-index]')) {
     node.removeAttribute('data-lcoder-selected-index')
   }
   for (const node of clone.querySelectorAll('[data-lcoder-selected-relative]')) {
     node.removeAttribute('data-lcoder-selected-relative')
+  }
+  for (const node of clone.querySelectorAll('[data-lcoder-focus-flash]')) {
+    node.removeAttribute('data-lcoder-focus-flash')
   }
   for (const node of clone.querySelectorAll('[data-lcoder-selected-badge],[data-lcoder-canvas-chrome]')) {
     node.remove()
@@ -524,6 +541,89 @@ function elementByDomPath(domPath: string): Element | undefined {
     if (prototypeDomPathOf(element) === domPath) return element
   }
   return undefined
+}
+
+/** 模板页 section 的 DOM 路径前缀；用它从锚点路径反查目标页。 */
+const PAGE_SECTION_PATTERN = /section\[data-tpl-page-id="([^"]+)"\]/
+
+/**
+ * 从上报的 DOM 路径里取模板页 id；普通原型没有该前缀时返回空串。
+ * @param domPath - 锚点路径。
+ * @returns 模板页 id 或空串。
+ */
+function pageIdOfDomPath(domPath: string): string {
+  return PAGE_SECTION_PATTERN.exec(domPath)?.[1] ?? ''
+}
+
+let focusStyleEl: HTMLStyleElement | undefined
+let focusFlashEl: HTMLElement | undefined
+let focusFlashTimer: number | undefined
+
+/** 注入定位高亮样式；挂 documentElement，原型重写 body 也不丢。 */
+function ensureFocusStyle(): void {
+  if (focusStyleEl !== undefined) return
+  const style = document.createElement('style')
+  style.setAttribute('data-lcoder-focus-style', '')
+  style.textContent = FOCUS_STYLE_CSS
+  document.documentElement.append(style)
+  focusStyleEl = style
+}
+
+/** 给目标加一次蓝色外扩光环；超时自动移除，重复定位会续期。 */
+function flashFocus(element: Element): void {
+  if (!(element instanceof HTMLElement)) return
+  ensureFocusStyle()
+  if (focusFlashEl !== undefined && focusFlashEl !== element) {
+    focusFlashEl.removeAttribute('data-lcoder-focus-flash')
+  }
+  if (focusFlashTimer !== undefined) window.clearTimeout(focusFlashTimer)
+  element.setAttribute('data-lcoder-focus-flash', 'true')
+  focusFlashEl = element
+  focusFlashTimer = window.setTimeout(() => {
+    element.removeAttribute('data-lcoder-focus-flash')
+    if (focusFlashEl === element) focusFlashEl = undefined
+    focusFlashTimer = undefined
+  }, FOCUS_FLASH_MS)
+}
+
+/**
+ * 定位锚点：画布模式把目标矩形交给无限画布居中；单页模式先切页，下一帧再滚到视口中心。
+ * @param domPath - 上报过的锚点 DOM 路径。
+ */
+function focusDomPath(domPath: string): void {
+  const target = elementByDomPath(domPath)
+  if (target === undefined) return
+  const pageId = pageIdOfDomPath(domPath)
+  if (document.body.getAttribute('data-canvas-layout') === 'canvas') {
+    const box = target.getBoundingClientRect()
+    window.postMessage({
+      type: 'lcoder-focus-element',
+      pageId,
+      rect: { x: box.left, y: box.top, width: box.width, height: box.height },
+    }, '*')
+    flashFocus(target)
+    return
+  }
+  const activePageId = (document.body.getAttribute('data-active-page') ?? '').trim()
+  const locate = (): void => {
+    const current = elementByDomPath(domPath)
+    if (current === undefined) return
+    if (typeof current.scrollIntoView === 'function') {
+      current.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' })
+    }
+    flashFocus(current)
+  }
+  if (pageId !== '' && pageId !== activePageId) {
+    // 切页脚本在页面主世界监听消息；下一帧元素才可见，再滚动定位。
+    window.postMessage({ type: 'lcoder-switch-page', pageId }, '*')
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => { window.requestAnimationFrame(locate) })
+    } else {
+      window.setTimeout(locate, 0)
+    }
+    return
+  }
+  locate()
 }
 
 /** 元素所属模板页 section；不在多页画布里时为空。 */

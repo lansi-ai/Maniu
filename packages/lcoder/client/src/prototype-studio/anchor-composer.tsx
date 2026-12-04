@@ -64,6 +64,8 @@ export interface AnchorComposerProps {
   readonly pages?: readonly AnchorComposerPage[] | undefined
   /** 点批注卡片上的页面胶囊切回对应页。 */
   readonly onJumpToPage?: ((pageId: string) => void) | undefined
+  /** 点胶囊或页名小标时在画布上居中定位并闪烁该锚点。 */
+  readonly onFocusAnchor?: ((domPath: string, pageId?: string) => void) | undefined
   /** 锚点列表变化时通知画布，用于页面胶囊的待发批注计数。 */
   readonly onAnchorsChange?: ((anchors: readonly StudioAnchorDraft[]) => void) | undefined
   /** 刚被删除的页面 id；该页批注随之清掉。 */
@@ -308,7 +310,10 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
                     data-testid="studio-anchor-page"
                     data-page-id={pageId}
                     title={t('studio.anchorPageChip', { name: pageName })}
-                    onClick={() => { if (pageId !== '') props.onJumpToPage?.(pageId) }}
+                    onClick={() => {
+                      if (props.onFocusAnchor !== undefined) props.onFocusAnchor(anchor.domPath, pageId === '' ? undefined : pageId)
+                      else if (pageId !== '') props.onJumpToPage?.(pageId)
+                    }}
                   >
                     {pageName}
                   </button>
@@ -322,11 +327,15 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
                   tabIndex={0}
                   onMouseEnter={() => { void bridge?.setHoveredAnchor?.(anchor.domPath) }}
                   onMouseLeave={() => { void bridge?.setHoveredAnchor?.(null) }}
-                  onClick={() => { insertAnchorToken(index) }}
+                  onClick={() => {
+                    insertAnchorToken(index)
+                    props.onFocusAnchor?.(anchor.domPath, pageId === '' ? undefined : pageId)
+                  }}
                   onKeyDown={(event) => {
                     if (event.key !== 'Enter' && event.key !== ' ') return
                     event.preventDefault()
                     insertAnchorToken(index)
+                    props.onFocusAnchor?.(anchor.domPath, pageId === '' ? undefined : pageId)
                   }}
                 >
                   <span className="studio-anchor-index">{`#${String(index + 1)}`}</span>

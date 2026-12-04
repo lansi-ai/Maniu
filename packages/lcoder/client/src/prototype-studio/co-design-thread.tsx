@@ -76,6 +76,8 @@ export interface CoDesignThreadProps {
   readonly onProbeComplete?: ((sentAt: number) => Promise<boolean>) | undefined
   /** 最新一轮收束后要显示的暂存改动卡；卡片跟在该轮回复后面。 */
   readonly changeCard?: ReactNode | undefined
+  /** 点历史气泡里的锚点标签时在画布上居中定位并闪烁该元素。 */
+  readonly onFocusAnchor?: ((domPath: string, pageId?: string) => void) | undefined
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -589,7 +591,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
         const processExpanded = processOpen === processKey
         return (
           <div key={round.sentAt} className="studio-round" data-testid="studio-round" data-sent-at={round.sentAt}>
-            <UserTurn instruction={round.instruction} anchors={round.anchors} />
+            <UserTurn instruction={round.instruction} anchors={round.anchors} onFocusAnchor={props.onFocusAnchor} />
             <div className="studio-turn-done" data-testid="studio-turn-done" data-failed={failed ? 'true' : undefined}>
               <div className="studio-turn-done-head">
                 <span
@@ -633,7 +635,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
       })}
       {applying && (
         <>
-          {hasTurn && <UserTurn instruction={turn.instruction} anchors={turnAnchors} />}
+          {hasTurn && <UserTurn instruction={turn.instruction} anchors={turnAnchors} onFocusAnchor={props.onFocusAnchor} />}
           <div className="studio-turn-progress" data-testid="studio-turn-running" role="status">
             <span className="studio-turn-progress-bar" aria-hidden="true" />
             <span className="studio-turn-progress-text">{t('studio.turnApplying')}</span>
@@ -674,6 +676,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
 function UserTurn(props: {
   readonly instruction: string
   readonly anchors: readonly StudioAnchorDraft[]
+  readonly onFocusAnchor?: ((domPath: string, pageId?: string) => void) | undefined
 }): JSX.Element | null {
   const instruction = props.instruction.trim()
   if (instruction === '' && props.anchors.length === 0) return null
@@ -684,16 +687,27 @@ function UserTurn(props: {
       )}
       {props.anchors.length > 0 && (
         <ul className="studio-user-anchors" data-testid="studio-user-anchors">
-          {props.anchors.map((anchor, index) => (
-            <li key={anchor.domPath} className="studio-user-anchor" data-dom-path={anchor.domPath}>
-              <span className="studio-user-anchor-label">
-                {`#${String(index + 1)} ${anchor.label === undefined || anchor.label === '' ? anchor.domPath : anchor.label}`}
-              </span>
-              {(anchor.note ?? '').trim() !== '' && (
-                <span className="studio-user-anchor-note" data-testid="studio-user-anchor-note">{anchor.note?.trim()}</span>
-              )}
-            </li>
-          ))}
+          {props.anchors.map((anchor, index) => {
+            const label = `#${String(index + 1)} ${anchor.label === undefined || anchor.label === '' ? anchor.domPath : anchor.label}`
+            return (
+              <li key={anchor.domPath} className="studio-user-anchor" data-dom-path={anchor.domPath}>
+                <button
+                  type="button"
+                  className="studio-user-anchor-label"
+                  data-testid="studio-user-anchor-label"
+                  title={label}
+                  onClick={() => {
+                    props.onFocusAnchor?.(anchor.domPath, anchor.pageId === undefined || anchor.pageId === '' ? undefined : anchor.pageId)
+                  }}
+                >
+                  {label}
+                </button>
+                {(anchor.note ?? '').trim() !== '' && (
+                  <span className="studio-user-anchor-note" data-testid="studio-user-anchor-note">{anchor.note?.trim()}</span>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

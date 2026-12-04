@@ -51,6 +51,8 @@ export const IPC_CHANNELS = {
   prototypeStudioHoverAnchor: 'lcoder:prototype-studio-hover-anchor',
   /** 请求画布把指定元素的同类项一次性全部上抛。 */
   prototypeStudioSelectSimilar: 'lcoder:prototype-studio-select-similar',
+  /** 请求画布居中定位并闪烁指定锚点元素。 */
+  prototypeStudioFocusAnchor: 'lcoder:prototype-studio-focus-anchor',
   /** 设置全屏置顶模式下协作浮窗的位置与尺寸。 */
   prototypeStudioSetFloatingBounds: 'lcoder:prototype-studio-set-floating-bounds',
   /** 主进程下发到原型画布 preload 的检查器控制（交互模式与高亮路径）。 */
@@ -341,6 +343,8 @@ export type PrototypeStudioInspectControl =
     readonly hoveredDomPath?: string | null
     /** 请求画布把该元素的同类项批量上抛。 */
     readonly selectSimilarDomPath?: string
+    /** 请求画布居中定位并闪烁该元素。 */
+    readonly focusDomPath?: string
   }
 
 /**
@@ -466,6 +470,8 @@ export interface LcoderApi {
   setHoveredAnchor(domPath: string | null): Promise<void>
   /** 请求画布把该元素的同类项批量上抛。 */
   selectSimilarAnchors(domPath: string): Promise<void>
+  /** 请求画布居中定位并闪烁该元素。 */
+  focusAnchor(domPath: string): Promise<void>
   /**
    * 设置全屏置顶模式下协作浮窗的位置与尺寸。
    * @param bounds - 期望的浮窗矩形；x/y 为负表示按窗口尺寸自动贴右/贴上。

@@ -349,6 +349,8 @@ export interface PrototypeStudioController {
   setHoveredAnchor(domPath: string | null): void
   /** 请求画布批量上抛指定元素的同类项。 */
   selectSimilarAnchors(domPath: string): void
+  /** 请求画布居中定位并闪烁指定锚点元素。 */
+  focusAnchor(domPath: string): void
   setFloatingBounds(bounds: PrototypeStudioFloatingBounds): void
   /** 按像素增量微调并排对比的左右比例，钳位在 `[0.25, 0.75]` 后重新布局。 */
   nudgeCompareRatio(deltaPx: number): void
@@ -475,6 +477,9 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   let interaction: PrototypeInteractionMode = 'interact'
   /** 画布重载后要补发的锚点编号；不补发会让右侧胶囊还在、画布标号消失。 */
   let selectedAnchors: readonly PrototypeStudioSelectedAnchor[] = []
+  /** 锚点定位请求要跨过一次画布重载：切页后新页面载入完成再补发一次。 */
+  let pendingFocusDomPath: string | undefined
+  let pendingFocusTimer: ReturnType<typeof setTimeout> | undefined
   let bounds: PrototypeStudioFloatingBounds = { ...DEFAULT_FLOATING_BOUNDS }
   let compareRatio = 0.5
   /** 用户拖拽后的右栏宽度；undefined 表示按画布比例推。 */
@@ -543,6 +548,10 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       }
       if (isCompareMode(mode)) {
         view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, compareControlFor(role, true))
+      }
+      if (pendingFocusDomPath !== undefined) {
+        view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { focusDomPath: pendingFocusDomPath })
+        if (role === 'after') pendingFocusDomPath = undefined
       }
     })
   }
@@ -624,6 +633,16 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     },
     setHoveredAnchor(domPath) { sendToCanvases({ hoveredDomPath: domPath }) },
     selectSimilarAnchors(domPath) { sendToCanvases({ selectSimilarDomPath: domPath }) },
+    focusAnchor(domPath) {
+      pendingFocusDomPath = domPath
+      if (pendingFocusTimer !== undefined) clearTimeout(pendingFocusTimer)
+      // 普通锚点定位不重载画布；只留很短窗口给紧随其后的切页重载。
+      pendingFocusTimer = setTimeout(() => {
+        pendingFocusDomPath = undefined
+        pendingFocusTimer = undefined
+      }, 2000)
+      sendToCanvases({ focusDomPath: domPath })
+    },
     setFloatingBounds(next) {
       bounds = { ...bounds, ...next }
       layout()
@@ -658,6 +677,10 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     dispose() {
       if (disposed) return
       disposed = true
+      if (pendingFocusTimer !== undefined) {
+        clearTimeout(pendingFocusTimer)
+        pendingFocusTimer = undefined
+      }
       // Electron 在 `closed` 回调里触发 dispose 时窗口已销毁，再碰监听或子视图会抛 Object has been destroyed。
       if (window.isDestroyed()) return
       window.removeListener('resize', layout)

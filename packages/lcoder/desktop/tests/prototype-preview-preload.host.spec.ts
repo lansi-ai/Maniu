@@ -583,6 +583,43 @@ describe('prototype-preview-preload', () => {
     expect(button.hasAttribute('data-lcoder-canvas-flash')).toBe(false)
   })
 
+  it('下行 focusDomPath 在画布模式上报目标矩形并闪烁，超时自动清除', async () => {
+    vi.useFakeTimers()
+    try {
+      document.body.setAttribute('data-canvas-layout', 'canvas')
+      document.body.innerHTML = templateCanvasFixture()
+      const target = document.querySelector<HTMLElement>('section[data-tpl-page-id="tpl-page-1"] button.tab')
+      if (target === null) throw new Error('missing focus target')
+      target.getBoundingClientRect = () => ({
+        x: 30, y: 40, left: 30, top: 40, right: 130, bottom: 60, width: 100, height: 20,
+        toJSON: () => ({}),
+      })
+      const messages: unknown[] = []
+      const listener = (event: MessageEvent): void => { messages.push(event.data) }
+      window.addEventListener('message', listener)
+
+      sendControl({ focusDomPath: TEMPLATE_BROWSE_PATH })
+      await vi.advanceTimersByTimeAsync(0)
+
+      const focus = messages.find((message): message is { type: string } => (
+        typeof message === 'object' && message !== null && Reflect.get(message, 'type') === 'lcoder-focus-element'
+      ))
+      expect(focus).toMatchObject({
+        pageId: 'tpl-page-1',
+        rect: { x: 30, y: 40, width: 100, height: 20 },
+      })
+      expect(target.getAttribute('data-lcoder-focus-flash')).toBe('true')
+      expect(document.querySelector('style[data-lcoder-focus-style]')?.textContent).toContain('lcoder-focus-flash')
+
+      vi.advanceTimersByTime(1200)
+      expect(target.hasAttribute('data-lcoder-focus-flash')).toBe(false)
+      window.removeEventListener('message', listener)
+      document.body.removeAttribute('data-canvas-layout')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('跨页匹配同类：普通 Alt 点击带 similarCount，Alt+Shift 批量上报且仅首个带矩形', async () => {
     document.body.innerHTML = templateCanvasFixture()
     const target = document.querySelector<HTMLElement>('section[data-tpl-page-id="tpl-page-1"] button.tab')
