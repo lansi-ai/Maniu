@@ -4881,6 +4881,18 @@ tracks:
       inferred: false
       note: "改了什么：InspectControl 增 focusDomPath，preload 与 bridge 透出 focusAnchor；preload 收到后解析目标（跨页先通知切页再下一帧定位），画布模式发 lcoder-focus-element 给引擎（选中该页、scale<0.85 平滑到 0.85、目标居中到视口），单页模式 scrollIntoView 平滑居中，目标加 data-lcoder-focus-flash 蓝色光环 1200ms 自动移除且不进 outerHTML；infinite-canvas 处理 focus 消息；studio-app 增 focusAnchorOnCanvas（单页先切页再 focus）并传给锚点条与对话流；输入卡胶囊与历史锚点标签改为可点按钮触发定位（保留插入 #N）；主进程额外记录 2s pending focus 供切页重载后补发。实际命令与结果：实现线 i18n 1318 文件 0、preload host 32 例、studio 95 例、window host 26 例、build:check 2/2、git diff check 0；主检出合入后两份 spec 通过，rebuild lcoder-desktop 与 client 完成并重启。未验项：真机点击视觉与动画手感。未 push。"
 
+    - id: T-432
+      title: 回合与跨窗状态收敛单一事实源
+      status: done
+      face: 用户端
+      type: 重构
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-431]
+      inferred: false
+      note: "改了什么：co-design-thread 删除 onProbeComplete 猜完成与 staged.json 轮询，回合只认本轮 turn 编号的 turn/end 或已收到 turn/start 后 running 转 false，prototype_stage 成功仅静默刷新预览；kernel 多页模板工作区（manifest.json 存在）改为单轨，仅允许 pageId + pageHtml → writeStagedTemplatePage，传 patches/extraCss/extraScript 显式拒绝并给出改用指引，单页与 REQ-* 行为不变；新增 desktop/shared-state.ts 托管唯一 pending 快照（upsert/resolve/clearSession/snapshot）与 host spec，ipc 接入并向主窗与所有 Studio 窗口广播快照与 sessions-changed，新增 getPendingInteractions 首载；client app/studio 改为权威快照投影，ChatView 按 activeSessionId 过滤，turn/end 或 running=false 清理该会话 pending；app 在 status(running)/activity 时置 blank=false，renamed/sessions-changed 刷新摘要。实际命令与结果：实现线 i18n 1318 文件 0、studio 95 例、chat-sessions 11 例、desktop 全量 194 例、kernel prototype-tools 21 例与 kernel 全量 1106 例、build:check 2/2、git diff check 0；主检出合入后 shared-state/studio/chat-sessions 定向通过。未验项：真机双窗交互；build:check 未能在主检出复跑（本地工作区存在用户主动删除的文件，非本单代码问题）。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
