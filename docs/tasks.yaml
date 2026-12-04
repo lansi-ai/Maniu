@@ -5049,6 +5049,18 @@ tracks:
       inferred: false
       note: "改了什么：patterns.ts 的 PATTERN_PREVIEW_CSS 给 .preview-mobile-body 增加 scrollbar-width:none 与 -ms-overflow-style:none，并新增 .preview-mobile-body::-webkit-scrollbar{display:none}，消除 Windows Electron（Chromium 121+）因 scrollbar-width:thin 高于 ::-webkit-scrollbar 造成的右侧 10–12px 透明滚动条槽；libraries.ts 的 * 规则保持不变（避免影响其它滚动容器），确认全仓仅 patterns.ts 一处定义 .preview-mobile-body。实际命令与结果：实现线 prototype-patterns spec 6 例、prototype-page spec 49 例全绿，fast-check -Scope client 全绿，git diff check 0；主检出复跑 patterns 6 例通过，build:artifacts 7/7 gates。未验项：Windows Electron 实机滚动条视觉与左右边距对称性未做截图验收；跨平台（macOS overlay 滚动条）未复测。未 push。"
 
+    - id: T-446
+      title: 无限画布热更新保留画板坐标与外壳
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-445]
+      inferred: false
+      note: "改了什么：prototype-preview-preload 新增 pageContentContainerOf 与 patchBoardContent，无限画布画板只热替换 .lcoder-inf-frame > .lcoder-inf-scaler 的 innerHTML，不再对整个 section 赋值或 copyPlainAttributes，保留 section 的 style left/top、data-selected、.lcoder-inf-board-head 与 .lcoder-inf-frame 原节点与运行时缩放，标题变化仅同步 .lcoder-inf-board-title 文本；samePageContent 只比对 scaler 归一化正文；兜底路径 copyPlainAttributes 对 data-lcoder-board 跳过 style 与 data-selected（STICKY_BOARD_ATTRIBUTES）。实际命令与结果：实现线 hot-patch spec 6 例（新 1 画板回归 + 既有 5）、preload host 32 例全绿，fast-check -Scope desktop 全绿，git diff check 0；主检出复跑 6 例通过，build:artifacts 7/7 gates。未验项：GUI 实机无限画布平移缩放与热更新叠加未人工验收；build:check 仍被既有 prune 文件阻断未跑。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
