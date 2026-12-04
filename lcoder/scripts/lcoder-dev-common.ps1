@@ -107,7 +107,7 @@ function Start-DesktopInstance {
     $rebuild = 'call "' + (Join-Path $Root 'lcoder\scripts\rebuild.cmd') + '"'
     $command = "$rebuild && $launch"
     $process = Start-Process -FilePath 'cmd.exe' `
-      -ArgumentList '/d', '/c', "$command > `"$LogPath`" 2>&1" `
+      -ArgumentList '/d', '/c', "($command) > `"$LogPath`" 2>&1" `
       -WorkingDirectory $Root -WindowStyle Hidden -PassThru
     return $process.Id
   } finally {
