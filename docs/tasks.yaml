@@ -4929,6 +4929,18 @@ tracks:
       inferred: false
       note: "改了什么：新增 state/sessions-store（Zustand vanilla store，sessions/finishedSessionIds/lastError，setSessions/applyHostEvent/refresh/bindBridge，统一 commit 负责排序、running 比对与结束通知，导出 sortSessions 供 app 复用）；pendingSnapshots 改用一期 pending-store；sessions/sessionsRef/runningSessionsRef/sessionsChangedTimerRef/finishedSessionIds 与五个 api-session 手动分支全部删除，loadSessions 委托权威 refresh；catalog 改 TanStack useQuery 并新增独立 appModelCatalog 键，避免与工作室目录缓存互相污染；App 拆薄外壳由 EnsureQueryClientProvider 兜底；新增 sessions-store 纯 store 单测 6 例。实际命令与结果：实现线 7 个定向 spec 中 store 6/6、app-session-refresh 3/3、chat-sessions 11/11、chat-cloud-models 9/9、chat-cloud-fallback 5/5、pending-notification 14/14 全绿，app-launch-route 仍为基线 4 失败 8 通过未新增；fast-check -Scope client typecheck/oxlint 通过、vitest 1388/1392，git diff check 0；主检出快进合入后两份 spec 复跑 6+3 全绿，rebuild client 完成，pnpm run build:artifacts 7/7 gates 通过。未验项：未启动应用人工验收；实现线记录三处必要偏离（settleRunTurn 遍历全部 ended id、loadSessions 移至 markSessionRunning 之前避免 vanilla store 误报结束、卸载清 QueryClient 缓存避免 gc 计时器留存），均已由定向 spec 覆盖。未 push。"
 
+    - id: T-436
+      title: 原型域审计状态机与只读查询收编
+      status: done
+      face: 用户端
+      type: 重构
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-435]
+      inferred: false
+      note: "改了什么：新增 visual-audit-machine（idle/fixing/fixed/residual，issues/detailOpen/autoHealUsed/healTurnPending/autoHealRequestSeq，RESET/AUDIT_CLEAN/AUDIT_FOUND/HEAL_SEND_FAILED/TOGGLE_DETAIL）与 5 例纯状态机单测；studio-app 删掉视觉审计 3 个 useState 与 2 个 ref，改 useActorRef/useSelector，自动追修由 autoHealRequestSeq 单调计数驱动，暂存读取删 stagedReadDisposedRef 改 prototypeStaged 查询并保留 skipStagedReadRef；prototype-page 拆 EnsureQueryClientProvider 薄外壳，蓝图读取与 load() 的暂存/快照读取改 queryClient.query（staleTime 0，写后仍取最新），新增 prototype 前缀查询键。实际命令与结果：实现线机器 spec 5/5、studio 98/98、原型页 49/49、面板 13/13；主检出复跑 5+49 全绿；fast-check -Scope client typecheck/oxlint 通过、vitest 1393/1397（仍仅 app-launch-route 基线 4 例失败）；rebuild client 完成，build:artifacts 7/7 gates。未验项：未启动应用人工验收；实现线子会话中途额度耗尽，剩余 prototype-page 迁移与验证由监督窗口接手完成；因 fetchQuery 在 5.108 标记 deprecated，改用 queryClient.query 以过 no-deprecated 门禁。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
