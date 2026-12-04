@@ -4893,6 +4893,18 @@ tracks:
       inferred: false
       note: "改了什么：co-design-thread 删除 onProbeComplete 猜完成与 staged.json 轮询，回合只认本轮 turn 编号的 turn/end 或已收到 turn/start 后 running 转 false，prototype_stage 成功仅静默刷新预览；kernel 多页模板工作区（manifest.json 存在）改为单轨，仅允许 pageId + pageHtml → writeStagedTemplatePage，传 patches/extraCss/extraScript 显式拒绝并给出改用指引，单页与 REQ-* 行为不变；新增 desktop/shared-state.ts 托管唯一 pending 快照（upsert/resolve/clearSession/snapshot）与 host spec，ipc 接入并向主窗与所有 Studio 窗口广播快照与 sessions-changed，新增 getPendingInteractions 首载；client app/studio 改为权威快照投影，ChatView 按 activeSessionId 过滤，turn/end 或 running=false 清理该会话 pending；app 在 status(running)/activity 时置 blank=false，renamed/sessions-changed 刷新摘要。实际命令与结果：实现线 i18n 1318 文件 0、studio 95 例、chat-sessions 11 例、desktop 全量 194 例、kernel prototype-tools 21 例与 kernel 全量 1106 例、build:check 2/2、git diff check 0；主检出合入后 shared-state/studio/chat-sessions 定向通过。未验项：真机双窗交互；build:check 未能在主检出复跑（本地工作区存在用户主动删除的文件，非本单代码问题）。未 push。"
 
+    - id: T-433
+      title: 提问卡跟随当前回合指令
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-432]
+      inferred: false
+      note: "改了什么：co-design-thread 把唯一一处 questions.map 从历史回合之前移到当前轮 UserTurn 之后、studio-turn-running 之前，DOM 顺序改为历史回合 → 当前轮指令 → 提问卡 → 当前轮进度 → 输入框；重开工作室时即使没有本地 UserTurn，待答卡也落在历史回合之后；studio-thread-empty 增加 questions.length === 0 条件，待答卡可见时收起空白提示；收起仍由主进程 pending 快照单源驱动，回执失败沿用卡内报错并保留已选答案与自填内容，未改 CSS、locale、bridge 与回合结束机制。实际命令与结果：实现线 fast-check -Scope client -Specs packages/lcoder/client/tests/prototype-studio.client.spec.tsx 通过（typecheck 0、oxlint 0、vitest 98 passed）、git diff --check 0；新增 3 条用例覆盖提问卡顺序与跨会话过滤、eventResult clientId/eventId 回执与 turn/end 收束、初始待答无本地指令，旧两轮成组与迟到 turn/end 用例断言未改且全绿；主检出快进合入后 rebuild client 完成。未验项：真机 1280×800 与 1100×660 深浅色手验、真实主进程快照驱动。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
