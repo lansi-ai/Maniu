@@ -85,6 +85,13 @@ describe('母版实时换肤预览', () => {
     expect(profile).toContain(translate('zh', 'protoPattern.mobile.profileGrid.name'))
   })
 
+  it('移动端滚动容器隐藏滚动条，避免右侧多出透明槽宽', () => {
+    const html = buildPatternPreviewHtml(DEFAULT_PROTOTYPE_LIBRARY, 'mobile.home', 'light', zh)
+    const rule = html.match(/\.preview-mobile-body \{[^}]*/u)?.[0] ?? ''
+    expect(rule).toContain('scrollbar-width: none')
+    expect(html).toContain('.preview-mobile-body::-webkit-scrollbar { display: none; }')
+  })
+
   it('桌面端输出宽屏骨架与居中弹窗入口', () => {
     for (const pattern of DESKTOP_PAGE_PATTERNS) {
       const html = buildPatternPreviewHtml(DEFAULT_PROTOTYPE_LIBRARY, pattern.id, 'light', zh)

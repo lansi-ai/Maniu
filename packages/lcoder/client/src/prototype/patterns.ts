@@ -828,7 +828,8 @@ export function buildPatternOverlayScript(): string {
 /** 预览专属布局与宿主弹窗样式；颜色全部引用设计令牌。 */
 export const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: var(--bg-canvas); }
 .preview-mobile { display: flex; flex-direction: column; min-height: 100vh; background: var(--bg-canvas); }
-.preview-mobile-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 18px; overflow-y: auto; }
+.preview-mobile-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 18px; overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
+.preview-mobile-body::-webkit-scrollbar { display: none; }
 .preview-tabbar {
   display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; flex: 0 0 56px;
   border-top: var(--border-width, 1px) solid var(--border); background: var(--bg-surface);
