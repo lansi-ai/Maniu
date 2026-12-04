@@ -1200,7 +1200,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const retryRule = 'prototype_stage 返回失败项时按失败项修正后重试 1 到 2 次；仍失败就如实报告，不留半成品。'
   const removeRule = '用户对某个选中元素填写「不需要 / 不要 / 去掉 / 删掉」等简短否定词时，代表「将该元素从界面上移除」，请直接删除该元素并暂存，切勿误解为「保持不变」。'
   const reportRule = '最后用简洁 Markdown 汇报：先用 1 句话总括，再按模块用无序列表「- **模块名**：一句话说明核心功能与交互」逐条列出；涉及多个模块或变更点时禁止挤成一大段无换行流水账；不复述工具调用与内部重试过程，也不要提 .spec/prototypes/ 这类内部文件路径或字节数。'
-  const noAskRule = '暂存预览不会覆盖正式文件，因此除非指令完全空白，否则直接按最合理的界面设计调用 prototype_stage 产出暂存结果供用户看图确认，严禁调用 ask_user_question 反问打断。'
+  const noAskRule = '暂存预览不会覆盖正式文件，因此除非指令完全空白，否则直接按最合理的界面设计调用 prototype_stage 产出暂存结果供用户看图确认；但发现指令有歧义（例如用户想新增或改造的功能在模板里已有专门页面，或指令与当前页定位明显冲突）时，先用 1 到 2 句话说明现状并给出推荐方案，请用户确认后再动手，不要硬猜覆盖当前页；任何情况下都不要调用 ask_user_question 阻塞弹窗。'
   const tokenRule = '改动必须复用现有设计系统变量与 `.ui-*` 基础类，不新增裸色值、不改主色与圆角体系；组件库里不存在的新组件（如轮播、抽屉、步骤条）允许基于现有 CSS 变量在当前页内自包含实现，但必须同时适配亮暗主题，保证文字与背景对比清晰可读。'
   // 模板自身 :root 里的真实变量；非空时同时替换多页速查清单一角，避免与白名单口径打架。
   const cssVariables = input.cssVariables ?? []
@@ -1310,7 +1310,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ? [
       `1. 极简修改流：只改界面表现，prototype_stage 固定 requirementId "__template__" 与 changeKind 'visual'；改页前先 file_read 目标页${stagedFirstClause}，改完用 pageId + pageHtml 提交完整干净正文（含本页局部 style/轻量 script；引擎自动 @scope 隔离），summary 给 1 到 4 条人话要点，不要读取或搜索 staged.json。`,
       `2. 视觉与组件自由度：颜色、圆角、阴影、字体只复用${cssVariables.length > 0 ? '下方变量清单里的真实变量' : 'tokens.css 的 :root 变量'}（禁止臆造），亮暗主题都要清晰可读；新建或改造轮播、弹窗、抽屉、步骤条等复杂组件时，直接用标准自包含 HTML + CSS + 轻量 JS 干净实现，不要盲套不熟悉内部结构的 .ui-* 复杂类；跨页跳转用 data-go-page，其余页保持原样。`,
-      '3. 看图排障与交付：带截图或整页复核时，先对照截图与 file_read 的源码定位根因，一次改净（禁止用 !important 糊弄）；暂存不会覆盖正式版，工具返回失败项时按失败项修正后重试 1 到 2 次，直接交付不反问，用简洁人话说明根因与改动。',
+      '3. 看图排障与交付：带截图或整页复核时，先对照截图与 file_read 的源码定位根因，一次改净（禁止用 !important 糊弄）；暂存不会覆盖正式版，发现指令有歧义（如用户想新增或改造的功能在模板里已有专门页面，或指令与当前页定位明显冲突）时，先用 1 到 2 句话说明现状并给出推荐方案，请用户确认后再动手，不要硬猜覆盖当前页，也不调用 ask_user_question 阻塞反问；工具返回失败项时按失败项修正后重试 1 到 2 次，其余情况直接交付，用简洁人话说明根因与改动。',
     ]
     : (() => {
       const lines: string[] = []

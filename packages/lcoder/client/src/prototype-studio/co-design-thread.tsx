@@ -227,6 +227,14 @@ function isLiveTurnEvent(value: unknown, type: 'turn/start' | 'turn/end'): boole
     && value.event.type === type
 }
 
+/** 宿主回合事件里的真实回合号；缺失或非法值返回 null。 */
+function turnNumberOf(value: unknown): number | null {
+  if (!isRecord(value) || !isRecord(value.event)) return null
+  const data = isRecord(value.event.data) ? value.event.data : undefined
+  const turn = data?.turn
+  return typeof turn === 'number' && Number.isFinite(turn) ? turn : null
+}
+
 /** 宿主事件帧自带的 epoch 毫秒时间戳；快照、历史记录或非法值返回 undefined。 */
 function eventTimeOf(value: unknown): number | undefined {
   if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return undefined
@@ -311,6 +319,8 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   const lastTurnRef = useRef<StudioTurnEcho | undefined>(undefined)
   /** 本轮的失败原因；settle 时写进 round.error。 */
   const turnErrorRef = useRef('')
+  /** 本回合在流里看到的真实回合号；只有与它一致的 turn/end 才算本轮结束。 */
+  const activeTurnNumberRef = useRef<number | null>(null)
   /** 当前轮次的发出时刻；渲染期同步，避免流回调闭包读到上一轮的值。 */
   const activeSentAtRef = useRef(0)
   const translateRef = useRef(t)
@@ -380,12 +390,27 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
       && sentAt > 0
       && (eventTime === undefined || eventTime >= sentAt)
     if (live) {
-      if (isLiveTurnEvent(frame.value, 'turn/start')) setTurnStartAt(eventTime ?? Date.now())
-      if (isLiveTurnEvent(frame.value, 'turn/end')) setTurnEndAt(eventTime ?? Date.now())
-      const failure = turnFailureOf(frame.value)
-      if (failure !== '') {
-        recordTurnFailure(failure)
-        settle()
+      if (isLiveTurnEvent(frame.value, 'turn/start')) {
+        setTurnStartAt(eventTime ?? Date.now())
+        const turnNumber = turnNumberOf(frame.value)
+        if (turnNumber !== null) activeTurnNumberRef.current = turnNumber
+      } else if (isLiveTurnEvent(frame.value, 'turn/end')) {
+        // 只认本回合真实回合号的结束帧：上一轮尾巴或排队前的旧回执不能提前收束新一轮。
+        const activeTurnNumber = activeTurnNumberRef.current
+        if (activeTurnNumber !== null && turnNumberOf(frame.value) === activeTurnNumber) {
+          setTurnEndAt(eventTime ?? Date.now())
+          const failure = turnFailureOf(frame.value)
+          if (failure !== '') {
+            recordTurnFailure(failure)
+            settle()
+          }
+        }
+      } else {
+        const failure = turnFailureOf(frame.value)
+        if (failure !== '') {
+          recordTurnFailure(failure)
+          settle()
+        }
       }
     }
     const action = actionOfFrame(frame.value)
@@ -434,14 +459,20 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     setProcessOpen(null)
   }, [turn])
 
+  /** 新发出的一轮还没看到自己的 turn/start，先清空回合号，上一轮的尾巴不能算到本轮。 */
+  useEffect(() => {
+    activeTurnNumberRef.current = null
+  }, [activeSentAt])
+
   useEffect(() => {
     const text = humanTextOf(feed.snippet).trim()
     if (text !== '') liveReplyRef.current = text
   }, [feed])
 
-  /** 保障 1：本轮发出后宿主报过运行中，再回到 false 就结束等待。 */
+  /** 保障 1：本轮发出后宿主报过运行中，再回到 false 就结束等待；没见到本轮回合号时先不结论。 */
   useEffect(() => {
     if (!applying || eventRunning) return
+    if (activeTurnNumberRef.current === null) return
     if (runningSinceRef.current >= activeSentAt) settle()
   }, [applying, activeSentAt, eventRunning, settle])
 

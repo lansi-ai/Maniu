@@ -562,6 +562,7 @@ describe('点选截图与视觉复核', () => {
     const stageTurn = async (): Promise<void> => {
       await typeInstruction('把轮播间距调大')
       await click('studio-send-instruction')
+      emitLiveTurnStart()
       state.staged = VISUAL
       emitEvent('api-session/status', 'chat-1', true)
       await flush()
@@ -628,6 +629,7 @@ describe('半静默视觉体检自愈', () => {
   async function stageTurn(): Promise<void> {
     await typeInstruction('把轮播改成高对比度')
     await click('studio-send-instruction')
+    emitLiveTurnStart()
     state.staged = VISUAL
     emitEvent('api-session/status', 'chat-1', true)
     await flush()
@@ -695,6 +697,7 @@ describe('半静默视觉体检自愈', () => {
     expect(parts.filter(part => isRecord(part) && part.type === 'image')).toHaveLength(1)
 
     // 自动追修回合结束：体检 0 异常，绿条可展开看修前问题。
+    emitLiveTurnStart()
     emitEvent('api-session/status', 'chat-1', true)
     await flush()
     emitEvent('api-session/status', 'chat-1', false)
@@ -718,6 +721,7 @@ describe('半静默视觉体检自愈', () => {
     marks.mockClear()
     await settleVisualAudit()
 
+    emitLiveTurnStart()
     emitEvent('api-session/status', 'chat-1', true)
     await flush()
     emitEvent('api-session/status', 'chat-1', false)
@@ -895,6 +899,7 @@ describe('暂存控制条', () => {
 
     // 这一轮宿主暂存出结果：回合结束后画布自动切到修改后，并高亮改动区域。
     state.staged = VISUAL
+    emitLiveTurnStart()
     emitEvent('api-session/status', 'chat-1', true)
     await flush()
     emitEvent('api-session/status', 'chat-1', false)
@@ -1981,6 +1986,7 @@ describe('模板精调独立会话', () => {
 
   /** 用宿主运行态事件收束本轮，让发送入口与新会话按钮恢复可用。 */
   async function settleTurn(sessionId: string): Promise<void> {
+    emitLiveTurnStart()
     emitEvent('api-session/status', sessionId, true)
     await flush()
     emitEvent('api-session/status', sessionId, false)
@@ -2521,6 +2527,11 @@ function emitFrame(value: unknown, streamId = 'stream-1'): void {
   })
 }
 
+/** 让当前回合先带上真实回合号；宿主运行态回落才会被当成该回合结束。 */
+function emitLiveTurnStart(turn = 1): void {
+  emitFrame({ type: 'event', event: { type: 'turn/start', seq: 0, time: Date.now() + 1, data: { turn } } })
+}
+
 /** 把一条宿主事件送给当前挂载的订阅者。 */
 function emitEvent(name: string, ...args: readonly unknown[]): void {
   act(() => {
@@ -2641,7 +2652,7 @@ describe('协作流实时进度', () => {
     expect(element('studio-turn-running')).not.toBeNull()
 
     // 本回合的 turn/start 先到，后面的 turn/end 才能算到这一轮头上。
-    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: {} } })
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: { turn: 1 } } })
     emitFrame({
       type: 'event',
       event: {
@@ -2665,7 +2676,7 @@ describe('协作流实时进度', () => {
     expect(live?.textContent).toContain('已把主按钮改成主色')
     expect(live?.textContent).not.toContain('class="x"')
 
-    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 3, time: Date.now() + 2, data: { reason: { kind: 'completed' } } } })
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 3, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
     await flush()
     expect(onStageComplete).toHaveBeenCalledTimes(1)
     expect(element('studio-turn-running')).toBeNull()
@@ -2682,7 +2693,7 @@ describe('协作流实时进度', () => {
     await render(
       <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={{ instruction: '调整首页', anchors: [], sentAt }} onStageComplete={vi.fn()} />,
     )
-    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: {} } })
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: { turn: 1 } } })
     emitFrame({
       type: 'event',
       event: {
@@ -2716,7 +2727,7 @@ describe('协作流实时进度', () => {
     await click('studio-turn-process-toggle')
     expect(element('studio-turn-process-panel')).toBeNull()
 
-    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 3, time: Date.now() + 2, data: { reason: { kind: 'completed' } } } })
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 3, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
     await flush()
     const doneToggle = element('studio-turn-done')?.querySelector<HTMLElement>('[data-testid="studio-turn-process-toggle"]')
     expect(doneToggle).not.toBeNull()
@@ -2732,7 +2743,7 @@ describe('协作流实时进度', () => {
     await render(
       <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={first} onStageComplete={vi.fn()} />,
     )
-    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: {} } })
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: { turn: 1 } } })
     emitFrame({
       type: 'assistant-stream',
       frame: {
@@ -2740,7 +2751,7 @@ describe('协作流实时进度', () => {
         chunk: { type: 'text-delta', text: '已经把主按钮改成主色' },
       },
     })
-    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 2, time: Date.now() + 2, data: { reason: { kind: 'completed' } } } })
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 2, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
     await flush()
     expect(elements('studio-round')).toHaveLength(1)
 
@@ -2753,7 +2764,7 @@ describe('协作流实时进度', () => {
       )
     })
     await flush()
-    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 3, time: Date.now() + 3, data: {} } })
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 3, time: Date.now() + 3, data: { turn: 2 } } })
     emitFrame({
       type: 'assistant-stream',
       frame: {
@@ -2761,7 +2772,7 @@ describe('协作流实时进度', () => {
         chunk: { type: 'text-delta', text: '卡片间距已调大' },
       },
     })
-    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 4, time: Date.now() + 4, data: { reason: { kind: 'completed' } } } })
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 4, time: Date.now() + 4, data: { turn: 2, reason: { kind: 'completed' } } } })
     await flush()
 
     expect(elements('studio-round')).toHaveLength(2)
@@ -2808,6 +2819,52 @@ describe('协作流实时进度', () => {
     expect(onStageComplete).toHaveBeenCalledTimes(1)
   })
 
+  it('新回合先收到上一轮的 turn/end 不会提前收束，匹配到本轮回合号才完成', async () => {
+    const onStageComplete = vi.fn()
+    const bridge = makeStreamBridge()
+    const first: StudioTurnEcho = {
+      instruction: '把主按钮改成主色', anchors: [], sentAt: Date.now() - 60_000,
+    }
+    await render(
+      <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={first} onStageComplete={onStageComplete} />,
+    )
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: first.sentAt + 1, data: { turn: 4 } } })
+    emitFrame({
+      type: 'event',
+      event: { type: 'turn/end', seq: 2, time: first.sentAt + 2, data: { turn: 4, reason: { kind: 'completed' } } },
+    })
+    await flush()
+    expect(onStageComplete).toHaveBeenCalledTimes(1)
+    expect(elements('studio-round')).toHaveLength(1)
+
+    const second: StudioTurnEcho = {
+      instruction: '把卡片间距调大', anchors: [], sentAt: Date.now(),
+    }
+    await act(async () => {
+      root.render(
+        <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={second} onStageComplete={onStageComplete} />,
+      )
+    })
+    await flush()
+
+    // 上一轮的结束帧迟到（事件时间已落在新回合之后），但回合号仍是旧的，不能收束新回合。
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 3, time: Date.now() + 1, data: { turn: 4, reason: { kind: 'completed' } } } })
+    await flush()
+    expect(element('studio-turn-running')).not.toBeNull()
+    expect(elements('studio-round')).toHaveLength(1)
+    expect(onStageComplete).toHaveBeenCalledTimes(1)
+
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 4, time: Date.now() + 2, data: { turn: 5 } } })
+    await flush()
+    expect(element('studio-turn-running')).not.toBeNull()
+
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 5, time: Date.now() + 3, data: { turn: 5, reason: { kind: 'completed' } } } })
+    await flush()
+    expect(elements('studio-round')).toHaveLength(2)
+    expect(element('studio-turn-running')).toBeNull()
+    expect(onStageComplete).toHaveBeenCalledTimes(2)
+  })
+
   it('收到回合错误后卡片显示失败原因而不是已完成', async () => {
     const onStageComplete = vi.fn()
     const bridge = makeStreamBridge()
@@ -2838,6 +2895,8 @@ describe('协作流实时进度', () => {
     await render(
       <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={turn()} onStageComplete={onStageComplete} />,
     )
+    // 先看到本轮回合号，宿主运行态回落才算本轮结束；否则排队新回合可能被上一轮回执提前收束。
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: { turn: 1 } } })
     emitEvent('api-session/status', 'chat-1', true)
     await flush()
     emitEvent('api-session/status', 'chat-1', false)

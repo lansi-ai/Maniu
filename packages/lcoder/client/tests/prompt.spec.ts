@@ -122,6 +122,19 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
     expect(prompt).not.toContain('.ui-carousel')
   })
 
+  it('指令与已有页面或当前页定位冲突时先说明现状并给方案确认，不硬猜覆盖当前页', () => {
+    const single = buildStudioCoDesignPrompt({ ...BASE_INPUT, isFirstTurn: true })
+    const multi = buildStudioCoDesignPrompt({ ...TEMPLATE_INPUT, isFirstTurn: true })
+    for (const prompt of [single, multi]) {
+      expect(prompt).toContain('用户想新增或改造的功能在模板里已有专门页面')
+      expect(prompt).toContain('指令与当前页定位明显冲突')
+      expect(prompt).toContain('先用 1 到 2 句话说明现状并给出推荐方案')
+      expect(prompt).toContain('请用户确认后再动手，不要硬猜覆盖当前页')
+      // 只提示、不弹阻塞式问答。
+      expect(prompt).toContain('ask_user_question')
+    }
+  })
+
   it('续轮省略作用域、整页清单、变量全集与三条约定，只留基准与目标页路径', () => {
     const first = buildStudioCoDesignPrompt({ ...TEMPLATE_INPUT, isFirstTurn: true })
     const next = buildStudioCoDesignPrompt({ ...TEMPLATE_INPUT, isFirstTurn: false })
