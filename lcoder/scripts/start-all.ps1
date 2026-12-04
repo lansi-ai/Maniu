@@ -49,10 +49,7 @@
 # Web 的 DSH_HOME 默认落到本检出的 .dsh-home（已在 .gitignore），不写用户目录。
 param(
   [switch]$Fast,
-  [switch]$NoWeb,
   [switch]$NoDesktop,
-  [switch]$Legacy,
-  [int]$WebPort = 3080,
   [switch]$Stop,
   [switch]$ListOnly,
   [switch]$KeepFollowing,
@@ -73,7 +70,6 @@ $OutputEncoding = [Text.UTF8Encoding]::new()
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $logDir = Join-Path $root 'lcoder\logs'
-$webLog = Join-Path $logDir 'web.log'
 $desktopLog = Join-Path $logDir 'desktop-main.log'
 $cloudApiLog = Join-Path $logDir 'cloud-api.log'
 # -StartCloudApi 固定把本地 API 起在这个地址（与 -CloudApi 默认端口一致）。
@@ -636,38 +632,20 @@ function Wait-PortReleased {
   return (-not (Test-PortListening -Port $Port))
 }
 
-# 构建两边共用的产物。新客户端只要 build:artifacts（根 tsdown 的 Host 面产出 desktop lib，
-# Client 面同时产出 client/lib/dist，桌面外壳 build 是旧壳的打包产物门禁）；-Legacy 与
-# dev.ts 的构建门禁一致：先全量 artifacts，再旧壳桌面 build。
-# 旧壳的浏览器标题在构建期由 DSH_CLIENT_TITLE 定；注入 Maniu，避免工作区窗口标题仍是上游名。
 function Invoke-RepoBuild {
-  param([switch]$Legacy)
-  $previousTitle = $env:DSH_CLIENT_TITLE
-  if ($Legacy) { $env:DSH_CLIENT_TITLE = 'Maniu' }
-  try {
-    $steps = @(
-      @{ Label = 'build:artifacts'; Command = 'pnpm --config.verify-deps-before-run=false run build:artifacts' }
-    )
-    if ($Legacy) {
-      $steps += @{ Label = '桌面外壳 build'; Command = 'pnpm --config.verify-deps-before-run=false --filter @deepseek-ai/dsh-desktop run build' }
+  $steps = @(
+    @{ Label = 'build:artifacts'; Command = 'pnpm --config.verify-deps-before-run=false run build:artifacts' }
+  )
+  foreach ($step in $steps) {
+    Write-Host ("---- 构建 {0}：{1} ----" -f $step.Label, $step.Command) -ForegroundColor Cyan
+    $started = Get-Date
+    & cmd.exe /d /c $step.Command
+    $code = $LASTEXITCODE
+    $elapsed = [int]((Get-Date) - $started).TotalSeconds
+    if ($code -ne 0) {
+      throw ("{0} 失败（退出码 {1}），产物不可用；只改过产物以外的东西时可用 -Fast 跳过构建。" -f $step.Command, $code)
     }
-    foreach ($step in $steps) {
-      Write-Host ("---- 构建 {0}：{1} ----" -f $step.Label, $step.Command) -ForegroundColor Cyan
-      $started = Get-Date
-      & cmd.exe /d /c $step.Command
-      $code = $LASTEXITCODE
-      $elapsed = [int]((Get-Date) - $started).TotalSeconds
-      if ($code -ne 0) {
-        throw ("{0} 失败（退出码 {1}），产物不可用；只改过产物以外的东西时可用 -Fast 跳过构建。" -f $step.Command, $code)
-      }
-      Write-Host ("✓ {0} 完成（{1} 秒）" -f $step.Label, $elapsed) -ForegroundColor Green
-    }
-  } finally {
-    if ($null -eq $previousTitle) {
-      Remove-Item Env:DSH_CLIENT_TITLE -ErrorAction SilentlyContinue
-    } else {
-      $env:DSH_CLIENT_TITLE = $previousTitle
-    }
+    Write-Host ("✓ {0} 完成（{1} 秒）" -f $step.Label, $elapsed) -ForegroundColor Green
   }
 }
 
@@ -756,32 +734,9 @@ function Read-DesktopInspectors {
     $match.Matches[0].Groups[2].Value, $match.Matches[0].Groups[3].Value)
 }
 
-# 停掉请求的一边或两边，并核对端口释放。返回是否干净。
-# 桌面按当前模式核对 inspector 端口：新客户端 9829/9822/9830，旧壳 9229/9222/9230。
 function Stop-OwnedSides {
-  param([bool]$StopWeb, [bool]$StopDesktop, [switch]$Legacy)
+  param([bool]$StopDesktop)
   $clean = $true
-  if ($StopWeb) {
-    $web = @(Get-RepoWebProcesses -Port $WebPort)
-    $foreign = @(Get-PortOwnerProcesses -Port $WebPort | Where-Object { -not (Test-RepoWebProcess -Process $_ -Port $WebPort) })
-    if ($web.Count -eq 0) {
-      if ($foreign.Count -gt 0) {
-        Write-Host ("Web：端口 {0} 被本检出以外的进程占用（PID {1}），不动它。" -f $WebPort, (($foreign | ForEach-Object { $_.ProcessId }) -join ',')) -ForegroundColor Red
-        $clean = $false
-      } else {
-        Write-Host ("Web：本检出没有实例在跑，端口 {0} 空着。" -f $WebPort) -ForegroundColor Green
-      }
-    } else {
-      Stop-RepoProcessTrees -Processes $web
-      Clear-StartAllState
-      if (Wait-PortReleased -Port $WebPort) {
-        Write-Host ("Web：已停止，端口 {0} 已释放。" -f $WebPort) -ForegroundColor Green
-      } else {
-        Write-Host ("Web：进程已停但端口 {0} 仍被占用。" -f $WebPort) -ForegroundColor Red
-        $clean = $false
-      }
-    }
-  }
   if ($StopDesktop) {
     $deadline = (Get-Date).AddSeconds(20)
     while ((Get-Date) -lt $deadline) {
@@ -797,7 +752,7 @@ function Stop-OwnedSides {
       Write-Host ("桌面：仍有残留 PID {0}。" -f (($left | ForEach-Object { $_.ProcessId }) -join ',')) -ForegroundColor Red
       $clean = $false
     }
-    foreach ($port in @(Get-DesktopInspectorPorts -Legacy:$Legacy)) {
+    foreach ($port in @(Get-DesktopInspectorPorts)) {
       if (Test-PortListening -Port $port.Value) {
         $owners = @(Get-PortOwnerProcesses -Port $port.Value | Where-Object { Test-ProcessOwnedByCheckout -Process $_ })
         if ($owners.Count -gt 0) {
@@ -817,11 +772,8 @@ function Stop-OwnedSides {
 # ==== 主流程 ====
 
 if ($Help) { Show-Usage; return }
-Assert-WebPort
-$runWeb = -not $NoWeb
 $runDesktop = -not $NoDesktop
-if (-not $runWeb -and -not $runDesktop) { throw '-NoWeb 与 -NoDesktop 同时给出，没有要处理的一边。' }
-$desktopModeLabel = if ($Legacy) { '旧壳（-Legacy）' } else { '新客户端' }
+$desktopModeLabel = '新客户端'
 $env:PATH = (Join-Path $env:USERPROFILE '.pnpm\bin') + ';' + $env:PATH
 $env:NO_COLOR = '1'
 $env:FORCE_COLOR = '0'
@@ -839,11 +791,6 @@ $cloudApiPid = Get-RecordedCloudApiPid
 
 if ($ListOnly) {
   Write-Host ("本检出 {0}（桌面：{1}）" -f $root, $desktopModeLabel) -ForegroundColor Cyan
-  if ($runWeb) {
-    $web = @(Get-RepoWebProcesses -Port $WebPort)
-    if ($web.Count -eq 0) { Write-Host ("Web：没有正在运行的实例（端口 {0}）。" -f $WebPort) -ForegroundColor Green }
-    else { $web | ForEach-Object { Write-Host ("Web：会停掉 PID {0}（{1}）" -f $_.ProcessId, $_.Name) } }
-  }
   if ($runDesktop) {
     $desktop = @(Get-RepoDesktopProcesses -Root $root)
     if ($desktop.Count -eq 0) { Write-Host '桌面：没有正在运行的实例。' -ForegroundColor Green }
@@ -868,19 +815,10 @@ if ($ListOnly) {
 }
 
 if ($Stop) {
-  # 先停 API：它按状态文件独立识别，随后停 Web 会清整份状态，顺序不能反。
   $apiClean = Stop-OwnedCloudApi
-  $sidesClean = Stop-OwnedSides -StopWeb $runWeb -StopDesktop $runDesktop -Legacy:$Legacy
+  $sidesClean = Stop-OwnedSides -StopDesktop $runDesktop
   if (-not $apiClean -or -not $sidesClean) { exit 1 }
   return
-}
-
-if ($runWeb -and (Test-PortListening -Port $WebPort)) {
-  $owners = @(Get-PortOwnerProcesses -Port $WebPort)
-  $ours = @($owners | Where-Object { Test-RepoWebProcess -Process $_ -Port $WebPort })
-  if ($ours.Count -eq 0) {
-    throw ("端口 {0} 已被本检出以外的进程占用（PID {1}）；不动它，换一个 -WebPort。" -f $WebPort, (($owners | ForEach-Object { $_.ProcessId }) -join ','))
-  }
 }
 
 # 云端探测放在构建与停旧实例之前：地址不通就尽早失败，别先花掉一轮构建、也别拆掉在跑的实例。
@@ -939,55 +877,27 @@ if ($SkipCloudCheck) {
   Write-Host ("云端：探测 {0} → {1}（可用）" -f $cloudHealthUrl, $probe.Detail) -ForegroundColor Green
 }
 $env:LCODER_CLOUD_BASE_URL = $CloudApi
-Write-Host ("云端：已注入 LCODER_CLOUD_BASE_URL={0}（Web 与桌面两个子进程继承）" -f $CloudApi) -ForegroundColor Cyan
+Write-Host ("云端：已注入 LCODER_CLOUD_BASE_URL={0}" -f $CloudApi) -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 Write-Host ("本检出 {0}（桌面：{1}）" -f $root, $desktopModeLabel) -ForegroundColor Cyan
-# 先停旧实例：桌面被单实例锁挡住的报错比这难看得多。
-Stop-OwnedSides -StopWeb $runWeb -StopDesktop $runDesktop -Legacy:$Legacy | Out-Null
-# 停 Web 会清掉整份状态文件；本地 API 的记录要在那之后补写，-Stop 才认得它。
+Stop-OwnedSides -StopDesktop $runDesktop | Out-Null
 if ($cloudApiPid -gt 0) {
-  Save-StartAllState -LauncherPid 0 -Port $WebPort -ApiPid $cloudApiPid -ApiPort 5081
+  Save-StartAllState -LauncherPid 0 -Port 0 -ApiPid $cloudApiPid -ApiPort 5081
   Write-Host ("API：PID {0} 已记入状态文件（-Stop 只停这一条记录且签名吻合的进程）" -f $cloudApiPid) -ForegroundColor DarkGray
 }
-if ($runWeb) { if (Test-Path -LiteralPath $webLog) { Remove-Item -LiteralPath $webLog -Force } }
 if ($runDesktop) { if (Test-Path -LiteralPath $desktopLog) { Remove-Item -LiteralPath $desktopLog -Force } }
 
 if ($Fast) { Write-Host '构建：跳过（-Fast）' -ForegroundColor DarkGray }
-else { Invoke-RepoBuild -Legacy:$Legacy }
+else { Invoke-RepoBuild }
 
-$webUrl = ''
 $desktopUrl = ''
-if ($runWeb) {
-  $webStarted = Get-Date
-  $webPid = Start-WebInstance
-  Save-StartAllState -LauncherPid $webPid -Port $WebPort -ApiPid $cloudApiPid
-  Write-Host ("Web：已启动（PID {0}），日志 {1}" -f $webPid, $webLog) -ForegroundColor Cyan
-  $result = Wait-SideReady -Name 'web' -LogPath $webLog -LauncherPid $webPid -Started $webStarted
-  if (-not $result.Ready) {
-    Write-Host ("Web 未就绪：{0}。最后几行：" -f $result.Reason) -ForegroundColor Red
-    $result.Tail | Select-Object -Last 20 | ForEach-Object { Write-Host "  $_" }
-    exit 1
-  }
-  $webUrl = $result.Url
-  # 就绪后补记监听进程：启动器（cmd → pnpm）会先退，命令行又不含检出根，
-  # 只记启动器会让下一次 -Stop / 启动把端口 owner 当成本检出以外的进程。
-  $listenerPid = Get-WebListenerPid -Port $WebPort
-  if ($listenerPid -gt 0) {
-    Save-StartAllState -LauncherPid $webPid -Port $WebPort -WebPid $listenerPid -ApiPid $cloudApiPid
-    Write-Host ("Web：监听进程 PID {0}（已记入状态）" -f $listenerPid) -ForegroundColor DarkGray
-  }
-  Write-Host ("Web 就绪：{0}" -f $webUrl) -ForegroundColor Green
-}
-
 if ($runDesktop) {
   $desktopStarted = Get-Date
-  # 构建已在上一步做完：这里走 launch（新客户端）或 start:desktop（旧壳），不再重复构建；
-  # 运行时冒烟是旧壳的发布验收口径，start-all 一律不跑（显式复核用 start-desktop -Smoke -Legacy）。
-  $desktopPid = Start-DesktopInstance -Root $root -LogPath $desktopLog -SkipBuild -Legacy:$Legacy
+  $desktopPid = Start-DesktopInstance -Root $root -LogPath $desktopLog -SkipBuild
   Write-Host ("桌面：已启动（{0}，PID {1}），日志 {2}" -f $desktopModeLabel, $desktopPid, $desktopLog) -ForegroundColor Cyan
   $result = Wait-SideReady -Name 'desktop' -LogPath $desktopLog -LauncherPid $desktopPid -Started $desktopStarted `
-    -ReadyPattern (Get-DesktopReadyPattern -Legacy:$Legacy)
+    -ReadyPattern (Get-DesktopReadyPattern)
   if (-not $result.Ready) {
     Write-Host ("桌面未就绪：{0}。最后几行：" -f $result.Reason) -ForegroundColor Red
     $result.Tail | Select-Object -Last 20 | ForEach-Object { Write-Host "  $_" }
@@ -1002,7 +912,6 @@ Write-Host '---- 就绪 ----' -ForegroundColor Green
 $cloudProbeLabel = if ($SkipCloudCheck) { '跳过探测' } else { '健康检查 200' }
 Write-Host ("云端  : {0}（{1}）" -f $CloudApi, $cloudProbeLabel)
 if ($cloudApiPid -gt 0) { Write-Host ("        本地 API PID {0}（本脚本拉起；日志 {1}）" -f $cloudApiPid, $cloudApiLog) -ForegroundColor DarkGray }
-if ($runWeb) { Write-Host ("Web   : {0}" -f $webUrl); Write-Host ("        日志 {0}" -f $webLog) -ForegroundColor DarkGray }
 if ($runDesktop) {
   Write-Host ("桌面  : {0}（{1}）" -f $desktopUrl, $desktopModeLabel)
   $inspectors = Read-DesktopInspectors -LogPath $desktopLog
@@ -1010,23 +919,14 @@ if ($runDesktop) {
   Write-Host ("        日志 {0}" -f $desktopLog) -ForegroundColor DarkGray
 }
 $stopHint = 'lcoder\scripts\start-all.cmd -Stop'
-if ($runWeb -and $WebPort -ne 3080) { $stopHint += (" -WebPort {0}" -f $WebPort) }
-if (-not $runWeb) { $stopHint += ' -NoWeb' }
 if (-not $runDesktop) { $stopHint += ' -NoDesktop' }
-if ($runDesktop -and $Legacy) { $stopHint += ' -Legacy' }
 Write-Host ("停止：{0}    （Ctrl+C 只停止跟随，不停实例）" -f $stopHint) -ForegroundColor DarkGray
 
-if (-not $KeepFollowing -or (-not $runWeb -and -not $runDesktop)) { return }
+if (-not $KeepFollowing -or -not $runDesktop) { return }
 
-$webPrinted = (Read-LogDelta -LogPath $webLog).Count
 $desktopPrinted = (Read-LogDelta -LogPath $desktopLog).Count
 Write-Host '---- 跟随日志（Ctrl+C 退出；实例继续运行） ----' -ForegroundColor DarkGray
 while ($true) {
-  if ($runWeb) {
-    $delta = Read-LogDelta -LogPath $webLog -From $webPrinted
-    foreach ($raw in $delta.Lines) { Write-Host ("[web] {0}" -f (Remove-AnsiColors -Line $raw)) }
-    $webPrinted = $delta.Count
-  }
   if ($runDesktop) {
     $delta = Read-LogDelta -LogPath $desktopLog -From $desktopPrinted
     foreach ($raw in $delta.Lines) { Write-Host ("[desktop] {0}" -f (Remove-AnsiColors -Line $raw)) }

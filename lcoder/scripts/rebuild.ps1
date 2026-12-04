@@ -14,7 +14,7 @@
 #   lcoder\scripts\rebuild.cmd all             # 全量 build:artifacts 加 build:check（连上游）
 #   lcoder\scripts\rebuild.cmd client -DryRun  # 只说客户端是否过期，不真的构建
 param(
-  [ValidateSet('auto', 'workspace', 'kernel', 'client', 'desktop', 'lcoder-desktop', 'profile', 'all')]
+  [ValidateSet('auto', 'kernel', 'client', 'lcoder-desktop', 'profile', 'all')]
   [string]$Layer = 'auto',
   [switch]$DryRun
 )
@@ -34,8 +34,7 @@ $profileWorkspace = Join-Path $profileDir 'pnpm-workspace.yaml'
 # 装配源只有 cordis.patch.yml；profile 的 package.json 与 node_modules 链接只能在这里补。
 # 缺了它们，外壳的 client 半边不进插件清单，新树启动看到的是原版 DSH。
 $profileLinks = @(
-  @{ name = '@maniu/kernel';    path = (Join-Path $root 'packages\lcoder\kernel') },
-  @{ name = '@maniu/workspace'; path = (Join-Path $root 'packages\lcoder\workspace') }
+  @{ name = '@maniu/kernel';    path = (Join-Path $root 'packages\lcoder\kernel') }
 )
 
 # 与 packages/boot/app-boot 的 initProfile 模板一致：out-of-tree 插件要的 pnpm 设置。
@@ -75,9 +74,7 @@ $layers = @(
        @('exec', 'tsx', 'scripts/generate-typert.ts'),
        @('--filter', '@maniu/kernel', 'run', 'bundle')
      ) },
-  @{ name = 'workspace'; source = 'packages\lcoder\workspace\src'; artifact = 'packages\lcoder\workspace\lib\client.js';    filter = '@maniu/workspace'; note = '外壳产物由宿主直出：刷新页面即生效，不用重启' },
   @{ name = 'client';    source = 'packages\lcoder\client\src';    artifact = 'packages\lcoder\client\lib\dist\index.html'; filter = '@maniu/client';    script = @('--filter', '@maniu/client', 'exec', 'vite', 'build'); label = '@maniu/client vite build'; note = '新客户端产物由桌面端直出：刷新窗口即生效，不用重启' },
-  @{ name = 'desktop';   source = 'apps\desktop\src';              artifact = 'apps\desktop\lib\main.js';                  filter = '@deepseek-ai/dsh-desktop'; note = '主进程/preload 改动：要重启实例' },
   @{ name = 'lcoder-desktop'; source = 'packages\lcoder\desktop\src'; artifact = 'packages\lcoder\desktop\lib\preload.cjs'; filter = '@maniu/desktop'; note = '桌面主进程/preload 改动：要重启桌面实例';
      steps = @(
        @('--filter', '@maniu/desktop', 'exec', 'tsc', '-p', 'tsconfig.json'),
@@ -142,22 +139,19 @@ function Get-Stale {
 }
 
 function Get-ProfileManifest {
-  # 与主检出已验证的 package.json 同形；两条 link 指向当前树，换 worktree 就换目标。
+  # 与 lcoder/base-host.cordis.yml 对齐：只保留 @deepseek-ai/dsh-base 与本树 @maniu/kernel。
   $kernel = 'link:' + ($profileLinks[0].path -replace '\\', '/')
-  $workspace = 'link:' + ($profileLinks[1].path -replace '\\', '/')
   $text = @"
 {
-  "name": "dsh-profile-desktop",
+  "name": "dsh-profile-lcoder",
   "private": true,
   "dependencies": {
-    "@maniu/kernel": "$kernel",
-    "@maniu/workspace": "$workspace"
+    "@maniu/kernel": "$kernel"
   },
   "dsh": {
     "profile": {
       "bundles": [
-        "@deepseek-ai/dsh-base",
-        "@deepseek-ai/dsh-web-app"
+        "@deepseek-ai/dsh-base"
       ]
     }
   }

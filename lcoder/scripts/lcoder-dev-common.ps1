@@ -18,46 +18,33 @@ function Get-ClientDevelopmentUserData {
   return (Join-Path $Root '.dsh-home\electron-user-data')
 }
 
-# 列出属于本检出的桌面进程。
-# 旧壳：electron 带旧 user-data-dir，或 node 跑本仓 apps/desktop/scripts/dev.ts。
-# 新客户端：launch.mjs 以本检出 packages\lcoder\desktop 为 app 路径、把 <DSH_HOME>\electron-user-data
-# 传给 electron，宿主子进程也带本检出的 host-entry.js；主进程与宿主都按这两条路径认。
+# 列出属于本检出的桌面进程（packages/lcoder/desktop 的 launch.mjs 与 host-entry.js）。
 function Get-RepoDesktopProcesses {
   param([Parameter(Mandatory = $true)][string]$Root)
-  $electronData = Get-DesktopDevelopmentUserData -Root $Root
   $clientData = Get-ClientDevelopmentUserData -Root $Root
   $clientApp = Join-Path $Root 'packages\lcoder\desktop'
   $all = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine }
   return @($all | Where-Object {
     ($_.Name -eq 'electron.exe' -and (
-        $_.CommandLine -like "*$electronData*" -or
         $_.CommandLine -like "*$clientData*" -or
         $_.CommandLine -like "*$clientApp*"
       )) -or
-    ($_.Name -eq 'node.exe' -and $_.CommandLine -like "*$Root*" -and (
-        $_.CommandLine -like '*scripts*dev.ts*' -or
-        $_.CommandLine -like '*host-entry.js*'
-      ))
+    ($_.Name -eq 'node.exe' -and $_.CommandLine -like "*$Root*" -and $_.CommandLine -like '*host-entry.js*')
   })
 }
 
-# 桌面就绪行：旧壳等带 token 的 dsh web 行；新客户端等主进程打印的宿主就绪行。
-# 新客户端日志里宿主自己也会打 dsh web 行，所以两种模式各用各的，不混判。
+# 桌面就绪行：新客户端主进程打印的宿主就绪行。
 function Get-DesktopReadyPattern {
   param([switch]$Legacy)
-  if ($Legacy) { return 'dsh web:\s*(http://\S+)' }
   return 'lcoder desktop: 宿主已就绪\s+(http://\S+)'
 }
 
-# 桌面 inspector 端口：旧壳 9229/9222/9230，新客户端 9829/9822/9830；环境变量覆盖两者通用。
+# 桌面 inspector 端口：9829/9822/9830；支持环境变量覆盖。
 # @returns @{ Name; Value }[]，Name 为 main / renderer / host。
 function Get-DesktopInspectorPorts {
   param([switch]$Legacy)
-  $defaults = if ($Legacy) {
-    @{ main = 9229; renderer = 9222; host = 9230 }
-  } else {
-    @{ main = 9829; renderer = 9822; host = 9830 }
-  }
+  $defaults = @{ main = 9829; renderer = 9222; host = 9830 }
+  $defaults.renderer = 9822
   $envNames = @{ main = 'DSH_DESKTOP_MAIN_INSPECT_PORT'; renderer = 'DSH_DESKTOP_RENDERER_DEBUG_PORT'; host = 'DSH_DESKTOP_HOST_INSPECT_PORT' }
   $ports = @()
   foreach ($name in @('main', 'renderer', 'host')) {
@@ -115,17 +102,10 @@ function Start-DesktopInstance {
   if ($RunSmoke) { Remove-Item Env:\DSH_DESKTOP_SKIP_RUNTIME_SMOKE -ErrorAction SilentlyContinue }
   else { $env:DSH_DESKTOP_SKIP_RUNTIME_SMOKE = '1' }
   try {
-    if ($Legacy) {
-      # -SkipBuild 走 start:desktop（跳过构建门禁）；改过源码不要用它，会跑旧产物。
-      $scriptName = if ($SkipBuild) { 'start:desktop' } else { 'dev:desktop' }
-      $command = "$pnpm run $scriptName"
-    } else {
-      $launch = "$pnpm --filter @maniu/desktop run launch"
-      # 启动前先按层增量重建：各层产物都是最新时 rebuild 0.2 秒跳过，改过哪层就只重编哪层。
-      # -SkipBuild（start-desktop -Fast）也走这条：它省掉的是整仓 build:artifacts，不是新的源码。
-      $rebuild = 'call "' + (Join-Path $Root 'lcoder\scripts\rebuild.cmd') + '"'
-      $command = "$rebuild && $launch"
-    }
+    $launch = "$pnpm --filter @maniu/desktop run launch"
+    # 启动前先按层增量重建：各层产物都是最新时 rebuild 0.2 秒跳过，改过哪层就只重编哪层。
+    $rebuild = 'call "' + (Join-Path $Root 'lcoder\scripts\rebuild.cmd') + '"'
+    $command = "$rebuild && $launch"
     $process = Start-Process -FilePath 'cmd.exe' `
       -ArgumentList '/d', '/c', "$command > `"$LogPath`" 2>&1" `
       -WorkingDirectory $Root -WindowStyle Hidden -PassThru

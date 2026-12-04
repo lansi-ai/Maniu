@@ -192,7 +192,6 @@ export function ensureBuild({ mode, environment, log }) {
   }
   const layers = [
     { name: 'kernel', source: join(ROOT, 'packages', 'lcoder', 'kernel', 'src'), artifact: join(ROOT, 'packages', 'lcoder', 'kernel', 'lib', 'index.js'), filter: '@maniu/kernel' },
-    { name: 'workspace', source: join(ROOT, 'packages', 'lcoder', 'workspace', 'src'), artifact: join(ROOT, 'packages', 'lcoder', 'workspace', 'lib', 'client.js'), filter: '@maniu/workspace' },
   ]
   for (const layer of layers) {
     const stale = !existsSync(layer.artifact) || newestMtime(layer.source) > statSync(layer.artifact).mtimeMs
@@ -205,7 +204,7 @@ export function ensureBuild({ mode, environment, log }) {
   const desktopStale = !existsSync(desktopArtifact)
     || newestMtime(join(ROOT, 'apps', 'desktop', 'src')) > statSync(desktopArtifact).mtimeMs
   if (mode === 'force' || baseMissing || desktopStale) {
-    log(runPnpm(['--filter', '@deepseek-ai/dsh-desktop', 'run', 'build'], 'desktop build', environment))
+    log(runPnpm(['--filter', '@maniu/desktop', 'run', 'build'], 'desktop build', environment))
     rebuilt.push('desktop')
   }
   if (rebuilt.length === 0) log('build: artifacts are current')
@@ -246,19 +245,17 @@ export function prepareProfile({ log }) {
   writeFileSync(join(PROFILE, 'cordis.patch.yml'), `${replaced.trimEnd()}\n${PROFILE_LOCAL}`)
   const link = packagePath => `link:${packagePath.replaceAll('\\', '/')}`
   const manifest = {
-    name: 'dsh-profile-desktop',
+    name: 'dsh-profile-lcoder',
     private: true,
     dependencies: {
       '@maniu/kernel': link(join(ROOT, 'packages', 'lcoder', 'kernel')),
-      '@maniu/workspace': link(join(ROOT, 'packages', 'lcoder', 'workspace')),
     },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } },
   }
   writeFileSync(join(PROFILE, 'package.json'), `${JSON.stringify(manifest, undefined, 2)}\n`)
   const scoped = join(PROFILE, 'node_modules', '@maniu')
   mkdirSync(scoped, { recursive: true })
   linkDirectory(join(ROOT, 'packages', 'lcoder', 'kernel'), join(scoped, 'kernel'))
-  linkDirectory(join(ROOT, 'packages', 'lcoder', 'workspace'), join(scoped, 'workspace'))
   log(`profile: ${PROFILE}`)
 }
 
