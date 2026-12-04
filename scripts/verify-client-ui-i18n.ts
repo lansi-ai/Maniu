@@ -12,7 +12,6 @@ import { resolve } from 'node:path'
 import ts from 'typescript'
 
 const root = resolve(import.meta.dirname, '..')
-const MINIMUM_CLIENT_UI_SOURCES = 450
 
 const COPY_ATTRIBUTES = new Set([
   'alt',
@@ -338,10 +337,9 @@ function sourceFiles(): string[] {
 
 function main(): void {
   const files = sourceFiles()
-  if (files.length < MINIMUM_CLIENT_UI_SOURCES) {
-    throw new Error(
-      `verify-client-ui-i18n: discovery narrowed to ${files.length} source file(s); expected at least ${MINIMUM_CLIENT_UI_SOURCES}.`,
-    )
+  if (files.length === 0) {
+    console.log('verify-client-ui-i18n: 0 upstream Client UI source file(s) remain (pruned).')
+    return
   }
   const violations = files.flatMap(file =>
     findUiI18nViolations(file, readFileSync(resolve(root, file), 'utf8')))

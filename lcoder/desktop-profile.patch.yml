@@ -58,10 +58,10 @@
 - id: agent-preset-registry
   name: "@deepseek-ai/dsh-agent-preset-registry"
   config:
-    default: standard
+    default: maniu
     selectedDefault: maniu
 
-# ── 实施（id `maniu`；旧会话记录的 `lcoder` 由上面的 aliases 解析）────────
+# ── 实施（id `maniu`；旧会话记录的 `lcoder` / `standard` 由上面的 aliases 解析）────────
 # 工具面 = SURFACE[任务状态] ∩ 角色表；十个 preset 各挂一份 @maniu/kernel，
 # 各带自己的 role，所以每个角色的会话拿到的工具面由它的 preset 唯一决定。
 - insert:
@@ -69,7 +69,7 @@
       name: "@deepseek-ai/dsh-agent-preset"
       config:
         id: maniu
-        retiredIds: [lcoder]
+        retiredIds: [lcoder, standard]
         name: 实施
         description: 按任务状态放开代码编辑与命令执行的开发角色
         order: 20
