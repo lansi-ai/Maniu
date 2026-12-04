@@ -4810,6 +4810,18 @@ tracks:
       inferred: false
       note: "减负重构。删除了：TemplateCanvasEdge* 与 collectTemplateCanvasEdges、锚点与走廊路由、悬停/点击/淡化、manifest 与 readTemplateCanvasManifest、SVG 层与 .lcoder-inf-edge* 样式及 dash 动画、target-glow、底部连线循环与 states/nav 开关、右侧接线速览与相关 locale/CSS；infinite-canvas 净减约 780 行。保留：泳道画板与状态卡、缩放/全览/恢复/拖拽平移、data-go-page 跳页、单页与画布切换、布局与手机尺寸热更新。实际命令与结果：实现线 i18n 1318 文件 0、framed 16 例、studio 88 例、templates-panel 33 例、git diff check 0，残留检索无 edges 引用（测试仅保留 not.toContain）；主检出合入后两份 spec 104 例与 build:check 2/2 通过，rebuild client 完成并重启。偏差：一并移除依赖 edges 的右侧接线速览与两个仅控连线显隐的开关。未验项：真机画布交互观感。未 push。"
 
+    - id: T-426
+      title: 画布总览禁用画板内点击跳页
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-425]
+      inferred: false
+      note: "改了什么：infinite-canvas 的 handleClick 入口在 body[data-canvas-layout='canvas'] 时直接 return，不再处理 data-go-page/data-nav-page/data-page 与导航项跳页；单页模式跳页、画布缩放/平移/拖标题/单击选中/双击进单页/Alt 选元素均保留；spec 用 mountCanvas(layout) 参数化并新增画布不跳、单页可跳两条用例。实际命令与结果：实现线 framed 18 例与 studio 88 例 0、i18n 1318 文件 0、git diff check 0；主检出合入后 framed spec 通过，rebuild client 完成并重启。已知取舍：画布模式同一入口的 data-open-sheet/data-open-modal 委托也随早退关闭（浮层演练仍可走 preview-state 消息），工单未要求保留。未验项：真机画布点击观感。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
