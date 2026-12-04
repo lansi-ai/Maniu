@@ -4953,6 +4953,18 @@ tracks:
       inferred: false
       note: "改了什么：requirement-detail 拆 EnsureQueryClientProvider 薄外壳，评审报告/版本对比/修订批注三处手写读盘改 useQuery（新增 requirementReport/requirementCompare/requirementAnnotations 键，批注 staleTime Infinity 并删 snapshotCache ref 与 disposed 标记）；task-detail 同法拆壳，implementing 期证据清单改 taskEvidence 查询并在验收后 invalidate；docs/PROJECT-RULES.md §0 Stack 更新为 React 19 · XState v5 · Zustand v5 · TanStack Query v5，新增 §1.1 前端状态分层三条硬约束（只读查询用 Query、跨组件共享态与宿主事件镜像用 Zustand store、流式与乱序生命周期用 XState 机器）。实际命令与结果：实现线六个定向 spec 145/145；主检出合入（先 rebase 消解 query-keys 追加冲突）后复跑 11+48+13+45+24+4 全绿；fast-check -Scope client typecheck/oxlint 通过、vitest 1393/1397（仅 app-launch-route 基线 4 例失败）；rebuild client 完成，build:artifacts 7/7 gates。未验项：docs/PROJECT-RULES.zh.md 仓库中不存在（用户此前主动删除，按规则不恢复），双语同步仅落英文版；未跑 test:docs／markdown 门禁；未启动应用人工验收。未 push。"
 
+    - id: T-438
+      title: 客户端状态棘轮门禁与规则文档双语补齐
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-437]
+      inferred: false
+      note: "改了什么：新增 lcoder/scripts/verify-client-state-ratchet.mjs（零依赖 ESM，导出 checkClientStateRatchet，CEILINGS useEffect 218 / useRef 58，拦截非白名单 onPendingInteractions/getPendingInteractions 与 onSessionsChanged 直连，低于水位时提示下调上限）与 .d.mts 类型声明；fast-check.ps1 在 client 视角 oxlint 之后、vitest 之前接入棘轮门禁并在 -DryRun 打印；新增 client-state-ratchet.spec.ts 8 例反例单测；按用户确认新建完整中文版 docs/PROJECT-RULES.zh.md（§0–§6 逐节对齐英文版，含 §1.1 三条铁律与棘轮说明）。实际命令与结果：主检出 node 棘轮脚本输出 218/218、58/58 且 exit 0；fast-check -Scope client -Specs 该 spec typecheck/oxlint/门禁/vitest 8 passed 全绿、rebuild auto 判定产物最新跳过；git diff check 0。未验项：verify-md-links 与 verify-md-wrap 全仓基线本身为红（约 2000 条既有断链、supervisor-prompt.md 换行），中文版链接单独校验可解析、未被点名；仅文档与脚本改动，未跑 build:artifacts 与 rebuild。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
