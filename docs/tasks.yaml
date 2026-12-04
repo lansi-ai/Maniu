@@ -4822,6 +4822,29 @@ tracks:
       inferred: false
       note: "改了什么：infinite-canvas 的 handleClick 入口在 body[data-canvas-layout='canvas'] 时直接 return，不再处理 data-go-page/data-nav-page/data-page 与导航项跳页；单页模式跳页、画布缩放/平移/拖标题/单击选中/双击进单页/Alt 选元素均保留；spec 用 mountCanvas(layout) 参数化并新增画布不跳、单页可跳两条用例。实际命令与结果：实现线 framed 18 例与 studio 88 例 0、i18n 1318 文件 0、git diff check 0；主检出合入后 framed spec 通过，rebuild client 完成并重启。已知取舍：画布模式同一入口的 data-open-sheet/data-open-modal 委托也随早退关闭（浮层演练仍可走 preview-state 消息），工单未要求保留。未验项：真机画布点击观感。未 push。"
 
+    - id: T-427
+      title: 会话侧栏折叠与低调短会话 ID
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-426]
+      inferred: false
+      note: "改了什么：session-groups 增 formatShortSessionId（session- 去前缀取 6 位 #xxxxxx）与 formatRelativeSessionTime（刚刚/HH:mm/昨天/MM-DD），模板精调同模板 ≥2 条折叠子分组（groupTitle/count/latestTime/children，搜索命中自动展开），搜索同时匹配 id 与短码；chat-sidebar 渲染折叠组、子行摘要或短码兜底、极轻相对时间与 title 完整 sessionId；studio-app 首轮发送成功后按首句 ≤16 字静默 rename 追加意图摘要，顶栏铅笔右侧渲染 studio-session-id 短码（等宽浅色、点击复制、tooltip 附短码）并锁 #root 颜色；chat-view 标题旁加 chat-session-id 同款；双语补 4 键。实际命令与结果：实现线 i18n 1318 文件 0、studio-session-groups 10 例与 studio 89 例、titlebar 5 例、git diff check 0；主检出合入后三份 spec 104 例通过，rebuild client 完成并重启。未验项：真机视觉与超长模板名排版。未 push。"
+    - id: T-428
+      title: 按真实回合号配对结束并补冲突确认规则
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-427]
+      inferred: false
+      note: "修复工作室回合错配/提前结束。改了什么：co-design-thread 新增 activeTurnNumberRef，非 replay 的 turn/start 记录 data.turn，turn/end 仅当回合号一致才 settle，eventRunning 变 false 也要求已记录本轮 turn；新发送回合重置；补单测（旧 turn/end {4} 不收束，turn/start {5}+turn/end {5} 才完成）；prompt 在 noAskRule 与多页交付第 3 条补「功能已有专门页面或指令与当前页定位明显冲突时先提示现状给推荐方案让用户确认，不硬猜覆盖」，仍禁 ask_user_question 阻塞。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 90 例、prompt 17 例、git diff check 0；主检出合入后两份 spec 通过，rebuild client 完成并重启。偏差：原测试夹具省略 data.turn，已按真实宿主口径补齐。未验项：真机交互。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
