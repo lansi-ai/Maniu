@@ -1333,6 +1333,15 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const visualAuditBlock = input.visualAuditIssues === undefined || input.visualAuditIssues.length === 0
     ? []
     : ['', buildStudioVisualAutoHealPrompt(input.visualAuditIssues)]
+  // 多锚点或整批自愈属于多步骤修改：先把用户可读的步骤写成清单，进度才有依据。
+  const multiStepTurn = input.anchors.length > 1 || (input.visualAuditIssues?.length ?? 0) > 0
+  const taskListBlock = multiStepTurn
+    ? [
+      '',
+      '【本轮任务清单】',
+      '本轮是多步骤修改：执行前先用 `todo_write` 写一份简短的、用户可读的任务清单（每项一句话），随实际进展整表提交更新（每完成或切换一步就重写整张清单）；单步骤、问答与闲聊不要写清单。',
+    ]
+    : []
 
   // 变量白名单只在首轮出现一次：多页模板由工作区块承载，其余场景紧跟 tokenRule。
   const cssVariableRule = multiPage || cssVariables.length === 0
@@ -1401,6 +1410,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       '【修改意见】',
       instructionBlock,
       ...(uxTip === '' ? [] : ['', '【UX 组件要点】', uxTip]),
+      ...taskListBlock,
       ...visualReviewBlock,
       ...visualAuditBlock,
       ...inspectHint,
@@ -1424,6 +1434,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
     ...(multiPage ? [] : visualSnapshotBlock),
     ...visualReviewBlock,
     ...visualAuditBlock,
+    ...taskListBlock,
     '',
     '【交付要求】',
     ...requirementLines,

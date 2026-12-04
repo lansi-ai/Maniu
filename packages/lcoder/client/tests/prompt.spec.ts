@@ -320,3 +320,43 @@ describe('buildStudioCoDesignPrompt 唯一目标页路径与变量清单', () =>
     expect(template).toContain('请先 file_read 当前页代码对照截图定位根因')
   })
 })
+
+describe('buildStudioCoDesignPrompt 任务清单引导', () => {
+  /** 两个锚点的多步骤修改；首轮与续轮都该带上清单引导。 */
+  const TWO_ANCHORS = [
+    { domPath: 'section > button#primary', html: '<button id="primary" />', css: 'color: #333', label: '主按钮', note: '改成主色' },
+    { domPath: 'section > div.card', html: '<div class="card" />', css: 'gap: 8px', label: '商品卡', note: '加大间距' },
+  ] as const
+
+  it('多锚点多步骤修改要求先用 todo_write 写用户可读清单并整表更新', () => {
+    for (const isFirstTurn of [true, false]) {
+      const prompt = buildStudioCoDesignPrompt({
+        ...BASE_INPUT,
+        anchors: TWO_ANCHORS,
+        isFirstTurn,
+      })
+      expect(prompt).toContain('【本轮任务清单】')
+      expect(prompt).toContain('`todo_write`')
+      expect(prompt).toContain('每项一句话')
+      expect(prompt).toContain('整表提交更新')
+    }
+  })
+
+  it('单锚点修改与无锚点问答不写清单引导', () => {
+    const single = buildStudioCoDesignPrompt({
+      ...BASE_INPUT,
+      anchors: [TWO_ANCHORS[0]],
+      isFirstTurn: true,
+    })
+    const chat = buildStudioCoDesignPrompt({
+      ...BASE_INPUT,
+      instruction: '这个页面现在用的是什么字体？',
+      anchors: [],
+      isFirstTurn: false,
+    })
+    for (const prompt of [single, chat]) {
+      expect(prompt).not.toContain('【本轮任务清单】')
+      expect(prompt).not.toContain('todo_write')
+    }
+  })
+})

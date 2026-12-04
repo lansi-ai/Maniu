@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import type { HostEvent, StreamFrame } from '@maniu/desktop/contract'
 import { useActorRef, useSelector } from '@xstate/react'
-import { ListTree } from 'lucide-react'
+import { CheckCircle2, ChevronRight, Circle, CircleSlash, ListTree, Loader2 } from 'lucide-react'
 import type { EventOutcome } from '../contract.ts'
 import { interactionOf, pendingForSession, type PendingInteraction, type QuestionDrafts } from '../chat/pending.ts'
 import type { Translate } from '../locale.ts'
@@ -19,9 +19,9 @@ import type { OpLiveFeed, OpLiveTrailItem } from '../shell/op-live-feed.ts'
 import { createPendingStore, usePendingItems } from '../state/pending-store.ts'
 import type { StudioAnchorDraft } from './anchor-composer.tsx'
 import type { StudioBridge } from './bridge.ts'
-import { coDesignMachine, humanTextOf, oneLineOf, type StudioTurnEcho } from './co-design-machine.ts'
+import { coDesignMachine, humanTextOf, oneLineOf, type StudioTaskStatus, type StudioTaskTodo, type StudioTurnEcho } from './co-design-machine.ts'
 
-export type { StudioSettledRound, StudioTurnEcho } from './co-design-machine.ts'
+export type { StudioSettledRound, StudioTaskStatus, StudioTaskTodo, StudioTurnEcho } from './co-design-machine.ts'
 export { briefOf, humanTextOf, oneLineOf } from './co-design-machine.ts'
 
 /** 流标识比首批帧晚到时先缓存的帧数上限；超出即丢弃最旧的，只影响已过期进度。 */
@@ -149,6 +149,91 @@ function ProcessToggle(props: {
   )
 }
 
+/** 一条任务行的可读状态名。 */
+function taskStatusLabel(t: Translate, status: StudioTaskStatus): string {
+  if (status === 'completed') return t('studio.taskStatusCompleted')
+  if (status === 'in_progress') return t('studio.taskStatusActive')
+  return t('studio.taskStatusPending')
+}
+
+/**
+ * 任务行状态图标：已完成打勾、进行中转圈、待开始空心圆；非运行轮不再转圈。
+ * @param props - 任务状态与是否仍在运行。
+ * @returns 行首状态图标。
+ */
+function TaskStatusIcon(props: { readonly status: StudioTaskStatus; readonly live: boolean }): JSX.Element {
+  if (props.status === 'completed') {
+    return <CheckCircle2 className="studio-task-row-icon" size={15} aria-hidden="true" />
+  }
+  if (props.status === 'in_progress') {
+    return props.live
+      ? <Loader2 className="studio-task-row-icon" size={15} data-active="true" aria-hidden="true" />
+      : <CircleSlash className="studio-task-row-icon" size={15} aria-hidden="true" />
+  }
+  return <Circle className="studio-task-row-icon" size={15} aria-hidden="true" />
+}
+
+/**
+ * 本轮任务进度卡：运行轮与历史轮共用同一张，折叠态由调用方按轮次保存。
+ *
+ * 头部是可用键盘操作的折叠按钮，显示「已完成 / 总数」；正文按工具给出的顺序
+ * 逐行列出任务，进行中加粗并带活动图标。只有两项及以上才渲染，单步骤沿用原有运行反馈。
+ * @param props - 任务清单、展开态、是否运行中、切换回调与词典。
+ * @returns 任务卡；清单不足两项时为空。
+ */
+function StudioTaskCard(props: {
+  readonly todos: readonly StudioTaskTodo[]
+  readonly open: boolean
+  readonly live: boolean
+  readonly onToggle: () => void
+  readonly t: Translate
+}): JSX.Element | null {
+  if (props.todos.length < 2) return null
+  const done = props.todos.filter(todo => todo.status === 'completed').length
+  const count = props.t('studio.taskCount', { done, total: props.todos.length })
+  const label = `${props.t('studio.taskTitle')} · ${count}`
+  return (
+    <div
+      className="studio-task-card"
+      data-testid="studio-turn-task-card"
+      data-live={props.live ? 'true' : 'false'}
+    >
+      <button
+        type="button"
+        className="studio-task-head"
+        data-testid="studio-turn-task-toggle"
+        data-open={props.open ? 'true' : 'false'}
+        aria-expanded={props.open}
+        aria-label={label}
+        title={label}
+        onClick={props.onToggle}
+      >
+        <span className="studio-task-title">{props.t('studio.taskTitle')}</span>
+        <span className="studio-task-count" data-testid="studio-turn-task-count">{count}</span>
+        <ChevronRight className="studio-task-chevron" size={13} aria-hidden="true" />
+      </button>
+      {props.open && (
+        <ol className="studio-task-list">
+          {props.todos.map((todo, index) => (
+            <li
+              key={`${todo.content}-${String(index)}`}
+              className="studio-task-row"
+              data-testid="studio-turn-task-row"
+              data-status={todo.status}
+            >
+              <TaskStatusIcon status={todo.status} live={props.live} />
+              <span className="studio-task-row-text">
+                <span className="studio-task-status-text">{taskStatusLabel(props.t, todo.status)}</span>
+                {todo.content}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+}
+
 /** 一条流里还没拿到流标识时暂存的帧。 */
 interface BufferedFrame {
   readonly streamId: string
@@ -171,9 +256,11 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   const actorRef = useActorRef(coDesignMachine)
   const snapshot = useSelector(actorRef, current => current)
   const applying = !snapshot.matches('idle')
-  const { rounds, feed, echo } = snapshot.context
+  const { rounds, feed, echo, todos } = snapshot.context
   /** 展开中的过程面板：`running` 表示本轮正在跑，其余键是已收束轮次的 sentAt。 */
   const [processOpen, setProcessOpen] = useState<string | null>(null)
+  /** 任务卡展开态：键同上；用户收起后同一轮内后续进度更新不再自动展开。 */
+  const [taskOpen, setTaskOpen] = useState<Readonly<Record<string, boolean>>>({})
   /** 草稿按交互 id 存在流组件里：流每帧重渲染（计时、进度）也不会丢用户填了一半的答案。 */
   const [drafts, setDrafts] = useState<Readonly<Record<string, QuestionDrafts>>>({})
   /** 待答交互只消费主进程权威快照：每实例一份 store，绑定与卸载都跟宿主桥走。 */
@@ -204,7 +291,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
         }
         return
       }
-      actorRef.send({ type: 'STREAM_FRAME', frame })
+      actorRef.send({ type: 'STREAM_FRAME', frame, streamId: frameStreamId })
     })
     return () => { off?.() }
   }, [actorRef, bridge])
@@ -216,7 +303,9 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     const buffered = bookkeeping.buffered
     bookkeeping.buffered = []
     for (const entry of buffered) {
-      if (entry.streamId === streamId) actorRef.send({ type: 'STREAM_FRAME', frame: entry.frame, replay: true })
+      if (entry.streamId === streamId) {
+        actorRef.send({ type: 'STREAM_FRAME', frame: entry.frame, replay: true, streamId: entry.streamId })
+      }
     }
   }, [actorRef, streamId])
 
@@ -230,6 +319,8 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
       return
     }
     setProcessOpen(null)
+    // 新轮重新从「自动展开」开始；上一轮用户收起的选择不带进下一轮。
+    setTaskOpen({})
     actorRef.send({ type: 'SYNC_TURN', turn })
   }, [actorRef, turn])
 
@@ -334,6 +425,17 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
                   />
                 )}
               </div>
+              {round.todos !== undefined && (
+                <StudioTaskCard
+                  todos={round.todos}
+                  open={taskOpen[processKey] ?? false}
+                  live={false}
+                  onToggle={() => {
+                    setTaskOpen(current => ({ ...current, [processKey]: !(current[processKey] ?? false) }))
+                  }}
+                  t={t}
+                />
+              )}
               {processExpanded && (
                 <TurnProcessPanel trail={round.trail} reasoning={round.reasoning ?? ''} t={t} />
               )}
@@ -371,6 +473,16 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
           onChange={(next) => { setDrafts(current => ({ ...current, [interaction.id]: next })) }}
         />
       ))}
+      {/* 任务卡排在提问卡之后、当前操作与耗时之前：先让用户确认范围，再看本轮进度。 */}
+      {applying && (
+        <StudioTaskCard
+          todos={todos}
+          open={taskOpen.running ?? true}
+          live
+          onToggle={() => { setTaskOpen(current => ({ ...current, running: !(current.running ?? true) })) }}
+          t={t}
+        />
+      )}
       {applying && (
         <div className="studio-turn-progress" data-testid="studio-turn-running" role="status">
           <span className="studio-turn-progress-bar" aria-hidden="true" />

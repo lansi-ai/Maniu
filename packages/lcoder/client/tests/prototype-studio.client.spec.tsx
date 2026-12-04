@@ -2635,6 +2635,24 @@ function emitFrame(value: unknown, streamId = 'stream-1'): void {
   })
 }
 
+/** 一条宿主任务清单帧：整表替换，空数组表示清空。 */
+function emitTodoWrite(
+  seq: number,
+  todos: readonly { readonly content: string; readonly status: string }[],
+  streamId = 'stream-1',
+): void {
+  emitFrame({ type: 'event', event: { type: 'todo/write', seq, time: Date.now(), data: { todos } } }, streamId)
+}
+
+/** 一条流级错误帧（不是物品帧），用于验证失败收尾。 */
+function emitStreamError(message: string): void {
+  act(() => {
+    for (const listener of [...frameListeners]) {
+      listener('stream-1', { kind: 'error', error: { message, code: 'TEST_ERROR' } })
+    }
+  })
+}
+
 /** 让当前回合先带上真实回合号；宿主运行态回落才会被当成该回合结束。 */
 let liveTurnNumber = 0
 
@@ -3106,6 +3124,250 @@ describe('协作流实时进度', () => {
   })
 })
 
+describe('协作流本轮任务卡', () => {
+  /** 一项任务；测试只关心标题与状态。 */
+  const todo = (content: string, status: 'pending' | 'in_progress' | 'completed') => ({ content, status })
+
+  /** 一轮回显；每例单独取时间戳，避免跨例串轮。 */
+  const turn = (sentAt = Date.now()): StudioTurnEcho => ({ instruction: '把主按钮改成主色', anchors: [], sentAt })
+
+  /** 挂载协作流并开到本轮 running：turn/start 的 seq 作为任务帧的下限。 */
+  async function renderRunning(bridge: StudioBridge, sentAt?: number): Promise<void> {
+    await render(
+      <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={turn(sentAt)} onStageComplete={vi.fn()} />,
+    )
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 10, time: Date.now() + 1, data: { turn: 1 } } })
+    await flush()
+  }
+
+  /** 本轮任务卡上的折叠按钮。 */
+  function taskToggle(): HTMLElement | null {
+    return element('studio-turn-task-toggle')
+  }
+
+  /** 只看运行轮的任务卡：上一轮收束后历史轮也会保留一张卡。 */
+  function runningCard(): HTMLElement | null {
+    return container.querySelector<HTMLElement>('[data-testid="studio-turn-task-card"][data-live="true"]')
+  }
+
+  it('没有清单或只有一步时不渲染任务卡，沿用原有运行反馈', async () => {
+    const bridge = makeStreamBridge()
+    await renderRunning(bridge)
+    expect(element('studio-turn-running')).not.toBeNull()
+    expect(element('studio-turn-task-card')).toBeNull()
+
+    // 单步骤清单也不占位：卡片只在两步及以上出现。
+    emitTodoWrite(11, [todo('改一处按钮颜色', 'in_progress')])
+    await flush()
+    expect(element('studio-turn-task-card')).toBeNull()
+    expect(element('studio-turn-running')).not.toBeNull()
+
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 12, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
+    await flush()
+    expect(element('studio-round')).not.toBeNull()
+    expect(element('studio-turn-task-card')).toBeNull()
+  })
+
+  it('整表替换：连续两次 todo/write 只显示后一份清单与计数', async () => {
+    const bridge = makeStreamBridge()
+    await renderRunning(bridge)
+    emitTodoWrite(11, [todo('读取首页', 'completed'), todo('压缩首屏', 'in_progress')])
+    await flush()
+    expect(element('studio-turn-task-card')?.textContent).toContain('读取首页')
+
+    emitTodoWrite(12, [
+      todo('压缩首屏', 'completed'),
+      todo('强化领券按钮', 'in_progress'),
+      todo('检查窄屏溢出', 'pending'),
+    ])
+    await flush()
+    const card = element('studio-turn-task-card')
+    expect(card?.textContent).toContain('压缩首屏')
+    expect(card?.textContent).toContain('强化领券按钮')
+    expect(card?.textContent).not.toContain('读取首页')
+    expect(elements('studio-turn-task-row')).toHaveLength(3)
+    expect(element('studio-turn-task-count')?.textContent).toBe('1 / 3 已完成')
+  })
+
+  it('空表视为有效快照：清空后任务卡消失', async () => {
+    const bridge = makeStreamBridge()
+    await renderRunning(bridge)
+    emitTodoWrite(11, [todo('读取首页', 'completed'), todo('压缩首屏', 'in_progress')])
+    await flush()
+    expect(element('studio-turn-task-card')).not.toBeNull()
+
+    emitTodoWrite(12, [])
+    await flush()
+    expect(element('studio-turn-task-card')).toBeNull()
+  })
+
+  it('用户收起后同一轮内的进度更新保持收起，不自动展开', async () => {
+    const bridge = makeStreamBridge()
+    await renderRunning(bridge)
+    emitTodoWrite(11, [todo('读取首页', 'completed'), todo('压缩首屏', 'in_progress')])
+    await flush()
+    expect(taskToggle()?.getAttribute('aria-expanded')).toBe('true')
+    expect(elements('studio-turn-task-row')).toHaveLength(2)
+
+    await click('studio-turn-task-toggle')
+    expect(taskToggle()?.getAttribute('aria-expanded')).toBe('false')
+    expect(elements('studio-turn-task-row')).toHaveLength(0)
+
+    emitTodoWrite(12, [
+      todo('读取首页', 'completed'),
+      todo('压缩首屏', 'completed'),
+      todo('检查窄屏溢出', 'in_progress'),
+    ])
+    await flush()
+    expect(taskToggle()?.getAttribute('aria-expanded')).toBe('false')
+    expect(elements('studio-turn-task-row')).toHaveLength(0)
+    expect(element('studio-turn-task-count')?.textContent).toBe('2 / 3 已完成')
+  })
+
+  it('正常结束保留最后一份真实进度：历史轮默认折叠，展开后未完成项状态不变', async () => {
+    const bridge = makeStreamBridge()
+    const sentAt = Date.now()
+    await renderRunning(bridge, sentAt)
+    emitTodoWrite(11, [
+      todo('读取首页', 'completed'),
+      todo('压缩首屏', 'completed'),
+      todo('强化领券按钮', 'in_progress'),
+    ])
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 12, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
+    await flush()
+
+    const round = element('studio-round') as HTMLElement
+    const toggle = round.querySelector<HTMLElement>('[data-testid="studio-turn-task-toggle"]')
+    expect(toggle).not.toBeNull()
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(round.querySelector('[data-testid="studio-turn-task-count"]')?.textContent).toContain('2 / 3')
+    // 历史轮不再转圈。
+    expect(round.querySelector('[data-active="true"]')).toBeNull()
+
+    await act(async () => { toggle?.click() })
+    await flush()
+    const rows = [...round.querySelectorAll<HTMLElement>('[data-testid="studio-turn-task-row"]')]
+    expect(rows).toHaveLength(3)
+    expect(rows[2]?.getAttribute('data-status')).toBe('in_progress')
+    expect(rows[2]?.textContent).toContain('进行中')
+    expect(rows[0]?.textContent).toContain('已完成')
+  })
+
+  it('失败收尾保留卡片但停止动画，回合结果与错误详情照常可见', async () => {
+    const bridge = makeStreamBridge()
+    await renderRunning(bridge)
+    emitTodoWrite(11, [todo('读取首页', 'completed'), todo('压缩首屏', 'in_progress')])
+    expect(element('studio-turn-task-card')).not.toBeNull()
+    emitFrame({
+      type: 'event',
+      event: {
+        type: 'turn/end', seq: 12, time: Date.now() + 2,
+        data: { turn: 1, reason: { kind: 'error', error: { message: '默认模型未配置', code: 'MODEL_NOT_CONFIGURED' } } },
+      },
+    })
+    await flush()
+
+    expect(element('studio-turn-error-badge')?.textContent).toContain('失败')
+    expect(element('studio-turn-error-detail')?.textContent).toContain('默认模型未配置')
+    expect(element('studio-turn-task-card')).not.toBeNull()
+    expect(container.querySelector('[data-active="true"]')).toBeNull()
+
+    await click('studio-turn-task-toggle')
+    const rows = elements('studio-turn-task-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[1]?.getAttribute('data-status')).toBe('in_progress')
+  })
+
+  it('流级错误帧同样收束并保留已收到的清单', async () => {
+    const bridge = makeStreamBridge()
+    await renderRunning(bridge)
+    emitTodoWrite(11, [todo('读取首页', 'completed'), todo('压缩首屏', 'in_progress')])
+    emitStreamError('连接中断')
+    await flush()
+
+    expect(element('studio-turn-running')).toBeNull()
+    expect(element('studio-turn-error-badge')).not.toBeNull()
+    expect(element('studio-turn-error-detail')?.textContent).toContain('连接中断')
+    expect(element('studio-turn-task-card')).not.toBeNull()
+    expect(container.querySelector('[data-active="true"]')).toBeNull()
+  })
+
+  it('旧轮、重复 seq、错回合号与其它流的清单都不会覆盖当前卡片', async () => {
+    const bridge = makeStreamBridge()
+    const first = turn()
+    await renderRunning(bridge, first.sentAt)
+    emitTodoWrite(11, [todo('读取首页', 'completed'), todo('压缩首屏', 'in_progress')])
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 12, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
+    await flush()
+
+    // 下一轮：turn/start seq 20，早于它的清单属于上一轮。
+    const second: StudioTurnEcho = { instruction: '把卡片间距调大', anchors: [], sentAt: Math.max(Date.now(), first.sentAt + 1) }
+    await act(async () => {
+      root.render(
+        <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={second} onStageComplete={vi.fn()} />,
+      )
+    })
+    await flush()
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 20, time: Date.now() + 3, data: { turn: 2 } } })
+    emitTodoWrite(13, [todo('上一轮的旧清单', 'in_progress'), todo('不该显示', 'pending')])
+    await flush()
+    expect(runningCard()).toBeNull()
+
+    emitTodoWrite(21, [todo('读取当前页', 'completed'), todo('调整卡片间距', 'in_progress')])
+    await flush()
+    expect(runningCard()?.textContent).toContain('调整卡片间距')
+
+    // 重复 seq：后写不覆盖先写。
+    emitTodoWrite(21, [todo('重复序号', 'completed'), todo('仍然不该显示', 'pending')])
+    await flush()
+    const card = runningCard()
+    expect(card?.textContent).toContain('调整卡片间距')
+    expect(card?.textContent).not.toContain('重复序号')
+
+    // 错回合号：帧里带 turn:1，但当前已是 turn:2。
+    emitFrame({
+      type: 'event',
+      event: { type: 'todo/write', seq: 22, time: Date.now(), data: { turn: 1, todos: [todo('旧回合', 'completed'), todo('不该显示', 'pending')] } },
+    })
+    await flush()
+    expect(runningCard()?.textContent).not.toContain('旧回合')
+
+    // 其它跟随流：上层已按流过滤，仍不能覆盖。
+    emitTodoWrite(23, [todo('别的流', 'completed'), todo('不该显示', 'pending')], 'stream-2')
+    await flush()
+    expect(runningCard()?.textContent).not.toContain('别的流')
+    expect(runningCard()?.textContent).toContain('调整卡片间距')
+  })
+
+  it('streamId 晚到补放的历史清单不会覆盖本轮卡片', async () => {
+    const bridge = makeStreamBridge()
+    const sentAt = Date.now()
+    await renderRunning(bridge, sentAt)
+    emitTodoWrite(11, [todo('读取首页', 'completed'), todo('压缩首屏', 'in_progress')])
+    await flush()
+    expect(element('studio-turn-task-card')?.textContent).toContain('压缩首屏')
+
+    // 流标识暂缺时重新缓存，再补放一条 seq 早于本轮 turn/start 的历史清单。
+    await act(async () => {
+      root.render(
+        <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" turn={turn(sentAt)} onStageComplete={vi.fn()} />,
+      )
+    })
+    await flush()
+    emitTodoWrite(2, [todo('历史轮清单', 'completed'), todo('不该覆盖', 'pending')])
+    await act(async () => {
+      root.render(
+        <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={turn(sentAt)} onStageComplete={vi.fn()} />,
+      )
+    })
+    await flush()
+
+    const card = element('studio-turn-task-card')
+    expect(card?.textContent).toContain('压缩首屏')
+    expect(card?.textContent).not.toContain('历史轮清单')
+  })
+})
+
 describe('协作流提问卡跟随当前轮', () => {
   /** 主进程权威待答快照替身：初值由 getPendingInteractions 返回，变化只能靠广播。 */
   function makePendingBridge(initial: readonly PendingInteractionSnapshot[] = []): {
@@ -3200,6 +3462,26 @@ describe('协作流提问卡跟随当前轮', () => {
     expect(elements('question-card')).toHaveLength(1)
     expect(card.textContent).toContain('只改当前页还是全部页面？')
     expect(card.textContent).not.toContain('别的会话的提问')
+  })
+
+  it('第 2 轮任务卡排在提问卡之后、当前操作与耗时之前', async () => {
+    const { bridge, broadcast } = makePendingBridge()
+    await startSecondRound(bridge)
+    broadcast([questionSnapshot('chat-1', 'evt-1', '只改当前页还是全部页面？')])
+    emitTodoWrite(1, [
+      { content: '读取当前页', status: 'completed' },
+      { content: '修改主按钮', status: 'in_progress' },
+    ])
+    await flush()
+
+    const thread = element('studio-thread') as HTMLElement
+    const nodes = [...thread.querySelectorAll<HTMLElement>('[data-testid]')]
+    const question = element('question-card') as HTMLElement
+    const task = element('studio-turn-task-card') as HTMLElement
+    const running = element('studio-turn-running') as HTMLElement
+    const order = [question, task, running].map(node => nodes.indexOf(node))
+    expect(order.every(index => index >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((left, right) => left - right))
   })
 
   it('回执带回正确 clientId 与 eventId，清空快照后卡片收起且第 2 轮由匹配 turn/end 收束', async () => {

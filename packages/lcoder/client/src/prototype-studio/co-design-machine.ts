@@ -15,6 +15,15 @@ import type { StudioAnchorDraft } from './anchor-composer.tsx'
 /** 单行提示的字符上限。 */
 const ACTIVITY_LIMIT = 140
 
+/** 宿主 `todo/write` 里的一项任务；状态只认这三个值，其它值按待开始处理。 */
+export type StudioTaskStatus = 'pending' | 'in_progress' | 'completed'
+
+/** 本轮任务清单的一项；内容已去掉首尾空白，空标题不会进入清单。 */
+export interface StudioTaskTodo {
+  readonly content: string
+  readonly status: StudioTaskStatus
+}
+
 /** 本轮已发出的一轮意见；发出去就先回显，不等宿主回执。 */
 export interface StudioTurnEcho {
   readonly instruction: string
@@ -38,6 +47,8 @@ export interface StudioSettledRound {
   readonly trail?: readonly OpLiveTrailItem[] | undefined
   /** 本轮思考过程；结束后仍可展开查看。 */
   readonly reasoning?: string | undefined
+  /** 本轮最后一份非空任务清单；没有收到清单或被显式清空时缺省。 */
+  readonly todos?: readonly StudioTaskTodo[] | undefined
 }
 
 /** 状态机上下文：一轮回合的全部时序事实都在这里，只通过 {@link assign} 更新。 */
@@ -54,6 +65,18 @@ export interface CoDesignContext {
   readonly baseChatRowCount: number
   /** 本轮实时过程快照。 */
   readonly feed: OpLiveFeed
+  /** 本轮最新的任务清单；整表替换，`[]` 表示已被清空。 */
+  readonly todos: readonly StudioTaskTodo[]
+  /** 当前任务清单来自哪条跟随流；用于挡住其它流的迟到事件。 */
+  readonly todoStreamId: string | null
+  /** 当前任务清单归属的真实回合号；缺失时为 null，仅靠 seq 判定。 */
+  readonly todoTurnNumber: number | null
+  /** 本轮 `turn/start` 的事件 seq；任务清单必须晚于它才属于本轮。 */
+  readonly todoTurnStartSeq: number | null
+  /** 最后接受的 `todo/write` seq；重复或倒序的帧据此丢弃。 */
+  readonly todoSeq: number | null
+  /** 已接受快照的单调计数，供界面区分「同一份清单被重复写入」。 */
+  readonly todoRevision: number
   /** 本回合工具调用名，按 callId 索引：`tool/result` 只带 callId。 */
   readonly toolNames: ReadonlyMap<string, string>
   /** 本轮流式写出的助手正文；回合收束时 chat 行还没落行，它兜底成回复。 */
@@ -87,7 +110,14 @@ export interface CoDesignContext {
 /** 协作流事件；`at` 允许测试注入可控时间，缺省取本机时间。 */
 export type CoDesignEvent =
   | { readonly type: 'SYNC_TURN'; readonly turn?: StudioTurnEcho | undefined; readonly at?: number | undefined }
-  | { readonly type: 'STREAM_FRAME'; readonly frame: StreamFrame; readonly replay?: boolean | undefined; readonly at?: number | undefined }
+  | {
+    readonly type: 'STREAM_FRAME'
+    readonly frame: StreamFrame
+    readonly replay?: boolean | undefined
+    /** 帧来源跟随流；上层已按流过滤，这里再挡一层跨流迟到帧。 */
+    readonly streamId?: string | undefined
+    readonly at?: number | undefined
+  }
   | { readonly type: 'HOST_STATUS'; readonly running: boolean; readonly at?: number | undefined }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -148,6 +178,45 @@ function turnNumberOf(value: unknown): number | null {
   const data = isRecord(value.event.data) ? value.event.data : undefined
   const turn = data?.turn
   return typeof turn === 'number' && Number.isFinite(turn) ? turn : null
+}
+
+/** 一条事件帧的 `seq`；缺失或非法值返回 null，调用方按到达顺序处理。 */
+function eventSeqOf(value: unknown): number | null {
+  if (!isRecord(value) || !isRecord(value.event)) return null
+  const seq = value.event.seq
+  return typeof seq === 'number' && Number.isFinite(seq) ? seq : null
+}
+
+/** 把一项宿主任务折叠成可渲染状态；空标题直接丢弃。 */
+function taskTodoOf(value: unknown): StudioTaskTodo | undefined {
+  if (!isRecord(value)) return undefined
+  const content = typeof value.content === 'string' ? value.content.trim() : ''
+  if (content === '') return undefined
+  const status: StudioTaskStatus = value.status === 'completed'
+    ? 'completed'
+    : value.status === 'in_progress'
+      ? 'in_progress'
+      : 'pending'
+  return { content, status }
+}
+
+/**
+ * 解析 `todo/write` 帧的完整清单；整表替换，显式空数组表示清空。
+ * @param value - 宿主流帧的 `frame.value`。
+ * @returns 任务清单；不是 `todo/write` 帧或没有 `todos` 字段时为 undefined。
+ */
+function todoWriteOf(value: unknown): readonly StudioTaskTodo[] | undefined {
+  if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return undefined
+  if (value.event.type !== 'todo/write') return undefined
+  const data = isRecord(value.event.data) ? value.event.data : undefined
+  const raw = data?.todos
+  if (!Array.isArray(raw)) return undefined
+  const todos: StudioTaskTodo[] = []
+  for (const item of raw) {
+    const todo = taskTodoOf(item)
+    if (todo !== undefined) todos.push(todo)
+  }
+  return todos
 }
 
 /** 工具调用帧里的 callId 与工具名；tool/result 只带 callId，靠它关联回工具。 */
@@ -249,8 +318,70 @@ function toolNamesWith(toolNames: ReadonlyMap<string, string>, value: unknown): 
   return next
 }
 
-/** 普通实时事件帧：推进对话、过程快照、工具名与流式正文，并在首次成功暂存时申请一次预览。 */
-function liveFrameContext(context: CoDesignContext, value: unknown, now: number): Partial<CoDesignContext> {
+/** 新轮开轮或回滚时清空任务清单归属；`todoRevision` 保持单调。 */
+function clearedTodosContext(): Pick<
+  CoDesignContext,
+  'todos' | 'todoStreamId' | 'todoTurnNumber' | 'todoTurnStartSeq' | 'todoSeq'
+> {
+  return {
+    todos: [],
+    todoStreamId: null,
+    todoTurnNumber: null,
+    todoTurnStartSeq: null,
+    todoSeq: null,
+  }
+}
+
+/**
+ * 判断一帧 `todo/write` 能否改写当前清单，并返回要合并的上下文。
+ *
+ * 只认实时帧与明确归属本轮的补放帧：seq 必须晚于本轮 `turn/start`、
+ * 不重复也不倒退；带回合号时必须是当前回合，未带回合号时不能跨轮。
+ * 空数组也是有效快照，用来清空卡片。
+ * @param context - 当前回合上下文。
+ * @param value - 宿主流帧的 `frame.value`。
+ * @param streamId - 帧来源跟随流；未知时为 null。
+ * @param replay - 是否是 flowId 晚到后补放的首批缓冲帧。
+ * @returns 可合并的上下文片段；不是清单帧或不属于本轮时为 null。
+ */
+function todoSnapshotContext(
+  context: CoDesignContext,
+  value: unknown,
+  streamId: string | null,
+  replay: boolean,
+): Partial<CoDesignContext> | null {
+  const todos = todoWriteOf(value)
+  if (todos === undefined) return null
+  const seq = eventSeqOf(value)
+  const owner = turnNumberOf(value)
+  if (streamId !== null && context.todoStreamId !== null && streamId !== context.todoStreamId) return null
+  if (owner !== null) {
+    if (context.turnNumber === null || owner !== context.turnNumber) return null
+    if (context.lastClosedTurnNumber !== null && owner <= context.lastClosedTurnNumber) return null
+  } else if (context.todoTurnNumber !== null && context.todoTurnNumber !== context.turnNumber) {
+    // 清单已绑定到别的回合：没有回合号的帧不能落到新轮上。
+    return null
+  }
+  // 补放帧必须有明确 seq 与本轮 turn/start，才能证明属于当前轮。
+  if (replay && (seq === null || context.todoTurnStartSeq === null)) return null
+  if (seq !== null && context.todoTurnStartSeq !== null && seq <= context.todoTurnStartSeq) return null
+  if (seq !== null && context.todoSeq !== null && seq <= context.todoSeq) return null
+  return {
+    todos,
+    ...(seq === null ? {} : { todoSeq: seq }),
+    ...(streamId === null ? {} : { todoStreamId: streamId }),
+    ...(owner === null ? {} : { todoTurnNumber: owner }),
+    todoRevision: context.todoRevision + 1,
+  }
+}
+
+/** 普通实时事件帧：推进对话、过程快照、任务清单与工具名，并在首次成功暂存时申请一次预览。 */
+function liveFrameContext(
+  context: CoDesignContext,
+  value: unknown,
+  now: number,
+  streamId: string | null,
+): Partial<CoDesignContext> {
   const toolNames = toolNamesWith(context.toolNames, value)
   const feed = foldOpLiveFrame(context.feed, value, now)
   const live = humanTextOf(feed.snippet).trim()
@@ -267,6 +398,7 @@ function liveFrameContext(context: CoDesignContext, value: unknown, now: number)
         previewSeq: context.previewSeq + 1,
       }
       : {}),
+    ...(todoSnapshotContext(context, value, streamId, false) ?? {}),
     now,
   }
 }
@@ -284,6 +416,8 @@ function settleContext(
   const echo = context.echo
   const trail = context.feed.trail ?? []
   const reasoning = context.feed.reasoning ?? ''
+  // 正常结束、停跑与失败都把最后一份真实进度留在轮次上；空清单不生成卡片。
+  const todos = context.todos.length === 0 ? undefined : context.todos
   // 回显还没到时也要留住这一轮：先占一个空轮次，等 `SYNC_TURN` 把指令并回来。
   const round: StudioSettledRound = {
     instruction: echo?.instruction ?? '',
@@ -294,6 +428,7 @@ function settleContext(
     ...(error === undefined ? {} : { error }),
     ...(trail.length === 0 ? {} : { trail }),
     ...(reasoning === '' ? {} : { reasoning }),
+    ...(todos === undefined ? {} : { todos }),
   }
   return {
     chat,
@@ -315,6 +450,7 @@ function beginTurnContext(context: CoDesignContext, turn: StudioTurnEcho, now: n
     startedAt: now,
     baseChatRowCount: context.chat.rows.length,
     feed: emptyOpLiveFeed(now),
+    ...clearedTodosContext(),
     toolNames: new Map(),
     liveReply: '',
     error: '',
@@ -334,6 +470,7 @@ function rollbackTurnContext(now: number): Partial<CoDesignContext> {
     startedAt: 0,
     baseChatRowCount: 0,
     feed: emptyOpLiveFeed(now),
+    ...clearedTodosContext(),
     toolNames: new Map(),
     liveReply: '',
     error: '',
@@ -347,13 +484,19 @@ function rollbackTurnContext(now: number): Partial<CoDesignContext> {
 /** `turn/start` 先到时的回合上下文：清空上一轮残留，只认本帧。 */
 function turnStartContext(context: CoDesignContext, value: unknown, now: number): Partial<CoDesignContext> {
   const feed = foldOpLiveFrame(emptyOpLiveFeed(now), value, now)
+  const turnNumber = turnNumberOf(value)
   return {
     chat: foldChat(context.chat, value),
     echo: null,
-    turnNumber: turnNumberOf(value),
+    turnNumber,
     startedAt: now,
     baseChatRowCount: context.chat.rows.length,
     feed,
+    todos: [],
+    todoStreamId: null,
+    todoTurnNumber: turnNumber,
+    todoTurnStartSeq: eventSeqOf(value),
+    todoSeq: null,
     toolNames: toolNamesWith(new Map(), value),
     liveReply: '',
     error: '',
@@ -368,10 +511,17 @@ function turnStartContext(context: CoDesignContext, value: unknown, now: number)
 function bindRunningContext(context: CoDesignContext, value: unknown, now: number): Partial<CoDesignContext> {
   const feed = foldOpLiveFrame(context.feed, value, now)
   const live = humanTextOf(feed.snippet).trim()
+  const turnNumber = turnNumberOf(value) ?? context.turnNumber
   return {
     chat: foldChat(context.chat, value),
-    turnNumber: turnNumberOf(value) ?? context.turnNumber,
+    turnNumber,
     feed,
+    // 绑定新回合时清掉上一轮残留清单，只接受晚于本帧 seq 的任务事件。
+    todos: [],
+    todoStreamId: null,
+    todoTurnNumber: turnNumber,
+    todoTurnStartSeq: eventSeqOf(value),
+    todoSeq: null,
     toolNames: toolNamesWith(context.toolNames, value),
     ...(live === '' ? {} : { liveReply: live }),
     now,
@@ -408,6 +558,8 @@ function initialContext(): CoDesignContext {
     startedAt: 0,
     baseChatRowCount: 0,
     feed: emptyOpLiveFeed(),
+    ...clearedTodosContext(),
+    todoRevision: 0,
     toolNames: new Map(),
     liveReply: '',
     error: '',
@@ -499,8 +651,16 @@ export const coDesignMachine = setup({
       if (event.type !== 'STREAM_FRAME') return {}
       const now = atOf(event)
       if (event.frame.kind !== 'item') return { now }
-      if (event.replay === true) return { chat: foldChat(context.chat, event.frame.value), now }
-      return liveFrameContext(context, event.frame.value, now)
+      const streamId = event.streamId ?? null
+      if (event.replay === true) {
+        // 补放帧只推进对话；任务清单必须能明确归属本轮才接受。
+        return {
+          chat: foldChat(context.chat, event.frame.value),
+          ...(todoSnapshotContext(context, event.frame.value, streamId, true) ?? {}),
+          now,
+        }
+      }
+      return liveFrameContext(context, event.frame.value, now, streamId)
     }),
     foldChatOnly: assign(({ context, event }) => event.type === 'STREAM_FRAME' && event.frame.kind === 'item'
       ? { chat: foldChat(context.chat, event.frame.value) }

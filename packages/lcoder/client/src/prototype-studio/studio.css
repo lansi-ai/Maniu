@@ -1641,6 +1641,132 @@ body:has(.studio-app) #root {
   word-break: break-word;
 }
 
+/* 本轮任务卡：头部是折叠按钮，正文逐行列出任务；运行轮与历史轮共用。 */
+.studio-task-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--glass-border, rgba(15, 23, 42, 0.12));
+  border-radius: 10px;
+  background: var(--glass-inset-soft);
+}
+
+#root button.studio-task-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#root button.studio-task-head:hover {
+  background: var(--glass-nav-hover);
+}
+
+.studio-task-title {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.studio-task-count {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 折叠箭头跟随 aria-expanded 旋转；reduced-motion 下不做过渡。 */
+.studio-task-chevron {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+#root button.studio-task-head[aria-expanded='true'] .studio-task-chevron {
+  transform: rotate(90deg);
+}
+
+.studio-task-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 1px 10px 7px 10px;
+  list-style: none;
+}
+
+.studio-task-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  min-height: 27px;
+  padding: 4px 0;
+  color: var(--muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.studio-task-row-text {
+  min-width: 0;
+}
+
+.studio-task-row[data-status='in_progress'] {
+  color: var(--foreground);
+  font-weight: 650;
+}
+
+.studio-task-row-icon {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex: none;
+}
+
+.studio-task-row[data-status='completed'] .studio-task-row-icon {
+  color: var(--success, #16a34a);
+}
+
+.studio-task-row[data-status='in_progress'] .studio-task-row-icon[data-active='true'] {
+  color: var(--accent, #2563eb);
+  animation: studio-task-spin 1.6s linear infinite;
+}
+
+/* 状态名只给读屏，视觉上仍靠左侧图标区分；长标题照常换行。 */
+.studio-task-status-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes studio-task-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-task-row-icon[data-active='true'] {
+    animation: none;
+  }
+
+  .studio-task-chevron {
+    transition: none;
+  }
+}
+
 /* 多锚点极简胶囊条：横向自动换行，位于唯一主输入框上方。 */
 .studio-anchor-list {
   display: flex;
