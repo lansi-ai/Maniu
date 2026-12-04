@@ -4845,6 +4845,18 @@ tracks:
       inferred: false
       note: "修复工作室回合错配/提前结束。改了什么：co-design-thread 新增 activeTurnNumberRef，非 replay 的 turn/start 记录 data.turn，turn/end 仅当回合号一致才 settle，eventRunning 变 false 也要求已记录本轮 turn；新发送回合重置；补单测（旧 turn/end {4} 不收束，turn/start {5}+turn/end {5} 才完成）；prompt 在 noAskRule 与多页交付第 3 条补「功能已有专门页面或指令与当前页定位明显冲突时先提示现状给推荐方案让用户确认，不硬猜覆盖」，仍禁 ask_user_question 阻塞。实际命令与结果：实现线 i18n 1318 文件 0、prototype-studio 90 例、prompt 17 例、git diff check 0；主检出合入后两份 spec 通过，rebuild client 完成并重启。偏差：原测试夹具省略 data.turn，已按真实宿主口径补齐。未验项：真机交互。未 push。"
 
+    - id: T-429
+      title: 工作室回复渲染 Markdown 并放开确认卡
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-428]
+      inferred: false
+      note: "改了什么：co-design-thread 的 studio-turn-brief 改用 renderMarkdown 渲染；studio.css 合并重复定义并补块级排版（13px/1.65、p 间距 6px、列表缩进 18px、strong 600，去 pre-wrap）；prompt 的 noAskRule 改 askRule：能按常识补全的修改仍直接暂存出图，仅在明显歧义、扩大范围（如同步改多页底栏）或与已有页面定位冲突需拍板时直接调用 ask_user_question 弹精简选项卡（推荐项第一），不再只口头询问；prompt.spec 同步。实际命令与结果：实现线 i18n 1318 文件 0、prompt 17 例、prototype-studio 90 例、git diff check 0；主检出合入后两份 spec 通过，rebuild client 完成并重启。未验项：真机 Markdown 视觉与确认卡交互。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
