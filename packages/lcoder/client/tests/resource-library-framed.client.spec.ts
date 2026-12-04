@@ -2,7 +2,7 @@
 /**
  * 资源库嵌入画布：画框缩放比例、手机尺寸与 `framed: false` 的模板文档口径。
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { translate, type Translate } from '../src/locale.ts'
 import { patternFrameScale } from '../src/pages/scaled-pattern-frame.tsx'
@@ -284,10 +284,10 @@ describe('画布零污染', () => {
 })
 
 describe('画布运行时', () => {
-  /** 把画布 HTML 挂进当前文档并执行同一份内联脚本。 */
-  function mountCanvas(): HTMLElement {
+  /** 把画布 HTML 挂进当前文档并执行同一份内联脚本；单页模式复用同一套脚本。 */
+  function mountCanvas(layout: 'canvas' | 'single' = 'canvas'): HTMLElement {
     const input = retailInput()
-    const html = buildTemplateStudioHtml({ ...input, layout: 'canvas', framed: false })
+    const html = buildTemplateStudioHtml({ ...input, layout, framed: false })
     const parsed = new DOMParser().parseFromString(html, 'text/html')
     for (const attribute of [...parsed.body.attributes]) {
       document.body.setAttribute(attribute.name, attribute.value)
@@ -300,6 +300,13 @@ describe('画布运行时', () => {
     }
     return document.body
   }
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    for (const name of ['data-canvas-layout', 'data-mobile-width', 'data-mobile-height', 'data-active-page', 'data-framed']) {
+      document.body.removeAttribute(name)
+    }
+  })
 
   it('泳道排布、缩放、选中与一键还原都能实际执行', () => {
     const body = mountCanvas()
@@ -395,5 +402,50 @@ describe('画布运行时', () => {
     for (const name of ['data-canvas-layout', 'data-mobile-width', 'data-mobile-height', 'data-active-page', 'data-framed']) {
       body.removeAttribute(name)
     }
+  })
+
+  it('画布总览里点 data-go-page 与底部导航只选中画板，不跳页', () => {
+    const body = mountCanvas('canvas')
+    const boards = body.querySelectorAll<HTMLElement>('.lcoder-tpl-page[data-lcoder-board]')
+    const first = boards[0]
+    const other = boards[3]
+    if (first === undefined || other === undefined) throw new Error('缺少画板')
+    const firstId = first.getAttribute('data-tpl-page-id') ?? ''
+    const otherId = other.getAttribute('data-tpl-page-id') ?? ''
+    const otherName = other.getAttribute('data-tpl-page-name') ?? ''
+    // 初始激活页就是首块画板：跳页若生效，激活页会变成目标页。
+    expect(body.getAttribute('data-active-page')).toBe(firstId)
+    expect(otherId).not.toBe(firstId)
+    expect(otherName).not.toBe('')
+
+    const button = document.createElement('button')
+    button.setAttribute('data-go-page', otherName)
+    first.querySelector('.lcoder-phone-body')?.append(button)
+    button.click()
+    expect(body.getAttribute('data-active-page')).toBe(firstId)
+
+    const tab = first.querySelectorAll<HTMLElement>('.preview-tabbar button')[2]
+    tab?.click()
+    expect(body.getAttribute('data-active-page')).toBe(firstId)
+  })
+
+  it('单页模式点 data-go-page 仍按页面名跳到目标页', () => {
+    const body = mountCanvas('single')
+    const boards = body.querySelectorAll<HTMLElement>('.lcoder-tpl-page[data-lcoder-board]')
+    const first = boards[0]
+    const target = boards[2]
+    if (first === undefined || target === undefined) throw new Error('缺少画板')
+    const firstId = first.getAttribute('data-tpl-page-id') ?? ''
+    const targetId = target.getAttribute('data-tpl-page-id') ?? ''
+    const targetName = target.getAttribute('data-tpl-page-name') ?? ''
+    expect(body.getAttribute('data-active-page')).toBe(firstId)
+    expect(targetId).not.toBe(firstId)
+    expect(targetName).not.toBe('')
+
+    const button = document.createElement('button')
+    button.setAttribute('data-go-page', targetName)
+    first.querySelector('.lcoder-phone-body')?.append(button)
+    button.click()
+    expect(body.getAttribute('data-active-page')).toBe(targetId)
   })
 })

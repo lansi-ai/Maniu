@@ -525,10 +525,12 @@ function pageSectionHtml(
 /**
  * 页面切换脚本：body 上的激活页属性是唯一状态，消息与全局函数都走它。
  *
- * 画布内点击直接切页：带 data-go-page / data-nav-page / data-page 的元素或祖先、
+ * 单页内点击直接切页：带 data-go-page / data-nav-page / data-page 的元素或祖先、
  * 指向 `#tpl-page-*` 的锚点按页面 id 或页面名匹配；普通底部导航与侧栏导航没有标注时，
  * 先按文本匹配同端页面名，再按导航序号落到第 N 个同端页面。Alt 点击与选择模式放行给
  * 检查器上报元素，不在这里跳页；同一规则也保护浮层委托，Alt 点按钮不会弹抽屉。
+ * 画布总览（body[data-canvas-layout="canvas"]）不接管点击：整页只是一块画板，
+ * 单击留给选中、拖动与缩放，双击才进单页，页内跳转只在单页模式生效。
  * @param t - 取词函数；浮层文案与页面可见文案都来自词典。
  * @returns 可直接内联进多页画布的脚本源码。
  */
@@ -688,6 +690,8 @@ ${buildPatternOverlayScript()};
     return fallback === undefined ? false : show(fallback.getAttribute('data-tpl-page-id'), position)
   }
   function handleClick(event) {
+    // 画布总览里点击属于画板手势（选中/拖动/缩放），不处理任何页内跳页委托。
+    if (document.body.getAttribute('data-canvas-layout') === 'canvas') return
     var target = event.target
     if (!(target instanceof Element)) return
     if (event.altKey === true) return
