@@ -8,7 +8,8 @@ import type { Translate } from '../locale.ts'
 import type { SessionSummary } from '../store.ts'
 import type { TaskRow } from '../spec/rows.ts'
 import {
-  groupSessionsWithRuns, presetWorkerInfo, sessionWorkerInfo, type SessionGroupMode, type SessionGroupRunBucket,
+  formatRelativeSessionTime, groupSessionsWithRuns, groupTemplateSessions, presetWorkerInfo, sessionIntentSummary,
+  sessionWorkerInfo, type SessionGroupMode, type SessionGroupRunBucket,
 } from './session-groups.ts'
 import { summarizeTaskRun, type TaskRunRecord, type TaskRunStep } from './task-runs.ts'
 import { sessionLabel } from './chat-view.tsx'
@@ -82,6 +83,7 @@ function RunTree(props: {
   readonly t: Translate
   readonly run: TaskRunRecord
   readonly open: boolean
+  readonly nowMs: number
   readonly activeRunId: string | null
   readonly activeSession: string | null
   readonly onToggle: () => void
@@ -125,6 +127,7 @@ function RunTree(props: {
         <span className={`chat-run-dot ${summary.status}`} aria-hidden="true" />
         <span className="chat-run-title">{run.title}</span>
         <span className="chat-run-progress">{`${summary.done}/${summary.total}`}</span>
+        <span className="chat-run-time">{formatRelativeSessionTime(run.startedAt, props.nowMs, t)}</span>
       </div>
       <div className="chat-run-children" data-testid="run-children" hidden={!open}>
         {run.steps.map((step, index) => {
@@ -176,6 +179,8 @@ export function ChatSidebar({
   const [search, setSearch] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [runToggles, setRunToggles] = useState<Readonly<Record<string, boolean>>>({})
+  const [templateToggles, setTemplateToggles] = useState<Readonly<Record<string, boolean>>>({})
+  const nowMs = Date.now()
   const grouped = useMemo(() => groupSessionsWithRuns(
     sessions,
     runs,
@@ -324,6 +329,7 @@ export function ChatSidebar({
                       t={t}
                       run={run}
                       open={runOpen}
+                      nowMs={nowMs}
                       activeRunId={activeRunId}
                       activeSession={activeRunId === null ? active : null}
                       onToggle={() => {
@@ -334,7 +340,57 @@ export function ChatSidebar({
                     />
                   )
                 })}
-                {bucket.sessions.map((session) => {
+                {groupTemplateSessions(bucket.sessions, titles, t).map((entry) => {
+                  if (entry.kind === 'template') {
+                    const group = entry.group
+                    const hasActive = group.children.some(child => child.sessionId === active)
+                    const expanded = search.trim() !== '' || (templateToggles[group.key] ?? hasActive)
+                    return (
+                      <li key={group.key} data-testid="session-template-group">
+                        <button
+                          type="button"
+                          className="session session-template-head"
+                          data-testid="session-template-toggle"
+                          data-template={group.groupTitle}
+                          aria-expanded={expanded}
+                          title={group.groupTitle}
+                          onClick={() => {
+                            setTemplateToggles(current => ({ ...current, [group.key]: !expanded }))
+                          }}
+                        >
+                          <svg className="chat-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                            <path d="m9 18 6-6-6-6" />
+                          </svg>
+                          <span className="label">{group.groupTitle}</span>
+                          <span className="session-template-count">{group.count}</span>
+                          <span className="session-time">{formatRelativeSessionTime(group.latestTime, nowMs, t)}</span>
+                        </button>
+                        <ul className="session-template-items" hidden={!expanded}>
+                          {group.children.map((child) => {
+                            const summary = sessionIntentSummary(child, titles, t)
+                            return (
+                              <li key={child.sessionId}>
+                                <button
+                                  type="button"
+                                  data-testid="session-item"
+                                  data-session-id={child.sessionId}
+                                  data-running={child.running ? 'true' : 'false'}
+                                  data-template-child="true"
+                                  className={child.sessionId === active && activeRunId === null ? 'session session-template-sub active' : 'session session-template-sub'}
+                                  title={`${summary} · ${child.sessionId}`}
+                                  onClick={() => { onSelect(child.sessionId) }}
+                                >
+                                  <span className="label">{summary}</span>
+                                  <span className="session-time session-time-sub">{formatRelativeSessionTime(child.updatedAt, nowMs, t)}</span>
+                                </button>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </li>
+                    )
+                  }
+                  const session = entry.session
                   const label = sessionLabel(session, titles)
                   return (
                     <li key={session.sessionId}>
@@ -344,11 +400,12 @@ export function ChatSidebar({
                         data-session-id={session.sessionId}
                         data-running={session.running ? 'true' : 'false'}
                         className={session.sessionId === active && activeRunId === null ? 'session active' : 'session'}
-                        title={label}
+                        title={`${label} · ${session.sessionId}`}
                         onClick={() => { onSelect(session.sessionId) }}
                       >
                         <span className="dot" aria-hidden="true" />
                         <span className="label">{label}</span>
+                        <span className="session-time">{formatRelativeSessionTime(session.updatedAt, nowMs, t)}</span>
                         {session.running && <span className="running">{t('chat.running')}</span>}
                       </button>
                     </li>

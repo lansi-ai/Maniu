@@ -163,6 +163,45 @@ body:has(.studio-app) #root {
   cursor: pointer;
 }
 
+/* 顶栏标题旁的短会话号：与铅笔同排的浅色等宽文本，悬停看完整 ID，点击复制。 */
+#root button.studio-session-id {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  overflow: visible;
+  transition: background 120ms ease, color 120ms ease;
+}
+#root button.studio-session-id:hover { background: var(--glass-nav-hover); color: var(--accent); }
+.studio-session-id-copied { flex: none; color: var(--success); font-size: 10.5px; white-space: nowrap; }
+.studio-session-id[data-tip] { position: relative; }
+.studio-session-id[data-tip]:hover::after,
+.studio-session-id[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 80;
+  padding: 3px 8px;
+  border: 1px solid var(--glass-outline);
+  border-radius: 6px;
+  background: var(--glass-surface-elevated);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: var(--glass-card-shadow);
+  pointer-events: none;
+}
+
 /* 模板信息弹层：贴着标题下方浮出，字段一列排布，限高滚动。 */
 .studio-meta-popover {
   left: 0;

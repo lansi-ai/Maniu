@@ -82,6 +82,7 @@ import { AnchorComposer, pendingImageOfSnapshot, type StudioAnchorDraft } from '
 import { ChangeCard } from './change-card.tsx'
 import { CoDesignThread, type StudioTurnEcho } from './co-design-thread.tsx'
 import { studioBridge, type StudioBridge, type StudioViewMode } from './bridge.ts'
+import { formatShortSessionId, sessionIntentSnippet } from '../shell/session-groups.ts'
 
 /** 工作室根组件属性。 */
 export interface PrototypeStudioAppProps {
@@ -497,6 +498,22 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
    * 首次拿到某个会话号时按首轮注入完整上下文，同一会话的后续轮次走精简续轮。
    */
   const bootstrappedSessionIdRef = useRef<string | null>(null)
+  /** 复制短会话号后的轻反馈：短暂显示「已复制」，随后自动收起。 */
+  const [sessionIdCopied, setSessionIdCopied] = useState(false)
+  const sessionIdCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copyChatSessionId = (sessionId: string): void => {
+    // jsdom 与 file:// 沙箱里 clipboard 可能整个缺失，这里按运行时放宽。
+    const clipboard: Clipboard | undefined = 'clipboard' in navigator ? navigator.clipboard : undefined
+    if (clipboard === undefined) return
+    void clipboard.writeText(sessionId).then(() => {
+      setSessionIdCopied(true)
+      if (sessionIdCopiedTimerRef.current !== null) clearTimeout(sessionIdCopiedTimerRef.current)
+      sessionIdCopiedTimerRef.current = setTimeout(() => {
+        sessionIdCopiedTimerRef.current = null
+        setSessionIdCopied(false)
+      }, 1400)
+    }).catch(() => {})
+  }
 
   const roleModels = useRoleModels()
   const roleBinding = roleModels.map[currentPresetId(STUDIO_ROLE_PRESET)] ?? null
@@ -1773,6 +1790,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   }, [chatSessionId, openFollowStream, refreshStaged, showStagedView])
 
   useEffect(() => () => {
+    if (sessionIdCopiedTimerRef.current !== null) clearTimeout(sessionIdCopiedTimerRef.current)
     const opened = streamRef.current
     streamRef.current = null
     if (opened !== null) void bridge?.cancelStream?.(opened.id)
@@ -1869,6 +1887,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const sid = await ensureChatSession()
     if (sid === null) return false
     const cssVariables = extractCssCustomProperties(staged?.html ?? committedHtml ?? '')
+    const isFirstTurn = bootstrappedSessionIdRef.current !== sid
     const prompt = buildStudioCoDesignPrompt({
       requirementId,
       requirementTitle: requirementId,
@@ -1877,7 +1896,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
       anchors,
       hasVisualSnapshots: options.visualReviewMode === true || images.length > 0,
       hasStaged: staged !== null,
-      isFirstTurn: bootstrappedSessionIdRef.current !== sid,
+      isFirstTurn,
       ...(cssVariables.length === 0 ? {} : { cssVariables }),
       ...(options.visualReviewMode === true ? { visualReviewMode: true } : {}),
       ...(options.visualAuditIssues === undefined ? {} : { visualAuditIssues: options.visualAuditIssues }),
@@ -1911,6 +1930,17 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     }
     // 宿主接受后才记下这个会话已完成首轮引导，后续同会话自动走精简续轮。
     bootstrappedSessionIdRef.current = sid
+    // 模板精调首轮把第一句意图补进会话标题：同模板多次精调在侧栏能一眼区分；失败不影响发送。
+    if (isFirstTurn && isTemplateMode) {
+      const snippet = sessionIntentSnippet(instruction)
+      const templateName = templateContextRef.current?.templateName ?? ''
+      if (snippet !== '' && templateName !== '') {
+        const baseTitle = tRef.current('studio.templateSessionTitle', { name: templateName })
+        void invoke('session', 'rename', {
+          request: { sessionId: sid, title: `${baseTitle} · ${snippet}` },
+        }).catch(() => {})
+      }
+    }
     // 只有宿主接受之后才回显本轮：接受前到达的实时帧属于上一轮或排队噪声，不能算到本轮头上。
     setTurn({ instruction: options.echoInstruction ?? instruction, anchors, sentAt })
     return true
@@ -2385,6 +2415,24 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 )}
               </>
             )}
+            {chatSessionId !== null && chatSessionId !== '' && (
+              <button
+                type="button"
+                className="studio-session-id"
+                data-testid="studio-session-id"
+                data-tip={`${t('chat.sessionIdCopyTip')} · ${chatSessionId}`}
+                aria-label={t('chat.sessionIdCopyTip')}
+                title={chatSessionId}
+                onClick={() => { copyChatSessionId(chatSessionId) }}
+              >
+                {formatShortSessionId(chatSessionId)}
+              </button>
+            )}
+            {sessionIdCopied && (
+              <span className="studio-session-id-copied" data-testid="studio-session-id-copied" role="status">
+                {t('chat.sessionIdCopied')}
+              </span>
+            )}
           </div>
           <div className="studio-head-actions" data-testid="studio-head-actions">
             {templateContext === null && maintenance && !isTemplateMode && (
@@ -2438,7 +2486,9 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
                 variant="ghost"
                 className="studio-icon-button studio-open-in-chat"
                 data-testid="studio-open-in-chat"
-                data-tip={t('studio.openInChat')}
+                data-tip={chatSessionId === null
+                  ? t('studio.openInChat')
+                  : `${t('studio.openInChat')} (${formatShortSessionId(chatSessionId)})`}
                 aria-label={t('studio.openInChat')}
                 isDisabled={chatSessionId === null}
                 onPress={() => {

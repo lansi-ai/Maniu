@@ -360,6 +360,57 @@ html body {
 .session .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session .running { font-size: 10px; color: var(--success); }
 
+/* 会话行右侧相对时间：与标签同排靠右，等宽数字不跳动。 */
+.session-time {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-run-time {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 同模板精调会话：父行带折叠箭头与条数，子行只留意图摘要 + 相对时间，不塞会话号挤占宽度。 */
+.session-template-head .chat-group-chevron { width: 11px; height: 11px; }
+.session-template-count {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--glass-nav-hover);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.session-template-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  list-style: none;
+  margin: 1px 0 4px 16px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+}
+.session-template-items[hidden] { display: none; }
+#root button.session-template-sub {
+  width: 100%;
+  height: 29px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12px;
+  text-align: left;
+}
+#root button.session-template-sub:hover { background: var(--glass-nav-hover); }
+#root button.session-template-sub.active { background: var(--glass-nav-active); font-weight: 600; }
+.session-time-sub { color: var(--muted); font-size: 10.5px; }
+
 .session-group + .session-group { margin-top: 8px; }
 .session-group-head {
   display: flex;
@@ -882,6 +933,47 @@ html body {
 .chat-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-head [data-testid='active-session'] { color: var(--foreground); font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
 .chat-head .rename-action { gap: 6px; }
+
+/* 居中标题旁的低调短会话号：浅色等宽，悬停看完整 ID，点击复制。 */
+#root button.chat-session-id {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  cursor: pointer;
+  overflow: visible;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+#root button.chat-session-id:hover { background: var(--glass-nav-hover); color: var(--accent); }
+.chat-session-id[data-tip] { position: relative; }
+.chat-session-id[data-tip]:hover::after,
+.chat-session-id[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+.chat-session-id-copied { color: var(--success); font-size: 11px; }
 
 .chat-transcript-wrap { position: relative; flex: 1; display: flex; min-height: 0; }
 .chat-jump-rail {

@@ -2020,6 +2020,27 @@ describe('模板精调独立会话', () => {
     expect(lastSessionPromptId()).toBe('chat-1')
   })
 
+  it('首轮模板发送后把第一句意图补进会话标题，顶栏出现低调短会话号', async () => {
+    const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
+    if (base === undefined) throw new Error('缺少内置零售模板')
+    const context = seedTemplate(base)
+    await renderTemplateStudioApp(makeStreamBridge())
+    expect(element('studio-session-id')).toBeNull()
+
+    await sendAnchorNote('把主按钮改成主色')
+
+    const chip = element('studio-session-id')
+    expect(chip?.textContent).toBe('#chat-1')
+    expect(chip?.getAttribute('title')).toBe('chat-1')
+    expect(chip?.getAttribute('data-tip')).toContain('chat-1')
+    expect(element('studio-open-in-chat')?.getAttribute('data-tip')).toContain('#chat-1')
+
+    const renames = calls.filter(entry => entry.namespace === 'session' && entry.method === 'rename')
+    const appended = renames.at(-1)
+    const title = isRecord(appended?.args.request) ? appended.args.request.title : undefined
+    expect(title).toBe(`${t('studio.templateSessionTitle', { name: context.templateName })} · 把主按钮改成主色`)
+  })
+
   it('同一会话首轮注入完整上下文、第二轮精简，新建对话后重新按首轮发送', async () => {
     const base = BUILTIN_PROTOTYPE_TEMPLATES[0]
     if (base === undefined) throw new Error('缺少内置零售模板')

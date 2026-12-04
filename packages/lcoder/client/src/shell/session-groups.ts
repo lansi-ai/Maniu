@@ -1,5 +1,7 @@
 /** 对话页会话列表的可见性与分组判定：纯函数，供界面与单测共用。 */
 
+import type { Translate } from '../locale.ts'
+import { translate } from '../locale.ts'
 import type { TaskRow } from '../spec/rows.ts'
 import type { SessionSummary } from '../store.ts'
 import type { ProjectScope, WorkspaceRow } from '../workspace/use-workspaces.ts'
@@ -47,6 +49,179 @@ function cleanTitleText(raw: string | undefined): string | undefined {
   if (/[A-Za-z]:\\|\/Users\/|\/home\//u.test(trimmed)) return undefined
   return trimmed
 }
+
+/** 短会话号：去掉 `session-` 前缀取前 6 位并加 `#`；空串仍返回空串。 */
+export function formatShortSessionId(sessionId: string): string {
+  const withoutPrefix = sessionId.startsWith('session-') ? sessionId.slice('session-'.length) : sessionId
+  const trimmed = withoutPrefix.trim()
+  if (trimmed === '') return ''
+  return `#${trimmed.slice(0, 6)}`
+}
+
+const DAY_MS = 86_400_000
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+/**
+ * 会话相对时间：刚发生说「刚刚」，当天给时分，昨天给「昨天」，更早给月日。
+ * @param timestampMs - 会话更新时间。
+ * @param nowMs - 当前时间，测试可注入固定值。
+ * @param t - 取词函数。
+ * @returns 侧栏右侧的紧凑时间文本。
+ */
+export function formatRelativeSessionTime(timestampMs: number, nowMs: number, t: Translate): string {
+  if (!Number.isFinite(timestampMs) || !Number.isFinite(nowMs)) return ''
+  const delta = nowMs - timestampMs
+  if (delta >= 0 && delta < 2 * 60_000) return t('chat.timeJustNow')
+  const then = new Date(timestampMs)
+  const now = new Date(nowMs)
+  const dayDiff = Math.round((startOfDay(now) - startOfDay(then)) / DAY_MS)
+  if (dayDiff <= 0) return `${twoDigits(then.getHours())}:${twoDigits(then.getMinutes())}`
+  if (dayDiff === 1) return t('chat.timeYesterday')
+  return `${twoDigits(then.getMonth() + 1)}-${twoDigits(then.getDate())}`
+}
+
+/** 模板精调标题拆出的模板名与首句意图摘要。 */
+export interface TemplateSessionTitleParts {
+  readonly templateName: string
+  readonly summary?: string
+}
+
+/**
+ * 按 `studio.templateSessionTitle` 拆模板精调标题：前缀之后依次是模板名与可选摘要。
+ * 中英文前缀都认，界面语言切换后旧会话仍能归组。
+ * @param rawTitle - 会话标题原文。
+ * @param t - 取词函数，提供当前语言的模板标题模板。
+ * @returns 拆出的模板名与摘要；不是模板精调标题时为 undefined。
+ */
+export function parseTemplateSessionTitle(rawTitle: string, t: Translate): TemplateSessionTitleParts | undefined {
+  const title = rawTitle.trim()
+  if (title === '') return undefined
+  const prefixes = [
+    t('studio.templateSessionTitle', { name: '\u0000' }),
+    translate('zh', 'studio.templateSessionTitle', { name: '\u0000' }),
+    translate('en', 'studio.templateSessionTitle', { name: '\u0000' }),
+  ].map((template) => {
+    const placeholder = template.indexOf('\u0000')
+    return (placeholder >= 0 ? template.slice(0, placeholder) : `${template} `).trimEnd()
+  })
+  const prefix = prefixes.find(candidate => candidate !== '' && title.startsWith(candidate))
+  if (prefix === undefined) return undefined
+  const rest = title.slice(prefix.length).replace(/^\s*·\s*/u, '').trim()
+  if (rest === '') return undefined
+  const parts = rest.split(' · ').map(part => part.trim()).filter(part => part !== '')
+  const templateName = parts[0]
+  if (templateName === undefined) return undefined
+  const summary = parts.slice(1).join(' · ')
+  return summary === '' ? { templateName } : { templateName, summary }
+}
+
+/** 同模板精调会话折叠组：组标题、条数、最新时间与子会话。 */
+export interface SessionTemplateGroup {
+  readonly key: string
+  readonly groupTitle: string
+  readonly count: number
+  readonly latestTime: number
+  readonly children: readonly SessionSummary[]
+}
+
+/** 侧栏条目：单条会话，或同模板会话折叠成的一组。 */
+export type SessionListEntry =
+  | { readonly kind: 'session'; readonly session: SessionSummary }
+  | { readonly kind: 'template'; readonly group: SessionTemplateGroup }
+
+function sessionRawTitle(session: SessionSummary, titles: Readonly<Record<string, string>>): string {
+  return cleanTitleText(titles[session.sessionId]) ?? cleanTitleText(session.title) ?? ''
+}
+
+/**
+ * 子行意图摘要：模板精调标题取第三段摘要，旧会话没有摘要时退回短会话号。
+ * @param session - 会话摘要。
+ * @param titles - 实时标题映射。
+ * @param t - 取词函数。
+ * @returns 子行展示的一行文本。
+ */
+export function sessionIntentSummary(
+  session: SessionSummary,
+  titles: Readonly<Record<string, string>>,
+  t: Translate,
+): string {
+  const parsed = parseTemplateSessionTitle(sessionRawTitle(session, titles), t)
+  if (parsed?.summary !== undefined) return parsed.summary
+  return formatShortSessionId(session.sessionId)
+}
+
+/**
+ * 同模板精调会话在同一分组内聚成可折叠子分组；只有一条时保持普通会话行。
+ * @param sessions - 分组内的会话，保持调用方顺序。
+ * @param titles - 实时标题映射。
+ * @param t - 取词函数。
+ * @returns 依次排列的单条会话与模板子分组。
+ */
+export function groupTemplateSessions(
+  sessions: readonly SessionSummary[],
+  titles: Readonly<Record<string, string>>,
+  t: Translate,
+): readonly SessionListEntry[] {
+  const byTemplate = new Map<string, SessionSummary[]>()
+  for (const session of sessions) {
+    const parsed = parseTemplateSessionTitle(sessionRawTitle(session, titles), t)
+    if (parsed === undefined) continue
+    const existing = byTemplate.get(parsed.templateName)
+    if (existing === undefined) byTemplate.set(parsed.templateName, [session])
+    else existing.push(session)
+  }
+  const emitted = new Set<string>()
+  const entries: SessionListEntry[] = []
+  for (const session of sessions) {
+    const parsed = parseTemplateSessionTitle(sessionRawTitle(session, titles), t)
+    const children = parsed === undefined ? undefined : byTemplate.get(parsed.templateName)
+    if (parsed === undefined || children === undefined || children.length < 2) {
+      entries.push({ kind: 'session', session })
+      continue
+    }
+    if (emitted.has(parsed.templateName)) continue
+    emitted.add(parsed.templateName)
+    entries.push({
+      kind: 'template',
+      group: {
+        key: `template:${parsed.templateName}`,
+        groupTitle: t('studio.templateSessionTitle', { name: parsed.templateName }),
+        count: children.length,
+        latestTime: children.reduce((latest, child) => Math.max(latest, child.updatedAt), 0),
+        children,
+      },
+    })
+  }
+  return entries
+}
+
+/**
+ * 首句意图摘要：取第一行、去掉列表符号与多余空白，超长时截到 16 字以内。
+ * @param text - 用户首轮指令原文。
+ * @param maxLength - 最大字数，默认 16。
+ * @returns 可直接拼进会话标题的摘要；没有可用文本时为空串。
+ */
+export function sessionIntentSnippet(text: string, maxLength = 16): string {
+  const firstLine = text.split(/\r?\n/u).map(part => part.trim()).find(part => part !== '')
+  if (firstLine === undefined) return ''
+  const cleaned = firstLine
+    .replace(/^(?:[-*+>]+\s*|\d+[.)、]\s*|#\d+\s*)+/u, '')
+    .replace(/\*\*|__|`/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+  if (cleaned === '') return ''
+  const chars = Array.from(cleaned)
+  if (chars.length <= maxLength) return cleaned
+  return `${chars.slice(0, Math.max(1, maxLength - 1)).join('')}…`
+}
+
 
 /**
  * 解析一个角色预设对应的岗位头衔与人员姓名。
@@ -189,7 +364,13 @@ export function groupSessionsWithRuns(
         run.requirementLabel ?? '',
         worker.person ?? '',
         worker.role ?? '',
-        ...run.steps.flatMap(step => [step.label, step.stageLabel, step.description ?? '']),
+        ...run.steps.flatMap(step => [
+          step.label,
+          step.stageLabel,
+          step.description ?? '',
+          step.sessionId ?? '',
+          ...(step.sessionId === undefined ? [] : [formatShortSessionId(step.sessionId)]),
+        ]),
       ].join(' ').toLowerCase()
       if (!hay.includes(q)) continue
     }
@@ -211,7 +392,7 @@ export function groupSessionsWithRuns(
       : reqMatch ?? fallbacks.task
 
     if (q !== '') {
-      const hay = `${rawTitle} ${worker.person ?? ''} ${worker.role ?? ''} ${taskLabel}`.toLowerCase()
+      const hay = `${rawTitle} ${worker.person ?? ''} ${worker.role ?? ''} ${taskLabel} ${session.sessionId} ${formatShortSessionId(session.sessionId)}`.toLowerCase()
       if (!hay.includes(q)) continue
     }
 

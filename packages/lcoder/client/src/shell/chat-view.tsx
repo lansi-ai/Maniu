@@ -1,6 +1,6 @@
 /** 对话页：极简无框阅读流；会话列表在左侧唯一侧栏原地展示；编排总览与子窗口面包屑共用对话头下方。 */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
 import { Button, Input } from '@heroui/react'
 import { Pencil } from 'lucide-react'
@@ -12,7 +12,7 @@ import type {
 } from '../chat/composer.ts'
 import type { PendingInteraction } from '../chat/pending.ts'
 import type { ChatState, SessionSummary } from '../store.ts'
-import { formatChatHeadTitle, presetWorkerInfo, seedHiddenOf } from './session-groups.ts'
+import { formatChatHeadTitle, formatShortSessionId, presetWorkerInfo, seedHiddenOf } from './session-groups.ts'
 import {
   matchRunSession, summarizeTaskRun, type TaskRunMatch, type TaskRunRecord, type TaskRunStatus, type TaskRunStep,
 } from './task-runs.ts'
@@ -20,6 +20,7 @@ import { useChatDisplayPrefs } from '../chat/display-prefs.ts'
 import { Composer } from './composer.tsx'
 import { ChatTranscript } from './chat-transcript.tsx'
 import { PendingCards, type AnswerResult } from './pending-cards.tsx'
+import { copyText } from '../chat/clipboard.ts'
 
 /** 未注入上下文控制时的安全默认：不执行任何宿主操作。 */
 const NO_CONTEXT_ACTION = (): Promise<boolean> => Promise.resolve(false)
@@ -328,7 +329,25 @@ export function ChatView({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [renameProblem, setRenameProblem] = useState<string | null>(null)
+  const [sessionIdCopied, setSessionIdCopied] = useState(false)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const display = useChatDisplayPrefs()
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current)
+  }, [])
+
+  const copySessionId = (sessionId: string): void => {
+    void copyText(sessionId).then((copied) => {
+      if (!copied) return
+      setSessionIdCopied(true)
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null
+        setSessionIdCopied(false)
+      }, 1400)
+    })
+  }
 
   const beginRename = (): void => {
     if (active === null) return
@@ -411,6 +430,24 @@ export function ChatView({
                   >
                     <Pencil size={13} aria-hidden="true" />
                   </Button>
+                )}
+                {active === null || overviewRun !== null ? null : (
+                  <>
+                    <button
+                      type="button"
+                      className="chat-session-id"
+                      data-testid="chat-session-id"
+                      data-tip={`${t('chat.sessionIdCopyTip')} · ${active}`}
+                      aria-label={t('chat.sessionIdCopyTip')}
+                      title={active}
+                      onClick={() => { copySessionId(active) }}
+                    >
+                      {formatShortSessionId(active)}
+                    </button>
+                    {sessionIdCopied
+                      ? <span className="chat-session-id-copied" data-testid="chat-session-id-copied">{t('chat.sessionIdCopied')}</span>
+                      : null}
+                  </>
                 )}
                 {running && overviewRun === null ? <span className="running" data-testid="session-running">{t('chat.running')}</span> : null}
               </>
