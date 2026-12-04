@@ -664,6 +664,59 @@ describe('prototype-preview-preload', () => {
       TEMPLATE_BROWSE_PATH.replace('tpl-page-1', 'tpl-page-2'),
     ])
   })
+
+  it('静止指针下收到宿主 altPressed 立刻出准星、悬停高亮与标尺，松开复位但保留已选锚点', () => {
+    document.body.innerHTML = '<div id="a"><span id="b">Hi</span></div>'
+    const a = document.querySelector<HTMLElement>('#a')
+    const b = document.querySelector<HTMLElement>('#b')
+    if (a === null || b === null) throw new Error('missing anchors')
+    const pathA = 'body:nth-child(2) > div#a:nth-child(1)'
+    const pathB = `${pathA} > span#b:nth-child(1)`
+    a.getBoundingClientRect = () => ({
+      x: 10, y: 20, left: 10, top: 20, right: 210, bottom: 120, width: 200, height: 100, toJSON: () => ({}),
+    })
+    b.getBoundingClientRect = () => ({
+      x: 20, y: 30, left: 20, top: 30, right: 120, bottom: 70, width: 100, height: 40, toJSON: () => ({}),
+    })
+
+    sendControl({ selectedAnchors: [{ domPath: pathB, index: 1 }] })
+    // 鼠标停在元素上但只是划过：没按 Alt 时不高亮、不出准星。
+    b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    expect(b.style.getPropertyValue('outline')).toBe('')
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+    expect(document.querySelector('[data-lcoder-ruler-frame]')).toBeNull()
+
+    // 焦点在右栏、鼠标静止：宿主按下 Alt 后画布要立刻补上点选视觉。
+    sendControl({ altPressed: true })
+    expect(document.documentElement.getAttribute('data-lcoder-picker-active')).toBe('true')
+    expect(b.style.getPropertyValue('outline')).toContain('2px solid')
+    expect(document.querySelector('[data-lcoder-ruler-frame]')).not.toBeNull()
+    expect(document.querySelector('[data-lcoder-ruler-size]')?.textContent).toBe('100 × 40')
+    expect(document.querySelectorAll('[data-lcoder-ruler-line]').length).toBeGreaterThan(0)
+
+    // 松开只撤临时点选效果，锚点 #1 的常驻标记与浮标不动。
+    sendControl({ altPressed: false })
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+    expect(b.style.getPropertyValue('outline')).toBe('')
+    expect(document.querySelector('[data-lcoder-ruler-frame]')).toBeNull()
+    expect(b.getAttribute('data-lcoder-selected-index')).toBe('1')
+    expect([...b.children].some(node => node.hasAttribute('data-lcoder-selected-badge'))).toBe(true)
+  })
+
+  it('宿主 Alt 状态优先于画布本地键盘，避免两条通道互相拉扯', () => {
+    sendControl({ altPressed: false })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }))
+    // 宿主说没按：画布自己的 keydown 不再自行点亮准星。
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+
+    sendControl({ altPressed: true })
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true }))
+    // 宿主仍按住 Alt：画布里的 keyup 不能提前关掉准星。
+    expect(document.documentElement.getAttribute('data-lcoder-picker-active')).toBe('true')
+
+    sendControl({ altPressed: false })
+    expect(document.documentElement.hasAttribute('data-lcoder-picker-active')).toBe(false)
+  })
 })
 
 /** 三页模板画布：前两页有同结构同文案的「浏览」按钮，第三页文案不同。 */

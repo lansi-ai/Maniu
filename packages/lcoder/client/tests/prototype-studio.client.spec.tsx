@@ -599,6 +599,159 @@ describe('锚点输入区', () => {
   })
 })
 
+describe('输入框 Enter 发送', () => {
+  /** 在唯一主输入框上派发一次回车；React 的 onKeyDown 需要事件冒泡。 */
+  async function pressEnter(init: KeyboardEventInit = {}): Promise<KeyboardEvent> {
+    const input = element('studio-instruction-input') as HTMLTextAreaElement
+    expect(input).not.toBeNull()
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init })
+    await act(async () => { input.dispatchEvent(event) })
+    await flush()
+    return event
+  }
+
+  /** 文件选择器替身：直接塞一张 PNG 进 input.files。 */
+  async function selectImage(name: string): Promise<void> {
+    const input = element('studio-attach-image-input') as HTMLInputElement
+    expect(input).not.toBeNull()
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type: 'image/png' })],
+    })
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+  }
+
+  it('无修饰键 Enter 直接发送一次并清空草稿，与发送按钮走同一条链路', async () => {
+    const onSend = vi.fn(async (
+      _instruction: string,
+      _anchors: readonly StudioAnchorDraft[],
+      _images: readonly ChatPendingImage[],
+    ): Promise<boolean> => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+    await typeInstruction('把按钮改成主色')
+
+    const event = await pressEnter()
+    expect(event.defaultPrevented).toBe(true)
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(onSend).toHaveBeenCalledWith('把按钮改成主色', [], [])
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('Shift+Enter 留给原生换行，不发送也不清草稿', async () => {
+    const onSend = vi.fn(async () => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+    await typeInstruction('第一行')
+
+    const event = await pressEnter({ shiftKey: true })
+    expect(event.defaultPrevented).toBe(false)
+    expect(onSend).not.toHaveBeenCalled()
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('第一行')
+  })
+
+  it('输入法组字确认不发：isComposing 与 keyCode 229 都放行给输入法', async () => {
+    const onSend = vi.fn(async () => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+    await typeInstruction('shuru')
+    const input = element('studio-instruction-input') as HTMLTextAreaElement
+
+    const composing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    Object.defineProperty(composing, 'isComposing', { configurable: true, value: true })
+    await act(async () => { input.dispatchEvent(composing) })
+    await flush()
+    expect(composing.defaultPrevented).toBe(false)
+
+    // 部分输入法只报 keyCode 229，同样不能当成发送。
+    const legacy = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    Object.defineProperty(legacy, 'keyCode', { configurable: true, value: 229 })
+    await act(async () => { input.dispatchEvent(legacy) })
+    await flush()
+    expect(legacy.defaultPrevented).toBe(false)
+
+    expect(onSend).not.toHaveBeenCalled()
+    expect(input.value).toBe('shuru')
+  })
+
+  it('按住回车产生的重复事件只吞掉不发送，草稿保持原样', async () => {
+    const onSend = vi.fn(async () => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+    await typeInstruction('把按钮改成主色')
+
+    const event = await pressEnter({ repeat: true })
+    expect(event.defaultPrevented).toBe(true)
+    expect(onSend).not.toHaveBeenCalled()
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('把按钮改成主色')
+  })
+
+  it('运行中与发送中的回车都不换行、不清草稿、不二次发送', async () => {
+    const runningSend = vi.fn(async () => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running onSend={runningSend} />)
+    await typeInstruction('运行中的草稿')
+
+    const busyEvent = await pressEnter()
+    expect(busyEvent.defaultPrevented).toBe(true)
+    expect(runningSend).not.toHaveBeenCalled()
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('运行中的草稿')
+
+    // 发送中：上一轮还没落定时再按回车不产生第二次发送。
+    let finish: ((accepted: boolean) => void) | undefined
+    const onSend = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve }))
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+    await typeInstruction('第一轮')
+    await click('studio-send-instruction')
+    await typeInstruction('发送中补写')
+    const sendingEvent = await pressEnter()
+    expect(sendingEvent.defaultPrevented).toBe(true)
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('发送中补写')
+
+    await act(async () => { finish?.(true) })
+    await flush()
+  })
+
+  it('只有参考图没有文字时与发送按钮一致：按钮可点，回车也能发送', async () => {
+    const onSend = vi.fn(async (
+      _instruction: string,
+      _anchors: readonly StudioAnchorDraft[],
+      _images: readonly ChatPendingImage[],
+    ): Promise<boolean> => true)
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={onSend} />)
+
+    // 空输入：按钮不可发送，回车同样只吞掉不发送。
+    expect((element('studio-send-instruction') as HTMLButtonElement).disabled).toBe(true)
+    const emptyEvent = await pressEnter()
+    expect(emptyEvent.defaultPrevented).toBe(true)
+    expect(onSend).not.toHaveBeenCalled()
+
+    await selectImage('参考.png')
+    expect(elements('studio-image-chip')).toHaveLength(1)
+    expect((element('studio-send-instruction') as HTMLButtonElement).disabled).toBe(false)
+
+    const event = await pressEnter()
+    expect(event.defaultPrevented).toBe(true)
+    expect(onSend).toHaveBeenCalledTimes(1)
+    const [, sentAnchors, sentImages] = onSend.mock.calls[0] as [
+      string, readonly StudioAnchorDraft[], readonly ChatPendingImage[],
+    ]
+    expect(sentAnchors).toEqual([])
+    expect(sentImages).toHaveLength(1)
+    expect(elements('studio-image-chip')).toHaveLength(0)
+  })
+
+  it('输入框下方给出 Enter 提示并作为 aria-describedby 的目标', async () => {
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={vi.fn(async () => true)} />)
+    const hint = element('studio-instruction-keyboard-hint')
+    expect(hint?.textContent).toBe('Enter 发送 · Shift + Enter 换行')
+    expect(hint?.getAttribute('id')).toBe('studio-instruction-keyboard-hint')
+    expect(hint?.getAttribute('style')).toContain('var(--muted)')
+    const input = element('studio-instruction-input') as HTMLTextAreaElement
+    expect(input.getAttribute('aria-describedby')).toBe('studio-instruction-keyboard-hint')
+  })
+})
+
 describe('点选截图与视觉复核', () => {
   it('点选带截图时显示缩略图，发送时并入参考图且名称带锚点序号', async () => {
     const onSend = vi.fn(async (

@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import type { JSX, ReactNode } from 'react'
+import type { JSX, KeyboardEvent, ReactNode } from 'react'
 import { ArrowUp, ImagePlus, Loader2 } from 'lucide-react'
 import type { Translate } from '../locale.ts'
 import {
@@ -282,6 +282,24 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   const similarCount = latestAnchor?.similarCount ?? 0
   const canSelectSimilar = latestAnchor !== undefined && similarCount >= 2 && anchors.length < similarCount
 
+  /**
+   * 主输入框的 Enter 发送：与发送按钮共用同一套参考图、锚点、失败与草稿清理逻辑。
+   * Shift+Enter 与输入法组字保留原生行为；忙碌或不可发送时吞掉回车，不换行也不清草稿。
+   * @param event - 主输入框的按键事件。
+   */
+  const handleInstructionKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.key !== 'Enter') return
+    // 输入法组字中的回车是确认候选词，既不能拦也不能发。
+    // oxlint-disable-next-line typescript/no-deprecated -- 部分输入法只给遗留的 keyCode 229，只能读它。
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    // 带修饰键的回车不是发送动作：Shift 换行，Alt/Ctrl/Meta 留给宿主快捷键。
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+    event.preventDefault()
+    // 按住回车连发只算一次；运行中、发送中与按钮同样不可发送，草稿原样保留。
+    if (event.repeat || busy || !canSend) return
+    void send()
+  }
+
   return (
     <section
       className="studio-composer"
@@ -424,8 +442,18 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
         rows={2}
         placeholder={t('studio.instructionPlaceholder')}
         aria-label={t('studio.instructionPlaceholder')}
+        aria-describedby="studio-instruction-keyboard-hint"
         onChange={(event) => { setInstruction(event.target.value) }}
+        onKeyDown={handleInstructionKeyDown}
       />
+      <p
+        className="studio-instruction-hint"
+        id="studio-instruction-keyboard-hint"
+        data-testid="studio-instruction-keyboard-hint"
+        style={{ color: 'var(--muted)' }}
+      >
+        {t('studio.instructionKeyboardHint')}
+      </p>
       {/* 唯一一张输入卡：输入、参考图、模型、思考、上下文与发送都收在这张卡里。 */}
       <div className="studio-composer-divider" />
       <div className="studio-composer-footer">

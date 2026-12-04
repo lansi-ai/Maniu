@@ -2410,6 +2410,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'studio.visualAuditAutoHealRequest': 'Please fix the display issues found by this round of visual inspection.',
   'studio.visualAuditImageName': 'visual-audit.png',
   'studio.instructionPlaceholder': 'Describe what to change, or hold Alt and click an element on the canvas…',
+  'studio.instructionKeyboardHint': 'Enter to send · Shift + Enter for a new line',
   'studio.threadEmpty': 'Select an element on the canvas, describe each change, then send.',
   'studio.turnApplying': 'Applying your changes…',
   'studio.turnTool': '⚙️ Running {tool} to build the staged prototype…',

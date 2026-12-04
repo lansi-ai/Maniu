@@ -151,6 +151,10 @@ function runAudit(scopePaths: unknown): PrototypeVisualAuditResult {
 // 工作台下行控制只进隔离世界，不进 contextBridge：原型页面拿不到这些能力。
 ipcRenderer.on(IPC_CHANNELS.prototypeStudioInspectControl, (_event, payload: unknown) => {
   if (!isRecord(payload)) return
+  if (typeof payload.altPressed === 'boolean') {
+    applyHostAlt(payload.altPressed)
+    return
+  }
   if (typeof payload.focusDomPath === 'string' && payload.focusDomPath.trim() !== '') {
     focusDomPath(payload.focusDomPath.slice(0, 2000))
     return
@@ -406,6 +410,13 @@ let highlighted: HTMLElement | undefined
 let previousOutline = ''
 let previousPriority = ''
 let altHeld = false
+/**
+ * 工作室（宿主）下发的 Alt 状态：画布被托管后以它为准，本地键盘只服务独立预览。
+ * undefined 表示还没收到过宿主载荷，退回本地按键状态。
+ */
+let hostAltPressed: boolean | undefined
+/** 指针最后指向的元素：Alt 由键盘按下时鼠标可能完全静止，靠它立刻补高亮与标尺。 */
+let pointerTarget: HTMLElement | undefined
 let selectionMode = false
 let pickerCursorStyle: HTMLStyleElement | undefined
 let suppressSubmit = false
@@ -1336,7 +1347,7 @@ function appendRulerSizePill(
  */
 function syncRuler(): void {
   const target = highlighted
-  if (target === undefined || !target.isConnected || (!altHeld && !selectionMode)) {
+  if (target === undefined || !target.isConnected || (!altActive() && !selectionMode)) {
     clearRuler()
     return
   }
@@ -1671,23 +1682,53 @@ export function applyHotPatchHtml(doc: Document, nextHtml: string): { applied: b
   }
 }
 
+/** 当前是否处于 Alt 点选态：宿主下发过状态时以宿主键盘为准，独立预览才用本地按键。 */
+function altActive(): boolean {
+  return hostAltPressed ?? altHeld
+}
+
+/**
+ * 应用宿主下发的 Alt 状态：准星、悬停高亮与标尺立刻跟随，鼠标静止不动也要刷新。
+ * 松开 Alt 只撤临时点选效果，已选锚点的 #N 常驻标记保持不动。
+ * @param pressed - 工作室窗口里是否按住 Alt。
+ */
+function applyHostAlt(pressed: boolean): void {
+  hostAltPressed = pressed
+  syncPickerCursor()
+  if (pressed) highlightPointerTarget()
+  else if (!selectionMode) clearHighlight()
+  syncRuler()
+}
+
+/** 用最后指向的元素补一次悬停高亮；鼠标没动过或元素已被换掉时不做事。 */
+function highlightPointerTarget(): void {
+  const target = pointerTarget
+  if (target === undefined || !target.isConnected || target === highlighted) return
+  setHighlight(target)
+}
+
 function onOver(event: MouseEvent): void {
   const target = event.target
-  if (!(target instanceof HTMLElement) || target === highlighted) return
-  if (!altHeld && !selectionMode) return
+  if (!(target instanceof HTMLElement)) return
+  // 指针指向一直记着：Alt 由宿主转发按下时，鼠标通常完全静止。
+  pointerTarget = target
+  if (target === highlighted) return
+  if (!altActive() && !selectionMode) return
   setHighlight(target)
   syncRuler()
 }
 
 function onOut(event: MouseEvent): void {
   const next = event.relatedTarget
+  // 指针离开窗口后不再算悬停目标，避免按 Alt 时点亮一个早就没指向的元素。
+  if (!(next instanceof Node)) pointerTarget = undefined
   if (highlighted !== undefined && next instanceof Node && highlighted.contains(next)) return
   clearHighlight()
 }
 
 /** Alt 键或持久选择模式下点击算一次选中；普通点击放行给原型。 */
 function isSelectionClick(event: MouseEvent): boolean {
-  return event.altKey || altHeld || selectionMode
+  return event.altKey || altActive() || selectionMode
 }
 
 /**
@@ -1696,7 +1737,7 @@ function isSelectionClick(event: MouseEvent): boolean {
  */
 function syncPickerCursor(): void {
   const root = document.documentElement
-  if (!altHeld && !selectionMode) {
+  if (!altActive() && !selectionMode) {
     root.removeAttribute('data-lcoder-picker-active')
     return
   }
@@ -1716,6 +1757,8 @@ function onKeyDown(event: KeyboardEvent): void {
   syncPickerCursor()
   // Alt 是选择元素的修饰键：按键本身不交给窗口，避免弹出原生菜单栏抢走焦点。
   event.preventDefault()
+  // 指针已经停在元素上时按下 Alt：不用等下一次 mouseover，立刻高亮并出标尺。
+  highlightPointerTarget()
   syncRuler()
 }
 

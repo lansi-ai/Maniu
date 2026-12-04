@@ -376,6 +376,13 @@ export interface PrototypeStudioSelectedAnchor {
 /** 主进程下发到原型画布 preload 的检查器控制载荷。 */
 export type PrototypeStudioInspectControl =
   | { readonly interactionMode: PrototypeInteractionMode }
+  | {
+    /**
+     * 宿主键盘的 Alt 状态：按住 Alt 时工作室窗口里任何视图（协作界面或另一块画布）
+     * 收到按键，都由主进程统一转发；画布以此为准，自己的键盘只服务独立预览窗口。
+     */
+    readonly altPressed: boolean
+  }
   | { readonly highlightDomPaths: readonly string[] }
   | { readonly compareBadge: string; readonly resizeEdge?: 'left' | 'right' | undefined }
   | {

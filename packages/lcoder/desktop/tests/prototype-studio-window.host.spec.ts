@@ -9,6 +9,7 @@ interface FakeWebContents {
   readonly loadURL: Mock
   readonly loadFile: Mock
   readonly on: Mock
+  readonly removeListener: Mock
   readonly setZoomFactor: Mock
   readonly session: { readonly webRequest: { readonly onBeforeRequest: Mock } }
   isDestroyed(): boolean
@@ -53,6 +54,9 @@ const electron = vi.hoisted(() => {
         setZoomFactor: vi.fn(),
         on: vi.fn((event: string, listener: (...args: readonly unknown[]) => void) => {
           listeners.set(event, [...(listeners.get(event) ?? []), listener])
+        }),
+        removeListener: vi.fn((event: string, listener: (...args: readonly unknown[]) => void) => {
+          listeners.set(event, (listeners.get(event) ?? []).filter(item => item !== listener))
         }),
         emit: (event: string, ...args: readonly unknown[]) => {
           for (const listener of listeners.get(event) ?? []) listener(...args)
@@ -376,21 +380,135 @@ describe('createPrototypeStudioWindow', () => {
     expect(before.webContents.send).toHaveBeenLastCalledWith(IPC_CHANNELS.prototypeStudioInspectControl, { highlightDomPaths: ['body > div'] })
   })
 
-  it('画布 did-finish-load 补发当前交互模式，重载后提示条也跟着收起', () => {
+  it('画布 did-finish-load 补发当前交互模式与 Alt 状态，重载后提示条也跟着收起', () => {
     const studio = createPrototypeStudioWindow(REQUEST)
     const after = viewAt(0)
     after.webContents.send.mockClear()
     after.webContents.emit('did-finish-load')
-    expect(after.webContents.send).toHaveBeenCalledExactlyOnceWith(
-      IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: 'interact' },
-    )
+    expect(after.webContents.send.mock.calls).toEqual([
+      [IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: 'interact' }],
+      [IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false }],
+    ])
 
     studio.setInteraction('select')
     after.webContents.send.mockClear()
     after.webContents.emit('did-finish-load')
-    expect(after.webContents.send).toHaveBeenCalledExactlyOnceWith(
-      IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: 'select' },
+    expect(after.webContents.send.mock.calls).toEqual([
+      [IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: 'select' }],
+      [IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false }],
+    ])
+  })
+
+  it('协作界面收到 Alt 按下/抬起后下发到两块画布，字符事件与普通按键不参与', () => {
+    const studio = createPrototypeStudioWindow(REQUEST)
+    studio.setMode('compare-side-by-side')
+    const [after, ui, before] = [viewAt(0), viewAt(1), viewAt(2)]
+    for (const view of [after, before]) view.webContents.send.mockClear()
+
+    ui.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltLeft' })
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: true },
     )
+    expect(before.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: true },
+    )
+
+    after.webContents.send.mockClear()
+    before.webContents.send.mockClear()
+    // 长按产生的 char 事件、普通按键与重复 keydown 都不改变状态，也不重复下发。
+    ui.webContents.emit('before-input-event', {}, { type: 'char', key: 'Alt' })
+    ui.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'a', code: 'KeyA' })
+    ui.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltLeft' })
+    expect(after.webContents.send).not.toHaveBeenCalled()
+    expect(before.webContents.send).not.toHaveBeenCalled()
+
+    ui.webContents.emit('before-input-event', {}, { type: 'keyUp', key: 'Alt', code: 'AltLeft' })
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false },
+    )
+    expect(before.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false },
+    )
+  })
+
+  it('焦点在前画布、后画布或协作界面时都计入同一份 Alt 状态', () => {
+    const studio = createPrototypeStudioWindow(REQUEST)
+    studio.setMode('compare-side-by-side')
+    const [after, , before] = [viewAt(0), viewAt(1), viewAt(2)]
+    after.webContents.send.mockClear()
+
+    after.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltRight' })
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: true },
+    )
+    after.webContents.emit('before-input-event', {}, { type: 'keyUp', key: 'Alt', code: 'AltRight' })
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false },
+    )
+
+    // 焦点在左侧正式版画布时，右侧待确认画布同样要收到准星状态。
+    before.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltLeft' })
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: true },
+    )
+    before.webContents.emit('before-input-event', {}, { type: 'keyUp', key: 'Alt', code: 'AltLeft' })
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false },
+    )
+  })
+
+  it('窗口失焦或最小化时复位 Alt，画布不会一直停在准星上', () => {
+    createPrototypeStudioWindow(REQUEST)
+    const [after, ui] = [viewAt(0), viewAt(1)]
+    const window = onlyWindow()
+
+    ui.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltLeft' })
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: true },
+    )
+    // Alt+Tab 切走时收不到 keyup：失焦即复位。
+    window.emit('blur')
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false },
+    )
+
+    ui.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltLeft' })
+    window.emit('minimize')
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: false },
+    )
+  })
+
+  it('画布重载补发当前 Alt 状态，切页后按住 Alt 仍能直接点选', () => {
+    createPrototypeStudioWindow(REQUEST)
+    const [after, ui] = [viewAt(0), viewAt(1)]
+    ui.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltLeft' })
+
+    after.webContents.send.mockClear()
+    after.webContents.emit('did-finish-load')
+    expect(after.webContents.send).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: true },
+    )
+  })
+
+  it('dispose 解绑 Alt 键盘与窗口失活监听，之后不再向画布下发', () => {
+    const studio = createPrototypeStudioWindow(REQUEST)
+    studio.setMode('compare-side-by-side')
+    const [after, ui, before] = [viewAt(0), viewAt(1), viewAt(2)]
+    const window = onlyWindow()
+    ui.webContents.emit('before-input-event', {}, { type: 'keyDown', key: 'Alt', code: 'AltLeft' })
+
+    studio.dispose()
+    expect(window.listeners.get('blur') ?? []).toHaveLength(0)
+    expect(window.listeners.get('minimize') ?? []).toHaveLength(0)
+    for (const view of [after, ui, before]) {
+      expect(view.webContents.removeListener).toHaveBeenCalledWith('before-input-event', expect.any(Function))
+    }
+
+    const sends = after.webContents.send.mock.calls.length
+    ui.webContents.emit('before-input-event', {}, { type: 'keyUp', key: 'Alt', code: 'AltLeft' })
+    window.emit('blur')
+    expect(after.webContents.send.mock.calls.length).toBe(sends)
   })
 
   it('画布内切页只把 after 画布的 pageId 转给协作界面，空值与别的通道都不转发', () => {

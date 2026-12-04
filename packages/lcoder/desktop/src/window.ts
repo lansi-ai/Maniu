@@ -447,6 +447,26 @@ function compareControlFor(role: 'before' | 'after', active: boolean): Prototype
     : { compareBadge: '修改后 · 待确认', resizeEdge: 'left' }
 }
 
+/** `before-input-event` 里只关心类型、键名与物理键位的子集；其余字段不参与判定。 */
+interface StudioAltInput {
+  readonly type?: string | undefined
+  readonly key?: string | undefined
+  readonly code?: string | undefined
+}
+
+/**
+ * 读一次按键事件：只认 Alt 的按下与抬起，`char` 等其它类型与普通按键一律忽略。
+ * @param input - Electron 的 before-input-event 载荷。
+ * @returns 按下为 true、抬起为 false；不关心的事件为 undefined。
+ */
+function altPressedOf(input: StudioAltInput): boolean | undefined {
+  if (input.type !== 'keyDown' && input.type !== 'keyUp') return undefined
+  const key = input.key ?? ''
+  const code = input.code ?? ''
+  if (key !== 'Alt' && code !== 'AltLeft' && code !== 'AltRight') return undefined
+  return input.type === 'keyDown'
+}
+
 /**
  * 创建 Prototype Studio 工作台：独立窗口 + 三块 WebContentsView。
  *
@@ -515,10 +535,23 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   let beforeZoom = 1
   let floating: StudioRect | undefined
   let disposed = false
+  /**
+   * 本窗口的 Alt 按压状态：焦点可能在协作界面或任意一块画布上，只有那个视图的
+   * webContents 会收到按键；由主进程收敛成一份状态再下发给画布。
+   */
+  let altHeld = false
+  /** 已挂 `before-input-event` 的视图；dispose 时逐个解绑，避免窗口销毁后仍被回调。 */
+  const altInputBindings: Array<{
+    readonly webContents: WebContents
+    readonly listener: (event: unknown, input: StudioAltInput) => void
+  }> = []
 
   syncCanvasControls(afterView, 'after')
   window.contentView.addChildView(afterView)
   window.contentView.addChildView(uiView)
+  // 三块视图都可能拿到键盘焦点：协作界面在右栏打字时，主画布收不到 Alt 事件。
+  watchAltInput(afterView.webContents)
+  watchAltInput(uiView.webContents)
   // 画布内点导航切页：只转发 after 画布（before 是对照版本），由协作界面同步右侧页面胶囊。
   afterView.webContents.on('ipc-message', (_event, channel: string, ...args: unknown[]) => {
     if (disposed || window.isDestroyed()) return
@@ -539,6 +572,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     if (beforeView !== undefined) return beforeView
     const view = makePrototypeCanvas()
     syncCanvasControls(view, 'before')
+    watchAltInput(view.webContents)
     window.contentView.addChildView(view)
     // 后挂载的 beforeView 默认在栈顶，把 uiView 重新置顶以防悬浮浮窗被画布遮挡。
     window.contentView.addChildView(uiView)
@@ -554,6 +588,35 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     if (beforeView !== undefined && !beforeView.webContents.isDestroyed()) {
       beforeView.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, payload)
     }
+  }
+
+  /**
+   * 更新本窗口的 Alt 状态并广播；状态没变不重复下发。
+   * @param next - 是否按住 Alt。
+   */
+  function setAltHeld(next: boolean): void {
+    if (disposed || altHeld === next) return
+    altHeld = next
+    sendToCanvases({ altPressed: altHeld })
+  }
+
+  /**
+   * 让一块视图的键盘也计入 Alt 状态；每块视图各挂一个监听，状态收敛在本窗口闭包里。
+   * @param webContents - 协作界面或任一画布的 webContents。
+   */
+  function watchAltInput(webContents: WebContents): void {
+    const listener = (_event: unknown, input: StudioAltInput): void => {
+      const pressed = altPressedOf(input)
+      if (pressed === undefined) return
+      setAltHeld(pressed)
+    }
+    webContents.on('before-input-event', listener)
+    altInputBindings.push({ webContents, listener })
+  }
+
+  /** 失焦或最小化时收不到 keyUp：直接把 Alt 复位，画布不会一直停在准星上。 */
+  const releaseAltOnWindowInactive = (): void => {
+    setAltHeld(false)
   }
 
   /** 结算一次原地热更新；迟到或重复的回执按已结算忽略。 */
@@ -627,6 +690,8 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       if (role === 'after') afterLoaded = true
       view.webContents.setZoomFactor(role === 'before' ? beforeZoom : afterZoom)
       view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: interaction })
+      // Alt 状态随重载补发：preload 不记得上一帧，切页后准星与点选要立刻可用。
+      view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { altPressed: altHeld })
       if (selectedAnchors.length > 0) {
         view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { selectedAnchors })
       }
@@ -677,6 +742,8 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   window.on('enter-full-screen', layout)
   window.on('leave-full-screen', layout)
   window.on('show', layout)
+  window.on('blur', releaseAltOnWindowInactive)
+  window.on('minimize', releaseAltOnWindowInactive)
   window.once('ready-to-show', () => { window.show() })
   void afterView.webContents.loadURL(prototypePreviewDataUrl(request.html))
   if (isCompareMode(mode) && beforeHtml !== undefined) {
@@ -787,6 +854,13 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
         clearTimeout(pendingFocusTimer)
         pendingFocusTimer = undefined
       }
+      // 键盘监听挂在三块视图上，窗口销毁后回调不会再需要；先解绑再处理窗口自身。
+      for (const binding of altInputBindings) {
+        if (!binding.webContents.isDestroyed()) {
+          binding.webContents.removeListener('before-input-event', binding.listener)
+        }
+      }
+      altInputBindings.length = 0
       // Electron 在 `closed` 回调里触发 dispose 时窗口已销毁，再碰监听或子视图会抛 Object has been destroyed。
       if (window.isDestroyed()) return
       window.removeListener('resize', layout)
@@ -795,6 +869,8 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       window.removeListener('enter-full-screen', layout)
       window.removeListener('leave-full-screen', layout)
       window.removeListener('show', layout)
+      window.removeListener('blur', releaseAltOnWindowInactive)
+      window.removeListener('minimize', releaseAltOnWindowInactive)
       for (const view of [afterView, uiView, ...(beforeView === undefined ? [] : [beforeView])]) {
         window.contentView.removeChildView(view)
       }

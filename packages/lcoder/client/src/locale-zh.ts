@@ -2408,6 +2408,7 @@ export const ZH = {
   'studio.visualAuditAutoHealRequest': '请修复本轮视觉体检发现的显示异常。',
   'studio.visualAuditImageName': '视觉体检.png',
   'studio.instructionPlaceholder': '说说想怎么改，或按住 Alt 点选左侧画布元素…',
+  'studio.instructionKeyboardHint': 'Enter 发送 · Shift + Enter 换行',
   'studio.threadEmpty': '点选画布上的元素，逐项写下修改意见后一键发送。',
   'studio.turnApplying': '正在根据你的意见调整原型…',
   'studio.turnTool': '⚙️ 正在调用 {tool} 生成暂存原型…',
