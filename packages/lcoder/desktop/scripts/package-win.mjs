@@ -22,7 +22,7 @@ const PROFILE_DIR = join(BUILD_ROOT, 'profile')
 const CLIENT_DIST_DIR = join(BUILD_ROOT, 'client-dist')
 const ICON_SOURCE = join(PACKAGE_ROOT, 'resources', 'maniu-windows.ico')
 const TRAY_SOURCE = join(PACKAGE_ROOT, 'resources', 'maniu-tray.ico')
-const RUNTIME_DIR = join(REPO_ROOT, 'apps', 'desktop', '.desktop-build', 'targets', 'win-x64', 'runtime')
+const RUNTIME_DIR = join(REPO_ROOT, 'lcoder', '.desktop-build', 'targets', 'win-x64', 'runtime')
 const LOGS = join(REPO_ROOT, 'lcoder', 'logs')
 const RELEASE_VERSION = process.env.LCODER_RELEASE_VERSION ?? '0.1.0'
 
@@ -86,7 +86,7 @@ function stageApp() {
 function stageResources() {
   rmSync(PROFILE_DIR, { recursive: true, force: true })
   mkdirSync(PROFILE_DIR, { recursive: true })
-  for (const file of ['desktop-profile.patch.yml', 'host-only-profile.patch.yml', 'host-only-minimal.patch.yml', 'host-workbench.patch.yml']) {
+  for (const file of ['base-host.cordis.yml', 'desktop-profile.patch.yml', 'host-only-profile.patch.yml', 'host-only-minimal.patch.yml', 'host-workbench.patch.yml']) {
     cpSync(join(REPO_ROOT, 'lcoder', file), join(PROFILE_DIR, file))
   }
   rmSync(CLIENT_DIST_DIR, { recursive: true, force: true })

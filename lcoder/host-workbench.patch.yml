@@ -1,14 +1,8 @@
 # T-197 C2 发布层：新壳自己的浏览器行与工作台 preset。
 #
-# 发布 profile = desktop-profile.patch.yml + host-only-profile.patch.yml
+# 发布 profile = base-host.cordis.yml + desktop-profile.patch.yml + host-only-profile.patch.yml
 # + host-only-minimal.patch.yml + 本文件，顺序固定；`@maniu/desktop` 的
 # materializeReleaseProfile 按这个顺序拼成 `<DSH_HOME>/profiles/lcoder`。
-#
-# desktop-profile 末尾插入的 `ui-lcoder-workspace` 是旧壳的浏览器工作台，
-# 新壳自带 React 页面，不再加载上游客户端插件。
-
-- id: ui-lcoder-workspace
-  disabled: true
 
 # 新壳的目录选择走主进程原生对话框（window.lcoder.pickDirectory），不需要宿主侧
 # directory-picker；它还会拉起浏览器侧的原生选择器包。

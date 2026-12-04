@@ -8,10 +8,11 @@ import { join, resolve } from 'node:path'
 export const REPO_ROOT = resolve(import.meta.dirname, '../../../../..')
 
 /**
- * 发布 profile 的追加层来源，按顺序拼接：先装配十个角色，再关浏览器面，
- * 再关只服务上游 UI 的宿主行，最后关新壳不用的浏览器行并补工作台 preset。
+ * 发布 profile 的追加层来源，按顺序拼接：先插入纯宿主基础行，再装配十个角色，
+ * 再关全局 per-agent 工具行，再关只服务上游 UI 的宿主行，最后补工作台 preset。
  */
 export const RELEASE_PROFILE_SOURCES = [
+  'base-host.cordis.yml',
   'desktop-profile.patch.yml',
   'host-only-profile.patch.yml',
   'host-only-minimal.patch.yml',
@@ -498,7 +499,7 @@ export function materializeReleaseProfile(home: string, sourceDir: string, nodeM
   writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
     name: 'dsh-profile-lcoder',
     private: true,
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } },
   }, null, 2)}\n`)
   if (nodeModulesDir !== undefined) {
     const link = join(profileDir, 'node_modules')

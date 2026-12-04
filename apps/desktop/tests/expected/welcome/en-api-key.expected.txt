@@ -1,8 +1,0 @@
-Maniu
-Maniu
-Add an API key to get started
-Configure a model to start using Maniu
-Enter API key [password]
-Save and continue [disabled]
-Set up later
-Back to sign in

@@ -1,134 +1,48 @@
-# T-186 宿主-only profile 启动实验：关掉全部浏览器面，只留宿主。
-#
-# 用法（不改默认 profile）：
-#   DSH_HOME=<本树>\.dsh-home-t186 pnpm dsh web --patch lcoder/host-only-profile.patch.yml --no-open --host 127.0.0.1 --port 3099
-#
-# 保留的两个 dsh-client-* 行是宿主半：connection（/api 路由与鉴权）与
-# file-upload（上传 Remote 的宿主实现）。其余 client 行禁用。
+# 宿主-only profile 覆盖层：关闭 dsh-base 中属于 per-agent preset 作用域的全局行，
+# 避免 read / write / edit / bash / pwsh 等工具泄露到未授权的 preset 或全局宿主面。
+# 浏览器面已彻底从 lcoder/base-host.cordis.yml 剥离，不再需要逐条禁用旧 UI 插件。
 
-- id: product-analytics
+- id: tool-plugin-manager
   disabled: true
-- id: session-log-download
+- id: tool-bash
   disabled: true
-- id: ui-file-actions
+- id: tool-pwsh
   disabled: true
-- id: ui-context-menu
+- id: tool-jobs
   disabled: true
-- id: ui-open-in-app
+- id: tool-fs
   disabled: true
-- id: ui-settings-account
+- id: tool-fs-search
   disabled: true
-- id: client-hmr
+- id: skill-filesystem
   disabled: true
-- id: modules
+- id: tool-skill
   disabled: true
-- id: cordis-client-runner
+- id: command-goal
   disabled: true
-- id: ui-theme
+- id: tool-goal
   disabled: true
-- id: locale
+- id: plan-mode
   disabled: true
-- id: shortcuts
+- id: compaction-basic
   disabled: true
-- id: ui-shortcuts
+- id: command-compact
   disabled: true
-- id: ui-layout
+- id: tool-result-pruner
   disabled: true
-- id: ui-renderer
+- id: tool-subagent-control
   disabled: true
-- id: ui-session
+- id: tool-subagent
   disabled: true
-- id: resources
+- id: tool-subagent-fork
   disabled: true
-- id: ui-sidebar
+- id: workflow-ptc
   disabled: true
-- id: ui-sidebar-right
+- id: tool-workflow
   disabled: true
-- id: ui-sidebar-documentpreview
+- id: agent-instructions
   disabled: true
-- id: ui-sidebar-browser
+- id: tool-todo
   disabled: true
-- id: ui-sidebar-terminal
-  disabled: true
-- id: ui-sidebar-files
-  disabled: true
-- id: ui-settings
-  disabled: true
-- id: ui-settings-general
-  disabled: true
-- id: ui-settings-models
-  disabled: true
-- id: ui-plugin-manager
-  disabled: true
-- id: ui-settings-plugin-inventory
-  disabled: true
-- id: ui-conversation
-  disabled: true
-- id: ui-approval
-  disabled: true
-- id: message-quotes
-  disabled: true
-- id: ui-chat
-  disabled: true
-- id: ui-brand-official
-  disabled: true
-- id: ui-attachment
-  disabled: true
-- id: ui-file-drag
-  disabled: true
-- id: ui-tool
-  disabled: true
-- id: ui-cordis
-  disabled: true
-- id: ui-deliverables
-  disabled: true
-- id: ui-workspace
-  disabled: true
-- id: ui-workflow-run
-  disabled: true
-- id: ui-input-trigger
-  disabled: true
-- id: ui-commands
-  disabled: true
-- id: ui-skill
-  disabled: true
-- id: ui-subagent
-  disabled: true
-- id: ui-reference
-  disabled: true
-- id: ui-secret-mask
-  disabled: true
-- id: ui-jobs
-  disabled: true
-- id: ui-schedule
-  disabled: true
-- id: ui-goal
-  disabled: true
-- id: ui-message-feedback
-  disabled: true
-- id: ui-model-selection
-  disabled: true
-- id: ui-permission
-  disabled: true
-- id: ui-agent-preset
-  disabled: true
-- id: entry-customization
-  disabled: true
-- id: ui-settings-session-log
-  disabled: true
-- id: ui-settings-plugins
-  disabled: true
-- id: ui-settings-shell
-  disabled: true
-- id: ui-settings-agent-loop
-  disabled: true
-- id: ui-settings-subagent
-  disabled: true
-- id: ui-settings-web-search
-  disabled: true
-- id: ui-plan
-  disabled: true
-- id: ui-user-questions
-  disabled: true
-- id: ui-trajectory
+- id: tool-web
   disabled: true

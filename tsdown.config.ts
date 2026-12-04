@@ -18,9 +18,26 @@ function isBuildFaceClient(value: unknown): boolean {
  * workspace devDependencies from their lib/ output, and tsdown builds
  * workspace members concurrently without ordering them.
  */
+const PRUNED_CLIENT_FACES = new Set([
+  'packages/api/job-controller',
+  'packages/api/remote-access',
+  'packages/api/remotes',
+  'packages/api/session-controller',
+  'packages/api/terminal-controller',
+  'packages/api/workspace-controller',
+  'packages/api/workspace-files',
+  'packages/extensions/cordis-client-runner',
+  'packages/extensions/ui-cordis',
+  'packages/session/message-quotes',
+  'packages/session-query/session-log-export',
+  'packages/test-support/client-runtime',
+  'packages/test-support/remote-mock',
+])
+
 export default defineConfig(({ env }) => {
   const client = isBuildFaceClient(env?.DSH_BUILD_FACE)
-  const packages = workspacePackageGlobs(globSync(['vendor/*/package.json', 'packages/*/*/package.json'], { cwd: import.meta.dirname }))
+  const rawPackages = workspacePackageGlobs(globSync(['vendor/*/package.json', 'packages/*/*/package.json'], { cwd: import.meta.dirname }))
+  const packages = client ? rawPackages.filter(dir => !PRUNED_CLIENT_FACES.has(dir)) : rawPackages
   return {
     workspace: [...packages, 'apps/cli', ...client ? [] : ['apps/desktop-host']],
     entry: client ? '' : ['lib/types/{index,startup}.js'],

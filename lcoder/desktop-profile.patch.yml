@@ -769,8 +769,3 @@
 
     - id: lcoder-project-templates
       name: '@maniu/kernel/project-templates'
-
-    - id: ui-lcoder-workspace
-      name: '@maniu/workspace'
-      config:
-        shell: true

@@ -16,7 +16,7 @@
  * Non-experimental client outputs reject experimental module and stylesheet
  * inputs, including origins recorded by chained source maps.
  */
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFile, readdir, rm, rmdir, stat, utimes } from 'node:fs/promises'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire, isBuiltin } from 'node:module'
@@ -24,21 +24,67 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve as resolv
 import { fileURLToPath } from 'node:url'
 import { Rolldown, type TsdownPlugin, type UserConfig } from 'tsdown'
 import { transform, type CustomAtRules, type Url, type Visitor } from 'lightningcss'
-import {
-  PACKAGE_ASSET_EXPORT,
-  PACKAGE_ASSET_EXPORT_TARGET,
-  PACKAGE_ASSET_FILES_ENTRY,
-  PACKAGE_ASSET_MEDIA_TYPES,
-  packageAssetMediaType,
-  packageAssetReference,
-  packageAssetRevision,
-  packageAssetRevisionedPath,
-} from './modules/src/assets.ts'
-import { optionalStringArray } from './modules/src/client/manifest.ts'
-import { PLATFORM_MODULES, PRELOADED_CLIENT_EXTERNALS } from './web/src/platform.ts'
 import { clientBuildEnvironmentDefines, clientBuildValueDefines } from '../../scripts/client-build-environment.ts'
 import { isExperimentalPackageName } from '../../scripts/experimental-package-policy.ts'
 import { BundleInputIsolation, physicalBundleInput } from '../../scripts/bundle-input-isolation.ts'
+
+const PACKAGE_ASSET_SEGMENT = 'assets'
+const PACKAGE_ASSET_MEDIA_TYPES: ReadonlyMap<string, string> = new Map([
+  ['.svg', 'image/svg+xml'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.woff2', 'font/woff2'],
+  ['.woff', 'font/woff'],
+])
+const PACKAGE_ASSET_EXPORT = './assets/*'
+const PACKAGE_ASSET_EXPORT_TARGET = './lib/assets/*'
+const PACKAGE_ASSET_FILES_ENTRY = 'lib/assets'
+const PACKAGE_ASSET_REVISION_LENGTH = 12
+
+function packageAssetMediaType(assetPath: string): string | undefined {
+  const name = assetPath.slice(Math.max(assetPath.lastIndexOf('/'), assetPath.lastIndexOf('\\')) + 1)
+  const dot = name.lastIndexOf('.')
+  return dot <= 0 ? undefined : PACKAGE_ASSET_MEDIA_TYPES.get(name.slice(dot).toLowerCase())
+}
+
+function packageAssetRevision(bytes: Uint8Array): string {
+  return createHash('sha1').update(bytes).digest('hex').slice(0, PACKAGE_ASSET_REVISION_LENGTH)
+}
+
+function packageAssetRevisionedPath(assetPath: string, rev: string): string {
+  const dot = assetPath.lastIndexOf('.')
+  return dot > assetPath.lastIndexOf('/') + 1
+    ? `${assetPath.slice(0, dot)}-${rev}${assetPath.slice(dot)}`
+    : `${assetPath}-${rev}`
+}
+
+function packageAssetReference(packageName: string, emittedPath: string): string {
+  const path = emittedPath.split('/')
+    .map(segment => encodeURIComponent(segment).replace(/[!'()*]/gu, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`))
+    .join('/')
+  return `plugins/${packageName}/${PACKAGE_ASSET_SEGMENT}/${path}`
+}
+
+function optionalStringArray(subject: string, field: string, value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) {
+    throw new Error(`client-modules: ${subject} ${field} must be a string array`)
+  }
+  return value as string[]
+}
+
+const PLATFORM_MODULES = [
+  'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis',
+  'zod', '@tanstack/react-virtual',
+  '@deepseek-ai/dsh-client-store',
+  '@deepseek-ai/dsh-client-ui-slots',
+  '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-dockkit',
+] as const
+
+const PRELOADED_CLIENT_EXTERNALS = [] as const
 
 /**
  * Virtual-id wrapper keeping module CSS away from tsdown's own css pipeline

@@ -25,7 +25,8 @@ function scratch(): string {
 
 /** 装配源：文档目录占位行、两条 `!!js` 云端地址与一条工作台出厂默认模型。 */
 function writeSource(dir: string, documentsLine = '    documentsDirectory: \'D:/old/documents\''): void {
-  writeFileSync(join(dir, RELEASE_PROFILE_SOURCES[0]), [
+  writeFileSync(join(dir, RELEASE_PROFILE_SOURCES[0]), '- insert:\n    - id: webserver\n      name: \'@deepseek-ai/dsh-host-webserver\'\n')
+  writeFileSync(join(dir, RELEASE_PROFILE_SOURCES[1]), [
     '- id: workspace-controller',
     '  config:',
     documentsLine,
@@ -49,9 +50,9 @@ function writeSource(dir: string, documentsLine = '    documentsDirectory: \'D:/
     "        baseUrl: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'",
     '',
   ].join('\n'))
-  for (const file of RELEASE_PROFILE_SOURCES.slice(1, 3)) writeFileSync(join(dir, file), `- id: ${file}\n`)
-  writeFileSync(join(dir, RELEASE_PROFILE_SOURCES[3]), [
-    `- id: ${RELEASE_PROFILE_SOURCES[3]}`,
+  for (const file of RELEASE_PROFILE_SOURCES.slice(2, 4)) writeFileSync(join(dir, file), `- id: ${file}\n`)
+  writeFileSync(join(dir, RELEASE_PROFILE_SOURCES[4]), [
+    `- id: ${RELEASE_PROFILE_SOURCES[4]}`,
     '- id: agent-preset-registry',
     '  config:',
     '    default: standard',
@@ -152,7 +153,7 @@ describe('composeReleasePatch', () => {
     expect(composed).toContain(`    documentsDirectory: '${target}'`)
     expect(composed).not.toContain('D:/old/documents')
     expect(composed).toContain('- id: workspace-controller')
-    for (const file of RELEASE_PROFILE_SOURCES.slice(1)) expect(composed).toContain(`- id: ${file}`)
+    for (const file of RELEASE_PROFILE_SOURCES.slice(2)) expect(composed).toContain(`- id: ${file}`)
   })
 
   it('YAML 单引号路径里的引号翻倍', () => {
@@ -263,8 +264,12 @@ describe('materializeReleaseProfile', () => {
     const documents = join(home, 'documents')
     expect(readFileSync(join(profileDir, 'cordis.patch.yml'), 'utf8'))
       .toContain(`documentsDirectory: '${documents.replaceAll("'", "''")}'`)
-    const manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8')) as { name: string }
+    const manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8')) as {
+      name: string
+      dsh: { profile: { bundles: string[] } }
+    }
     expect(manifest.name).toBe('dsh-profile-lcoder')
+    expect(manifest.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base'])
   })
 
   it('发布态把宿主依赖树的 node_modules 接进 profile，重复落盘可覆盖旧链接', () => {
