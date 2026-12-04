@@ -179,6 +179,78 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
     })
     expect(prompt).toContain('本轮附带真实渲染截图：请先 file_read 当前页代码对照截图定位根因，再用 prototype_stage(pageId, pageHtml) 一次修正。')
   })
+
+  const MULTI_PAGE_PAGES = [
+    { pageId: 'tpl-page-1', pageName: '首页', portal: 'mobile' as const },
+    { pageId: 'tpl-page-2', pageName: '详情', portal: 'mobile' as const },
+    { pageId: 'tpl-page-8', pageName: '我的', portal: 'mobile' as const },
+  ]
+  const anchorOn = (pageId: string, pageName: string, domPath = `section[data-tpl-page-id="${pageId}"] > button`) => ({
+    ...TEMPLATE_INPUT.anchors[0],
+    pageId,
+    pageName,
+    domPath,
+  })
+
+  it('跨页多锚点首轮与续轮都列出全部目标页，不再锁死单页', () => {
+    const anchors = [
+      anchorOn('tpl-page-1', '首页'),
+      anchorOn('tpl-page-2', '详情'),
+      anchorOn('tpl-page-8', '我的'),
+    ]
+    for (const isFirstTurn of [true, false]) {
+      const prompt = buildStudioCoDesignPrompt({
+        ...TEMPLATE_INPUT,
+        anchors,
+        activePageId: 'tpl-page-8',
+        templatePages: MULTI_PAGE_PAGES,
+        hasStaged: true,
+        isFirstTurn,
+      })
+      for (const pageId of ['tpl-page-1', 'tpl-page-2', 'tpl-page-8']) {
+        expect(prompt).toContain(`.spec/prototypes/__template__/staged/${pageId}.html`)
+      }
+      expect(prompt).toContain('本轮目标页路径（共 3 页，需逐页 file_read 并分别调用 prototype_stage 提交）：')
+      expect(prompt).not.toContain('本轮唯一目标页')
+      expect(prompt).not.toContain('本轮只改下面这一份目标页文件')
+      expect(prompt).not.toContain('【当前页】')
+    }
+  })
+
+  it('单页多锚点仍保留唯一目标页精准聚焦', () => {
+    const anchors = [
+      anchorOn('tpl-page-8', '我的'),
+      anchorOn('tpl-page-8', '我的', 'section[data-tpl-page-id="tpl-page-8"] > a'),
+    ]
+    for (const isFirstTurn of [true, false]) {
+      const prompt = buildStudioCoDesignPrompt({
+        ...TEMPLATE_INPUT,
+        anchors,
+        activePageId: 'tpl-page-8',
+        templatePages: MULTI_PAGE_PAGES,
+        hasStaged: true,
+        isFirstTurn,
+      })
+      expect(prompt).toContain('.spec/prototypes/__template__/staged/tpl-page-8.html')
+      expect(prompt).toContain('本轮唯一目标页')
+    }
+  })
+
+  it('无锚点时当前查看页只作默认参考，不锁死单页', () => {
+    for (const isFirstTurn of [true, false]) {
+      const prompt = buildStudioCoDesignPrompt({
+        ...TEMPLATE_INPUT,
+        anchors: [],
+        activePageId: 'tpl-page-8',
+        templatePages: MULTI_PAGE_PAGES,
+        hasStaged: true,
+        isFirstTurn,
+      })
+      expect(prompt).toContain('当前查看页路径：`.spec/prototypes/__template__/staged/tpl-page-8.html`')
+      expect(prompt).not.toContain('本轮唯一目标页')
+      expect(prompt).not.toContain('本轮只改下面这一份目标页文件')
+    }
+  })
 })
 
 describe('buildStudioCoDesignPrompt 唯一目标页路径与变量清单', () => {

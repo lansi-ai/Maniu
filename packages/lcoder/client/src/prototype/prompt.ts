@@ -1153,6 +1153,20 @@ export interface StudioCoDesignInput {
 }
 
 /**
+ * 从点选锚点里提取去重后的非空页面 id，保持锚点首次出现的顺序。
+ * 提示词据此区分跨页多锚点、单页锚点与无锚点三种修改范围，避免只要存在 activePageId 就锁死单页。
+ * @param anchors - 本轮点选的锚点列表。
+ * @returns 去重后的页面 id 列表；没有锚点或锚点都没带 pageId 时为空数组。
+ */
+export function collectAnchorPageIds(anchors: readonly StudioAnchorDraft[]): readonly string[] {
+  return [...new Set(
+    anchors
+      .map(anchor => anchor.pageId?.trim() ?? '')
+      .filter(pageId => pageId !== ''),
+  )]
+}
+
+/**
  * 把协作流的一轮修改意见拼成给 maniu-prototype 的暂存指令。
  * 只要求模型调用 prototype_stage，不直接改正式版或需求正文；需求正文变更必须显式提案。
  * 模板精调作用域（`__template__`）只打磨当前模板页，不读也不写任何业务需求正文与项目级正式原型。
@@ -1216,18 +1230,16 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       '- 每次调用 prototype_stage 都必须传 requirementId: "__template__"，不要传 portal，也不要传 requirementProposedContent。',
     ]
     : []
-  // 锚点全部落在同一页时只突出目标页，其余页压缩成一行映射，避免每页都占一整行。
-  const anchorPageIds = [...new Set(
-    input.anchors
-      .map(anchor => anchor.pageId?.trim() ?? '')
-      .filter(pageId => pageId !== ''),
-  )]
-  const anchorsOnOnePage = input.anchors.length > 0
-    && input.anchors.every(anchor => (anchor.pageId?.trim() ?? '') !== '')
-    && anchorPageIds.length === 1
+  // 锚点覆盖的页面决定本轮范围：跨页多锚点逐页处理，单页锚点精准聚焦，无锚点只把当前查看页当默认参考。
+  const anchorPageIds = collectAnchorPageIds(input.anchors)
+  const anchorsOnOnePage = anchorPageIds.length === 1
+  const anchorsOnMultiplePages = anchorPageIds.length > 1
   const focusPage = anchorsOnOnePage
     ? templatePageList.find(page => page.pageId === anchorPageIds[0])
     : undefined
+  const activePage = templatePageList.find(page => page.pageId === input.activePageId)
+  const pageNameOf = (pageId: string): string =>
+    templatePageList.find(page => page.pageId === pageId)?.pageName ?? pageId
   const pageLines = focusPage === undefined
     ? [
       '涉及页面清单：',
@@ -1242,33 +1254,56 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
           : [`其余页面（本轮保持原样）：${others.map(page => `${page.pageName}=${page.pageId}（${page.portal === 'mobile' ? '移动端' : 'PC 端'}）`).join('、')}`]
       })(),
     ]
-  const workspacePage = focusPage ?? templatePageList.find(page => page.pageId === input.activePageId)
-  // 首轮与续轮共用：已知有无暂存时只给唯一一份目标页，未传时保留「staged 优先」的回退文案。
-  const targetPagePathLine = (pageId: string): string => {
-    if (input.hasStaged === true) {
-      return `目标页路径：\`${templateRoot}/staged/${pageId}.html\`（本轮唯一目标页，直接读改这一份）。`
-    }
-    if (input.hasStaged === false) {
-      return `目标页路径：\`${templateRoot}/pages/${pageId}.html\`（本轮唯一目标页，直接读改这一份）。`
-    }
-    return `目标页路径：\`${templateRoot}/staged/${pageId}.html\`（有暂存优先），否则 \`${templateRoot}/pages/${pageId}.html\`（正式版）。`
+  // 首轮与续轮共用同一套路径解析：只按 hasStaged 选 staged / pages，未传时保留「staged 优先」回退文案。
+  const targetPagePathPhrase = (pageId: string): string => {
+    if (input.hasStaged === true) return `\`${templateRoot}/staged/${pageId}.html\``
+    if (input.hasStaged === false) return `\`${templateRoot}/pages/${pageId}.html\``
+    return `\`${templateRoot}/staged/${pageId}.html\`（有暂存优先），否则 \`${templateRoot}/pages/${pageId}.html\`（正式版）`
   }
+  // 单页锚点才用「唯一目标页」措辞；无锚点的当前查看页只作默认参考，不锁死单页。
+  const targetPagePathLine = (pageId: string): string => input.hasStaged === undefined
+    ? `目标页路径：${targetPagePathPhrase(pageId)}。`
+    : `目标页路径：${targetPagePathPhrase(pageId)}（本轮唯一目标页，直接读改这一份）。`
+  const defaultPagePathLine = (pageId: string): string =>
+    `目标页路径：${targetPagePathPhrase(pageId)}（默认参考页，不锁定单页）。`
+  const defaultPageDirNote = input.hasStaged === undefined
+    ? '`staged/<pageId>.html`（有暂存优先）或 `pages/<pageId>.html`'
+    : `\`${input.hasStaged ? 'staged' : 'pages'}/<pageId>.html\``
+  const currentViewPathLine = (pageId: string): string =>
+    `当前查看页路径：${targetPagePathPhrase(pageId)}（意见只针对当前页时直接读改此份；若意见明确涉及多页，请按页面清单逐页读改对应的 ${defaultPageDirNote} 并分别提交）。`
+  // 跨页多锚点：列出全部命中页，逐个读取并分别提交；列表缩进一层，避免与上方页面清单混在一起。
+  const multiAnchorTargetPageLines = (): string[] => [
+    `本轮目标页路径（共 ${String(anchorPageIds.length)} 页，需逐页 file_read 并分别调用 prototype_stage 提交）：`,
+    ...anchorPageIds.map(pageId => `  - 【${pageNameOf(pageId)}】${targetPagePathPhrase(pageId)}`),
+  ]
   // 变量已给全时不再引导去读 tokens.css；只有清单为空才把 tokens.css 作为可读源。
   const workspaceVariablesNote = cssVariables.length > 0
     ? '公共变量与基础样式见下方变量清单。'
     : `公共变量与基础样式在 \`${templateRoot}/tokens.css\`。`
-  const workspaceIntro = input.hasStaged === undefined || workspacePage === undefined
-    ? `多文件工作区：每页正文在 \`${templateRoot}/pages/<pageId>.html\`，页级暂存在 \`${templateRoot}/staged/<pageId>.html\`（有暂存时以暂存为基准），${workspaceVariablesNote}`
-    : `多文件工作区：本轮只改下面这一份目标页文件，其余页保持原样，${workspaceVariablesNote}`
+  // 通用多文件说明也按 hasStaged 只提实际存在的那一份目录，避免已确定暂存状态时又出现另一条路径。
+  const genericPagesNote = input.hasStaged === true
+    ? `每页正文在 \`${templateRoot}/staged/<pageId>.html\`（以暂存为基准）`
+    : input.hasStaged === false
+      ? `每页正文在 \`${templateRoot}/pages/<pageId>.html\`（正式版）`
+      : `每页正文在 \`${templateRoot}/pages/<pageId>.html\`，页级暂存在 \`${templateRoot}/staged/<pageId>.html\`（有暂存时以暂存为基准）`
+  const workspaceIntro = anchorsOnMultiplePages
+    ? `多文件工作区：本轮点选锚点涉及多个页面，请按下方目标页清单逐一读取并分别调用 prototype_stage 提交，未涉及的页面保持原样，${workspaceVariablesNote}`
+    : anchorsOnOnePage && input.hasStaged !== undefined
+      ? `多文件工作区：本轮只改下面这一份目标页文件，其余页保持原样，${workspaceVariablesNote}`
+      : `多文件工作区：${genericPagesNote}，${workspaceVariablesNote}`
   const templatePagesBlock = multiPage
     ? [
       '',
       '【模板多页工作区】',
       workspaceIntro,
       ...pageLines,
-      ...(workspacePage === undefined
-        ? []
-        : [targetPagePathLine(workspacePage.pageId)]),
+      ...(anchorsOnMultiplePages ? ['', ...multiAnchorTargetPageLines()] : []),
+      ...(anchorsOnOnePage && focusPage !== undefined
+        ? [targetPagePathLine(focusPage.pageId)]
+        : []),
+      ...(!anchorsOnMultiplePages && !anchorsOnOnePage && activePage !== undefined
+        ? [defaultPagePathLine(activePage.pageId), currentViewPathLine(activePage.pageId)]
+        : []),
       '- 保留其余页面的 section 与 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变；模板源码不写设备画框、无限画布节点或清单，这些由 Studio 现场套壳。',
       ...(cssVariables.length > 0
         ? [`速查 CSS 变量（只允许这些）：${cssVariables.join('、')}（${cssVariableListNote}）（严禁臆造未定义变量名，颜色、圆角、阴影与字体只用这些真实变量或给可降级值）。`]
@@ -1326,14 +1361,24 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       ? '请联合打磨当前官方模板的多页界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。'
       : '请打磨当前官方单页模板的这一轮界面意见：可能只是闲聊或询问现状，也可能是具体修改要求。')
     : `请回应需求 ${input.requirementId}「${input.requirementTitle}」的这一轮原型意见：可能只是闲聊或询问现状，也可能是具体修改要求。`
-  const currentPage = workspacePage
+  // 续轮只给读写入口：跨页多锚点列全部目标页，单页锚点给唯一目标页，无锚点只给当前查看页作为默认参考。
+  const currentPage = anchorsOnMultiplePages
+    ? undefined
+    : anchorsOnOnePage
+      ? focusPage
+      : activePage
   const currentPageBlock = currentPage === undefined
     ? []
     : [`【当前页】【${currentPage.pageName}】data-tpl-page-id=${currentPage.pageId}（${currentPage.portal === 'mobile' ? '移动端' : 'PC 端'}）`]
-  // 续轮只给目标页的读写入口：已知有无暂存时只给唯一一份，否则先看暂存再看正式版分页。
-  const targetPagePathBlock = currentPage === undefined || !multiPage
+  const targetPagePathBlock = !multiPage
     ? []
-    : [targetPagePathLine(currentPage.pageId)]
+    : anchorsOnMultiplePages
+      ? multiAnchorTargetPageLines()
+      : anchorsOnOnePage
+        ? (focusPage === undefined ? [] : [targetPagePathLine(focusPage.pageId)])
+        : (activePage === undefined
+          ? []
+          : [defaultPagePathLine(activePage.pageId), currentViewPathLine(activePage.pageId)])
   const inspectHint = input.hasVisualSnapshots === true || input.visualReviewMode === true
     ? ['', isTemplate
       ? '本轮附带真实渲染截图：请先 file_read 当前页代码对照截图定位根因，再用 prototype_stage(pageId, pageHtml) 一次修正。'
