@@ -4977,6 +4977,18 @@ tracks:
       inferred: false
       note: "改了什么：云端资源两个 hook 与人才库 useTalents 的手写拉取/竞态防覆盖改 useQuery（新增 cloudResources/cloudResourceList/talentCatalog/talentBuiltinDetail 键），事件与写操作后按 ['cloud']/['talents'] 前缀失效，对外返回形状与 TalentsHandle 契约不变；新增 state/ui-store（Zustand，接管 leftNavCollapsed 与 chatSidebarWidth 的 localStorage 读写，键与取值格式兼容，存储不可用静默回落）并删除 app.tsx 对应 useState 与两条持久化 effect；co-design-thread 把 completedSeq/previewSeq/clearPendingSeq/applying 四个薄转发 effect 合并为 1 个 actorRef.subscribe + 前值比对。实际命令与结果：实现线 7 个定向 spec 13+24+7+33+8+98+7 全绿，app-launch-route 仍为基线 4 失败 8 通过；棘轮 useRef 58/58、useEffect 218→207（净 -11，未改 CEILINGS）；主检出快进合入后棘轮输出 207/218、58/58 并提示可下调，fast-check -Scope client typecheck/oxlint/棘轮通过、vitest 1401/1405（仅基线 4 例）；rebuild client 完成，build:artifacts 7/7 gates。未验项：未启动应用人工验收；ui-store 未加独立单测（工单未允许新增 spec）；云资源/人才两个 hook 在无 Provider 时自建查询客户端脚手架，供直接渲染 hook 的既有 spec 免改。未 push。"
 
+    - id: T-440
+      title: 多页锚点与无锚点修改不再锁死单页
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-439]
+      inferred: false
+      note: "改了什么：prompt.ts 抽出 collectAnchorPageIds，按锚点覆盖页数分三路——多锚点禁止回退 activePageId，改输出「本轮目标页路径（共 N 页，需逐页 file_read 并分别调用 prototype_stage 提交）」清单并列表全命中的 staged/pages 精确路径（首轮与续轮同款）；单锚点保持唯一目标页精简路径；无锚点只给「当前查看页路径」作默认参考并提示多页时逐页读改，移除本轮只改这一份与唯一目标页措辞；通用多文件说明按 hasStaged 只提实际目录。实际命令与结果：实现线 prompt 20 例、prototype-remote 30 例、prototype-planner 10 例全绿，棘轮 207/218、58/58 未新增，git diff check 0；主检出合入后三份 spec 复跑 20+30+10 全绿；rebuild client 完成，build:artifacts 7/7 gates。未验项：多页清单项缩进两格以兼容 prototype-remote 既有「顶级 - 【 恰 3 行」断言；无锚点保留一行默认参考页路径措辞以兼容既有 hasStaged 路径断言，锁定语已移除；未启动应用人工验收提示词实际效果。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
