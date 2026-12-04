@@ -41,4 +41,31 @@ export const queryKeys = {
    * @returns 验收证据查询键。
    */
   taskEvidence: (projectPath: string, taskId: string) => ['task', 'evidence', projectPath, taskId] as const,
+  /**
+   * 云端资源目录：按资源类型与是否含草稿区分缓存。
+   * @param kind - 资源类型；取全部时传 `all`。
+   * @param includeDrafts - 是否包含草稿。
+   * @returns 资源目录查询键。
+   */
+  cloudResources: (kind: string, includeDrafts: boolean) => ['cloud', 'resources', kind, includeDrafts] as const,
+  /**
+   * 单类云端资源列表：与目录缓存分开失效。
+   * @param kind - 资源类型；取全部时传 `all`。
+   * @param includeDrafts - 是否包含草稿。
+   * @returns 资源列表查询键。
+   */
+  cloudResourceList: (kind: string, includeDrafts: boolean) => ['cloud', 'resource-list', kind, includeDrafts] as const,
+  /**
+   * 人才目录：全局与项目两库随项目与登录态变化。
+   * @param projectPath - 当前项目根目录；没有项目时传空串。
+   * @param signedIn - 云端是否已登录。
+   * @returns 人才目录查询键。
+   */
+  talentCatalog: (projectPath: string, signedIn: boolean) => ['talents', 'catalog', projectPath, signedIn] as const,
+  /**
+   * 一个内置角色的详情（人设、插件组合与工具面）。
+   * @param presetId - 基础 preset id。
+   * @returns 内置详情查询键。
+   */
+  talentBuiltinDetail: (presetId: string) => ['talents', 'builtin-detail', presetId] as const,
 } as const

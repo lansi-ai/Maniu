@@ -24,6 +24,7 @@ import {
 import { loadModelSettings, type ProviderRow } from '../settings/model-settings.ts'
 import { TalentForm, type TalentFormValue } from './talent-form.tsx'
 import { DetailDrawer } from './detail-drawer.tsx'
+import { EnsureQueryClientProvider } from '../state/query-client.tsx'
 
 /** 「跟随全局默认」菜单项与选中键。 */
 const GLOBAL_MODEL_KEY = '__global__'
@@ -62,10 +63,20 @@ function without<Value>(record: Readonly<Record<string, Value>>, key: string): R
 
 /**
  * 人才库页。
+ * 查询上下文由 {@link EnsureQueryClientProvider} 兜底，直接渲染本组件的单测无需自带 Provider。
  * @param props - 词典、当前账号、项目、会话与运行面。
  * @returns 两库列表与表单。
  */
 export function TalentsPage(props: TalentsPageProps): JSX.Element {
+  return <EnsureQueryClientProvider><TalentsPageBody {...props} /></EnsureQueryClientProvider>
+}
+
+/**
+ * 人才库页主体；运行时要求上层已有查询上下文。
+ * @param props - 词典、当前账号、项目、会话与运行面。
+ * @returns 两库列表与表单。
+ */
+function TalentsPageBody(props: TalentsPageProps): JSX.Element {
   const { t, talents } = props
   const [editing, setEditing] = useState<Editing | null>(null)
   const [blocked, setBlocked] = useState<Readonly<Record<string, readonly string[]>>>({})

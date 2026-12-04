@@ -18,6 +18,7 @@ import { EnsureQueryClientProvider } from './state/query-client.tsx'
 import { queryKeys } from './state/query-keys.ts'
 import { createPendingStore, usePendingItems } from './state/pending-store.ts'
 import { createSessionsStore, sortSessions, useFinishedSessionIds, useSessions } from './state/sessions-store.ts'
+import { createUiStore, useUiStore } from './state/ui-store.ts'
 import { translate, type MessageKey, type Translate } from './locale.ts'
 import { browserStorage, markWelcomeSeen, usePreferences, welcomeSeen } from './prefs.ts'
 import { useCloudSession } from './account/use-cloud.ts'
@@ -143,42 +144,6 @@ const SESSION_KEY = 'lcoder.s1.session'
 const SESSION_END_RELOAD_DELAY_MS = 300
 /** 停止滚动多久后收起滚动条；显隐只改颜色，不影响布局宽度。 */
 const SCROLL_IDLE_MS = 900
-/** 左侧导航一键收起的本地存储键。 */
-const LEFT_NAV_COLLAPSED_KEY = 'lcoder.ui.leftNavCollapsed'
-/** 会话侧栏宽度的本地存储键与可拖拽范围。 */
-const CHAT_SIDEBAR_WIDTH_KEY = 'lcoder.chat.sidebarWidth'
-const CHAT_SIDEBAR_DEFAULT_WIDTH = 248
-const CHAT_SIDEBAR_MIN_WIDTH = 200
-const CHAT_SIDEBAR_MAX_WIDTH = 420
-
-/**
- * 读取左侧导航是否处于收起态；存储不可用或未写过时按展开处理。
- * @returns 收起态为 true。
- */
-function storedLeftNavCollapsed(): boolean {
-  try {
-    return browserStorage()?.getItem(LEFT_NAV_COLLAPSED_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-/**
- * 读取上次的会话侧栏宽度，越界或损坏时回到默认值。
- * @returns 200 到 420 之间的整数像素。
- */
-function storedChatSidebarWidth(): number {
-  try {
-    const storage = browserStorage()
-    if (storage === undefined) return CHAT_SIDEBAR_DEFAULT_WIDTH
-    const raw = storage.getItem(CHAT_SIDEBAR_WIDTH_KEY)
-    const parsed = raw === null ? Number.NaN : Number(raw)
-    if (!Number.isFinite(parsed)) return CHAT_SIDEBAR_DEFAULT_WIDTH
-    return Math.min(CHAT_SIDEBAR_MAX_WIDTH, Math.max(CHAT_SIDEBAR_MIN_WIDTH, Math.round(parsed)))
-  } catch {
-    return CHAT_SIDEBAR_DEFAULT_WIDTH
-  }
-}
 
 function savedProject(): ProjectScope | null {
   try {
@@ -1580,29 +1545,22 @@ function AppInner(): JSX.Element {
           : cloud.state === null ? 'booting' : 'signed-out'
 
   const [chatSidebarOpen, setChatSidebarOpen] = useState(true)
-  const [chatSidebarWidth, setChatSidebarWidth] = useState(storedChatSidebarWidth)
+  const uiStore = useMemo(createUiStore, [])
+  const chatSidebarWidth = useUiStore(uiStore, state => state.chatSidebarWidth)
+  const setChatSidebarWidth = useCallback((width: number): void => {
+    uiStore.getState().setChatSidebarWidth(width)
+  }, [uiStore])
   /** 左侧导航一键收起：只影响非对话页，收起后留 54px 纯图标轨道。 */
-  const [leftNavCollapsed, setLeftNavCollapsed] = useState(storedLeftNavCollapsed)
-  useEffect(() => {
-    try {
-      browserStorage()?.setItem(LEFT_NAV_COLLAPSED_KEY, leftNavCollapsed ? '1' : '0')
-    } catch {
-      // 存储不可用时只保留本次会话的收起态，不影响导航。
-    }
-  }, [leftNavCollapsed])
+  const leftNavCollapsed = useUiStore(uiStore, state => state.leftNavCollapsed)
+  const toggleLeftNavCollapsed = useCallback((): void => {
+    uiStore.getState().toggleLeftNavCollapsed()
+  }, [uiStore])
   useEffect(() => {
     if (page !== 'chat') setChatSidebarOpen(true)
   }, [page])
   useEffect(() => {
     setActiveRunId(null)
   }, [project?.path])
-  useEffect(() => {
-    try {
-      browserStorage()?.setItem(CHAT_SIDEBAR_WIDTH_KEY, String(chatSidebarWidth))
-    } catch {
-      // 存储不可用时保持本次会话的宽度，不影响拖拽。
-    }
-  }, [chatSidebarWidth])
 
   const nav = useMemo(() => ({
     top: NAV_TOP.map(item => ({ ...item, label: t(item.key) })),
@@ -1717,7 +1675,7 @@ function AppInner(): JSX.Element {
                       data-collapsed={leftNavCollapsed ? 'true' : 'false'}
                       aria-label={leftNavCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
                       data-tip={leftNavCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
-                      onClick={() => { setLeftNavCollapsed(current => !current) }}
+                      onClick={() => { toggleLeftNavCollapsed() }}
                     >
                       {leftNavCollapsed
                         ? <PanelLeftOpen size={15} aria-hidden="true" />

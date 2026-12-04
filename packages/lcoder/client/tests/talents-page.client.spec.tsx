@@ -539,6 +539,8 @@ describe('useTalents 宿主就绪时序', () => {
     await act(async () => { await Promise.resolve() })
     await act(async () => { await Promise.resolve() })
     await act(async () => { await Promise.resolve() })
+    // TanStack Query 用定时器批量通知订阅者：再让出一次宏任务，等状态落到界面。
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
   }
 
   function output(testId: string): string {

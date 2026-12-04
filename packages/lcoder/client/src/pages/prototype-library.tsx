@@ -36,6 +36,7 @@ import {
 } from '../prototype/templates.ts'
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
 import { ResourceProjectsPanel } from './resource-projects-panel.tsx'
+import { EnsureQueryClientProvider } from '../state/query-client.tsx'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
 import {
   CloudAdminActions,
@@ -197,10 +198,20 @@ function isConflictCode(code: string): boolean {
 
 /**
  * 素材库页面：左侧列表选择设计系统，右侧以三段视图展示展板、契约与令牌。
+ * 查询上下文由 {@link EnsureQueryClientProvider} 兜底，直接渲染本组件的单测无需自带 Provider。
  * @param props - 本地化取词函数。
  * @returns 素材库主视图与编辑弹窗。
  */
 export function PrototypeLibraryPage(props: PrototypeLibraryPageProps): JSX.Element {
+  return <EnsureQueryClientProvider><PrototypeLibraryPageBody {...props} /></EnsureQueryClientProvider>
+}
+
+/**
+ * 素材库主体；运行时要求上层已有查询上下文。
+ * @param props - 本地化取词函数。
+ * @returns 素材库主视图与编辑弹窗。
+ */
+function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element {
   const t = props.t ?? zhText
   const state = usePrototypeLibraryState()
   const cloud = useCloudResources({ t })

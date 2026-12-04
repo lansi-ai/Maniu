@@ -1,6 +1,9 @@
 /** 人才库运行面：读云端两库、维护本机清单、按摘要下发/撤回，并把失败逐条留下。 */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { QueryClientContext, useQuery, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createAppQueryClient } from '../state/query-client.tsx'
+import { queryKeys } from '../state/query-keys.ts'
 import {
   applyRowOf, attemptOf, needsProjectIdFix, planSync, presetIdOf, type BuiltinPresetView, type PresetPluginView,
   type TalentApplyFailure, type TalentCatalogView, type TalentProjectView, type TalentRow, type TalentToolView,
@@ -72,6 +75,34 @@ export type TalentSessionRefs =
   | { readonly ok: true; readonly sessionIds: readonly string[] }
   | { readonly ok: false; readonly message: string }
 
+/** 本机插件清单与内置名册的快照：两者各自保留失败原因。 */
+interface TalentRosterSnapshot {
+  readonly catalog: TalentCatalogView | null
+  readonly catalogError: string | null
+  readonly builtins: readonly BuiltinPresetView[]
+  readonly builtinsError: string | null
+}
+
+/** 全局与项目两库的快照；项目读取失败只记在一处。 */
+interface TalentRowsSnapshot {
+  readonly global: readonly TalentRow[]
+  readonly projectTalents: readonly TalentRow[]
+  readonly error: string | null
+}
+
+const EMPTY_TALENT_ROWS: readonly TalentRow[] = []
+const EMPTY_BUILTINS: readonly BuiltinPresetView[] = []
+
+/**
+ * 取人才库 hook 使用的查询客户端。
+ * 入口已提供上下文时复用同一份缓存；直接渲染 hook 的单测退回本实例的客户端。
+ * @returns 可用的查询客户端。
+ */
+function useTalentQueryClient(): QueryClient {
+  const existing = useContext(QueryClientContext)
+  return useMemo(() => existing ?? createAppQueryClient(), [existing])
+}
+
 /**
  * 订阅云端人才并按摘要下发到宿主。
  *
@@ -84,18 +115,10 @@ export type TalentSessionRefs =
 export function useTalents(options: TalentsOptions): TalentsHandle {
   const { signedIn, projectPath } = options
   const ready = options.hostReady ?? true
-  const [catalog, setCatalog] = useState<TalentCatalogView | null>(null)
-  const [catalogError, setCatalogError] = useState<string | null>(null)
+  const queryClient = useTalentQueryClient()
   const [project, setProject] = useState<TalentProjectView | null>(null)
   const [projectError, setProjectError] = useState<string | null>(null)
-  const [global, setGlobal] = useState<readonly TalentRow[]>([])
-  const [projectTalents, setProjectTalents] = useState<readonly TalentRow[]>([])
-  const [builtins, setBuiltins] = useState<readonly BuiltinPresetView[]>([])
-  const [builtinsLoading, setBuiltinsLoading] = useState(true)
-  const [builtinsError, setBuiltinsError] = useState<string | null>(null)
   const [builtinDetails, setBuiltinDetails] = useState<Readonly<Record<string, BuiltinDetailState>>>({})
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [applyErrors, setApplyErrors] = useState<Readonly<Record<string, string>>>({})
   const [applied, setApplied] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -108,42 +131,32 @@ export function useTalents(options: TalentsOptions): TalentsHandle {
   const fixedPathsRef = useRef(new Set<string>())
   const inspectedRef = useRef(new Set<string>())
 
-  const reload = useCallback(() => { setReloadSeq(current => current + 1) }, [])
+  /** 手动刷新与增删改后重读：身份类 effect 仍靠序号，目录类查询走缓存失效。 */
+  const reload = useCallback(() => {
+    setReloadSeq(current => current + 1)
+    void queryClient.invalidateQueries({ queryKey: ['talents'] })
+  }, [queryClient])
 
-  useEffect(() => {
-    if (!ready) return
-    let disposed = false
-    void loadCatalog().then((answer) => {
-      if (disposed) return
-      if (answer.ok) {
-        setCatalog(answer.value)
-        setCatalogError(null)
-      } else {
-        setCatalog(null)
-        setCatalogError(`${answer.code}: ${answer.message}`)
+  const rosterQuery = useQuery({
+    queryKey: queryKeys.talentCatalog(projectPath ?? '', signedIn),
+    enabled: ready,
+    staleTime: 0,
+    queryFn: async (): Promise<TalentRosterSnapshot> => {
+      const [catalogAnswer, builtinsAnswer] = await Promise.all([loadCatalog(), loadBuiltinPresets()])
+      return {
+        catalog: catalogAnswer.ok ? catalogAnswer.value : null,
+        catalogError: catalogAnswer.ok ? null : `${catalogAnswer.code}: ${catalogAnswer.message}`,
+        builtins: builtinsAnswer.ok ? builtinsAnswer.value : [],
+        builtinsError: builtinsAnswer.ok ? null : `${builtinsAnswer.code}: ${builtinsAnswer.message}`,
       }
-    })
-    return () => { disposed = true }
-  }, [ready, reloadSeq])
-
-  useEffect(() => {
-    if (!ready) return
-    let disposed = false
-    setBuiltinsLoading(true)
-    setBuiltinsError(null)
-    void loadBuiltinPresets().then((answer) => {
-      if (disposed) return
-      if (answer.ok) {
-        setBuiltins(answer.value)
-        setBuiltinsError(null)
-      } else {
-        setBuiltins([])
-        setBuiltinsError(`${answer.code}: ${answer.message}`)
-      }
-      setBuiltinsLoading(false)
-    })
-    return () => { disposed = true }
-  }, [ready, reloadSeq])
+    },
+  }, queryClient)
+  const catalog = rosterQuery.data?.catalog ?? null
+  const catalogError = rosterQuery.data?.catalogError ?? null
+  const builtins = rosterQuery.data?.builtins ?? EMPTY_BUILTINS
+  const builtinsError = rosterQuery.data?.builtinsError ?? null
+  // 宿主未就绪时名册保持加载态：与迁移前的初值一致，避免页面先闪一下空名册。
+  const builtinsLoading = !ready || rosterQuery.isPending
 
   useEffect(() => {
     if (!ready) return
@@ -182,46 +195,36 @@ export function useTalents(options: TalentsOptions): TalentsHandle {
   }, [ready, signedIn, projectPath, reloadSeq])
 
   const identityPending = projectPath !== null && (project === null || project.path !== projectPath)
-
-  useEffect(() => {
-    if (!ready) return
-    if (!signedIn) {
-      setGlobal([])
-      setProjectTalents([])
-      setLoading(false)
-      setError(null)
-      return
-    }
-    if (identityPending) return
-    let disposed = false
-    const isDisposed = (): boolean => disposed
-    setLoading(true)
-    setError(null)
-    void (async () => {
+  const rowsEnabled = ready && signedIn && !identityPending
+  const rowsQuery = useQuery({
+    // 项目身份（projectId/state）是目录的一部分：身份补齐后换键自动重读。
+    queryKey: [
+      ...queryKeys.talentCatalog(projectPath ?? '', signedIn),
+      'rows',
+      project?.projectId ?? null,
+      project?.state ?? null,
+    ],
+    enabled: rowsEnabled,
+    staleTime: 0,
+    queryFn: async (): Promise<TalentRowsSnapshot> => {
       const globalAnswer = await listTalents('global')
-      if (isDisposed()) return
       if (!globalAnswer.ok) {
-        setGlobal([])
-        setProjectTalents([])
-        setError(`${globalAnswer.code}: ${globalAnswer.message}`)
-        setLoading(false)
-        return
+        return { global: [], projectTalents: [], error: `${globalAnswer.code}: ${globalAnswer.message}` }
       }
       let projectRows: readonly TalentRow[] = []
       let projectFailure: string | null = null
       if (project !== null && project.state === 'ready' && project.projectId !== null) {
         const projectAnswer = await listTalents('project', project.projectId)
-        if (isDisposed()) return
         if (projectAnswer.ok) projectRows = projectAnswer.value
         else projectFailure = `${projectAnswer.code}: ${projectAnswer.message}`
       }
-      setGlobal(globalAnswer.value)
-      setProjectTalents(projectRows)
-      setError(projectFailure)
-      setLoading(false)
-    })()
-    return () => { disposed = true }
-  }, [ready, signedIn, identityPending, project, reloadSeq])
+      return { global: globalAnswer.value, projectTalents: projectRows, error: projectFailure }
+    },
+  }, queryClient)
+  const global = rowsQuery.data?.global ?? EMPTY_TALENT_ROWS
+  const projectTalents = rowsQuery.data?.projectTalents ?? EMPTY_TALENT_ROWS
+  const error = rowsQuery.data?.error ?? null
+  const loading = rowsEnabled && rowsQuery.isPending
 
   const reconcile = useCallback(async (rows: readonly TalentRow[]): Promise<void> => {
     const plan = planSync(appliedRef.current, rows)
@@ -288,6 +291,8 @@ export function useTalents(options: TalentsOptions): TalentsHandle {
   useEffect(() => {
     const was = signedInRef.current
     signedInRef.current = signedIn
+    // 登录态切换后两库与名册都可能换账号：整片失效，由 key 变化或失效重取。
+    void queryClient.invalidateQueries({ queryKey: ['talents'] })
     if (!was || signedIn) return
     const ids = [...appliedRef.current.keys()]
     appliedRef.current.clear()
@@ -295,7 +300,7 @@ export function useTalents(options: TalentsOptions): TalentsHandle {
     setApplied(new Set())
     setApplyErrors({})
     for (const id of ids) void removeTalent(id)
-  }, [signedIn])
+  }, [queryClient, signedIn])
 
   const finishMutation = useCallback((answer: { ok: boolean; code?: string; message?: string }): string | null => {
     if (answer.ok) {
@@ -365,25 +370,34 @@ export function useTalents(options: TalentsOptions): TalentsHandle {
       ...current,
       [presetId]: { loading: true, error: null, persona: null, plugins: [], tools: [], toolsError: null },
     }))
-    void (async () => {
-      const [document, tools] = await Promise.all([loadPresetDocument(presetId), loadPresetTools(presetId)])
-      const failure = document.ok ? null : `${document.code}: ${document.message}`
-      const toolsFailure = tools.ok ? null : `${tools.code}: ${tools.message}`
-      // 读失败的不缓存，下次打开详情重试。
-      if (failure !== null || toolsFailure !== null) inspectedRef.current.delete(presetId)
-      setBuiltinDetails(current => ({
-        ...current,
-        [presetId]: {
-          loading: false,
-          error: failure,
-          persona: document.ok ? document.value.persona ?? null : null,
-          plugins: document.ok ? document.value.plugins : [],
-          tools: tools.ok ? tools.value.tools : [],
-          toolsError: toolsFailure ?? (tools.ok ? tools.value.broken ?? null : null),
-        },
-      }))
-    })()
-  }, [])
+    // 详情按 preset id 进查询缓存：同一角色重复打开只读一次，失败的不缓存。
+    void queryClient.query({
+      queryKey: queryKeys.talentBuiltinDetail(presetId),
+      staleTime: 0,
+      queryFn: async (): Promise<{ readonly state: BuiltinDetailState; readonly failed: boolean }> => {
+        const [document, tools] = await Promise.all([loadPresetDocument(presetId), loadPresetTools(presetId)])
+        const failure = document.ok ? null : `${document.code}: ${document.message}`
+        const toolsFailure = tools.ok ? null : `${tools.code}: ${tools.message}`
+        return {
+          failed: failure !== null || toolsFailure !== null,
+          state: {
+            loading: false,
+            error: failure,
+            persona: document.ok ? document.value.persona ?? null : null,
+            plugins: document.ok ? document.value.plugins : [],
+            tools: tools.ok ? tools.value.tools : [],
+            toolsError: toolsFailure ?? (tools.ok ? tools.value.broken ?? null : null),
+          },
+        }
+      },
+    }).then((result) => {
+      // 读失败的不算读过，下次打开详情重试。
+      if (result.failed) inspectedRef.current.delete(presetId)
+      setBuiltinDetails(current => ({ ...current, [presetId]: result.state }))
+    }).catch(() => {
+      inspectedRef.current.delete(presetId)
+    })
+  }, [queryClient])
 
   const presetNames = useMemo(() => {
     const names: Record<string, string> = {}

@@ -249,24 +249,30 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   }, [bridge, pendingStore])
 
   // 单调计数器驱动跨组件副作用；初值 0 是「还没有发生过」，直接跳过。
+  // 一次订阅同时看回合完成、预览、清 pending 与运行态四个信号，只在值变化时分别转发。
   useEffect(() => {
-    if (snapshot.context.completedSeq === 0) return
-    stageCompleteRef.current()
-  }, [snapshot.context.completedSeq])
-
-  useEffect(() => {
-    if (snapshot.context.previewSeq === 0) return
-    stagePreviewRef.current?.()
-  }, [snapshot.context.previewSeq])
-
-  useEffect(() => {
-    if (snapshot.context.clearPendingSeq === 0) return
-    clearPendingRef.current()
-  }, [snapshot.context.clearPendingSeq])
-
-  useEffect(() => {
-    runningChangeRef.current?.(applying)
-  }, [applying])
+    const initial = actorRef.getSnapshot()
+    let completed = initial.context.completedSeq
+    let preview = initial.context.previewSeq
+    let clearPending = initial.context.clearPendingSeq
+    let running = !initial.matches('idle')
+    runningChangeRef.current?.(running)
+    const subscription = actorRef.subscribe((next) => {
+      const nextCompleted = next.context.completedSeq
+      if (nextCompleted !== completed && nextCompleted !== 0) stageCompleteRef.current()
+      const nextPreview = next.context.previewSeq
+      if (nextPreview !== preview && nextPreview !== 0) stagePreviewRef.current?.()
+      const nextClearPending = next.context.clearPendingSeq
+      if (nextClearPending !== clearPending && nextClearPending !== 0) clearPendingRef.current()
+      const nextRunning = !next.matches('idle')
+      if (nextRunning !== running) runningChangeRef.current?.(nextRunning)
+      completed = nextCompleted
+      preview = nextPreview
+      clearPending = nextClearPending
+      running = nextRunning
+    })
+    return () => { subscription.unsubscribe() }
+  }, [actorRef])
 
   const pending = useMemo(
     () => pendingSnapshots.flatMap(item =>

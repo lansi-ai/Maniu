@@ -9,8 +9,11 @@
  * 再显式上传覆盖云端，中间不经过任何草稿状态。
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { QueryClientContext, useQuery, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { createAppQueryClient } from '../state/query-client.tsx'
+import { queryKeys } from '../state/query-keys.ts'
 import { ZH } from '../locale-zh.ts'
 import type { MessageKey } from '../locale.ts'
 import { translate, type Translate } from '../locale.ts'
@@ -814,6 +817,25 @@ export interface UseCloudResourcesOptions {
   readonly auto?: boolean | undefined
 }
 
+/** 云端资源目录快照：目录摘要与本机已安装正文一次取齐。 */
+interface CloudResourceSnapshot {
+  readonly items: readonly CloudResourceSummary[]
+  readonly details: Readonly<Record<string, CloudResourceDetail>>
+}
+
+const EMPTY_CLOUD_ITEMS: readonly CloudResourceSummary[] = []
+const EMPTY_CLOUD_DETAILS: Readonly<Record<string, CloudResourceDetail>> = {}
+
+/**
+ * 取云端资源 hook 使用的查询客户端。
+ * 入口已提供上下文时复用同一份缓存；直接渲染 hook 的单测退回本实例的客户端。
+ * @returns 可用的查询客户端。
+ */
+function useCloudQueryClient(): QueryClient {
+  const existing = useContext(QueryClientContext)
+  return useMemo(() => existing ?? createAppQueryClient(), [existing])
+}
+
 /**
  * 加载并合并云端官方资源。
  *
@@ -825,11 +847,13 @@ export interface UseCloudResourcesOptions {
 export function useCloudResources(options: UseCloudResourcesOptions = {}): CloudResourcesView {
   const t = options.t ?? zhText
   const callImpl = options.call
-  const [items, setItems] = useState<readonly CloudResourceSummary[]>([])
-  const [details, setDetails] = useState<Readonly<Record<string, CloudResourceDetail>>>({})
+  const queryClient = useCloudQueryClient()
+  /** 目录固定取全部类型、不含草稿；缓存身份稳定，避免每次渲染换键。 */
+  const queryKey = useMemo(() => queryKeys.cloudResources('all', false), [])
   const [overrides, setOverrides] = useState<readonly CloudLocalOverride[]>(() => readCloudOverrides())
   const [maintenance, setMaintenance] = useState(options.canManage === true)
-  const [loading, setLoading] = useState(options.auto !== false)
+  /** 手动刷新与批量升级期间的显式加载态；首次自动加载由查询的 pending 表达。 */
+  const [pendingLoading, setPendingLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -849,19 +873,26 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
     return () => { active = false }
   }, [options.canManage])
 
+  // 覆盖层与目录变更共用一个监听：本机覆盖只需重读存储，云端目录走查询失效。
   useEffect(() => {
     const changed = (): void => { setOverrides(readCloudOverrides()) }
     // Studio 在另一窗口保存覆盖后不会共享内存状态：storage 事件把覆盖层同步回来。
     const onStorage = (event: StorageEvent): void => {
       if (event.key === null || event.key === CLOUD_OVERRIDES_STORAGE_KEY) changed()
     }
+    const onResourcesChanged = (): void => {
+      setError(null)
+      void queryClient.invalidateQueries({ queryKey: ['cloud'] })
+    }
     window.addEventListener(CLOUD_OVERRIDES_CHANGED_EVENT, changed)
     window.addEventListener('storage', onStorage)
+    window.addEventListener(CLOUD_RESOURCES_CHANGED_EVENT, onResourcesChanged)
     return () => {
       window.removeEventListener(CLOUD_OVERRIDES_CHANGED_EVENT, changed)
       window.removeEventListener('storage', onStorage)
+      window.removeEventListener(CLOUD_RESOURCES_CHANGED_EVENT, onResourcesChanged)
     }
-  }, [])
+  }, [queryClient])
 
   /**
    * 读本机已安装正文；未安装的条目直接跳过，因此本函数不会产生网络请求。
@@ -886,61 +917,75 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
     return next
   }, [callImpl])
 
-  const refresh = useCallback(async (manual = false): Promise<void> => {
-    if (manual) setLoading(true)
-    setError(null)
+  /**
+   * 拉一次目录并补齐本机已安装正文。
+   * @param forceRefresh - 是否跳过 ETag 比对（只用于「检查更新」）。
+   * @returns 目录摘要与本机详情。
+   */
+  const load = useCallback(async (forceRefresh: boolean): Promise<CloudResourceSnapshot> => {
     const listed = await listCloudResources(
-      { includeDrafts: false, ...(manual ? { forceRefresh: true } : {}) },
+      { includeDrafts: false, ...(forceRefresh ? { forceRefresh: true } : {}) },
       callImpl,
     )
     if (!listed.ok || !isRecord(listed.value) || !Array.isArray(listed.value.items)) {
-      if (manual) {
-        setError(t('cloudResources.refreshFailed', {
-          detail: listed.ok ? '云端资源列表不完整' : listed.error.message,
-        }))
-      }
-      setLoading(false)
-      return
+      throw new Error(listed.ok ? '云端资源列表不完整' : listed.error.message)
     }
     const listedItems = listed.value.items.filter((item): item is CloudResourceSummary => (
       isRecord(item) && typeof item.id === 'string' && typeof item.kind === 'string'
     ))
-    setItems(listedItems)
-    setDetails(await readLocalDetails(listedItems))
-    setLoading(false)
-  }, [callImpl, readLocalDetails, t])
+    return { items: listedItems, details: await readLocalDetails(listedItems) }
+  }, [callImpl, readLocalDetails])
 
-  useEffect(() => {
-    if (options.auto === false) return
-    void refresh(false)
-  }, [options.auto, refresh])
+  const query = useQuery({
+    queryKey,
+    enabled: options.auto !== false,
+    // 目录随时可能被另一端改写：挂载即重读，失效后立即可再取。
+    staleTime: 0,
+    queryFn: () => load(false),
+  }, queryClient)
+  const items = query.data?.items ?? EMPTY_CLOUD_ITEMS
+  const details = query.data?.details ?? EMPTY_CLOUD_DETAILS
 
-  useEffect(() => {
-    const changed = (): void => { void refresh(false) }
-    window.addEventListener(CLOUD_RESOURCES_CHANGED_EVENT, changed)
-    return () => { window.removeEventListener(CLOUD_RESOURCES_CHANGED_EVENT, changed) }
-  }, [refresh])
+  const refresh = useCallback(async (manual = false): Promise<void> => {
+    if (manual) setPendingLoading(true)
+    setError(null)
+    try {
+      await queryClient.query({ queryKey, staleTime: 0, queryFn: () => load(manual) })
+    } catch (cause: unknown) {
+      // 非手动刷新失败保持静默：目录退回上一份可用结果。
+      if (manual) {
+        setError(t('cloudResources.refreshFailed', {
+          detail: cause instanceof Error ? cause.message : String(cause),
+        }))
+      }
+    } finally {
+      if (manual) setPendingLoading(false)
+    }
+  }, [load, queryClient, queryKey, t])
 
   /**
-   * 把刚落盘的版本写回本地状态：更新 `installedRevision` 与正文，不触发整页刷新。
+   * 把刚落盘的版本写回查询缓存：更新 `installedRevision` 与正文，不触发整页刷新。
    * @param upgraded - 成功获取或升级的条目：id → 详情。
    */
   const applyUpgraded = useCallback((upgraded: Readonly<Record<string, CloudResourceDetail>>): void => {
     const ids = Object.keys(upgraded)
     if (ids.length === 0) return
-    setItems(current => current.map((item) => {
-      const detail = upgraded[item.id]
-      return detail === undefined ? item : { ...item, installedRevision: detail.revision }
-    }))
-    setDetails((current) => {
-      const next: Record<string, CloudResourceDetail> = { ...current }
+    queryClient.setQueryData<CloudResourceSnapshot>(queryKey, (current) => {
+      if (current === undefined) return current
+      const nextDetails: Record<string, CloudResourceDetail> = { ...current.details }
       for (const id of ids) {
         const detail = upgraded[id]
-        if (detail !== undefined) next[id] = detail
+        if (detail !== undefined) nextDetails[id] = detail
       }
-      return next
+      return {
+        items: current.items.map((item) => {
+          const detail = upgraded[item.id]
+          return detail === undefined ? item : { ...item, installedRevision: detail.revision }
+        }),
+        details: nextDetails,
+      }
     })
-  }, [])
+  }, [queryClient, queryKey])
 
   const pending = useMemo(() => pendingCloudResources(items), [items])
 
@@ -1003,18 +1048,25 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
       return { ok: false, error: { code: 'not_found', message: '目录里没有这项云端资源' } }
     }
     const result = await upgradeCloudResource(item, callImpl)
-    if (result.ok) applyUpgraded({ [id]: result.value })
+    if (result.ok) {
+      applyUpgraded({ [id]: result.value })
+      void queryClient.invalidateQueries({ queryKey: ['cloud'] })
+    }
     return result
-  }, [applyUpgraded, callImpl, items])
+  }, [applyUpgraded, callImpl, items, queryClient])
 
   const upgradeAll = useCallback(async (): Promise<CloudUpgradeReport> => {
     if (pending.length === 0) return { upgraded: {}, failed: [] }
-    setLoading(true)
-    const report = await upgradeCloudResources(pending, callImpl)
-    applyUpgraded(report.upgraded)
-    setLoading(false)
-    return report
-  }, [applyUpgraded, callImpl, pending])
+    setPendingLoading(true)
+    try {
+      const report = await upgradeCloudResources(pending, callImpl)
+      applyUpgraded(report.upgraded)
+      if (Object.keys(report.upgraded).length > 0) void queryClient.invalidateQueries({ queryKey: ['cloud'] })
+      return report
+    } finally {
+      setPendingLoading(false)
+    }
+  }, [applyUpgraded, callImpl, pending, queryClient])
 
   const saveLocalOverride = useCallback((input: CloudLocalOverrideInput): CloudOverrideWriteResult => {
     if (!maintenance) return { ok: false, reason: 'forbidden' }
@@ -1034,14 +1086,20 @@ export function useCloudResources(options: UseCloudResourcesOptions = {}): Cloud
       return { ok: false, error: { code: 'forbidden', message: '只有官方管理员能上传覆盖云端' } }
     }
     const result = await uploadCloudOverride(id, uploadOptions, callImpl)
-    if (result.ok) applyUpgraded({ [id]: result.value })
+    if (result.ok) {
+      applyUpgraded({ [id]: result.value })
+      void queryClient.invalidateQueries({ queryKey: ['cloud'] })
+    }
     return result
-  }, [applyUpgraded, callImpl, maintenance])
+  }, [applyUpgraded, callImpl, maintenance, queryClient])
 
   const dirtyOf = useCallback(
     (id: string): CloudLocalOverride | undefined => overrideById.get(id),
     [overrideById],
   )
+
+  /** 首次自动加载看查询是否 pending；手动刷新与批量升级另有显式加载态。 */
+  const loading = pendingLoading || (options.auto !== false && query.isPending)
 
   return {
     builtin: libraries,
@@ -1308,42 +1366,37 @@ export interface CloudResourceListView {
  */
 export function useCloudResourceList(options: UseCloudResourceListOptions = {}): CloudResourceListView {
   const enabled = options.enabled !== false
-  const [items, setItems] = useState<readonly CloudResourceSummary[]>([])
-  const [loading, setLoading] = useState(enabled)
+  const queryClient = useCloudQueryClient()
+  const kind = options.kind ?? 'all'
+  const queryKey = useMemo(() => queryKeys.cloudResourceList(kind, false), [kind])
 
-  const refresh = useCallback(async (): Promise<void> => {
-    const listed = await listCloudResources({
+  const listed = useCallback(async (): Promise<readonly CloudResourceSummary[]> => {
+    const answer = await listCloudResources({
       ...(options.kind === undefined ? {} : { kind: options.kind }),
       includeDrafts: false,
     }, options.call)
-    if (!listed.ok || !isRecord(listed.value) || !Array.isArray(listed.value.items)) {
-      setItems([])
-      setLoading(false)
-      return
-    }
-    setItems(listed.value.items.filter((item): item is CloudResourceSummary => (
+    if (!answer.ok || !isRecord(answer.value) || !Array.isArray(answer.value.items)) return []
+    return answer.value.items.filter((item): item is CloudResourceSummary => (
       isRecord(item) && typeof item.id === 'string' && typeof item.kind === 'string'
-    )))
-    setLoading(false)
+    ))
   }, [options.call, options.kind])
 
-  useEffect(() => {
-    if (!enabled) {
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    void refresh()
-  }, [enabled, refresh])
+  const query = useQuery({
+    queryKey,
+    enabled,
+    // 编辑器按需打开：每次启用都重读，避免沿用上一轮编辑留下的旧目录。
+    staleTime: 0,
+    queryFn: listed,
+  }, queryClient)
 
   useEffect(() => {
     if (!enabled) return
-    const changed = (): void => { void refresh() }
+    const changed = (): void => { void queryClient.invalidateQueries({ queryKey: ['cloud'] }) }
     window.addEventListener(CLOUD_RESOURCES_CHANGED_EVENT, changed)
     return () => { window.removeEventListener(CLOUD_RESOURCES_CHANGED_EVENT, changed) }
-  }, [enabled, refresh])
+  }, [enabled, queryClient])
 
-  return { items, loading }
+  return { items: query.data ?? EMPTY_CLOUD_ITEMS, loading: enabled && query.isPending }
 }
 
 /** 官方单页模板 hook 选项。 */
