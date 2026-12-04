@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useActorRef, useSelector } from '@xstate/react'
 import {
   ChevronDown, ExternalLink, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil, Save,
 } from 'lucide-react'
@@ -86,6 +87,7 @@ import { studioBridge, type StudioBridge, type StudioViewMode } from './bridge.t
 import { formatShortSessionId, sessionIntentSnippet } from '../shell/session-groups.ts'
 import { EnsureQueryClientProvider } from '../state/query-client.tsx'
 import { queryKeys } from '../state/query-keys.ts'
+import { visualAuditMachine } from './visual-audit-machine.ts'
 
 /** 工作室根组件属性。 */
 export interface PrototypeStudioAppProps {
@@ -535,6 +537,8 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   const roleModels = useRoleModels()
   const roleBinding = roleModels.map[currentPresetId(STUDIO_ROLE_PRESET)] ?? null
   const queryClient = useQueryClient()
+  /** 暂存视图的查询身份：按作用域会话隔离，写操作后失效一次即可重取。 */
+  const stagedQueryKey = useMemo(() => queryKeys.prototypeStaged(scopeSessionId ?? ''), [scopeSessionId])
   /** 模型目录：读取走查询缓存，设置/目录事件与 storage 变化时失效重取。 */
   const modelCatalogQuery = useQuery({
     queryKey: queryKeys.modelCatalog(),
@@ -675,14 +679,29 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   /** 整页视觉复核截图与发送进行中：卡底栏按钮据此禁用，避免重复发起。 */
   const [visualReviewBusy, setVisualReviewBusy] = useState(false)
   /** 半静默视觉自愈状态：idle 不渲染、fixing 追修中、fixed 已修好、residual 仍有残留。 */
-  const [visualAuditState, setVisualAuditState] = useState<'idle' | 'fixing' | 'fixed' | 'residual'>('idle')
+  const visualAuditActorRef = useActorRef(visualAuditMachine)
+  const visualAuditSnapshot = useSelector(visualAuditActorRef, current => current)
+  const visualAuditState = visualAuditSnapshot.matches('fixing')
+    ? 'fixing'
+    : visualAuditSnapshot.matches('fixed')
+      ? 'fixed'
+      : visualAuditSnapshot.matches('residual') ? 'residual' : 'idle'
   /** 本次体检发现的问题；fixed 时用来展开「查看根因」。 */
-  const [visualAuditIssues, setVisualAuditIssues] = useState<readonly PrototypeVisualAuditIssue[]>([])
-  const [visualAuditDetailOpen, setVisualAuditDetailOpen] = useState(false)
-  /** 本回合是否已经用掉一次自动追修：每个手动回合最多自愈 1 轮。 */
-  const autoHealDoneRef = useRef(false)
-  /** 当前正在结束的回合是不是自动追修回合。 */
-  const autoHealTurnPendingRef = useRef(false)
+  const visualAuditIssues = useSelector(visualAuditActorRef, current => current.context.issues)
+  const visualAuditDetailOpen = useSelector(visualAuditActorRef, current => current.context.detailOpen)
+  const autoHealRequestSeq = useSelector(visualAuditActorRef, current => current.context.autoHealRequestSeq)
+  /** 已消费的追修计数：seq 单调，只在变化时发一次自动追修。 */
+  const seenAutoHealSeqRef = useRef(autoHealRequestSeq)
+  /** 追修所需的一次性载荷：问题与截图由体检回合带到 seq 触发的副作用里。 */
+  const pendingAutoHealRef = useRef<{
+    readonly issues: readonly PrototypeVisualAuditIssue[]
+    readonly images: readonly ChatPendingImage[]
+  } | null>(null)
+  /** 追修发送器：跟随最新闭包，效果本身只由 seq 驱动。 */
+  const autoHealSendRef = useRef<(
+    issues: readonly PrototypeVisualAuditIssue[],
+    images: readonly ChatPendingImage[],
+  ) => Promise<boolean>>(() => Promise.resolve(false))
   const visualAuditTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [syncStatus, setSyncStatus] = useState<RequirementSyncStatus | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
@@ -785,10 +804,6 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     readonly startWidth: number
   } | null>(null)
   const [splitDragging, setSplitDragging] = useState(false)
-  /** 首帧读取的卸载标记：effect 重跑或组件卸载后丢弃迟到的回执。 */
-  const stagedReadDisposedRef = useRef(false)
-  /** 读取标记要经函数返回：静态分析会把闭包里的 ref 误判成恒 false。 */
-  const isStagedReadDisposed = (): boolean => stagedReadDisposedRef.current
   /** 点「新会话」把会话号清空时不重读暂存，避免画布从修改前跳回修改后。 */
   const skipStagedReadRef = useRef(false)
 
@@ -800,13 +815,10 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
       clearTimeout(visualAuditTimerRef.current)
       visualAuditTimerRef.current = null
     }
-    autoHealDoneRef.current = false
-    autoHealTurnPendingRef.current = false
-    setVisualAuditState('idle')
-    setVisualAuditIssues([])
-    setVisualAuditDetailOpen(false)
+    pendingAutoHealRef.current = null
+    visualAuditActorRef.send({ type: 'RESET' })
     void bridge?.markAuditPaths?.([])
-  }, [bridge])
+  }, [bridge, visualAuditActorRef])
 
   useEffect(() => () => {
     if (visualAuditTimerRef.current !== null) clearTimeout(visualAuditTimerRef.current)
@@ -910,11 +922,16 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   }, [pagePickerOpen, stylePanelOpen])
 
   const refreshStaged = useCallback(async (): Promise<PrototypeStagedView> => {
-    const view = await withRemoteSession(sessionId => getStagedPrototype(sessionId, requirementId, invoke))
+    // 每次都要看宿主的最新暂存：先失效再取，写操作与回合完成都走这个出口。
+    await queryClient.invalidateQueries({ queryKey: stagedQueryKey })
+    const view = await queryClient.query({
+      queryKey: stagedQueryKey,
+      queryFn: () => withRemoteSession(sessionId => getStagedPrototype(sessionId, requirementId, invoke)),
+    })
     setStaged(view.staged)
     setCommittedHtml(view.committedHtml)
     return view
-  }, [invoke, requirementId, withRemoteSession])
+  }, [invoke, queryClient, requirementId, stagedQueryKey, withRemoteSession])
 
   /**
    * 把 follow 帧里的上下文信号折进胶囊：投影给容量与预估占用，`request/context`
@@ -1803,17 +1820,13 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
       skipStagedReadRef.current = false
       return
     }
-    stagedReadDisposedRef.current = false
     void (async () => {
       if (chatSessionId !== null) await openFollowStream(chatSessionId)
-      if (isStagedReadDisposed()) return
       const view = await refreshStaged()
-      if (isStagedReadDisposed()) return
       showStagedView(view)
     })().catch((cause: unknown) => {
-      if (!isStagedReadDisposed()) setNotice(cause instanceof Error ? cause.message : String(cause))
+      setNotice(cause instanceof Error ? cause.message : String(cause))
     })
-    return () => { stagedReadDisposedRef.current = true }
   }, [chatSessionId, openFollowStream, refreshStaged, showStagedView])
 
   useEffect(() => () => {
@@ -1950,6 +1963,28 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     return true
   }
 
+  autoHealSendRef.current = (issues, images) => sendCoDesign(
+    t('studio.visualAuditAutoHealRequest'),
+    [],
+    images,
+    { visualAuditIssues: issues },
+  )
+
+  // 单调追修计数变化（跳过初值）时才发出那一轮半静默自动追修。
+  useEffect(() => {
+    if (autoHealRequestSeq === 0 || seenAutoHealSeqRef.current === autoHealRequestSeq) return
+    seenAutoHealSeqRef.current = autoHealRequestSeq
+    const heal = pendingAutoHealRef.current
+    pendingAutoHealRef.current = null
+    const issues = heal?.issues ?? visualAuditActorRef.getSnapshot().context.issues
+    const images = heal?.images ?? []
+    void autoHealSendRef.current(issues, images).then((accepted) => {
+      if (!accepted) visualAuditActorRef.send({ type: 'HEAL_SEND_FAILED' })
+    }).catch(() => {
+      visualAuditActorRef.send({ type: 'HEAL_SEND_FAILED' })
+    })
+  }, [autoHealRequestSeq, visualAuditActorRef])
+
   /**
    * 一键视觉复核：截当前页整图，带图发起一轮评审；截图不可用时只提示，不发空请求。
    */
@@ -1997,44 +2032,25 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     if (audit === undefined) return
     const result = await audit(changedPaths)
     if (result === null) {
-      if (wasAutoHeal) setVisualAuditState('idle')
+      // 体检本身拿不到结果：自愈回合按原样静默收尾，普通回合什么都不做。
+      if (wasAutoHeal) visualAuditActorRef.send({ type: 'AUDIT_CLEAN' })
       return
     }
     if (result.issues.length === 0) {
-      if (wasAutoHeal) {
-        // 自愈回合干净收尾：保留修前问题供「查看根因」，绿条可折叠。
-        setVisualAuditState('fixed')
-        setVisualAuditDetailOpen(false)
-      } else {
-        setVisualAuditState('idle')
-        setVisualAuditIssues([])
-      }
+      // 状态机据 healTurnPending 决定「静默」还是「保留修前问题的绿条」。
+      visualAuditActorRef.send({ type: 'AUDIT_CLEAN' })
       return
     }
-    setVisualAuditIssues(result.issues)
     void bridge?.markAuditPaths?.(result.issues.map(issue => issue.domPath))
-    if (autoHealDoneRef.current) {
-      // 已经自动修过一轮仍有异常：停下来交给用户决定，不进入无限循环。
-      setVisualAuditState('residual')
-      return
-    }
-    autoHealDoneRef.current = true
-    setVisualAuditState('fixing')
-    setVisualAuditDetailOpen(false)
     const image = result.snapshot === undefined
       ? undefined
       : pendingImageOfSnapshot(result.snapshot, t('studio.visualAuditImageName'))
-    const accepted = await sendCoDesign(
-      t('studio.visualAuditAutoHealRequest'),
-      [],
-      image === undefined ? [] : [image],
-      { visualAuditIssues: result.issues },
-    )
-    if (accepted) {
-      autoHealTurnPendingRef.current = true
-    } else {
-      setVisualAuditState('residual')
+    // 额度与是否再追修由状态机裁决；首次异常才会递增 seq 并申请一次追修。
+    pendingAutoHealRef.current = {
+      issues: result.issues,
+      images: image === undefined ? [] : [image],
     }
+    visualAuditActorRef.send({ type: 'AUDIT_FOUND', issues: result.issues })
   }
 
   /**
@@ -2068,8 +2084,7 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
 
   /** 回合结束后重读暂存：有暂存就立刻切到修改后、高亮本轮改动；没有就回到正式版。 */
   const refreshAfterTurn = useCallback((): void => {
-    const wasAutoHeal = autoHealTurnPendingRef.current
-    autoHealTurnPendingRef.current = false
+    const wasAutoHeal = visualAuditActorRef.getSnapshot().context.healTurnPending
     void refreshStaged().then((view) => {
       showStagedView(view)
       const changed = view.staged?.changedDomPaths ?? []
@@ -2082,7 +2097,7 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     }).catch((cause: unknown) => {
       setNotice(cause instanceof Error ? cause.message : String(cause))
     })
-  }, [refreshStaged, showStagedView, runVisualAuditTurn])
+  }, [refreshStaged, showStagedView, runVisualAuditTurn, visualAuditActorRef])
 
   /**
    * 手动切换模型：记为本 Studio 会话的选择，并立刻同步到当前协作会话。
@@ -2946,7 +2961,7 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
                           className="studio-audit-toggle"
                           data-testid="studio-visual-audit-toggle"
                           aria-expanded={visualAuditDetailOpen}
-                          onClick={() => { setVisualAuditDetailOpen(open => !open) }}
+                          onClick={() => { visualAuditActorRef.send({ type: 'TOGGLE_DETAIL' }) }}
                         >
                           {visualAuditDetailOpen ? t('studio.visualAuditHideDetail') : t('studio.visualAuditShowDetail')}
                         </button>

@@ -13,9 +13,12 @@ import type { JSX } from 'react'
 import {
   Button, Dropdown, Input, ListBox, Modal, Select, useOverlayState,
 } from '@heroui/react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Bookmark, ChevronDown, Loader2, Monitor, RotateCcw, Smartphone, Tablet } from 'lucide-react'
 
 import type { SessionSummary } from '../store.ts'
+import { EnsureQueryClientProvider } from '../state/query-client.tsx'
+import { queryKeys } from '../state/query-keys.ts'
 import { browserStorage } from '../prefs.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from '../shell/op-live-feed.ts'
 import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
@@ -738,11 +741,25 @@ function useDocumentTheme(): 'light' | 'dark' {
 }
 
 /**
- * 画出项目级统一活原型页。
+ * 画出项目级统一活原型页；查询上下文由 {@link EnsureQueryClientProvider} 兜底，
+ * 直接渲染本组件的单测无需自带 Provider。
  * @param props - 作用域会话、需求上下文与宿主调用。
  * @returns 原型页。
  */
 export function PrototypePage(props: PrototypePageProps): JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <PrototypePageBody {...props} />
+    </EnsureQueryClientProvider>
+  )
+}
+
+/**
+ * 原型页主体：查询上下文已就绪，暂存与历史快照共用一份缓存。
+ * @param props - 作用域会话、需求上下文与宿主调用。
+ * @returns 原型页。
+ */
+function PrototypePageBody(props: PrototypePageProps): JSX.Element {
   const t = props.t
   const scopeSessionId = props.scopeSessionId
   // 编排记录按项目隔离；没有项目时走进程内账本，不串到别的仓库。
@@ -752,6 +769,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     () => props.call ?? ((namespace, method, args) => window.lcoder.call(namespace, method, args)),
     [props.call],
   )
+  const queryClient = useQueryClient()
   const [view, setView] = useState<PrototypeStagedView | null>(null)
   const [snapshots, setSnapshots] = useState<readonly PrototypeSnapshotMeta[]>([])
   const [selection, setSelection] = useState<VersionSelection | null>(null)
@@ -964,11 +982,17 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       setSelection(null)
       return null
     }
+    const sessionId = scopeSessionId
     setLoading(true)
     setError(null)
     let nextView: PrototypeStagedView | null = null
     try {
-      nextView = await getStagedPrototype(scopeSessionId, undefined, invoke)
+      // 写操作与回合完成都会走到这里：每次都取宿主最新暂存，不吃缓存。
+      nextView = await queryClient.query({
+        queryKey: queryKeys.prototypeStagedView(sessionId),
+        queryFn: () => getStagedPrototype(sessionId, undefined, invoke),
+        staleTime: 0,
+      })
       setView(nextView)
     } catch (cause: unknown) {
       setError(causeText(cause))
@@ -977,7 +1001,11 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
     }
     let nextSnapshots: readonly PrototypeSnapshotMeta[] = []
     try {
-      nextSnapshots = await listPrototypeSnapshots(scopeSessionId, undefined, invoke)
+      nextSnapshots = await queryClient.query({
+        queryKey: queryKeys.prototypeSnapshots(sessionId),
+        queryFn: () => listPrototypeSnapshots(sessionId, undefined, invoke),
+        staleTime: 0,
+      })
       setSnapshots(nextSnapshots)
     } catch {
       setSnapshots([])
@@ -994,7 +1022,7 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
       }
     }
     return nextView
-  }, [invoke, scopeSessionId])
+  }, [invoke, queryClient, scopeSessionId])
 
   // 边生成边预览：把最新暂存直接切到画布；首片出现时立即亮画面。
   const applyLiveView = useCallback((next: PrototypeStagedView): void => {
@@ -1360,15 +1388,21 @@ export function PrototypePage(props: PrototypePageProps): JSX.Element {
 
   // 打开工作台时优先加载最新蓝图；读到后重挂工作台，避免先按需求正文算一遍再跳页。
   useEffect(() => {
-    if (!plannerOpen) return
+    if (!plannerOpen || scopeSessionId === null) return
+    const sessionId = scopeSessionId
     let cancelled = false
-    void readBlueprintText().then((blueprint) => {
+    // 每次打开都要看宿主最新蓝图：查询带 staleTime 0，缓存只做同一轮的兜底。
+    void queryClient.query({
+      queryKey: queryKeys.prototypeBlueprint(sessionId),
+      queryFn: () => readBlueprintText(),
+      staleTime: 0,
+    }).then((blueprint) => {
       if (cancelled) return
       setPlannerBlueprint(blueprint)
       setPlannerBlueprintVersion(current => current + 1)
-    })
+    }).catch(() => undefined)
     return () => { cancelled = true }
-  }, [plannerOpen, readBlueprintText])
+  }, [plannerOpen, queryClient, readBlueprintText, scopeSessionId])
 
   /** 计划结束（完成或失败）后解除静默，避免影响下一轮与其它页面的完成提示。 */
   const clearQuietSessions = useCallback((): void => {
