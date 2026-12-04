@@ -4905,6 +4905,18 @@ tracks:
       inferred: false
       note: "改了什么：co-design-thread 把唯一一处 questions.map 从历史回合之前移到当前轮 UserTurn 之后、studio-turn-running 之前，DOM 顺序改为历史回合 → 当前轮指令 → 提问卡 → 当前轮进度 → 输入框；重开工作室时即使没有本地 UserTurn，待答卡也落在历史回合之后；studio-thread-empty 增加 questions.length === 0 条件，待答卡可见时收起空白提示；收起仍由主进程 pending 快照单源驱动，回执失败沿用卡内报错并保留已选答案与自填内容，未改 CSS、locale、bridge 与回合结束机制。实际命令与结果：实现线 fast-check -Scope client -Specs packages/lcoder/client/tests/prototype-studio.client.spec.tsx 通过（typecheck 0、oxlint 0、vitest 98 passed）、git diff --check 0；新增 3 条用例覆盖提问卡顺序与跨会话过滤、eventResult clientId/eventId 回执与 turn/end 收束、初始待答无本地指令，旧两轮成组与迟到 turn/end 用例断言未改且全绿；主检出快进合入后 rebuild client 完成。未验项：真机 1280×800 与 1100×660 深浅色手验、真实主进程快照驱动。未 push。"
 
+    - id: T-434
+      title: 引入三件套并重写 Proto Studio 协作流状态机
+      status: done
+      face: 用户端
+      type: 重构
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-433]
+      inferred: false
+      note: "改了什么：@maniu/client 引入 xstate^5.33.4、@xstate/react^6.1.0、zustand^5.1.0、@tanstack/react-query^5.108.4，新增 state/ 三件套基础层（queryKeys、QueryClient 与 EnsureQueryClientProvider、按 bridge 实例隔离的 Zustand pending store）；新增 co-design-machine 显式三态（idle/awaitingTurnStart/running），turn/start 先到直接进 running 根治 #05ad91，等待态结构上忽略迟到 turn/end 与停跑，回复只取本轮新增 chat 行切片防串台，乱序先收束的轮次等 SYNC_TURN 合并；co-design-thread 删掉 12 个 useRef 与手工状态机，只保留 drafts/processOpen 两个 UI state，副作用收敛到 completedSeq/previewSeq/clearPendingSeq 三个单调计数器；studio-app 用 EnsureQueryClientProvider 兜底、modelCatalog 改 useQuery 与事件失效、setTurn 提前到 invoke 之前并在失败时回滚；main.tsx 双入口包 AppQueryProvider。实际命令与结果：实现线 machine spec 7/7、prototype-studio spec 98/98、git diff check 0；fast-check -Scope client typecheck/oxlint 通过、vitest 1382/1386，唯一失败文件 app-launch-route 4 例经主检出基线复现为既有失败，与本单无关；主检出快进合入（分支先 rebase 过台账提交）、pnpm install 对齐依赖、两份 spec 复跑 7+98 全绿、rebuild client 完成、pnpm run build:artifacts 7/7 gates 通过。未验项：真实宿主并发与数据库；verify-export-jsdoc / verify-no-unknown-casts 全仓基线为红，新增文件零告警；未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
