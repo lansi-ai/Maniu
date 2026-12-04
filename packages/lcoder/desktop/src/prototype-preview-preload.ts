@@ -16,6 +16,8 @@ import {
   recordVisualAuditRuntimeError,
   runPrototypeVisualAudit,
 } from './prototype-visual-audit.ts'
+import { computeRulerMeasurements } from './prototype-ruler-geometry.ts'
+import type { RulerGuide, RulerMeasurement, RulerRect } from './prototype-ruler-geometry.ts'
 
 const MAX_HTML_CHARS = 8000
 const MAX_CSS_CHARS = 4000
@@ -63,6 +65,17 @@ const OVERLAY_LAYER_ATTR = 'data-lcoder-overlay-node'
 const OVERLAY_BLOCK_ATTR = 'data-lcoder-overlay-block'
 /** 覆盖层样式表标记；注入到 documentElement，原型重写 body/head 也不会丢。 */
 const OVERLAY_STYLE_ATTR = 'data-lcoder-overlay-style'
+/** 测距层标记：同为覆盖节点，但独立一层，清空标尺不影响编辑覆盖块。 */
+const RULER_LAYER_ATTR = 'data-lcoder-ruler-layer'
+/** 标尺线段、端头、距离胶囊与参照虚线框的视觉标记。 */
+const RULER_LINE_ATTR = 'data-lcoder-ruler-line'
+const RULER_CAP_ATTR = 'data-lcoder-ruler-cap'
+const RULER_PILL_ATTR = 'data-lcoder-ruler-pill'
+const RULER_FRAME_ATTR = 'data-lcoder-ruler-frame'
+/** 珊瑚红主色；线与胶囊共用，虚线框用 42% 透明度。 */
+const RULER_COLOR = '#f43f5e'
+/** 胶囊定高；W × H 胶囊贴右下角时按它上翻。 */
+const RULER_PILL_HEIGHT = 16
 /** 编辑中根属性：让既有 #N 选中标号整体降透明度。 */
 const EDITING_ROOT_ATTR = 'data-lcoder-editing'
 const OVERLAY_FADE_IN_MS = 180
@@ -80,6 +93,17 @@ const OVERLAY_STYLE_CSS = [
   '[data-lcoder-overlay-surface]::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 25%,rgba(79,140,255,.24) 50%,transparent 75%);transform:translateX(-120%);will-change:transform;animation:lcoder-overlay-shimmer 2.2s ease-in-out infinite;pointer-events:none;}',
   `[${OVERLAY_LAYER_ATTR}="true"][data-lcoder-overlay-theme="light"] [data-lcoder-overlay-surface]::after{background-image:linear-gradient(110deg,transparent 25%,rgba(59,130,246,.26) 50%,transparent 75%);}`,
   `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-flash]{position:absolute;box-sizing:border-box;pointer-events:none;border:1.5px solid rgba(34,197,94,.65);background:rgba(34,197,94,.10);border-radius:inherit;}`,
+  // 测距层：独立固定层，永远在编辑覆盖层之上，但同样不拦截指针。
+  `[${OVERLAY_LAYER_ATTR}="true"][${RULER_LAYER_ATTR}="true"]{z-index:2147483601;overflow:visible;}`,
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_LINE_ATTR}]{position:absolute;margin:0;padding:0;background:${RULER_COLOR};pointer-events:none;}`,
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_LINE_ATTR}][data-lcoder-ruler-axis="h"]{height:1px;}`,
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_LINE_ATTR}][data-lcoder-ruler-axis="v"]{width:1px;}`,
+  // 端头：水平线的两端是 1×7 短竖线，垂直线反之。
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_CAP_ATTR}]{position:absolute;background:${RULER_COLOR};pointer-events:none;}`,
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_CAP_ATTR}][data-lcoder-ruler-axis="h"]{width:1px;height:7px;}`,
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_CAP_ATTR}][data-lcoder-ruler-axis="v"]{width:7px;height:1px;}`,
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_PILL_ATTR}]{position:absolute;box-sizing:border-box;font:700 10px/16px system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;height:${String(RULER_PILL_HEIGHT)}px;padding:0 5px;border-radius:4px;background:${RULER_COLOR};color:#fff;white-space:nowrap;pointer-events:none;}`,
+  `[${RULER_LAYER_ATTR}="true"] [${RULER_FRAME_ATTR}]{position:absolute;box-sizing:border-box;border:1px dashed rgba(244,63,94,0.42);pointer-events:none;}`,
   `html[${EDITING_ROOT_ATTR}="true"] [data-lcoder-selected-index],html[${EDITING_ROOT_ATTR}="true"] [data-lcoder-selected-badge]{opacity:.35 !important;}`,
   '@keyframes lcoder-overlay-breathe{0%,100%{opacity:.78;}50%{opacity:1;}}',
   '@keyframes lcoder-overlay-shimmer{0%{transform:translateX(-120%);}100%{transform:translateX(120%);}}',
@@ -529,6 +553,7 @@ function applyCompareOverlay(badgeText: string, resizeEdge?: 'left' | 'right'): 
 }
 
 function clearHighlight(): void {
+  clearRuler()
   if (highlighted === undefined) return
   if (previousOutline === '') highlighted.style.removeProperty('outline')
   else highlighted.style.setProperty('outline', previousOutline, previousPriority)
@@ -751,6 +776,8 @@ function selectSimilarByPath(domPath: string): void {
 }
 
 let selectionStyleEl: HTMLStyleElement | undefined
+/** 最近一次锚点选中里最后落地的元素：同层测距拿它当参照。 */
+let lastSelectedAnchorEl: HTMLElement | undefined
 
 /** 注入常驻选中态样式；挂 documentElement，原型重写 body 也不丢。 */
 function ensureSelectionStyle(): void {
@@ -764,6 +791,7 @@ function ensureSelectionStyle(): void {
 
 /** 清掉画布上旧的选中序号、相对定位与浮标。 */
 function clearSelectedAnchors(): void {
+  lastSelectedAnchorEl = undefined
   for (const element of document.querySelectorAll('[data-lcoder-selected-index]')) {
     element.removeAttribute('data-lcoder-selected-index')
   }
@@ -790,6 +818,7 @@ function applySelectedAnchors(anchors: readonly { readonly domPath: string; read
     if (typeof anchor.domPath !== 'string' || !Number.isInteger(anchor.index)) continue
     const element = elementByDomPath(anchor.domPath)
     if (element === undefined) continue
+    lastSelectedAnchorEl = element instanceof HTMLElement ? element : undefined
     element.setAttribute('data-lcoder-selected-index', String(anchor.index))
     const mount = VOID_TAGS.has(element.tagName.toLowerCase()) ? element.parentElement : element
     if (mount === null) continue
@@ -801,6 +830,8 @@ function applySelectedAnchors(anchors: readonly { readonly domPath: string; read
     badge.textContent = `#${String(anchor.index)}`
     mount.append(badge)
   }
+  // 锚点变化会改变同层测距的参照，立即重绘当前悬停标尺。
+  syncRuler()
 }
 
 let flashedAnchorEl: HTMLElement | undefined
@@ -1088,6 +1119,248 @@ function flashUpdatedOverlays(doc: Document, paths: readonly string[]): void {
 function syncActiveOverlays(): void {
   if (overlayDoc === undefined || overlayPaths.length === 0) return
   syncEditingOverlays(overlayDoc)
+}
+
+/** 父容器模式的参照选择顺序：先认移动端壳与画板框，再退到最近的可见父元素。 */
+const RULER_CONTAINER_SELECTORS = [
+  '.preview-mobile-body',
+  '.preview-mobile',
+  '.lcoder-inf-frame',
+  'section[data-tpl-page-id]',
+] as const
+/** 页框判定：同一 section 或同一原型框才算同一页，跨页不做同层测距。 */
+const RULER_FRAME_SELECTORS = ['section[data-tpl-page-id]', '.lcoder-inf-frame'] as const
+
+let rulerLayer: HTMLElement | undefined
+
+/** 屏幕坐标矩形；标尺只读 getBoundingClientRect，不读取元素样式。 */
+function rulerRectOf(element: Element): RulerRect {
+  const rect = element.getBoundingClientRect()
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+}
+
+/** 元素自身或所属页框的屏幕/布局宽度比；取不到可用比例时按 1 处理。 */
+function rulerScaleOf(element: Element): number {
+  const shell = element.closest('.lcoder-inf-frame') ?? element.closest('section[data-tpl-page-id]')
+  const candidates: Element[] = shell !== null && shell !== element ? [element, shell] : [element]
+  for (const candidate of candidates) {
+    if (!(candidate instanceof HTMLElement)) continue
+    const layoutWidth = candidate.offsetWidth
+    if (layoutWidth <= 0) continue
+    const scale = candidate.getBoundingClientRect().width / layoutWidth
+    if (Number.isFinite(scale) && scale > 0) return scale
+  }
+  return 1
+}
+
+/** 父元素是否可见：零尺寸元素不能当参照，否则标尺会贴到 0×0 的隐形壳上。 */
+function rulerElementVisible(element: Element): boolean {
+  const rect = element.getBoundingClientRect()
+  return rect.width > 0 && rect.height > 0
+}
+
+/** 取容器模式的参照元素；容器选择器命中目标自身时继续往外找。 */
+function rulerContainerOf(target: HTMLElement): HTMLElement {
+  for (const selector of RULER_CONTAINER_SELECTORS) {
+    const found = target.closest(selector)
+    if (found instanceof HTMLElement && found !== target) return found
+  }
+  let parent = target.parentElement
+  while (parent !== null && parent !== document.body && parent !== document.documentElement) {
+    if (rulerElementVisible(parent)) return parent
+    parent = parent.parentElement
+  }
+  const section = target.closest('section[data-tpl-page-id]')
+  return section instanceof HTMLElement ? section : document.documentElement
+}
+
+/** 元素所属页框；没有 section 时退回原型框，跨页元素因此不会互相测距。 */
+function rulerFrameOf(element: Element): Element | undefined {
+  for (const selector of RULER_FRAME_SELECTORS) {
+    const found = element.closest(selector)
+    if (found !== null) return found
+  }
+  return undefined
+}
+
+/** 同层参照：最近选中的锚点必须同页、非自身且互不包含，否则回退容器模式。 */
+function rulerSiblingReferenceOf(target: HTMLElement): HTMLElement | undefined {
+  const reference = lastSelectedAnchorEl
+  if (reference === undefined || !reference.isConnected) return undefined
+  if (reference === target || reference.contains(target) || target.contains(reference)) return undefined
+  const frame = rulerFrameOf(target)
+  if (frame === undefined || frame !== rulerFrameOf(reference)) return undefined
+  return reference
+}
+
+/** 取或建测距层；换了文档就丢掉旧层，避免节点挂错 document。 */
+function ensureRulerLayer(doc: Document): HTMLElement {
+  ensureOverlayStyle(doc)
+  if (rulerLayer !== undefined && rulerLayer.ownerDocument === doc && doc.documentElement.contains(rulerLayer)) {
+    return rulerLayer
+  }
+  rulerLayer?.remove()
+  const layer = doc.createElement('div')
+  layer.setAttribute(OVERLAY_LAYER_ATTR, 'true')
+  layer.setAttribute(RULER_LAYER_ATTR, 'true')
+  layer.setAttribute('aria-hidden', 'true')
+  doc.documentElement.append(layer)
+  rulerLayer = layer
+  return layer
+}
+
+/** 清空标尺节点但保留层本身，下一次绘制直接复用，不反复增删根节点。 */
+function clearRuler(): void {
+  if (rulerLayer === undefined) return
+  rulerLayer.replaceChildren()
+}
+
+/** 屏幕坐标统一保留两位小数，避免长小数串进 style 造成无意义 diff。 */
+function rulerPx(value: number): string {
+  return `${String(Math.round(value * 100) / 100)}px`
+}
+
+/** 胶囊实际宽度；测试文档量不到布局时用字符数估算，够做居中与翻边。 */
+function rulerPillWidth(pill: HTMLElement, text: string): number {
+  return pill.offsetWidth > 0 ? pill.offsetWidth : text.length * 6 + 10
+}
+
+/** 把胶囊限制在视口内，贴边时向内收 4px，不产生横向滚动条。 */
+function clampRulerPill(pill: HTMLElement, doc: Document): void {
+  const width = rulerPillWidth(pill, pill.textContent)
+  const view = doc.defaultView
+  const left = Number.parseFloat(pill.style.left)
+  const top = Number.parseFloat(pill.style.top)
+  const viewportWidth = view?.innerWidth ?? Number.NaN
+  const viewportHeight = view?.innerHeight ?? Number.NaN
+  if (Number.isFinite(left)) {
+    const maxLeft = Number.isFinite(viewportWidth) ? Math.max(4, viewportWidth - width - 4) : left
+    pill.style.left = rulerPx(Math.min(Math.max(4, left), maxLeft))
+  }
+  if (Number.isFinite(top)) {
+    const maxTop = Number.isFinite(viewportHeight) ? Math.max(4, viewportHeight - RULER_PILL_HEIGHT - 4) : top
+    pill.style.top = rulerPx(Math.min(Math.max(4, top), maxTop))
+  }
+}
+
+/** 参照虚线框：容器模式标出容器，同层模式标出作为参照的已选元素。 */
+function appendRulerFrame(doc: Document, layer: HTMLElement, rect: RulerRect): void {
+  const frame = doc.createElement('div')
+  frame.setAttribute(RULER_FRAME_ATTR, 'true')
+  frame.style.left = rulerPx(rect.left)
+  frame.style.top = rulerPx(rect.top)
+  frame.style.width = rulerPx(rect.width)
+  frame.style.height = rulerPx(rect.height)
+  layer.append(frame)
+}
+
+/** 一条测距线段：主线 + 两端 7px 端头 + 距离胶囊。 */
+function appendRulerGuide(doc: Document, layer: HTMLElement, guide: RulerGuide): void {
+  const length = Math.abs(guide.end - guide.start)
+  const line = doc.createElement('div')
+  line.setAttribute(RULER_LINE_ATTR, 'true')
+  line.setAttribute('data-lcoder-ruler-axis', guide.axis)
+  if (guide.axis === 'h') {
+    line.style.left = rulerPx(Math.min(guide.start, guide.end))
+    line.style.top = rulerPx(guide.cross)
+    line.style.width = rulerPx(length)
+  } else {
+    line.style.left = rulerPx(guide.cross)
+    line.style.top = rulerPx(Math.min(guide.start, guide.end))
+    line.style.height = rulerPx(length)
+  }
+  layer.append(line)
+
+  for (const end of [guide.start, guide.end]) {
+    const cap = doc.createElement('div')
+    cap.setAttribute(RULER_CAP_ATTR, 'true')
+    cap.setAttribute('data-lcoder-ruler-axis', guide.axis)
+    if (guide.axis === 'h') {
+      cap.style.left = rulerPx(end)
+      cap.style.top = rulerPx(guide.cross - 3)
+    } else {
+      cap.style.left = rulerPx(guide.cross - 3)
+      cap.style.top = rulerPx(end)
+    }
+    layer.append(cap)
+  }
+
+  const text = String(guide.px)
+  const pill = doc.createElement('div')
+  pill.setAttribute(RULER_PILL_ATTR, 'true')
+  pill.textContent = text
+  const midpoint = (guide.start + guide.end) / 2
+  if (guide.axis === 'h') {
+    pill.style.top = rulerPx(guide.cross - RULER_PILL_HEIGHT - 6)
+    layer.append(pill)
+    pill.style.left = rulerPx(midpoint - rulerPillWidth(pill, text) / 2)
+    // 贴顶时翻到线下侧，避免被视口裁掉。
+    if (guide.cross - RULER_PILL_HEIGHT - 6 < 4) pill.style.top = rulerPx(guide.cross + 6)
+  } else {
+    pill.style.left = rulerPx(guide.cross + 8)
+    pill.style.top = rulerPx(midpoint - RULER_PILL_HEIGHT / 2)
+    layer.append(pill)
+  }
+  clampRulerPill(pill, doc)
+}
+
+/** W × H 胶囊贴目标右下角；越界时向左/向上翻转，仍不溢出视口。 */
+function appendRulerSizePill(
+  doc: Document,
+  layer: HTMLElement,
+  targetRect: RulerRect,
+  measurement: RulerMeasurement,
+): void {
+  const text = `${String(measurement.widthPx)} × ${String(measurement.heightPx)}`
+  const pill = doc.createElement('div')
+  pill.setAttribute(RULER_PILL_ATTR, 'true')
+  pill.setAttribute('data-lcoder-ruler-size', 'true')
+  pill.textContent = text
+  pill.style.left = rulerPx(targetRect.left)
+  pill.style.top = rulerPx(targetRect.top)
+  layer.append(pill)
+
+  const right = targetRect.left + targetRect.width
+  const bottom = targetRect.top + targetRect.height
+  const width = rulerPillWidth(pill, text)
+  const left = right - width
+  const top = bottom - RULER_PILL_HEIGHT
+  pill.style.left = rulerPx(left < 4 ? targetRect.left + 4 : left)
+  pill.style.top = rulerPx(top < 4 ? targetRect.top + 4 : top)
+  clampRulerPill(pill, doc)
+}
+
+/**
+ * 当前悬停元素的测距层：Alt 按住或选择模式开启时才画。
+ * 标尺节点全部落在隔离层里，目标元素只被读矩形，样式零污染。
+ */
+function syncRuler(): void {
+  const target = highlighted
+  if (target === undefined || !target.isConnected || (!altHeld && !selectionMode)) {
+    clearRuler()
+    return
+  }
+  const layer = ensureRulerLayer(document)
+  clearRuler()
+  const targetRect = rulerRectOf(target)
+  const siblingReference = rulerSiblingReferenceOf(target)
+  const reference = siblingReference ?? rulerContainerOf(target)
+  const referenceRect = rulerRectOf(reference)
+  const measurement = computeRulerMeasurements({
+    targetRect,
+    referenceRect,
+    mode: siblingReference !== undefined ? 'sibling' : 'container',
+    scale: rulerScaleOf(target),
+  })
+  appendRulerFrame(document, layer, referenceRect)
+  for (const guide of measurement.guides) appendRulerGuide(document, layer, guide)
+  appendRulerSizePill(document, layer, targetRect, measurement)
+}
+
+/** 热更新可能换掉节点树：先清旧标尺，仍满足条件时按新矩形重绘。 */
+function syncRulerAfterHotPatch(doc: Document): void {
+  clearRuler()
+  if (doc === document) syncRuler()
 }
 
 /** 单页原型可能用这些约定容器承载正文；没有 section 时只认它们才敢原地替换。 */
@@ -1386,6 +1659,7 @@ export function applyHotPatchHtml(doc: Document, nextHtml: string): { applied: b
     }
 
     if (overlayDoc === doc) syncEditingOverlays(doc)
+    syncRulerAfterHotPatch(doc)
     const flashPaths = lastHighlightDomPaths.length > 0
       ? lastHighlightDomPaths
       : overlayPaths.length > 0 ? overlayPaths : recentEditingDomPaths
@@ -1402,6 +1676,7 @@ function onOver(event: MouseEvent): void {
   if (!(target instanceof HTMLElement) || target === highlighted) return
   if (!altHeld && !selectionMode) return
   setHighlight(target)
+  syncRuler()
 }
 
 function onOut(event: MouseEvent): void {
@@ -1441,6 +1716,7 @@ function onKeyDown(event: KeyboardEvent): void {
   syncPickerCursor()
   // Alt 是选择元素的修饰键：按键本身不交给窗口，避免弹出原生菜单栏抢走焦点。
   event.preventDefault()
+  syncRuler()
 }
 
 function onKeyUp(event: KeyboardEvent): void {
@@ -1449,6 +1725,7 @@ function onKeyUp(event: KeyboardEvent): void {
   altHeld = false
   syncPickerCursor()
   if (!selectionMode) clearHighlight()
+  syncRuler()
 }
 
 /** Alt+Tab 等切换窗口可能收不到 keyup，失焦时重置按键态与高亮。 */
@@ -1456,6 +1733,7 @@ function onBlur(): void {
   altHeld = false
   syncPickerCursor()
   if (!selectionMode) clearHighlight()
+  syncRuler()
 }
 
 function onClick(event: MouseEvent): void {
@@ -1515,6 +1793,7 @@ function setSelectionMode(next: boolean): void {
     selectModeToggle.setAttribute('aria-pressed', String(next))
   }
   if (!next) clearHighlight()
+  syncRuler()
 }
 
 /**
@@ -1648,6 +1927,8 @@ function install(): void {
   window.addEventListener('blur', onBlur)
   window.addEventListener('scroll', syncActiveOverlays, true)
   window.addEventListener('resize', syncActiveOverlays)
+  window.addEventListener('scroll', syncRuler, true)
+  window.addEventListener('resize', syncRuler)
   window.addEventListener('error', onWindowError)
   window.addEventListener('unhandledrejection', onUnhandledRejection)
 }
