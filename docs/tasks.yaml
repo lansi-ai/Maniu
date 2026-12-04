@@ -5061,6 +5061,18 @@ tracks:
       inferred: false
       note: "改了什么：prototype-preview-preload 新增 pageContentContainerOf 与 patchBoardContent，无限画布画板只热替换 .lcoder-inf-frame > .lcoder-inf-scaler 的 innerHTML，不再对整个 section 赋值或 copyPlainAttributes，保留 section 的 style left/top、data-selected、.lcoder-inf-board-head 与 .lcoder-inf-frame 原节点与运行时缩放，标题变化仅同步 .lcoder-inf-board-title 文本；samePageContent 只比对 scaler 归一化正文；兜底路径 copyPlainAttributes 对 data-lcoder-board 跳过 style 与 data-selected（STICKY_BOARD_ATTRIBUTES）。实际命令与结果：实现线 hot-patch spec 6 例（新 1 画板回归 + 既有 5）、preload host 32 例全绿，fast-check -Scope desktop 全绿，git diff check 0；主检出复跑 6 例通过，build:artifacts 7/7 gates。未验项：GUI 实机无限画布平移缩放与热更新叠加未人工验收；build:check 仍被既有 prune 文件阻断未跑。未 push。"
 
+    - id: T-447
+      title: 原型画布 Alt 悬停像素标尺
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-446]
+      inferred: false
+      note: "改了什么：新增 prototype-ruler-geometry 纯函数 computeRulerMeasurements（container 四边测距 / sibling 只测不重叠轴净距 / 屏幕不足 2px 或换算后 px<=0 丢弃 / scale<=0 或非有限回退 1 / W×H 按 target 逻辑尺寸）；prototype-preview-preload 增加隔离测距层（data-lcoder-overlay-node + data-lcoder-ruler-layer、position fixed、pointer-events none、z-index 2147483601），按方案 A 珊瑚红 #f43f5e 画线、7px 端头、白字像素胶囊、参照容器虚线框 rgba(244,63,94,.42)，Alt 或持久选择模式加悬停触发，松开 Alt、移出、blur、关闭选择模式、clearHighlight 与热更新后立即清除并在需要时重绘，scroll/resize 重绘；缩放按 rect.width / offsetWidth 换算，兼容无限画布 41%/89% 与 PC 0.5x；全程不改页面元素 style。实际命令与结果：geometry spec 5 例、hot-patch 6 例、preview host 32 例全绿，fast-check -Scope desktop 全绿，git diff check 0；主检出复跑同计数，build:artifacts 7/7 gates。未验项：视觉原型 tmp/ui-prototypes/studio-pixel-ruler-redlines.html 未纳入 git（worktree 内不可见），样式按工单文字参数实现；真机悬停/缩放/两元素净距视觉未人工验收。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
