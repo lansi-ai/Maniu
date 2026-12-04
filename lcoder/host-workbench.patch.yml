@@ -4,11 +4,6 @@
 # + host-only-minimal.patch.yml + 本文件，顺序固定；`@maniu/desktop` 的
 # materializeReleaseProfile 按这个顺序拼成 `<DSH_HOME>/profiles/lcoder`。
 
-# 新壳的目录选择走主进程原生对话框（window.lcoder.pickDirectory），不需要宿主侧
-# directory-picker；它还会拉起浏览器侧的原生选择器包。
-- id: directory-picker
-  disabled: true
-
 # 新客户端登录后走云端令牌：默认模型指回 lcoder-cloud，否则空钥匙安装包
 # 只能看到「模型不可用」。id 必须与 desktop-profile 的 lcoder-cloud.models
 # 保底条目一致，否则旧会话会一直记着已下线的 deepseek-flash。官方 provider
