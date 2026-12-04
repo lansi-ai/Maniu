@@ -5073,6 +5073,18 @@ tracks:
       inferred: false
       note: "改了什么：新增 prototype-ruler-geometry 纯函数 computeRulerMeasurements（container 四边测距 / sibling 只测不重叠轴净距 / 屏幕不足 2px 或换算后 px<=0 丢弃 / scale<=0 或非有限回退 1 / W×H 按 target 逻辑尺寸）；prototype-preview-preload 增加隔离测距层（data-lcoder-overlay-node + data-lcoder-ruler-layer、position fixed、pointer-events none、z-index 2147483601），按方案 A 珊瑚红 #f43f5e 画线、7px 端头、白字像素胶囊、参照容器虚线框 rgba(244,63,94,.42)，Alt 或持久选择模式加悬停触发，松开 Alt、移出、blur、关闭选择模式、clearHighlight 与热更新后立即清除并在需要时重绘，scroll/resize 重绘；缩放按 rect.width / offsetWidth 换算，兼容无限画布 41%/89% 与 PC 0.5x；全程不改页面元素 style。实际命令与结果：geometry spec 5 例、hot-patch 6 例、preview host 32 例全绿，fast-check -Scope desktop 全绿，git diff check 0；主检出复跑同计数，build:artifacts 7/7 gates。未验项：视觉原型 tmp/ui-prototypes/studio-pixel-ruler-redlines.html 未纳入 git（worktree 内不可见），样式按工单文字参数实现；真机悬停/缩放/两元素净距视觉未人工验收。未 push。"
 
+    - id: T-448
+      title: 工作室免聚焦 Alt 点选与 Enter 发送
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-447]
+      inferred: false
+      note: "改了什么：contract 的 PrototypeStudioInspectControl 增 altPressed 载荷；window.ts 每个工作室窗口闭包持一份 Alt 状态，after/ui/before 三视图各挂 before-input-event（只认 keyDown/keyUp 的 Alt/AltLeft/AltRight），去重后 sendToCanvases 广播，窗口 blur/minimize 复位，did-finish-load 在 interactionMode 之后补发当前状态，dispose 逐个解绑，不做全局快捷键也不调 focus；preload 记录 pointerTarget 并按宿主 altPressed 立即补准星/高亮/标尺，松键只撤临时效果保留已选锚点，altActive 以宿主状态优先于画布本地键盘；anchor-composer 输入框接入 onKeyDown——无修饰 Enter 走 send()，Shift/Alt/Ctrl/Meta 放行，isComposing 或 keyCode 229 放行，repeat/busy/不可发送一律 preventDefault 且不发送不换行不清草稿；新增 studio.instructionKeyboardHint 中英文案与 studio-instruction-keyboard-hint 标识、aria-describedby、--muted 次级色。实际命令与结果：实现线 window spec 31、preload spec 34、studio spec 116 全绿，棘轮 207/218 与 58/58 未增，i18n 0 违规，fast-check desktop×2 与 client×1 全绿，git diff check 0；主检出复跑三份 spec 同计数，build:artifacts 7/7 gates。未验项：build:check 仍被用户 prune 的文件阻断（apps/web/product-isolation.ts 等，非本单）；真机 Alt 点选、Alt+Tab、实机 IME 回车与紧凑尺寸视觉未人工验收；keyCode 读取按 oxlint no-deprecated 加单行抑制注释；原 did-finish-load 断言改为精确断言两条下发，强度不降。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
