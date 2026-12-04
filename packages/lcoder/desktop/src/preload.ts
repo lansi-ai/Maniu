@@ -6,7 +6,8 @@ import type {
   CloseRequest, DesktopLocaleId, DesktopPreferences, DirectoryPickResult, EventOutcome, HostEvent, HostState,
   HostWaterfall, HostWaterfallCancel, LcoderApi, ProjectRunnerSnapshot, PrototypeSelectionInfo,
   PrototypeSelectionSnapshot, PrototypeStudioDockAction, PrototypeStudioDockState, PrototypeStudioFloatingRect,
-  PrototypeStudioPageInfo, PrototypeVisualAuditResult, RemoteResult, StreamFrame, UpdateCheck, WindowStateInfo,
+  PrototypeStudioPageInfo, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult, RemoteResult, StreamFrame,
+  UpdateCheck, WindowStateInfo,
 } from './contract.ts'
 
 function onHostState(listener: (state: HostState) => void): () => void {
@@ -140,6 +141,12 @@ const api: LcoderApi = {
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioLoadHtml, payload) as Promise<void>,
   highlightPrototypeStudioPaths: paths =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioHighlightPaths, paths) as Promise<void>,
+  syncSelectedAnchors: (anchors: readonly PrototypeStudioSelectedAnchor[]) =>
+    ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSyncAnchors, [...anchors]) as Promise<void>,
+  setHoveredAnchor: (domPath: string | null) =>
+    ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioHoverAnchor, domPath) as Promise<void>,
+  selectSimilarAnchors: (domPath: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSelectSimilar, domPath) as Promise<void>,
   setPrototypeStudioFloatingBounds: bounds =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSetFloatingBounds, bounds) as Promise<PrototypeStudioFloatingRect | undefined>,
   // 拖拽调宽是高频单向通知：只认有限数字，非数字直接丢弃，不做往返等待。

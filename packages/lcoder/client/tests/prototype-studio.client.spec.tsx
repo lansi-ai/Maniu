@@ -35,6 +35,7 @@ import type {
   StudioHtmlPayload,
   StudioPageChangeInfo,
   StudioSelectionInfo,
+  StudioSelectedAnchor,
 } from '../src/prototype-studio/bridge.ts'
 import { AnchorComposer, type StudioAnchorDraft } from '../src/prototype-studio/anchor-composer.tsx'
 import { buildStudioCoDesignPrompt } from '../src/prototype/prompt.ts'
@@ -117,6 +118,12 @@ let interactionCalls: string[]
 let panelResizeCalls: number[]
 /** 每次「在主窗口打开」请求的会话号。 */
 let focusSessionCalls: string[]
+/** 每次同步到画布的锚点编号。 */
+let selectedAnchorCalls: StudioSelectedAnchor[][]
+/** 胶囊悬停下发的路径；null 表示移出。 */
+let hoveredAnchorCalls: (string | null)[]
+/** 一键同类的下发路径。 */
+let selectSimilarCalls: string[]
 let selectionListeners: Array<(info: StudioSelectionInfo) => void>
 let pageChangeListeners: Array<(info: StudioPageChangeInfo) => void>
 let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
@@ -189,6 +196,11 @@ function makeBridge(): StudioBridge {
     setPrototypeStudioMode: vi.fn(async (mode: string) => { modeCalls.push(mode) }),
     loadPrototypeStudioHtml: vi.fn(async (payload: StudioHtmlPayload) => { loadCalls.push(payload) }),
     highlightPrototypeStudioPaths: vi.fn(async (paths: readonly string[]) => { highlightCalls.push([...paths]) }),
+    syncSelectedAnchors: vi.fn(async (anchors: readonly StudioSelectedAnchor[]) => {
+      selectedAnchorCalls.push(anchors.map(anchor => ({ ...anchor })))
+    }),
+    setHoveredAnchor: vi.fn(async (domPath: string | null) => { hoveredAnchorCalls.push(domPath) }),
+    selectSimilarAnchors: vi.fn(async (domPath: string) => { selectSimilarCalls.push(domPath) }),
     setPrototypeStudioFloatingBounds: vi.fn(async (bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined> => {
       boundsCalls.push(bounds)
       return undefined
@@ -234,6 +246,9 @@ beforeEach(() => {
   interactionCalls = []
   panelResizeCalls = []
   focusSessionCalls = []
+  selectedAnchorCalls = []
+  hoveredAnchorCalls = []
+  selectSimilarCalls = []
   selectionListeners = []
   pageChangeListeners = []
   frameListeners = []
@@ -345,10 +360,16 @@ function renderTemplateStudioApp(
 }
 
 /** 把一次画布点选送给当前挂载的订阅者。 */
-function emitSelection(domPath: string, label: string): void {
+function emitSelection(domPath: string, label: string, similarCount?: number): void {
   act(() => {
     for (const listener of [...selectionListeners]) {
-      listener({ domPath, html: '<button />', css: 'color: #333', label })
+      listener({
+        domPath,
+        html: '<button />',
+        css: 'color: #333',
+        label,
+        ...(similarCount === undefined ? {} : { similarCount }),
+      })
     }
   })
 }
@@ -410,6 +431,47 @@ describe('锚点输入区', () => {
     await click('studio-send-instruction')
     expect(onSend).toHaveBeenCalledWith('把按钮改成主色', [], [])
     expect((element('studio-instruction-input') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('锚点增删同步画布编号，胶囊悬停下发闪烁路径', async () => {
+    const bridge = makeBridge()
+    await render(<AnchorComposer t={t} bridge={bridge} running={false} onSend={vi.fn(async () => true)} />)
+
+    emitSelection('body > button', '登录')
+    emitSelection('form > input', '邮箱')
+    await flush()
+    expect(selectedAnchorCalls.at(-1)).toEqual([
+      { domPath: 'body > button', index: 1 },
+      { domPath: 'form > input', index: 2 },
+    ])
+
+    const chip = elements('studio-anchor-chip')[0]
+    await act(async () => { chip?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(hoveredAnchorCalls.at(-1)).toBe('body > button')
+    await act(async () => {
+      chip?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    })
+    expect(hoveredAnchorCalls.at(-1)).toBeNull()
+
+    await act(async () => { elements('studio-anchor-remove')[0]?.click() })
+    expect(selectedAnchorCalls.at(-1)).toEqual([{ domPath: 'form > input', index: 1 }])
+    await click('studio-anchors-clear')
+    expect(selectedAnchorCalls.at(-1)).toEqual([])
+  })
+
+  it('最新锚点 similarCount>=2 且未全选时出现同类按钮，点击下发目标路径', async () => {
+    await render(<AnchorComposer t={t} bridge={makeBridge()} running={false} onSend={vi.fn(async () => true)} />)
+    expect(element('studio-select-similar')).toBeNull()
+
+    emitSelection('section.tabbar > button', '浏览', 3)
+    expect(element('studio-select-similar')?.textContent).toBe('选中全部同类（共 3 处）')
+
+    await click('studio-select-similar')
+    expect(selectSimilarCalls).toEqual(['section.tabbar > button'])
+
+    // 已选数与同类总数相等时不再提示重复全选。
+    emitSelection('section.tabbar > button:nth-child(2)', '浏览', 2)
+    expect(element('studio-select-similar')).toBeNull()
   })
 
   it('运行中锁住发送入口', async () => {
@@ -1345,6 +1407,36 @@ describe('多页模板联合精调', () => {
 
     await click('studio-page-portal-mobile')
     expect(element('studio-page-notes')?.textContent).toBe('1')
+  })
+
+  it('跨页点选按 DOM 路径里的模板页 id 显示各自真实页名', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    const mobilePage = context.pages.find(page => page.portal === 'mobile')
+    const desktopPage = context.pages.find(page => page.portal === 'desktop')
+    if (mobilePage === undefined || desktopPage === undefined) throw new Error('缺少双端页面')
+    // 画布总览一屏里点两张不同页的元素：路径前缀决定归属，而不是当前激活页。
+    emitSelection(
+      `section[data-tpl-page-id="${mobilePage.pageId}"] > div.preview-mobile:nth-child(1) > button.tab:nth-child(1)`,
+      '浏览',
+    )
+    emitSelection(
+      `section[data-tpl-page-id="${desktopPage.pageId}"] > div.preview-desktop:nth-child(1) > button.nav:nth-child(1)`,
+      '导航',
+    )
+
+    expect(elements('studio-anchor-page').map(node => node.textContent)).toEqual([
+      mobilePage.pageName,
+      desktopPage.pageName,
+    ])
+    // 画布编号也按真实锚点顺序同步。
+    expect(selectedAnchorCalls.at(-1)).toEqual([
+      { domPath: `section[data-tpl-page-id="${mobilePage.pageId}"] > div.preview-mobile:nth-child(1) > button.tab:nth-child(1)`, index: 1 },
+      { domPath: `section[data-tpl-page-id="${desktopPage.pageId}"] > div.preview-desktop:nth-child(1) > button.nav:nth-child(1)`, index: 2 },
+    ])
   })
 
   it('画布内点击跳页后右侧页面胶囊只同步高亮，不重载画布', async () => {

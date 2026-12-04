@@ -1764,6 +1764,39 @@ body:has(.studio-app) #root {
   color: var(--foreground);
 }
 
+/* 一键同类：蓝色胶囊，和原型预览的「选中同类」一致。 */
+#root button.studio-select-similar {
+  flex: none;
+  height: 26px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid rgba(37, 99, 235, 0.38);
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#root button.studio-select-similar:hover:not(:disabled) {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+#root button.studio-select-similar:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 同类按钮占据右侧起始位，清空按钮紧随其后，不再重复推挤。 */
+#root button.studio-select-similar + button.studio-anchors-clear {
+  margin-left: 0;
+}
+
 #root button.studio-anchors-clear {
   flex: none;
   height: 26px;

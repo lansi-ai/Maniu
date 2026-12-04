@@ -28,6 +28,17 @@ const LABEL_CHILD_SELECTOR = 'h1,h2,h3,h4,h5,h6,button,label,strong,th,td,span'
 const HIGHLIGHT_OUTLINE = '2px solid #4f8cff'
 const CHANGED_OUTLINE = '2px dashed rgba(245, 158, 11, .95)'
 const HINT_TEXT = '按住 Alt 点击元素选中并交给 AI 修改 · 或直接点击操作原型'
+/** 画布常驻选中态的序号上限：与一键「选中同类」的批量上限保持一致。 */
+const MAX_SIMILAR = 20
+/** 选中元素的序号、底色与浮标样式；挂到 documentElement 上，缩放后仍可读。 */
+const SELECTED_STYLE_CSS = [
+  '[data-lcoder-selected-index]{outline:2.5px solid #2563eb !important;outline-offset:0 !important;background-color:rgba(37,99,235,.14) !important;}',
+  // 只给静态定位的选中元素补相对定位，浮标才有锚点；原本已定位的元素保持原样。
+  '[data-lcoder-selected-relative]{position:relative !important;}',
+  '[data-lcoder-canvas-flash]{box-shadow:0 0 0 5px rgba(37,99,235,.28) !important;transition:box-shadow .12s ease;}',
+  '[data-lcoder-selected-badge]{position:absolute;top:-18px;left:-8px;z-index:20;box-sizing:border-box;min-width:44px;height:40px;padding:0 12px;border-radius:999px;background:#2563eb;color:#fff;font:700 24px/1 system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(37,99,235,.45);pointer-events:none;user-select:none;white-space:nowrap;}',
+].join('\n')
+
 /** 准星光标只挂在根节点属性上；提示条整体恢复 auto，其中按钮保持 pointer。 */
 const PICKER_CURSOR_STYLE = [
   'html[data-lcoder-picker-active="true"],',
@@ -85,7 +96,21 @@ ipcRenderer.on(IPC_CHANNELS.prototypeStudioInspectControl, (_event, payload: unk
     setSelectionMode(interaction === 'select')
     return
   }
-  if (!Array.isArray(payload.highlightDomPaths)) return
+  let appliedAnchorControl = false
+  if (Array.isArray(payload.selectedAnchors)) {
+    applySelectedAnchors(payload.selectedAnchors)
+    appliedAnchorControl = true
+  }
+  if (Object.hasOwn(payload, 'hoveredDomPath')) {
+    const path = typeof payload.hoveredDomPath === 'string' ? payload.hoveredDomPath : null
+    applyHoveredAnchor(path)
+    appliedAnchorControl = true
+  }
+  if (typeof payload.selectSimilarDomPath === 'string' && payload.selectSimilarDomPath !== '') {
+    selectSimilarByPath(payload.selectSimilarDomPath)
+    appliedAnchorControl = true
+  }
+  if (appliedAnchorControl || !Array.isArray(payload.highlightDomPaths)) return
   const paths: string[] = []
   for (const path of payload.highlightDomPaths) {
     if (typeof path !== 'string') return
@@ -135,6 +160,21 @@ function cssOf(element: Element): string {
   return lines.join('; ').slice(0, MAX_CSS_CHARS)
 }
 
+/** 去掉宿主 chrome 节点后的可见文本：常驻 #N 浮标不能污染元素名。 */
+function textWithoutChrome(element: Element): string {
+  const chunks: string[] = []
+  for (const node of element.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      chunks.push(node.textContent ?? '')
+      continue
+    }
+    if (!(node instanceof Element)) continue
+    if (node.hasAttribute('data-lcoder-canvas-chrome')) continue
+    chunks.push(textWithoutChrome(node))
+  }
+  return chunks.join(' ')
+}
+
 /** 元素的可读短名：优先 aria-label/placeholder/alt，其次直接可见文本与内层标题，最后退回标签/id/类标识。 */
 function labelOf(element: Element): string {
   const attributes = ['aria-label', 'placeholder', 'alt'] as const
@@ -150,12 +190,13 @@ function labelOf(element: Element): string {
     if (text !== '') return text
   }
   // 卡片容器常把文案放在内层标题里，自身只有空白文本；取首个标题/强调子节点的首段。
-  const nested = element.querySelector(LABEL_CHILD_SELECTOR)
-  if (nested !== null) {
-    const text = firstSegmentOf(nested.textContent, LABEL_TEXT_CHARS)
+  const nested = Array.from(element.querySelectorAll(LABEL_CHILD_SELECTOR))
+    .find(node => node.closest('[data-lcoder-canvas-chrome]') === null)
+  if (nested !== undefined) {
+    const text = firstSegmentOf(textWithoutChrome(nested), LABEL_TEXT_CHARS)
     if (text !== '') return text
   }
-  const own = firstSegmentOf(element.textContent, LABEL_FALLBACK_CHARS)
+  const own = firstSegmentOf(textWithoutChrome(element), LABEL_FALLBACK_CHARS)
   if (own !== '') return own
   const tag = element.tagName.toLowerCase()
   const id = safeName(element.getAttribute('id') ?? '')
@@ -196,23 +237,75 @@ function selectionRectOf(element: Element): PrototypeSelectionRect | undefined {
   return { x: left, y: top, width, height }
 }
 
+/** 剥离检查器临时挂上的选中属性、浮标与 chrome 节点，保证上报 HTML 不带 #N 标号。 */
+function reportedHtmlOf(element: Element): string {
+  const clone = element.cloneNode(true)
+  if (!(clone instanceof Element)) return safeHtml(element.outerHTML)
+  clone.removeAttribute('data-lcoder-selected-index')
+  clone.removeAttribute('data-lcoder-selected-relative')
+  for (const node of clone.querySelectorAll('[data-lcoder-selected-index]')) {
+    node.removeAttribute('data-lcoder-selected-index')
+  }
+  for (const node of clone.querySelectorAll('[data-lcoder-selected-relative]')) {
+    node.removeAttribute('data-lcoder-selected-relative')
+  }
+  for (const node of clone.querySelectorAll('[data-lcoder-selected-badge],[data-lcoder-canvas-chrome]')) {
+    node.remove()
+  }
+  return safeHtml(clone.outerHTML)
+}
+
+/** 组装一条元素级上报；rect 由调用方决定是否附带，批量同类只让首个带截图。 */
+function selectionInfoOf(
+  element: Element,
+  includeRect: boolean,
+  similarCount: number,
+): PrototypeSelectionInfo {
+  const rect = includeRect ? selectionRectOf(element) : undefined
+  return {
+    domPath: prototypeDomPathOf(element),
+    html: reportedHtmlOf(element),
+    css: cssOf(element),
+    label: labelOf(element),
+    ...(rect === undefined ? {} : { rect }),
+    ...(similarCount >= 2 ? { similarCount } : {}),
+  }
+}
+
+/** 把一次上报交给主进程；失败只丢这次点选，不把未处理拒绝抛回原型页面。 */
+function sendSelection(info: PrototypeSelectionInfo): Promise<void> {
+  return api.reportSelection(info).catch((error: unknown) => {
+    void error
+  })
+}
+
+/** 单元素点选：先撤掉临时描边再采样，截图回来后才恢复高亮。 */
 function report(element: Element): void {
-  const rect = selectionRectOf(element)
+  const similar = findSimilarElements(element)
   // 蓝色选中描边会一起进截图与上报 HTML：先撤掉再读 outerHTML，主进程截完再恢复。
   const target = element instanceof HTMLElement ? element : undefined
   clearHighlight()
   if (target !== undefined && target.getAttribute('style') === '') target.removeAttribute('style')
-  const info: PrototypeSelectionInfo = {
-    domPath: prototypeDomPathOf(element),
-    html: safeHtml(element.outerHTML),
-    css: cssOf(element),
-    label: labelOf(element),
-    ...(rect === undefined ? {} : { rect }),
+  const info = selectionInfoOf(element, true, similar.length)
+  void sendSelection(info).finally(() => {
+    if (target !== undefined) setHighlight(target)
+  })
+}
+
+/** 一键同类：首个带矩形截图，其余只报文本锚点，全部落定后再恢复悬停高亮。 */
+function reportSimilar(elements: readonly Element[]): void {
+  const first = elements[0]
+  if (first === undefined) return
+  const target = first instanceof HTMLElement ? first : undefined
+  clearHighlight()
+  if (target !== undefined && target.getAttribute('style') === '') target.removeAttribute('style')
+  // 串行上报保证目标第一个到达协作界面，批量锚点的编号与画布标号一致。
+  let pending = Promise.resolve()
+  for (const element of elements) {
+    const info = selectionInfoOf(element, element === first, elements.length)
+    pending = pending.then(() => sendSelection(info))
   }
-  void api.reportSelection(info).catch((error: unknown) => {
-    // 上报失败只丢这次点选，不把未处理拒绝抛回原型页面。
-    void error
-  }).finally(() => {
+  void pending.finally(() => {
     if (target !== undefined) setHighlight(target)
   })
 }
@@ -425,6 +518,152 @@ function applyHighlightPaths(paths: readonly string[]): void {
   }
 }
 
+/** 找到路径对应的第一个元素；路径口径与上报一致。 */
+function elementByDomPath(domPath: string): Element | undefined {
+  for (const element of document.querySelectorAll('*')) {
+    if (prototypeDomPathOf(element) === domPath) return element
+  }
+  return undefined
+}
+
+/** 元素所属模板页 section；不在多页画布里时为空。 */
+function templateSectionOf(element: Element): Element | null {
+  let current: Element | null = element
+  while (current !== null) {
+    if (current.tagName.toLowerCase() === 'section' && current.hasAttribute('data-tpl-page-id')) return current
+    current = current.parentElement
+  }
+  return null
+}
+
+/** section 内的短路径（与上报路径同口径）；section 自身为空串。 */
+function sectionInnerPath(element: Element, section: Element): string {
+  const pageId = (section.getAttribute('data-tpl-page-id') ?? '').trim()
+  const prefix = `section[data-tpl-page-id="${pageId}"]`
+  const full = prototypeDomPathOf(element)
+  if (full === prefix) return ''
+  return full.startsWith(`${prefix} > `) ? full.slice(prefix.length + 3) : full
+}
+
+/** 元素的首个类名；没有 class 时为空串。 */
+function firstClassOf(element: Element): string {
+  return (element.getAttribute('class') ?? '').trim().split(/\s+/)[0] ?? ''
+}
+
+/**
+ * 找画布里的同类元素：同页内路径，或同标签 + 同首类名 + 同可读名。
+ * 目标永远排第一；最多 20 个，避免一键选中把几百个节点塞给模型。
+ * @param target - 用户点选的元素。
+ * @returns 含目标自身的同类元素。
+ */
+function findSimilarElements(target: Element): Element[] {
+  const targetSection = templateSectionOf(target)
+  if (targetSection === null) return [target]
+  const targetPath = sectionInnerPath(target, targetSection)
+  const targetClass = firstClassOf(target)
+  const targetLabel = labelOf(target)
+  const matches: Element[] = []
+  const seen = new Set<Element>()
+
+  const accept = (candidate: Element): void => {
+    if (candidate === target || seen.has(candidate)) return
+    const samePath = targetPath !== '' && sectionInnerPath(candidate, templateSectionOf(candidate) ?? targetSection) === targetPath
+    const sameShape = candidate.tagName === target.tagName
+      && firstClassOf(candidate) === targetClass
+      && labelOf(candidate) === targetLabel
+    if (!samePath && !sameShape) return
+    seen.add(candidate)
+    matches.push(candidate)
+  }
+
+  for (const section of document.querySelectorAll('section[data-tpl-page-id]')) {
+    accept(section)
+    for (const element of section.querySelectorAll('*')) {
+      if (element.hasAttribute('data-lcoder-canvas-chrome')) continue
+      if (element.closest('[data-lcoder-canvas-chrome]') !== null) continue
+      accept(element)
+    }
+  }
+  return [target, ...matches].slice(0, MAX_SIMILAR)
+}
+
+/** 从画布一侧发起一键同类：找到同类后批量上抛。 */
+function selectSimilarByPath(domPath: string): void {
+  const target = elementByDomPath(domPath)
+  if (target === undefined) return
+  const similar = findSimilarElements(target)
+  if (similar.length > 1) reportSimilar(similar)
+  else report(target)
+}
+
+let selectionStyleEl: HTMLStyleElement | undefined
+
+/** 注入常驻选中态样式；挂 documentElement，原型重写 body 也不丢。 */
+function ensureSelectionStyle(): void {
+  if (selectionStyleEl !== undefined) return
+  const style = document.createElement('style')
+  style.setAttribute('data-lcoder-canvas-selection', '')
+  style.textContent = SELECTED_STYLE_CSS
+  document.documentElement.append(style)
+  selectionStyleEl = style
+}
+
+/** 清掉画布上旧的选中序号、相对定位与浮标。 */
+function clearSelectedAnchors(): void {
+  for (const element of document.querySelectorAll('[data-lcoder-selected-index]')) {
+    element.removeAttribute('data-lcoder-selected-index')
+  }
+  for (const element of document.querySelectorAll('[data-lcoder-selected-relative]')) {
+    element.removeAttribute('data-lcoder-selected-relative')
+  }
+  for (const badge of document.querySelectorAll('[data-lcoder-selected-badge]')) badge.remove()
+}
+
+/** 不能渲染子节点的标签：浮标改挂父节点，否则 input/img 上的 #N 不可见。 */
+const VOID_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
+])
+
+/**
+ * 按已选锚点重绘常驻选中态：外框 + 浅蓝底 + 左上 #N 浮标。
+ * 浮标带 chrome 标记，上报前会被剥离，模型上下文里不会出现 #1 这类标号。
+ * @param anchors - 下调的锚点编号；空数组只清旧标号。
+ */
+function applySelectedAnchors(anchors: readonly { readonly domPath: string; readonly index: number }[]): void {
+  ensureSelectionStyle()
+  clearSelectedAnchors()
+  for (const anchor of anchors) {
+    if (typeof anchor.domPath !== 'string' || !Number.isInteger(anchor.index)) continue
+    const element = elementByDomPath(anchor.domPath)
+    if (element === undefined) continue
+    element.setAttribute('data-lcoder-selected-index', String(anchor.index))
+    const mount = VOID_TAGS.has(element.tagName.toLowerCase()) ? element.parentElement : element
+    if (mount === null) continue
+    if (getComputedStyle(mount).position === 'static') mount.setAttribute('data-lcoder-selected-relative', 'true')
+    const badge = document.createElement('span')
+    badge.setAttribute('data-lcoder-selected-badge', 'true')
+    badge.setAttribute('data-lcoder-canvas-chrome', 'true')
+    badge.setAttribute('aria-hidden', 'true')
+    badge.textContent = `#${String(anchor.index)}`
+    mount.append(badge)
+  }
+}
+
+let flashedAnchorEl: HTMLElement | undefined
+
+/** 胶囊悬停时闪烁对应元素；null 清除。 */
+function applyHoveredAnchor(domPath: string | null): void {
+  if (flashedAnchorEl !== undefined) {
+    flashedAnchorEl.removeAttribute('data-lcoder-canvas-flash')
+    flashedAnchorEl = undefined
+  }
+  if (domPath === null || domPath === '') return
+  const element = elementByDomPath(domPath)
+  if (!(element instanceof HTMLElement)) return
+  element.setAttribute('data-lcoder-canvas-flash', 'true')
+  flashedAnchorEl = element
+}
+
 /** 最近一次视觉体检的问题；标注红框按它取矩形。 */
 let lastAuditIssues: readonly PrototypeVisualAuditIssue[] = []
 let auditMarkEls: HTMLElement[] = []
@@ -543,6 +782,14 @@ function onClick(event: MouseEvent): void {
   suppressSubmit = true
   // 短生命周期：未被 submit 消费时也要复位，不抑制之后的普通提交。
   setTimeout(() => { suppressSubmit = false }, 0)
+  // Shift+点击一步全选同类；普通 Alt 点击只报当前元素并附同类数量。
+  if (event.shiftKey) {
+    const similar = findSimilarElements(target)
+    if (similar.length > 1) {
+      reportSimilar(similar)
+      return
+    }
+  }
   // report 内部先撤蓝色描边再上报，截图回来后才恢复高亮。
   report(target)
 }

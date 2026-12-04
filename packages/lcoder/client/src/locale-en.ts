@@ -2396,6 +2396,7 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'studio.anchorsSelected': 'Selected elements ({count})',
   'studio.removeAnchor': 'Remove anchor',
   'studio.clearAnchors': 'Clear anchors',
+  'studio.selectSimilar': 'Select all similar ({count} spots)',
   'studio.visualReview': 'Visual review',
   'studio.visualReviewPrompt': 'Run a full-page visual review: look at the screenshot first, then fix only obvious readability, contrast, alignment, or occlusion problems.',
   'studio.visualReviewUnavailable': 'The canvas screenshot is unavailable right now. Please try again later.',

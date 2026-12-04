@@ -28,6 +28,8 @@ export interface StudioSelectionInfo {
   readonly rect?: PrototypeSelectionRect
   /** 点选时自动截下的局部渲染图。 */
   readonly snapshot?: PrototypeSelectionSnapshot
+  /** 画布内同结构/同类元素的匹配数（含自身）；少于 2 处时缺省。 */
+  readonly similarCount?: number
 }
 
 /** 原型画布当前是普通交互还是元素选择。 */
@@ -74,6 +76,12 @@ export interface StudioPageChangeInfo {
   readonly pageId: string
 }
 
+/** 画布上常驻的已选锚点编号；index 从 1 起。 */
+export interface StudioSelectedAnchor {
+  readonly domPath: string
+  readonly index: number
+}
+
 /** 宿主实际暴露的工作室方法；用结构类型描述，与桌面契约源码一致。 */
 export interface StudioHostApi {
   openPrototypeStudio(request: StudioOpenRequest): Promise<void>
@@ -81,6 +89,9 @@ export interface StudioHostApi {
   setPrototypeStudioInteraction(mode: StudioInteractionMode): Promise<void>
   loadPrototypeStudioHtml(payload: StudioHtmlPayload): Promise<void>
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
+  syncSelectedAnchors(anchors: readonly StudioSelectedAnchor[]): Promise<void>
+  setHoveredAnchor(domPath: string | null): Promise<void>
+  selectSimilarAnchors(domPath: string): Promise<void>
   setPrototypeStudioFloatingBounds(bounds: StudioFloatingBounds): Promise<StudioFloatingRect | undefined>
   /** 按像素增量拖动分屏右栏宽度；向左为负，宿主钳在 340–640px 内。 */
   resizePrototypeStudioPanel(deltaX: number): void
@@ -110,6 +121,9 @@ export interface StudioBridge {
   readonly setPrototypeStudioMode?: StudioHostApi['setPrototypeStudioMode']
   readonly loadPrototypeStudioHtml?: StudioHostApi['loadPrototypeStudioHtml']
   readonly highlightPrototypeStudioPaths?: StudioHostApi['highlightPrototypeStudioPaths']
+  readonly syncSelectedAnchors?: StudioHostApi['syncSelectedAnchors']
+  readonly setHoveredAnchor?: StudioHostApi['setHoveredAnchor']
+  readonly selectSimilarAnchors?: StudioHostApi['selectSimilarAnchors']
   readonly setPrototypeStudioFloatingBounds?: StudioHostApi['setPrototypeStudioFloatingBounds']
   readonly resizeStudioPanel?: StudioHostApi['resizePrototypeStudioPanel']
   readonly capturePreview?: StudioHostApi['capturePrototypeStudioPreview']
@@ -141,6 +155,9 @@ export function studioBridge(): StudioBridge | undefined {
     setPrototypeStudioMode: mode => host.setPrototypeStudioMode(mode),
     loadPrototypeStudioHtml: payload => host.loadPrototypeStudioHtml(payload),
     highlightPrototypeStudioPaths: paths => host.highlightPrototypeStudioPaths(paths),
+    syncSelectedAnchors: anchors => host.syncSelectedAnchors(anchors),
+    setHoveredAnchor: domPath => host.setHoveredAnchor(domPath),
+    selectSimilarAnchors: domPath => host.selectSimilarAnchors(domPath),
     setPrototypeStudioFloatingBounds: bounds => host.setPrototypeStudioFloatingBounds(bounds),
     // 只把有限数字交给宿主：拖拽过程中的异常坐标直接丢弃，不让主进程收到 NaN。
     resizeStudioPanel: (deltaX) => {

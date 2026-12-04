@@ -2394,6 +2394,7 @@ export const ZH = {
   'studio.anchorsSelected': '已选元素（{count}）',
   'studio.removeAnchor': '移除锚点',
   'studio.clearAnchors': '清空锚点',
+  'studio.selectSimilar': '选中全部同类（共 {count} 处）',
   'studio.visualReview': '视觉复核',
   'studio.visualReviewPrompt': '请对当前页面做一次整页视觉复核：先看截图，再只修明显的可读性、对比度、对齐与遮挡问题。',
   'studio.visualReviewUnavailable': '当前画布截图不可用，请稍后再试。',

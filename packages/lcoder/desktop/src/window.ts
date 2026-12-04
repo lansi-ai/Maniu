@@ -9,6 +9,7 @@ import { IPC_CHANNELS } from './contract.ts'
 import type {
   PrototypeInteractionMode, PrototypeStudioFloatingBounds, PrototypeStudioHtmlPayload,
   PrototypeStudioInspectControl, PrototypeStudioMode, PrototypeStudioOpenRequest,
+  PrototypeStudioSelectedAnchor,
 } from './contract.ts'
 import { REPO_ROOT } from './profile.ts'
 
@@ -342,6 +343,12 @@ export interface PrototypeStudioController {
   setInteraction(mode: PrototypeInteractionMode): void
   loadHtml(payload: PrototypeStudioHtmlPayload): void
   highlightPaths(paths: readonly string[]): void
+  /** 把已选锚点编号同步到 after/before 画布。 */
+  syncSelectedAnchors(anchors: readonly PrototypeStudioSelectedAnchor[]): void
+  /** 胶囊悬停闪烁；null 清除。 */
+  setHoveredAnchor(domPath: string | null): void
+  /** 请求画布批量上抛指定元素的同类项。 */
+  selectSimilarAnchors(domPath: string): void
   setFloatingBounds(bounds: PrototypeStudioFloatingBounds): void
   /** 按像素增量微调并排对比的左右比例，钳位在 `[0.25, 0.75]` 后重新布局。 */
   nudgeCompareRatio(deltaPx: number): void
@@ -466,6 +473,8 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   let beforeHtml = request.beforeHtml
   let mode: PrototypeStudioMode = request.mode ?? 'split'
   let interaction: PrototypeInteractionMode = 'interact'
+  /** 画布重载后要补发的锚点编号；不补发会让右侧胶囊还在、画布标号消失。 */
+  let selectedAnchors: readonly PrototypeStudioSelectedAnchor[] = []
   let bounds: PrototypeStudioFloatingBounds = { ...DEFAULT_FLOATING_BOUNDS }
   let compareRatio = 0.5
   /** 用户拖拽后的右栏宽度；undefined 表示按画布比例推。 */
@@ -529,6 +538,9 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       if (disposed || view.webContents.isDestroyed()) return
       view.webContents.setZoomFactor(role === 'before' ? beforeZoom : afterZoom)
       view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: interaction })
+      if (selectedAnchors.length > 0) {
+        view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { selectedAnchors })
+      }
       if (isCompareMode(mode)) {
         view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, compareControlFor(role, true))
       }
@@ -606,6 +618,12 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       layout()
     },
     highlightPaths(paths) { sendToCanvases({ highlightDomPaths: [...paths] }) },
+    syncSelectedAnchors(anchors) {
+      selectedAnchors = anchors.map(anchor => ({ domPath: anchor.domPath, index: anchor.index }))
+      sendToCanvases({ selectedAnchors })
+    },
+    setHoveredAnchor(domPath) { sendToCanvases({ hoveredDomPath: domPath }) },
+    selectSimilarAnchors(domPath) { sendToCanvases({ selectSimilarDomPath: domPath }) },
     setFloatingBounds(next) {
       bounds = { ...bounds, ...next }
       layout()

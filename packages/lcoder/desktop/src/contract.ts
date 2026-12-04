@@ -45,6 +45,12 @@ export const IPC_CHANNELS = {
   prototypeStudioLoadHtml: 'lcoder:prototype-studio-load-html',
   /** 给原型画布标记需要修改的 DOM 路径。 */
   prototypeStudioHighlightPaths: 'lcoder:prototype-studio-highlight-paths',
+  /** 把已选锚点编号同步到画布，画布按编号绘制常驻选中态。 */
+  prototypeStudioSyncAnchors: 'lcoder:prototype-studio-sync-anchors',
+  /** 胶囊悬停时让画布闪烁对应元素；null 清除。 */
+  prototypeStudioHoverAnchor: 'lcoder:prototype-studio-hover-anchor',
+  /** 请求画布把指定元素的同类项一次性全部上抛。 */
+  prototypeStudioSelectSimilar: 'lcoder:prototype-studio-select-similar',
   /** 设置全屏置顶模式下协作浮窗的位置与尺寸。 */
   prototypeStudioSetFloatingBounds: 'lcoder:prototype-studio-set-floating-bounds',
   /** 主进程下发到原型画布 preload 的检查器控制（交互模式与高亮路径）。 */
@@ -269,6 +275,8 @@ export interface PrototypeSelectionInfo {
   readonly rect?: PrototypeSelectionRect
   /** 点选时自动截下的局部渲染图；主进程截图失败时缺省。 */
   readonly snapshot?: PrototypeSelectionSnapshot
+  /** 画布内同结构/同类元素的匹配数（含自身）；少于 2 处时缺省。 */
+  readonly similarCount?: number
 }
 
 /** Prototype Studio 的视图模式：分屏、全屏置顶浮窗、并排对比、悬浮态并排对比。 */
@@ -315,11 +323,25 @@ export interface PrototypeStudioHtmlPayload {
   readonly highlightDomPaths?: readonly string[]
 }
 
+/** 画布上常驻的已选锚点：序号从 1 起，按 domPath 定位元素。 */
+export interface PrototypeStudioSelectedAnchor {
+  readonly domPath: string
+  readonly index: number
+}
+
 /** 主进程下发到原型画布 preload 的检查器控制载荷。 */
 export type PrototypeStudioInspectControl =
   | { readonly interactionMode: PrototypeInteractionMode }
   | { readonly highlightDomPaths: readonly string[] }
   | { readonly compareBadge: string; readonly resizeEdge?: 'left' | 'right' | undefined }
+  | {
+    /** 已选锚点编号；空数组清掉画布上的常驻选中态。 */
+    readonly selectedAnchors?: readonly PrototypeStudioSelectedAnchor[]
+    /** 胶囊悬停的目标元素；null 清除闪烁。 */
+    readonly hoveredDomPath?: string | null
+    /** 请求画布把该元素的同类项批量上抛。 */
+    readonly selectSimilarDomPath?: string
+  }
 
 /**
  * Prototype Studio 在主窗上的停靠状态。
@@ -438,6 +460,12 @@ export interface LcoderApi {
   loadPrototypeStudioHtml(payload: PrototypeStudioHtmlPayload): Promise<void>
   /** 在暂存版画布上标记需要修改的 DOM 路径；空数组清除标记。 */
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
+  /** 把已选锚点编号同步到画布；空数组清除常驻选中态。 */
+  syncSelectedAnchors(anchors: readonly PrototypeStudioSelectedAnchor[]): Promise<void>
+  /** 让画布闪烁指定元素；传 null 清除闪烁。 */
+  setHoveredAnchor(domPath: string | null): Promise<void>
+  /** 请求画布把该元素的同类项批量上抛。 */
+  selectSimilarAnchors(domPath: string): Promise<void>
   /**
    * 设置全屏置顶模式下协作浮窗的位置与尺寸。
    * @param bounds - 期望的浮窗矩形；x/y 为负表示按窗口尺寸自动贴右/贴上。

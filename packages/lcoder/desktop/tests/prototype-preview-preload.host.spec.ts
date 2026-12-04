@@ -532,7 +532,126 @@ describe('prototype-preview-preload', () => {
     sendAuditMarks([])
     expect(document.querySelector('[data-testid="lcoder-audit-mark"]')).toBeNull()
   })
+
+  it('下行 selectedAnchors 绘制常驻 #1/#2 标号，上报 HTML 不带标号与浮标', () => {
+    document.body.innerHTML = '<div id="a"><span id="b">Hi</span></div>'
+    const a = document.querySelector<HTMLElement>('#a')
+    const b = document.querySelector<HTMLElement>('#b')
+    if (a === null || b === null) throw new Error('missing anchors')
+    const pathA = 'body:nth-child(2) > div#a:nth-child(1)'
+    const pathB = `${pathA} > span#b:nth-child(1)`
+
+    sendControl({ selectedAnchors: [{ domPath: pathA, index: 1 }, { domPath: pathB, index: 2 }] })
+    expect(a.getAttribute('data-lcoder-selected-index')).toBe('1')
+    expect(b.getAttribute('data-lcoder-selected-index')).toBe('2')
+    const badgeA = [...a.children].find(node => node.hasAttribute('data-lcoder-selected-badge'))
+    const badgeB = [...b.children].find(node => node.hasAttribute('data-lcoder-selected-badge'))
+    expect([badgeA?.textContent, badgeB?.textContent]).toEqual(['#1', '#2'])
+    expect(badgeA?.getAttribute('data-lcoder-canvas-chrome')).toBe('true')
+    const style = document.querySelector<HTMLStyleElement>('style[data-lcoder-canvas-selection]')
+    expect(style?.textContent).toContain('2.5px solid #2563eb')
+    expect(style?.textContent).toContain('background-color:rgba(37,99,235,.14)')
+    expect(style?.textContent).toContain('data-lcoder-selected-badge')
+    expect(style?.textContent).toContain('pointer-events:none')
+
+    b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    const info = electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo
+    expect(info.html).not.toContain('data-lcoder-selected-index')
+    expect(info.html).not.toContain('#2')
+    expect(info.html).not.toContain('data-lcoder-selected-badge')
+    expect(info.html).toBe('<span id="b">Hi</span>')
+
+    // 浮标文本不能污染父容器的可读名。
+    electron.invoke.mockClear()
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    expect((electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo).label).toBe('Hi')
+
+    sendControl({ selectedAnchors: [] })
+    expect(a.hasAttribute('data-lcoder-selected-index')).toBe(false)
+    expect(document.querySelector('[data-lcoder-selected-badge]')).toBeNull()
+  })
+
+  it('下行 hoveredDomPath 闪烁对应元素，null 清除', () => {
+    const button = document.querySelector<HTMLElement>('#go')
+    if (button === null) throw new Error('missing button')
+    const path = 'body:nth-child(2) > div#app:nth-child(1) > section.hero:nth-child(1) > button#go:nth-child(1)'
+
+    sendControl({ hoveredDomPath: path })
+    expect(button.getAttribute('data-lcoder-canvas-flash')).toBe('true')
+
+    sendControl({ hoveredDomPath: null })
+    expect(button.hasAttribute('data-lcoder-canvas-flash')).toBe(false)
+  })
+
+  it('跨页匹配同类：普通 Alt 点击带 similarCount，Alt+Shift 批量上报且仅首个带矩形', async () => {
+    document.body.innerHTML = templateCanvasFixture()
+    const target = document.querySelector<HTMLElement>('section[data-tpl-page-id="tpl-page-1"] button.tab')
+    const peer = document.querySelector<HTMLElement>('section[data-tpl-page-id="tpl-page-2"] button.tab')
+    if (target === null || peer === null) throw new Error('missing template buttons')
+    for (const node of [target, peer]) {
+      node.getBoundingClientRect = () => ({
+        x: 10, y: 20, left: 10, top: 20, right: 110, bottom: 60, width: 100, height: 40, toJSON: () => ({}),
+      })
+    }
+
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }))
+    const single = electron.invoke.mock.calls.at(-1)?.[1] as PrototypeSelectionInfo
+    expect(single.similarCount).toBe(2)
+    expect(single.domPath).toBe(TEMPLATE_BROWSE_PATH)
+
+    electron.invoke.mockClear()
+    target.dispatchEvent(new MouseEvent('click', {
+      bubbles: true, cancelable: true, altKey: true, shiftKey: true,
+    }))
+    // 批量上报串行发送，等微任务跑完再断言顺序。
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(electron.invoke).toHaveBeenCalledTimes(2)
+    const first = electron.invoke.mock.calls[0]?.[1] as PrototypeSelectionInfo
+    const second = electron.invoke.mock.calls[1]?.[1] as PrototypeSelectionInfo
+    expect(first.domPath).toBe(TEMPLATE_BROWSE_PATH)
+    expect(second.domPath).toBe(TEMPLATE_BROWSE_PATH.replace('tpl-page-1', 'tpl-page-2'))
+    expect(first.similarCount).toBe(2)
+    expect(second.similarCount).toBe(2)
+    expect(first.rect).toEqual({ x: 0, y: 0, width: 134, height: 84 })
+    expect(Object.hasOwn(second, 'rect')).toBe(false)
+  })
+
+  it('下行 selectSimilarDomPath 批量上报全部同类', async () => {
+    document.body.innerHTML = templateCanvasFixture()
+    sendControl({ selectSimilarDomPath: TEMPLATE_BROWSE_PATH })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(electron.invoke).toHaveBeenCalledTimes(2)
+    const paths = electron.invoke.mock.calls.map(call => (call[1] as PrototypeSelectionInfo).domPath)
+    expect(paths).toEqual([
+      TEMPLATE_BROWSE_PATH,
+      TEMPLATE_BROWSE_PATH.replace('tpl-page-1', 'tpl-page-2'),
+    ])
+  })
 })
+
+/** 三页模板画布：前两页有同结构同文案的「浏览」按钮，第三页文案不同。 */
+const TEMPLATE_BROWSE_PATH = 'section[data-tpl-page-id="tpl-page-1"] > div.preview-mobile:nth-child(1) > div.tabbar:nth-child(1) > button.tab:nth-child(1)'
+
+function templateCanvasFixture(): string {
+  const page = (id: string, name: string, labels: readonly string[]): string =>
+    `<section class="lcoder-tpl-page" data-tpl-page-id="${id}" data-tpl-page-name="${name}">`
+    + `<header class="lcoder-inf-board-head" data-lcoder-canvas-chrome>${name}</header>`
+    + '<div class="lcoder-inf-frame"><div class="lcoder-inf-scaler"><div class="lcoder-canvas lcoder-canvas-mobile">'
+    + '<div class="lcoder-phone"><div class="lcoder-phone-body"><div class="preview-mobile">'
+    + `<div class="tabbar">${labels.map(label => `<button class="tab">${label}</button>`).join('')}</div>`
+    + '</div></div></div></div></div></div></section>'
+  return [
+    page('tpl-page-1', '商城首页', ['浏览', '我的']),
+    page('tpl-page-2', '商品分类', ['浏览', '我的']),
+    // 第三页结构不同，只参与首类名 + 文案的兜底匹配。
+    '<section class="lcoder-tpl-page" data-tpl-page-id="tpl-page-3" data-tpl-page-name="购物车">'
+      + '<header class="lcoder-inf-board-head" data-lcoder-canvas-chrome>购物车</header>'
+      + '<div class="lcoder-inf-frame"><div class="lcoder-inf-scaler"><div class="lcoder-canvas lcoder-canvas-mobile">'
+      + '<div class="lcoder-phone"><div class="lcoder-phone-body"><div class="preview-mobile">'
+      + '<div class="actions"><button class="primary">结算</button></div>'
+      + '</div></div></div></div></div></div></section>',
+  ].join('')
+}
 
 /** 触发 preload 订阅的工作台检查器控制。 */
 function sendControl(payload: unknown): void {

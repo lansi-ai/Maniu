@@ -12,7 +12,8 @@ import type {
   DesktopPreferences, DirectoryPickResult, EventOutcome, HostState, PrototypeInteractionMode,
   PrototypeSelectionInfo, PrototypeSelectionRect, PrototypeSelectionSnapshot, PrototypeStudioDockAction,
   PrototypeStudioDockState, PrototypeStudioFloatingBounds, PrototypeStudioHtmlPayload, PrototypeStudioMode,
-  PrototypeStudioOpenRequest, PrototypeVisualAuditResult, UpdateCheck, WindowAction, WindowStateInfo,
+  PrototypeStudioOpenRequest, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult, UpdateCheck, WindowAction,
+  WindowStateInfo,
 } from './contract.ts'
 import { parseVisualAuditResult } from './prototype-visual-audit.ts'
 import { DESKTOP_MESSAGES, fillDesktop, readDesktopPreferences, writeDesktopPreferences } from './desktop-locale.ts'
@@ -232,6 +233,9 @@ function selectionInfoOf(value: unknown): PrototypeSelectionInfo | undefined {
       ? { label: value.label.trim().slice(0, 80) }
       : {}),
     ...(rect === undefined ? {} : { rect }),
+    ...(typeof value.similarCount === 'number' && Number.isFinite(value.similarCount) && value.similarCount >= 2
+      ? { similarCount: Math.min(20, Math.floor(value.similarCount)) }
+      : {}),
   }
 }
 
@@ -249,6 +253,18 @@ function isStudioMode(value: unknown): value is PrototypeStudioMode {
 
 function isInteractionMode(value: unknown): value is PrototypeInteractionMode {
   return value === 'interact' || value === 'select'
+}
+
+/** 校验锚点编号列表：每条都得有受限长度的 domPath 与正整数序号。 */
+function selectedAnchorsOf(value: unknown): readonly PrototypeStudioSelectedAnchor[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const anchors: PrototypeStudioSelectedAnchor[] = []
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.domPath !== 'string' || item.domPath === '') return undefined
+    if (typeof item.index !== 'number' || !Number.isInteger(item.index) || item.index < 1) return undefined
+    anchors.push({ domPath: item.domPath.slice(0, 2000), index: item.index })
+  }
+  return anchors
 }
 
 function isDockAction(value: unknown): value is PrototypeStudioDockAction {
@@ -607,6 +623,19 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
       paths.push(path.slice(0, 2000))
     }
     prototypeStudio?.highlightPaths(paths)
+  })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioSyncAnchors, (_event: IpcMainInvokeEvent, value: unknown) => {
+    const anchors = selectedAnchorsOf(value)
+    if (anchors === undefined) throw new Error('lcoder: 锚点编号不合法')
+    prototypeStudio?.syncSelectedAnchors(anchors)
+  })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioHoverAnchor, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (value !== null && typeof value !== 'string') throw new Error('lcoder: 锚点悬停路径不合法')
+    prototypeStudio?.setHoveredAnchor(value === null ? null : value.slice(0, 2000))
+  })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioSelectSimilar, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 同类选择路径不合法')
+    prototypeStudio?.selectSimilarAnchors(value.slice(0, 2000))
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSetFloatingBounds, (_event: IpcMainInvokeEvent, value: unknown) => {
     const bounds = floatingBoundsOf(value)

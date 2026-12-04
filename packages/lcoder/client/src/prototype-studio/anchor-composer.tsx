@@ -32,6 +32,18 @@ export interface AnchorComposerPage {
   readonly name: string
 }
 
+/** 模板页 section 的 DOM 路径前缀；用它从跨页点选里反查真实页面。 */
+const PAGE_SECTION_PATTERN = /section\[data-tpl-page-id="([^"]+)"\]/
+
+/**
+ * 从上报的 DOM 路径里取模板页 id；普通原型没有该前缀时返回空串。
+ * @param domPath - preload 上报的 DOM 路径。
+ * @returns 模板页 id 或空串。
+ */
+export function pageIdOfDomPath(domPath: string): string {
+  return PAGE_SECTION_PATTERN.exec(domPath)?.[1] ?? ''
+}
+
 /** 输入区属性。 */
 export interface AnchorComposerProps {
   readonly t: Translate
@@ -48,6 +60,8 @@ export interface AnchorComposerProps {
   readonly limits?: ChatImageLimits | undefined
   /** 多页模板当前页；新点选的锚点自动绑定到它。 */
   readonly page?: AnchorComposerPage | undefined
+  /** 多页模板的全部页面；跨页点选时按 DOM 路径里的页 id 反查真实页名。 */
+  readonly pages?: readonly AnchorComposerPage[] | undefined
   /** 点批注卡片上的页面胶囊切回对应页。 */
   readonly onJumpToPage?: ((pageId: string) => void) | undefined
   /** 锚点列表变化时通知画布，用于页面胶囊的待发批注计数。 */
@@ -142,11 +156,25 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   const instructionRef = useRef<HTMLTextAreaElement | null>(null)
   const pageRef = useRef(props.page)
   pageRef.current = props.page
+  const pagesRef = useRef(props.pages)
+  pagesRef.current = props.pages
   const notifyAnchors = props.onAnchorsChange
   const limits = props.limits ?? CHAT_FALLBACK_IMAGE_LIMITS
 
   useEffect(() => {
     const unsubscribe = bridge?.onPrototypeSelection?.((info) => {
+      // 画布总览里跨页点选时，路径自带真实页 id：优先按它反查页名，
+      // 只有普通原型（没有模板页前缀）才退回画布当前激活页。
+      const pageId = pageIdOfDomPath(info.domPath)
+      if (pageId !== '') {
+        const known = pagesRef.current?.find(page => page.id === pageId)
+        setAnchors(current => appendAnchor(current, {
+          ...info,
+          pageId,
+          ...(known === undefined ? {} : { pageName: known.name }),
+        }))
+        return
+      }
       const page = pageRef.current
       setAnchors(current => appendAnchor(current, page === undefined
         ? info
@@ -157,7 +185,12 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
 
   useEffect(() => {
     notifyAnchors?.(anchors)
-  }, [anchors, notifyAnchors])
+    // 画布按同一顺序常驻绘制 #N 标号；增删清空与发送后都同步一次。
+    void bridge?.syncSelectedAnchors?.(anchors.map((anchor, index) => ({
+      domPath: anchor.domPath,
+      index: index + 1,
+    })))
+  }, [anchors, notifyAnchors, bridge])
 
   // 页面被删掉后，它名下的批注没有归属页，随页面一起清掉。
   const droppedPageId = props.droppedPageId
@@ -242,6 +275,10 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
   }
 
   const busy = running || sending
+  // 最新锚点带来同类数量；还没全部选上时给一颗一键「选中同类」。
+  const latestAnchor = anchors[anchors.length - 1]
+  const similarCount = latestAnchor?.similarCount ?? 0
+  const canSelectSimilar = latestAnchor !== undefined && similarCount >= 2 && anchors.length < similarCount
 
   return (
     <section
@@ -283,6 +320,8 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
                   title={label}
                   role="button"
                   tabIndex={0}
+                  onMouseEnter={() => { void bridge?.setHoveredAnchor?.(anchor.domPath) }}
+                  onMouseLeave={() => { void bridge?.setHoveredAnchor?.(null) }}
                   onClick={() => { insertAnchorToken(index) }}
                   onKeyDown={(event) => {
                     if (event.key !== 'Enter' && event.key !== ' ') return
@@ -318,6 +357,19 @@ export function AnchorComposer(props: AnchorComposerProps): JSX.Element {
               </span>
             )
           })}
+          {canSelectSimilar && (
+            <button
+              type="button"
+              className="studio-select-similar"
+              data-testid="studio-select-similar"
+              disabled={busy}
+              onClick={() => {
+                void bridge?.selectSimilarAnchors?.(latestAnchor.domPath)
+              }}
+            >
+              {t('studio.selectSimilar', { count: similarCount })}
+            </button>
+          )}
           <button
             type="button"
             className="studio-anchors-clear"

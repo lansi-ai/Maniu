@@ -2995,6 +2995,9 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           limits={imageLimits}
           onSend={handleComposerSend}
           {...(activePage === undefined ? {} : { page: { id: activePage.pageId, name: activePage.pageName } })}
+          {...(templatePages.length === 0
+            ? {}
+            : { pages: templatePages.map(page => ({ id: page.pageId, name: page.pageName })) })}
           onJumpToPage={switchPage}
           onAnchorsChange={setAnchors}
           {...(droppedPageId === undefined ? {} : { droppedPageId })}
