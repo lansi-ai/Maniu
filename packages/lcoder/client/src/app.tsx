@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@heroui/react'
 import {
   Building2, FileText, FolderGit2, Frame, History, LayoutDashboard, LayoutTemplate,
@@ -9,10 +10,14 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type {
-  CloseRequest, EventOutcome, HostEvent, HostState, HostWaterfall, PendingInteractionSnapshot,
+  CloseRequest, EventOutcome, HostState, HostWaterfall,
   PrototypeStudioDockState,
 } from '@maniu/desktop/contract'
-import { actionOfFrame, chatReducer, emptyChat, summaryOf, type ChatAction, type SessionSummary } from './store.ts'
+import { actionOfFrame, chatReducer, emptyChat, type ChatAction, type SessionSummary } from './store.ts'
+import { EnsureQueryClientProvider } from './state/query-client.tsx'
+import { queryKeys } from './state/query-keys.ts'
+import { createPendingStore, usePendingItems } from './state/pending-store.ts'
+import { createSessionsStore, sortSessions, useFinishedSessionIds, useSessions } from './state/sessions-store.ts'
 import { translate, type MessageKey, type Translate } from './locale.ts'
 import { browserStorage, markWelcomeSeen, usePreferences, welcomeSeen } from './prefs.ts'
 import { useCloudSession } from './account/use-cloud.ts'
@@ -136,8 +141,6 @@ const PROJECT_KEY = 'lcoder.m2.project'
 const SESSION_KEY = 'lcoder.s1.session'
 /** 会话结束到重读看板的防抖间隔：等任务文件写完再读，避免读到收口中。 */
 const SESSION_END_RELOAD_DELAY_MS = 300
-/** 会话目录变化合并窗口：多窗口连续写操作只拉一次权威列表。 */
-const SESSIONS_CHANGED_DEBOUNCE_MS = 200
 /** 停止滚动多久后收起滚动条；显隐只改颜色，不影响布局宽度。 */
 const SCROLL_IDLE_MS = 900
 /** 左侧导航一键收起的本地存储键。 */
@@ -220,8 +223,10 @@ function newRequestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-function sortSessions(sessions: readonly SessionSummary[]): SessionSummary[] {
-  return [...sessions].sort((left, right) => right.updatedAt - left.updatedAt)
+/** 目录查询尚未返回时的空值，形状与下游读取保持一致。 */
+const EMPTY_APP_MODEL_CATALOG: { readonly value: unknown; readonly error: string | null } = {
+  value: null,
+  error: null,
 }
 
 /** 发起会话时对齐云端模型所需的只读快照；列表未就绪时按未知处理。 */
@@ -231,19 +236,44 @@ interface LaunchCloudModels {
   readonly selection: ChatModelSelectionView | undefined
 }
 
-/** 应用根。 */
+/**
+ * 应用入口：自带查询上下文，直接渲染 `<App />` 的单测无需自带 Provider。
+ * @returns 新客户端根。
+ */
 export function App(): JSX.Element {
+  return <EnsureQueryClientProvider><AppInner /></EnsureQueryClientProvider>
+}
+
+/** 应用主体；运行时要求上层已有查询上下文。 */
+function AppInner(): JSX.Element {
   const prefs = usePreferences()
   const t = useCallback<Translate>((key, params) => translate(prefs.locale, key, params), [prefs.locale])
   const [host, setHost] = useState<HostState>({ kind: 'starting' })
+  const queryClient = useQueryClient()
+  /** 主窗口模型目录：与工作室目录形状不同，单独占一份查询缓存。 */
+  const catalogQuery = useQuery({
+    queryKey: queryKeys.appModelCatalog(),
+    enabled: host.kind === 'ready',
+    queryFn: async (): Promise<{ readonly value: unknown; readonly error: string | null }> => {
+      try {
+        const answer = await window.lcoder.call('session', 'modelCatalog', {})
+        if (!answer.ok) return { value: null, error: `${answer.error.code}: ${answer.error.message}` }
+        const value: unknown = answer.value
+        return { value, error: null }
+      } catch (error: unknown) {
+        return { value: null, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+  })
+  const catalog: { readonly value: unknown; readonly error: string | null } = catalogQuery.data ?? EMPTY_APP_MODEL_CATALOG
+  // 卸载时清掉查询缓存的 gc 计时器，应用根不应在退出后留下定时器。
+  useEffect(() => () => { queryClient.clear() }, [queryClient])
   const cloud = useCloudSession(host.kind === 'ready')
   const cloudModels = useCloudModels(host.kind === 'ready' && cloud.state?.signedIn === true)
   const windowState = useWindowState()
   const [showWelcome, setShowWelcome] = useState(() => !welcomeSeen(browserStorage()))
-  const [sessions, setSessions] = useState<readonly SessionSummary[]>([])
-  /** 最新会话列表：Studio 跳转回调在异步刷新后仍要判断目标会话是否已在列表里。 */
-  const sessionsRef = useRef(sessions)
-  sessionsRef.current = sessions
+  const sessionsStore = useMemo(createSessionsStore, [])
+  const sessions = useSessions(sessionsStore)
   // 多步原型生成里的中间子会话：它们结束时不算「刚完成的工作」，不触发全局去验收提示。
   const [quietSessions, setQuietSessions] = useState<ReadonlySet<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
@@ -289,7 +319,8 @@ export function App(): JSX.Element {
   }
   const [taskRequirement, setTaskRequirement] = useState<string | null>(null)
   const [projectNotice, setProjectNotice] = useState<string | null>(null)
-  const [pendingSnapshots, setPendingSnapshots] = useState<readonly PendingInteractionSnapshot[]>([])
+  const pendingStore = useMemo(createPendingStore, [])
+  const pendingSnapshots = usePendingItems(pendingStore)
   /** 主进程权威 pending 快照折成界面交互；归属只认 agentId 与会话号字符串相等。 */
   const pending = useMemo(
     () => pendingSnapshots.flatMap(item =>
@@ -302,13 +333,9 @@ export function App(): JSX.Element {
   /** 已打开的工作室窗口；只要窗口开着就纳入 Titlebar 活动会话中心。 */
   const [studioDock, setStudioDock] = useState<PrototypeStudioDockState | null>(null)
   /** 刚从运行中结束的会话号（新的在前）；给「最近动态」补普通会话。 */
-  const [finishedSessionIds, setFinishedSessionIds] = useState<readonly string[]>([])
+  const finishedSessionIds = useFinishedSessionIds(sessionsStore)
   const [titles, setTitles] = useState<Readonly<Record<string, string>>>({})
   const [sessionLabels, setSessionLabels] = useState<Readonly<Record<string, string>>>({})
-  const [catalog, setCatalog] = useState<{ readonly value: unknown; readonly error: string | null }>({
-    value: null,
-    error: null,
-  })
 
   const workspaces = useWorkspaceList(host.kind === 'ready')
   const projection = useProjection(project?.scopeSessionId ?? null, host.kind === 'ready')
@@ -329,15 +356,11 @@ export function App(): JSX.Element {
   const hostEventSeen = useRef(false)
   /** 最近一次后台发起且仍在运行的会话；切到对话页时优先把它带到眼前。 */
   const backgroundSessionRef = useRef<string | null>(null)
-  /** 上一帧运行中的会话 id；用于发现会话结束并重读看板。null 表示还没拿到首帧列表。 */
-  const runningSessionsRef = useRef<ReadonlySet<string> | null>(null)
   /** 人工续跑中的台账会话；回合结束按这里的目标步骤与用量基线回写。 */
   const ledgerTurnsRef = useRef<Map<string, LedgerResumeTurn>>(new Map())
   /** 原型页注册的「按台账重建剩余计划」入口；历史页续跑原型轮次时优先用它。 */
   const prototypeResumeRef = useRef<((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | null>(null)
   const sessionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  /** 会话目录变化的防抖计时器；多窗口连续写合并成一次列表拉取。 */
-  const sessionsChangedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 云端模型的可选集合与当前选择；发给新会话前按它对齐，避免首条消息落到本地默认模型。 */
   const launchCloudRef = useRef<LaunchCloudModels>({ kind: 'unknown', options: [], selection: undefined })
   // 流式帧先排队、按 80ms 合并提交；逐帧 dispatch 会让整段消息与背景层反复重绘。
@@ -401,32 +424,10 @@ export function App(): JSX.Element {
     void openFollow(sessionId, 'switch')
   }, [openFollow])
 
+  /** 别名：命令式刷新统一委托给会话 store 的权威读取。 */
   const loadSessions = useCallback(async () => {
-    try {
-      const answer = await window.lcoder.call('session', 'list', { _request: {} })
-      if (!answer.ok) {
-        setNotice(`${answer.error.code}: ${answer.error.message}`)
-        return
-      }
-      const value = answer.value
-      if (!isRecord(value) || !Array.isArray(value.items)) return
-      const items = value.items.flatMap(item => summaryOf(item) ?? [])
-      setSessions(sortSessions(items))
-    } catch (error: unknown) {
-      setNotice(error instanceof Error ? error.message : String(error))
-    }
-  }, [])
-
-  const loadCatalog = useCallback(async () => {
-    try {
-      const answer = await window.lcoder.call('session', 'modelCatalog', {})
-      setCatalog(answer.ok
-        ? { value: answer.value, error: null }
-        : { value: null, error: `${answer.error.code}: ${answer.error.message}` })
-    } catch (error: unknown) {
-      setCatalog({ value: null, error: error instanceof Error ? error.message : String(error) })
-    }
-  }, [])
+    await sessionsStore.getState().refresh(window.lcoder)
+  }, [sessionsStore])
 
   useEffect(() => {
     // 工作台最小化后由主进程推状态；主窗重载时主进程会补发一次当前值。
@@ -449,11 +450,8 @@ export function App(): JSX.Element {
   }, [applyHost])
 
   useEffect(() => {
-    if (host.kind === 'ready') {
-      void loadSessions()
-      void loadCatalog()
-    }
-  }, [host.kind, loadCatalog, loadSessions])
+    if (host.kind === 'ready') void sessionsStore.getState().refresh(window.lcoder)
+  }, [host.kind, sessionsStore])
 
   /**
    * 人工续跑开始：把台账里的失败步骤切回运行中，并记下本次用量基线。
@@ -525,95 +523,35 @@ export function App(): JSX.Element {
     reconcileRunStatus(path, turn.runId)
   }, [t])
 
-  // 会话结束意味着后台任务可能改完了任务文件：防抖后重读一次看板。
-  // 首帧列表只作为基线，不从空集合触发；连续结束共用同一个定时器。
+  // 设置与目录事件让主窗口目录失效重取；订阅顺序在会话绑定之前，
+  // 单监听器的测试桥也因此仍把会话事件交给会话 store。
   useEffect(() => {
-    const current = new Set(sessions.filter(item => item.running).map(item => item.sessionId))
-    const previous = runningSessionsRef.current
-    runningSessionsRef.current = current
-    const ended = previous === null ? [] : [...previous].filter(sessionId => !current.has(sessionId))
-    // 刚结束的会话进入「最近动态」；重新跑起来的会话立刻从这份清单里退出。
-    if (ended.length > 0) {
-      setFinishedSessionIds(list => [...ended, ...list.filter(id => !ended.includes(id))].slice(0, 8))
-    }
-    if (current.size > 0) {
-      setFinishedSessionIds(list => (list.some(id => current.has(id)) ? list.filter(id => !current.has(id)) : list))
-    }
-    if (previous === null) return
-    if (![...previous].some(sessionId => !current.has(sessionId))) return
-    for (const sessionId of previous) {
-      if (!current.has(sessionId)) settleRunTurn(sessionId)
-    }
-    if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
-    sessionEndTimerRef.current = setTimeout(() => {
-      sessionEndTimerRef.current = null
-      projection.reload()
-    }, SESSION_END_RELOAD_DELAY_MS)
-  }, [projection.reload, sessions, settleRunTurn])
+    const off = window.lcoder.onEvent((event) => {
+      if (event.name === 'llm/models-updated' || event.name === 'llm/adapters-updated'
+        || event.name === 'credentials/reference-updated' || event.name === 'settings/document-updated') {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.appModelCatalog() })
+      }
+    })
+    return off
+  }, [queryClient])
+
+  // 会话结束意味着后台任务可能改完了任务文件：防抖后重读一次看板。
+  // 首帧列表只作为基线，连续结束共用同一个定时器。
+  useEffect(() => sessionsStore.getState().bindBridge(window.lcoder, {
+    onSessionsEnded: (ids) => {
+      for (const sessionId of ids) settleRunTurn(sessionId)
+      if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
+      sessionEndTimerRef.current = setTimeout(() => {
+        sessionEndTimerRef.current = null
+        projection.reload()
+      }, SESSION_END_RELOAD_DELAY_MS)
+    },
+    onError: (message) => { setNotice(message) },
+  }), [projection.reload, sessionsStore, settleRunTurn])
 
   useEffect(() => () => {
     if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
   }, [])
-
-  useEffect(() => {
-    const off = window.lcoder.onEvent((event: HostEvent) => {
-      const first = event.args[0]
-      if (event.name === 'llm/models-updated' || event.name === 'llm/adapters-updated'
-        || event.name === 'credentials/reference-updated' || event.name === 'settings/document-updated') {
-        void loadCatalog()
-      }
-      if (event.name === 'api-session/added') {
-        const summary = summaryOf(first)
-        if (summary === undefined) return
-        setSessions(current => sortSessions([...current.filter(item => item.sessionId !== summary.sessionId), summary]))
-        return
-      }
-      if (event.name === 'api-session/removed' && typeof first === 'string') {
-        setSessions(current => current.filter(item => item.sessionId !== first))
-        return
-      }
-      if (event.name === 'api-session/status' && typeof first === 'string') {
-        const running = event.args[1]
-        if (typeof running !== 'boolean') return
-        // 一旦报运行中，空白壳就变成真实会话，切走也不能再从侧栏消失。
-        setSessions(current => current.map(item => item.sessionId === first
-          ? { ...item, running, ...(running ? { blank: false } : {}) }
-          : item))
-        return
-      }
-      if (event.name === 'api-session/activity' && typeof first === 'string') {
-        const updatedAt = event.args[1]
-        if (typeof updatedAt !== 'number') return
-        setSessions(current => sortSessions(current.map(item => item.sessionId === first
-          ? { ...item, updatedAt, blank: false }
-          : item)))
-        return
-      }
-      if (event.name === 'api-session/renamed' && typeof first === 'string') {
-        // 标题/时间以宿主权威列表为准：整表刷新一次，避免只改内存里的旧摘要。
-        void loadSessions()
-      }
-    })
-    return off
-  }, [loadCatalog, loadSessions])
-
-  useEffect(() => {
-    // 任一窗口的会话写操作成功后主进程广播；合并 200ms 后拉一次权威列表。
-    const off = window.lcoder.onSessionsChanged(() => {
-      if (sessionsChangedTimerRef.current !== null) clearTimeout(sessionsChangedTimerRef.current)
-      sessionsChangedTimerRef.current = setTimeout(() => {
-        sessionsChangedTimerRef.current = null
-        void loadSessions()
-      }, SESSIONS_CHANGED_DEBOUNCE_MS)
-    })
-    return () => {
-      off()
-      if (sessionsChangedTimerRef.current !== null) {
-        clearTimeout(sessionsChangedTimerRef.current)
-        sessionsChangedTimerRef.current = null
-      }
-    }
-  }, [loadSessions])
 
   useEffect(() => {
     // waterfall 只用来把排队中的流式帧先落下去，卡片与工具卡不会差一帧先后；
@@ -622,17 +560,7 @@ export function App(): JSX.Element {
     return off
   }, [batcher])
 
-  useEffect(() => {
-    const off = window.lcoder.onPendingInteractions((items) => { setPendingSnapshots(items) })
-    let active = true
-    void window.lcoder.getPendingInteractions()
-      .then((items) => { if (active) setPendingSnapshots(items) })
-      .catch(() => undefined)
-    return () => {
-      active = false
-      off()
-    }
-  }, [])
+  useEffect(() => pendingStore.getState().bindBridge(window.lcoder), [pendingStore])
 
   useEffect(() => window.lcoder.onCloseRequest(setCloseRequest), [])
 
@@ -800,7 +728,8 @@ export function App(): JSX.Element {
     const sessionId = value.sessionId
     const presetId = typeof value.agentPreset === 'string' ? value.agentPreset : undefined
     if (await applyRoleModel(sessionId, presetId)) roleBoundRef.current.add(sessionId)
-    setSessions(current => sortSessions([
+    const current = sessionsStore.getState().sessions
+    sessionsStore.getState().setSessions(sortSessions([
       ...current.filter(item => item.sessionId !== sessionId),
       {
         sessionId,
@@ -814,7 +743,7 @@ export function App(): JSX.Element {
     selectSession(sessionId)
     await loadSessions()
     return sessionId
-  }, [applyRoleModel, loadSessions, project, selectSession])
+  }, [applyRoleModel, loadSessions, project, selectSession, sessionsStore])
 
   const createSession = useCallback((): void => {
     if (sendingRef.current) return
@@ -1001,8 +930,9 @@ export function App(): JSX.Element {
 
   const chooseWorkspace = useCallback(async (workspace: WorkspaceRow): Promise<ProjectScope | null> => {
     setProjectNotice(null)
-    let scope = await ensureScopeSession(workspace, sessions, WORKBENCH_PRESET)
-    if (!scope.ok) scope = await ensureScopeSession(workspace, sessions)
+    const current = sessionsStore.getState().sessions
+    let scope = await ensureScopeSession(workspace, current, WORKBENCH_PRESET)
+    if (!scope.ok) scope = await ensureScopeSession(workspace, current)
     if (!scope.ok) {
       setProjectNotice(scope.message)
       return null
@@ -1021,7 +951,7 @@ export function App(): JSX.Element {
     setPage('dashboard')
     await loadSessions()
     return next
-  }, [loadSessions, sessions])
+  }, [loadSessions, sessionsStore])
 
   /**
    * 模板释放成功后打开新工作区，并把用户在向导里选的皮肤写入设计系统。
@@ -1060,18 +990,17 @@ export function App(): JSX.Element {
   /** 后台发起成功后把会话从空白壳改成运行中：否则对话页会把空白会话当作未使用而隐藏。 */
   const markSessionRunning = useCallback((sessionId: string, agentPreset: string, cwd: string): void => {
     const stamp = Date.now()
-    setSessions((current) => {
-      const existing = current.find(item => item.sessionId === sessionId)
-      const next: SessionSummary = {
-        ...(existing ?? { sessionId, cwd, agentPreset }),
-        sessionId,
-        updatedAt: stamp,
-        running: true,
-        blank: false,
-      }
-      return sortSessions([...current.filter(item => item.sessionId !== sessionId), next])
-    })
-  }, [])
+    const current = sessionsStore.getState().sessions
+    const existing = current.find(item => item.sessionId === sessionId)
+    const next: SessionSummary = {
+      ...(existing ?? { sessionId, cwd, agentPreset }),
+      sessionId,
+      updatedAt: stamp,
+      running: true,
+      blank: false,
+    }
+    sessionsStore.getState().setSessions(sortSessions([...current.filter(item => item.sessionId !== sessionId), next]))
+  }, [sessionsStore])
 
   /**
    * 新建会话并发出一条提示词。
@@ -1111,7 +1040,8 @@ export function App(): JSX.Element {
       })
     }
     // 先登记进列表：首帧可能早于 session/list 回来，没有 preset 就会把立项指令摊开。
-    setSessions(current => sortSessions([
+    const current = sessionsStore.getState().sessions
+    sessionsStore.getState().setSessions(sortSessions([
       ...current.filter(item => item.sessionId !== sessionId),
       {
         sessionId,
@@ -1158,7 +1088,9 @@ export function App(): JSX.Element {
       },
     })
     if (!sent.ok) return { ok: false, message: `${sent.error.code}: ${sent.error.message}` }
-    // 指令已入队：立即转成运行中，首帧与 session/list 回来前也不会被当作空白壳隐藏。
+    // 先读一次权威列表，再把刚入队的会话标为运行中：宿主列表可能还报旧的 running=false，
+    // 若先乐观标运行再读，就会被当成一次「会话结束」误触发看板重读。
+    await loadSessions()
     markSessionRunning(sessionId, agentPreset, project.path)
     if (!route) backgroundSessionRef.current = sessionId
     const message = t('flow.startSent', { id: sessionId.slice(0, 8) })
@@ -1167,13 +1099,8 @@ export function App(): JSX.Element {
       selectSession(sessionId)
       setPage('chat')
     }
-    await loadSessions()
-    // session/list 可能晚于首帧返回旧的 running=false；后台会话在对话页入口处再确认一次运行态。
-    if (!route && backgroundSessionRef.current === sessionId) {
-      markSessionRunning(sessionId, agentPreset, project.path)
-    }
     return { ok: true, message, sessionId }
-  }, [alignSessionModel, applyRoleModel, loadSessions, markSessionRunning, project, projection.reload, selectSession, t])
+  }, [alignSessionModel, applyRoleModel, loadSessions, markSessionRunning, project, projection.reload, selectSession, sessionsStore, t])
 
   const startSession = useCallback(async (prompt: string, agentPreset?: string, taskId?: string, label?: string) => {
     return launchSession(prompt, agentPreset, false, taskId, label)
@@ -1193,7 +1120,7 @@ export function App(): JSX.Element {
         // 重命名失败不影响会话主流程。
       })
     }
-    const existing = sessions.find(item => item.sessionId === sessionId)
+    const existing = sessionsStore.getState().sessions.find(item => item.sessionId === sessionId)
     // 恢复旧会话前先对齐模型：旧记录可能还指向已下线模型，岗位绑定也可能刚改过。
     await alignRestoredSessionModel(sessionId, existing?.agentPreset)
     const sent = await window.lcoder.call('session', 'prompt', {
@@ -1205,15 +1132,16 @@ export function App(): JSX.Element {
       },
     })
     if (!sent.ok) return { ok: false, message: `${sent.error.code}: ${sent.error.message}` }
+    // 同理先拉权威列表再标记运行，避免旧 running=false 被误判成回合结束。
+    await loadSessions()
     beginRunTurn(sessionId)
     markSessionRunning(sessionId, existing?.agentPreset ?? WORKBENCH_PRESET, existing?.cwd ?? project?.path ?? '')
     if (openChat) {
       selectSession(sessionId)
       setPage('chat')
     }
-    await loadSessions()
     return { ok: true, message: t('flow.startSent', { id: sessionId.slice(0, 8) }), sessionId }
-  }, [alignRestoredSessionModel, beginRunTurn, loadSessions, markSessionRunning, project?.path, selectSession, sessions, t])
+  }, [alignRestoredSessionModel, beginRunTurn, loadSessions, markSessionRunning, project?.path, selectSession, sessionsStore, t])
 
   const openSession = useCallback((sessionId: string): void => {
     selectSession(sessionId)
@@ -1225,9 +1153,9 @@ export function App(): JSX.Element {
    * @param sessionId - 工作室当前的协作会话号。
    */
   const focusSessionInMainWindow = useCallback(async (sessionId: string): Promise<void> => {
-    if (!sessionsRef.current.some(item => item.sessionId === sessionId)) await loadSessions()
+    if (!sessionsStore.getState().sessions.some(item => item.sessionId === sessionId)) await loadSessions()
     openSession(sessionId)
-  }, [loadSessions, openSession])
+  }, [loadSessions, openSession, sessionsStore])
 
   useEffect(() => {
     const off = window.lcoder.onFocusSession((sessionId) => { void focusSessionInMainWindow(sessionId) })

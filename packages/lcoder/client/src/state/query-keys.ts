@@ -6,5 +6,7 @@
  */
 export const queryKeys = {
   modelCatalog: () => ['studio', 'model-catalog'] as const,
+  /** 主窗口模型目录：状态形状与工作室不同，单独占用一份缓存。 */
+  appModelCatalog: () => ['app', 'model-catalog'] as const,
   prototypeStaged: (scopeSessionId: string) => ['prototype', 'staged', scopeSessionId] as const,
 } as const
