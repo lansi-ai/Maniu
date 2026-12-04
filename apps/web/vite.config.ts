@@ -171,7 +171,7 @@ export default defineConfig({
   // directory, and the served index resolves identically from the site root.
   base: './',
   plugins: [
-    rejectStandaloneServe(), clientDocumentTitle(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
+    rejectStandaloneServe(), clientDocumentTitle(), brandFontLicense(), katexWoff2Fonts(), react(),
     productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {
@@ -182,10 +182,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: src('./index.html'),
-        // Standalone entry, not an index.html script tag: Vite folds every
-        // module tag of one page into a single synthetic entry, and only a
-        // separate input keeps the shared page chunks bootstrap-free.
-        bootstrap: src('./src/preview.ts'),
       },
       output: {
         // The worker-preview surface groups under dist/preview/ (the page

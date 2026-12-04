@@ -27,12 +27,6 @@
       "path": "../../core/session"
     },
     {
-      "path": "../../sdk/client"
-    },
-    {
-      "path": "../../sdk/protocol"
-    },
-    {
       "path": "../subagent"
     },
     {
