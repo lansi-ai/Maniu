@@ -10,6 +10,7 @@ import { ListTree } from 'lucide-react'
 import type { EventOutcome } from '../contract.ts'
 import { interactionOf, pendingForSession, type PendingInteraction, type QuestionDrafts } from '../chat/pending.ts'
 import type { Translate } from '../locale.ts'
+import { renderMarkdown } from '../markdown/markdown.tsx'
 import { QuestionCard, type AnswerResult } from '../shell/pending-cards.tsx'
 import { emptyOpLiveFeed, foldOpLiveFrame, type OpLiveFeed, type OpLiveTrailItem } from '../shell/op-live-feed.ts'
 import { actionOfFrame, chatReducer, emptyChat, type ChatRow } from '../store.ts'
@@ -616,7 +617,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
                 </p>
               )}
               {!failed && round.reply !== '' && (
-                <p className="studio-turn-brief" data-testid="studio-turn-brief">{round.reply}</p>
+                <div className="studio-turn-brief" data-testid="studio-turn-brief">{renderMarkdown(round.reply)}</div>
               )}
               {emptyResult && (
                 <p className="studio-turn-brief" data-testid="studio-turn-empty-result" style={{ color: 'var(--warning)' }}>

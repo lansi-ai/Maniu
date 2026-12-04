@@ -122,16 +122,21 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
     expect(prompt).not.toContain('.ui-carousel')
   })
 
-  it('指令与已有页面或当前页定位冲突时先说明现状并给方案确认，不硬猜覆盖当前页', () => {
+  it('常识可补全的直接出图，仅歧义、扩范围或页面定位冲突时用确认卡拍板', () => {
     const single = buildStudioCoDesignPrompt({ ...BASE_INPUT, isFirstTurn: true })
     const multi = buildStudioCoDesignPrompt({ ...TEMPLATE_INPUT, isFirstTurn: true })
     for (const prompt of [single, multi]) {
+      expect(prompt).toContain('能按常识补全的修改仍直接')
       expect(prompt).toContain('用户想新增或改造的功能在模板里已有专门页面')
-      expect(prompt).toContain('指令与当前页定位明显冲突')
-      expect(prompt).toContain('先用 1 到 2 句话说明现状并给出推荐方案')
-      expect(prompt).toContain('请用户确认后再动手，不要硬猜覆盖当前页')
-      // 只提示、不弹阻塞式问答。
-      expect(prompt).toContain('ask_user_question')
+      expect(prompt).toContain('涉及扩大改动范围')
+      expect(prompt).toContain('需要用户拍板')
+      expect(prompt).toContain('直接调用 ask_user_question 弹 1 个精简的选项确认卡')
+      expect(prompt).toContain('推荐方案放第一个选项')
+      expect(prompt).toContain('不要只在纯文本末尾口头询问')
+      expect(prompt).toContain('不要硬猜覆盖当前页')
+      // 不再禁止确认卡，也不再只靠纯文本口头反问。
+      expect(prompt).not.toContain('不要调用 ask_user_question')
+      expect(prompt).not.toContain('不调用 ask_user_question')
     }
   })
 
