@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './app.tsx'
 import { PrototypeStudioApp } from './prototype-studio/studio-app.tsx'
 import { applyPreferences, hydratePreferences } from './prefs.ts'
+import { AppQueryProvider } from './state/query-client.tsx'
 import './index.css'
 import './styles.css'
 import './pages/workbench.css'
@@ -21,8 +22,16 @@ void hydratePreferences().then((preferences) => {
   if (params.get('view') === 'prototype-studio') {
     const requirementId = params.get('requirementId') ?? ''
     const sessionId = params.get('sessionId') ?? undefined
-    createRoot(container).render(<PrototypeStudioApp requirementId={requirementId} initialSessionId={sessionId} />)
+    createRoot(container).render(
+      <AppQueryProvider>
+        <PrototypeStudioApp requirementId={requirementId} initialSessionId={sessionId} />
+      </AppQueryProvider>,
+    )
     return
   }
-  createRoot(container).render(<App />)
+  createRoot(container).render(
+    <AppQueryProvider>
+      <App />
+    </AppQueryProvider>,
+  )
 })

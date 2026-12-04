@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronDown, ExternalLink, GitCompareArrows, Maximize2, MessageSquarePlus, Minimize2, Palette, PanelRightClose, Pencil, Save,
 } from 'lucide-react'
@@ -83,6 +84,8 @@ import { ChangeCard } from './change-card.tsx'
 import { CoDesignThread, type StudioTurnEcho } from './co-design-thread.tsx'
 import { studioBridge, type StudioBridge, type StudioViewMode } from './bridge.ts'
 import { formatShortSessionId, sessionIntentSnippet } from '../shell/session-groups.ts'
+import { EnsureQueryClientProvider } from '../state/query-client.tsx'
+import { queryKeys } from '../state/query-keys.ts'
 
 /** 工作室根组件属性。 */
 export interface PrototypeStudioAppProps {
@@ -113,6 +116,9 @@ const STUDIO_PANEL_MAX_WIDTH = 640
 
 /** 主题工具条可选主色：与素材库编辑器保持同一组色板。 */
 const STUDIO_ACCENT_CHOICES: readonly string[] = ['#006FEE', '#7C3AED', '#E1251B', '#059669', '#D97706', '#18181B']
+
+/** 目录还没返回时的空目录；保持子组件拿到的形状与旧本地状态一致。 */
+const EMPTY_MODEL_CATALOG: ChatModelCatalog = { options: [], failures: [] }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -454,10 +460,24 @@ function modelSourceKey(source: StudioModelSource): MessageKey {
 
 /**
  * 画 Prototype Studio 协作端。
+ * 查询上下文由 {@link EnsureQueryClientProvider} 兜底，直接渲染本组件的单测无需自带 Provider。
  * @param props - 需求编号、可选会话号与注入的宿主/调用替身。
  * @returns 工作室界面。
  */
 export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <PrototypeStudioAppBody {...props} />
+    </EnsureQueryClientProvider>
+  )
+}
+
+/**
+ * 工作室主体：查询上下文已就绪，模型目录与暂存共用同一份缓存。
+ * @param props - 需求编号、可选会话号与注入的宿主/调用替身。
+ * @returns 工作室界面。
+ */
+function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   const prefs = usePreferences()
   const appTheme = resolveAppearance(prefs.skin)
   const t: Translate = props.t ?? ((key, params) => translate(prefs.locale, key, params))
@@ -514,9 +534,13 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
 
   const roleModels = useRoleModels()
   const roleBinding = roleModels.map[currentPresetId(STUDIO_ROLE_PRESET)] ?? null
-  /** 模型目录：发送前对齐与输入区芯片共用这一份。 */
-  const [modelCatalog, setModelCatalog] = useState<ChatModelCatalog>({ options: [], failures: [] })
-  const [modelCatalogLoaded, setModelCatalogLoaded] = useState(false)
+  const queryClient = useQueryClient()
+  /** 模型目录：读取走查询缓存，设置/目录事件与 storage 变化时失效重取。 */
+  const modelCatalogQuery = useQuery({
+    queryKey: queryKeys.modelCatalog(),
+    queryFn: async () => modelCatalogOf(await readStudioModelCatalog(invoke)),
+  })
+  const modelCatalog: ChatModelCatalog = modelCatalogQuery.data ?? EMPTY_MODEL_CATALOG
   /** 本 Studio 会话内手动选过的模型：永远优先，不被目录刷新或岗位绑定静默覆盖。 */
   const [manualModel, setManualModel] = useState<ChatModelOption | null>(null)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
@@ -570,16 +594,10 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   /** 上一次用于提示比较的有效模型键；首帧只记基线，不弹「已切换」。 */
   const previousModelKeyRef = useRef<string | null>(null)
 
-  /** 重读模型目录；设置、目录事件与 storage 变化都走这里。 */
-  const refreshModelCatalog = useCallback(async (): Promise<void> => {
-    const parsed = modelCatalogOf(await readStudioModelCatalog(invoke))
-    setModelCatalog(parsed)
-    setModelCatalogLoaded(true)
-  }, [invoke])
-
-  useEffect(() => {
-    void refreshModelCatalog()
-  }, [refreshModelCatalog])
+  /** 重读模型目录：设置、目录事件与 storage 变化都让查询缓存失效。 */
+  const invalidateModelCatalog = useCallback((): void => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.modelCatalog() })
+  }, [queryClient])
 
   // 岗位绑定由 useRoleModels 覆盖同窗口事件与 storage；这里再补设置/目录事件的重读。
   useEffect(() => {
@@ -587,18 +605,18 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     if (subscribe === undefined) return
     return subscribe((event) => {
       if (event.name === 'settings/document-updated' || event.name === 'llm/models-updated') {
-        void refreshModelCatalog()
+        invalidateModelCatalog()
       }
     })
-  }, [bridge, refreshModelCatalog])
+  }, [bridge, invalidateModelCatalog])
 
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
-      if (event.key === null || event.key === ROLE_MODELS_STORAGE_KEY) void refreshModelCatalog()
+      if (event.key === null || event.key === ROLE_MODELS_STORAGE_KEY) invalidateModelCatalog()
     }
     window.addEventListener('storage', onStorage)
     return () => { window.removeEventListener('storage', onStorage) }
-  }, [refreshModelCatalog])
+  }, [invalidateModelCatalog])
 
   // 有效模型变化时给一次可关闭提示；用户刚手动切换的那次不再重复提醒。
   useEffect(() => {
@@ -1897,10 +1915,19 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     setNotice(undefined)
     // 发出时刻取在发消息之前：此后的运行态回执与实时帧才属于本轮。
     const sentAt = Date.now()
+    // 回显先于发消息：宿主可能在本机拿到接受回执之前就开跑，线程必须已经在等待态。
+    setTurn({ instruction: options.echoInstruction ?? instruction, anchors, sentAt })
     const content = buildPromptContent(prompt, images)
-    const accepted = await invoke('session', 'prompt', {
-      request: { requestId: requestId(), sessionId: sid, mode: 'queue', content },
-    })
+    let accepted: Awaited<ReturnType<UnaryCall>>
+    try {
+      accepted = await invoke('session', 'prompt', {
+        request: { requestId: requestId(), sessionId: sid, mode: 'queue', content },
+      })
+    } catch (cause: unknown) {
+      // 抛错同样要撤回回显，否则发送入口会一直锁着。
+      setTurn(undefined)
+      throw cause
+    }
     if (!accepted.ok) {
       setNotice(`${accepted.error.code}: ${accepted.error.message}`)
       // 没被接受就不该留在等待态；清掉本轮回显让发送入口立即恢复。
@@ -1920,8 +1947,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
         }).catch(() => {})
       }
     }
-    // 只有宿主接受之后才回显本轮：接受前到达的实时帧属于上一轮或排队噪声，不能算到本轮头上。
-    setTurn({ instruction: options.echoInstruction ?? instruction, anchors, sentAt })
     return true
   }
 
@@ -2998,7 +3023,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
               >
                 <span className="studio-model-chip-name">
                   {effectiveModel === null
-                    ? t(modelCatalogLoaded ? 'studio.modelNoOptions' : 'studio.modelUnavailable')
+                    ? t(modelCatalogQuery.isSuccess ? 'studio.modelNoOptions' : 'studio.modelUnavailable')
                     : effectiveModel.modelName}
                 </span>
                 <ChevronDown size={12} aria-hidden="true" className="studio-model-chip-icon" />

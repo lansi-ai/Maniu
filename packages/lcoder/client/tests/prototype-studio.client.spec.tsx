@@ -260,6 +260,7 @@ beforeEach(() => {
   selectModelFails = false
   modelCatalogValue = {}
   createCount = 0
+  liveTurnNumber = 0
   localStorage.clear()
   container = document.createElement('div')
   document.body.append(container)
@@ -2635,7 +2636,11 @@ function emitFrame(value: unknown, streamId = 'stream-1'): void {
 }
 
 /** 让当前回合先带上真实回合号；宿主运行态回落才会被当成该回合结束。 */
-function emitLiveTurnStart(turn = 1): void {
+let liveTurnNumber = 0
+
+/** 宿主回合号逐轮递增；替身也递增，迟到的旧回合帧才和本轮区分得开。 */
+function emitLiveTurnStart(turn = liveTurnNumber + 1): void {
+  liveTurnNumber = turn
   emitFrame({ type: 'event', event: { type: 'turn/start', seq: 0, time: Date.now() + 1, data: { turn } } })
 }
 
