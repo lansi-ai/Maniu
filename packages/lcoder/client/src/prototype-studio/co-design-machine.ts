@@ -248,15 +248,26 @@ function isPrototypeStageSuccess(value: unknown, toolNames: ReadonlyMap<string, 
   }
 }
 
-/** 从错误载荷里取一行可读文案；兼容字符串、宿主失败字段与事件 data。 */
+/** 取载荷里某个字段的一行文本；缺失或空白时为空串。 */
+function fieldTextOf(value: Record<string, unknown>, key: string): string {
+  const text = value[key]
+  return typeof text === 'string' && text.trim() !== '' ? oneLineOf(text) : ''
+}
+
+/**
+ * 从错误载荷里取一行可读文案；兼容字符串、宿主失败字段与事件 data。
+ * 同时带 message 与 code 时拼成 `message (code)`，让错误码不被文案吞掉。
+ * @param value - 错误载荷，可以是字符串、宿主失败对象或事件 data。
+ * @returns 展示用失败文案；取不到时为空串。
+ */
 function failureTextOf(value: unknown): string {
   if (typeof value === 'string') return oneLineOf(value)
   if (!isRecord(value)) return ''
-  for (const key of ['message', 'reason', 'code'] as const) {
-    const text = value[key]
-    if (typeof text === 'string' && text.trim() !== '') return oneLineOf(text)
-  }
-  return ''
+  const message = fieldTextOf(value, 'message')
+  const code = fieldTextOf(value, 'code')
+  if (message !== '') return code === '' ? message : `${message} (${code})`
+  const reason = fieldTextOf(value, 'reason')
+  return reason === '' ? code : reason
 }
 
 /**
@@ -296,6 +307,18 @@ function streamFailureOf(frame: StreamFrame): string | undefined {
   if (isLiveTurnEvent(frame.value, 'turn/end')) return undefined
   const text = turnFailureOf(frame.value)
   return text === '' ? undefined : text
+}
+
+/** 刚收束的那一轮是否还没有失败原因；有轮次可回填时返回该轮，否则 null。 */
+function backfillTargetOf(context: CoDesignContext): StudioSettledRound | null {
+  if (context.unclaimedSettled !== null) {
+    return context.unclaimedSettled.error === undefined || context.unclaimedSettled.error === ''
+      ? context.unclaimedSettled
+      : null
+  }
+  const last = context.rounds[context.rounds.length - 1]
+  if (last === undefined) return null
+  return last.error === undefined || last.error === '' ? last : null
 }
 
 /** 把事件时间戳取成可控的毫秒值。 */
@@ -629,6 +652,20 @@ export const coDesignMachine = setup({
     },
     hostRunning: ({ event }) => event.type === 'HOST_STATUS' && event.running,
     hostStopped: ({ context, event }) => event.type === 'HOST_STATUS' && !event.running && context.sawHostRunning,
+    /**
+     * 停跑先收束、失败后到时，这一帧属于刚收束的那一轮：实时 `turn/end`
+     * 命中已关闭的回合号，或流级失败命中还没记录原因的末轮。
+     */
+    idleLateTurnError: ({ context, event }) => {
+      if (event.type !== 'STREAM_FRAME' || event.replay === true || event.frame.kind !== 'item') return false
+      const value = event.frame.value
+      if (isLiveTurnEvent(value, 'turn/end')) {
+        return context.lastClosedTurnNumber !== null
+          && turnNumberOf(value) === context.lastClosedTurnNumber
+          && turnFailureOf(value) !== ''
+      }
+      return streamFailureOf(event.frame) !== undefined && backfillTargetOf(context) !== null
+    },
   },
   actions: {
     beginTurn: assign(({ context, event }) => event.type === 'SYNC_TURN' && event.turn !== undefined
@@ -665,6 +702,30 @@ export const coDesignMachine = setup({
     foldChatOnly: assign(({ context, event }) => event.type === 'STREAM_FRAME' && event.frame.kind === 'item'
       ? { chat: foldChat(context.chat, event.frame.value) }
       : {}),
+    /** 把迟到失败补记到已收束的轮次：只改文案，不重复计数也不追加轮次。 */
+    backfillClosedTurnError: assign(({ context, event }) => {
+      if (event.type !== 'STREAM_FRAME' || event.frame.kind !== 'item') return {}
+      const now = atOf(event)
+      const chat = foldChat(context.chat, event.frame.value)
+      const failure = turnFailureOf(event.frame.value) || (streamFailureOf(event.frame) ?? '')
+      if (failure === '') return { chat, now }
+      if (context.unclaimedSettled !== null) {
+        return {
+          chat,
+          error: failure,
+          unclaimedSettled: { ...context.unclaimedSettled, error: failure },
+          now,
+        }
+      }
+      const last = context.rounds[context.rounds.length - 1]
+      if (last === undefined) return { chat, error: failure, now }
+      return {
+        chat,
+        error: failure,
+        rounds: [...context.rounds.slice(0, -1), { ...last, error: failure }],
+        now,
+      }
+    }),
     settleTurnEnd: assign(({ context, event }) => {
       if (event.type !== 'STREAM_FRAME' || event.frame.kind !== 'item') return {}
       const failure = turnFailureOf(event.frame.value)
@@ -695,6 +756,7 @@ export const coDesignMachine = setup({
         ],
         STREAM_FRAME: [
           { guard: 'idleTurnStart', target: 'running', actions: 'startRunningFromIdle' },
+          { guard: 'idleLateTurnError', actions: 'backfillClosedTurnError' },
           { actions: 'foldChatOnly' },
         ],
       },

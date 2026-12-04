@@ -248,7 +248,7 @@ describe('协作流状态机', () => {
     const disconnected = streamError.getSnapshot()
     expect(disconnected.value).toBe('idle')
     expect(disconnected.context.rounds).toHaveLength(1)
-    expect(disconnected.context.rounds[0]?.error).toBe('通道断开')
+    expect(disconnected.context.rounds[0]?.error).toBe('通道断开 (E_DISCONNECT)')
     expect(disconnected.context.completedSeq).toBe(1)
 
     const turnError = createActor(coDesignMachine).start()
@@ -264,7 +264,7 @@ describe('协作流状态机', () => {
     })
     const failed = turnError.getSnapshot()
     expect(failed.value).toBe('idle')
-    expect(failed.context.rounds[0]?.error).toBe('默认模型未配置')
+    expect(failed.context.rounds[0]?.error).toBe('默认模型未配置 (MODEL_NOT_CONFIGURED)')
 
     const hostStopped = createActor(coDesignMachine).start()
     hostStopped.send({ type: 'SYNC_TURN', turn: turn(1_000), at: 1_000 })
@@ -277,5 +277,61 @@ describe('协作流状态机', () => {
     expect(stopped.context.rounds[0]?.error).toBeUndefined()
     expect(stopped.context.completedSeq).toBe(1)
     expect(stopped.context.lastClosedTurnNumber).toBe(1)
+  })
+
+  it('#T-443 停跑先收束、回合错误后到：错误回填到已收束轮次且不重复追加', () => {
+    const actor = createActor(coDesignMachine).start()
+    actor.send({ type: 'SYNC_TURN', turn: turn(1_000), at: 1_000 })
+    actor.send({ type: 'STREAM_FRAME', frame: item(eventFrame('turn/start', 1, { turn: 1 })), at: 1_100 })
+    actor.send({ type: 'HOST_STATUS', running: true, at: 1_200 })
+    actor.send({ type: 'HOST_STATUS', running: false, at: 1_300 })
+
+    const stopped = actor.getSnapshot()
+    expect(stopped.value).toBe('idle')
+    expect(stopped.context.rounds).toHaveLength(1)
+    expect(stopped.context.rounds[0]?.error).toBeUndefined()
+
+    actor.send({
+      type: 'STREAM_FRAME',
+      frame: item(eventFrame('turn/end', 2, {
+        turn: 1,
+        reason: { kind: 'error', error: { message: 'The stream was interrupted.', code: 'PI_AI_ERROR' } },
+      })),
+      at: 1_400,
+    })
+
+    const settled = actor.getSnapshot()
+    expect(settled.value).toBe('idle')
+    expect(settled.context.rounds).toHaveLength(1)
+    expect(settled.context.rounds[0]?.error).toContain('The stream was interrupted.')
+    expect(settled.context.rounds[0]?.error).toContain('PI_AI_ERROR')
+    // 这一轮已经收束过：回填不得再推进计数。
+    expect(settled.context.completedSeq).toBe(1)
+    expect(settled.context.clearPendingSeq).toBe(1)
+  })
+
+  it('#T-443 回填守卫：旧回合号与补放帧都不改末轮错误', () => {
+    const actor = createActor(coDesignMachine).start()
+    actor.send({ type: 'SYNC_TURN', turn: turn(1_000), at: 1_000 })
+    actor.send({ type: 'STREAM_FRAME', frame: item(eventFrame('turn/start', 1, { turn: 2 })), at: 1_100 })
+    actor.send({ type: 'HOST_STATUS', running: true, at: 1_200 })
+    actor.send({ type: 'HOST_STATUS', running: false, at: 1_300 })
+    expect(actor.getSnapshot().context.lastClosedTurnNumber).toBe(2)
+
+    const interruptedEnd = (turnNumber: number): StreamFrame => item(eventFrame('turn/end', 3, {
+      turn: turnNumber,
+      reason: { kind: 'error', error: { message: 'The stream was interrupted.', code: 'PI_AI_ERROR' } },
+    }))
+
+    actor.send({ type: 'STREAM_FRAME', frame: interruptedEnd(1), at: 1_400 })
+    expect(actor.getSnapshot().context.rounds[0]?.error).toBeUndefined()
+
+    actor.send({ type: 'STREAM_FRAME', frame: interruptedEnd(2), replay: true, at: 1_500 })
+    const guarded = actor.getSnapshot()
+    expect(guarded.value).toBe('idle')
+    expect(guarded.context.rounds).toHaveLength(1)
+    expect(guarded.context.rounds[0]?.error).toBeUndefined()
+    expect(guarded.context.completedSeq).toBe(1)
+    expect(guarded.context.clearPendingSeq).toBe(1)
   })
 })
