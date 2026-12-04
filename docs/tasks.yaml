@@ -4798,6 +4798,18 @@ tracks:
       inferred: false
       note: "Phase 3 收尾。改了什么：StudioCoDesignInput 增 hasStaged，studio-app 传 staged !== null；首轮与续轮共用 helper 输出唯一精确目标页路径（有暂存只给 staged/<pageId>.html，无暂存只给 pages/<pageId>.html，未传保留回退）；cssVariables 非空时变量清单末尾标注「已全部列出，无需再 file_read tokens.css」，仅空清单才提 tokens.css；非模板分支移除不存在的 prototype_inspect 引用改为核对锚点 HTML 与计算样式；同步 prototype-remote 旧文案断言。实际命令与结果：实现线 i18n 1318 文件 0、prompt 16 例、prototype-studio 88 例、remote 30 例、git diff check 0；主检出合入后 remote+prompt 46 例与 build/rebuild 通过，rebuild client 完成并重启。未验项：真实模型按新路径一次命中不报 ENOENT 的端到端行为。未 push。"
 
+    - id: T-425
+      title: 移除无限画布连线层与相关开关
+      status: done
+      face: 用户端
+      type: 重构
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-424]
+      inferred: false
+      note: "减负重构。删除了：TemplateCanvasEdge* 与 collectTemplateCanvasEdges、锚点与走廊路由、悬停/点击/淡化、manifest 与 readTemplateCanvasManifest、SVG 层与 .lcoder-inf-edge* 样式及 dash 动画、target-glow、底部连线循环与 states/nav 开关、右侧接线速览与相关 locale/CSS；infinite-canvas 净减约 780 行。保留：泳道画板与状态卡、缩放/全览/恢复/拖拽平移、data-go-page 跳页、单页与画布切换、布局与手机尺寸热更新。实际命令与结果：实现线 i18n 1318 文件 0、framed 16 例、studio 88 例、templates-panel 33 例、git diff check 0，残留检索无 edges 引用（测试仅保留 not.toContain）；主检出合入后两份 spec 104 例与 build:check 2/2 通过，rebuild client 完成并重启。偏差：一并移除依赖 edges 的右侧接线速览与两个仅控连线显隐的开关。未验项：真机画布交互观感。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
