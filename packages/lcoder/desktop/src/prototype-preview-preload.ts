@@ -1115,16 +1115,39 @@ function pageIdOfSection(section: Element): string {
   return (section.getAttribute('data-tpl-page-id') ?? '').trim()
 }
 
+/** 无限画布运行时写在画板外壳上的状态属性；热更新时永远不能跟随新 HTML 擦掉。 */
+const STICKY_BOARD_ATTRIBUTES = new Set(['style', 'data-selected'])
+
 /** 把源元素的普通属性同步到目标元素；lcoder 检查器属性一律不参与。 */
 function copyPlainAttributes(live: Element, next: Element): void {
+  // 画板坐标与选中态由 infinite-canvas 运行时维护，新 HTML 里没有它们也不删不改。
+  const stickyBoard = live.hasAttribute('data-lcoder-board')
+  const sticky = (name: string): boolean => stickyBoard && STICKY_BOARD_ATTRIBUTES.has(name)
   for (const attribute of Array.from(live.attributes)) {
     if (attribute.name.startsWith('data-lcoder-')) continue
+    if (sticky(attribute.name)) continue
     if (!next.hasAttribute(attribute.name)) live.removeAttribute(attribute.name)
   }
   for (const attribute of Array.from(next.attributes)) {
     if (attribute.name.startsWith('data-lcoder-')) continue
+    if (sticky(attribute.name)) continue
     if (live.getAttribute(attribute.name) !== attribute.value) live.setAttribute(attribute.name, attribute.value)
   }
+}
+
+/** 画板正文缩放层：运行时把 left/top 与缩放写在 section / scaler 上，正文只在最里层。 */
+function boardScalerOf(section: Element): Element | undefined {
+  if (!section.hasAttribute('data-lcoder-board')) return undefined
+  return section.querySelector(':scope > .lcoder-inf-frame > .lcoder-inf-scaler') ?? undefined
+}
+
+/**
+ * 取一页热更新时该替换的正文容器：画板只换缩放层，外壳与画板头保持运行时状态。
+ * @param section - 模板页 section，可能被 infinite-canvas 包成画板。
+ * @returns 画板缩放层；非画板或找不到缩放层时回退 section 本身。
+ */
+function pageContentContainerOf(section: Element): Element {
+  return boardScalerOf(section) ?? section
 }
 
 function headStyleBlocksOf(doc: Document): Element[] {
@@ -1249,24 +1272,59 @@ function normalizedInnerHtml(element: Element): string {
   return root.innerHTML
 }
 
-/** 页面内容与关键属性完全一致时不触碰原节点。 */
+/**
+ * 页面内容与关键属性完全一致时不触碰原节点；画板只比正文缩放层，
+ * 避免把运行时坐标、选中态与画板头算进内容差异。
+ */
 function samePageContent(live: Element, next: Element): boolean {
-  if (normalizedInnerHtml(live) !== normalizedInnerHtml(next)) return false
+  const liveContent = pageContentContainerOf(live)
+  const nextContent = pageContentContainerOf(next)
+  if (normalizedInnerHtml(liveContent) !== normalizedInnerHtml(nextContent)) return false
+  // 画板外壳属性是运行时状态（left/top、选中态），只有普通页才逐属性比对。
+  if (liveContent !== live || nextContent !== next) return true
   return samePlainAttributes(live, next)
 }
 
 /**
  * 在一个容器内原地应用新内容：先采集滚动位置，只替换 innerHTML，
  * 重跑新增/变化脚本后立刻恢复滚动；外层画布 transform 完全不受影响。
+ * @param live - 当前容器。
+ * @param next - 新版本同位置容器。
+ * @param copyAttributes - 是否同步普通属性；画板缩放层保留运行时缩放，不覆盖属性。
+ * @returns 是否完成替换；标签不同时不替换。
  */
-function patchContainerContent(live: Element, next: Element): boolean {
+function patchContainerContent(live: Element, next: Element, copyAttributes = true): boolean {
   if (live.tagName !== next.tagName) return false
   const scrolls = collectScrollSnapshots(live)
   const previousScripts = Array.from(live.querySelectorAll('script'))
   live.innerHTML = next.innerHTML
-  copyPlainAttributes(live, next)
+  if (copyAttributes) copyPlainAttributes(live, next)
   rerunChangedScripts(live, previousScripts)
   restoreScrollSnapshots(live, scrolls)
+  return true
+}
+
+/** 画板占位标题：随页面名走，但属于画板 chrome，只能改文本不能重建节点。 */
+const BOARD_TITLE_SELECTOR = '.lcoder-inf-board-title'
+
+/**
+ * 无限画布画板的原地更新：只换缩放层正文，section 的 left/top、data-selected、
+ * 画板头与画框节点全部保持原引用；标题文本变化时只同步 textContent。
+ * @param live - 当前画板 section。
+ * @param next - 新版本同页画板 section。
+ * @returns 非画板路径返回 undefined；否则返回该页是否发生改动。
+ */
+function patchBoardContent(live: Element, next: Element): boolean | undefined {
+  const liveScaler = boardScalerOf(live)
+  const nextScaler = boardScalerOf(next)
+  if (liveScaler === undefined || nextScaler === undefined) return undefined
+  const liveTitle = live.querySelector(BOARD_TITLE_SELECTOR)
+  const nextTitle = next.querySelector(BOARD_TITLE_SELECTOR)
+  const titleChanged = liveTitle !== null && nextTitle !== null && liveTitle.textContent !== nextTitle.textContent
+  const contentChanged = !samePageContent(live, next)
+  if (!contentChanged && !titleChanged) return false
+  if (titleChanged) liveTitle.textContent = nextTitle.textContent
+  if (contentChanged && !patchContainerContent(liveScaler, nextScaler, false)) return undefined
   return true
 }
 
@@ -1316,6 +1374,12 @@ export function applyHotPatchHtml(doc: Document, nextHtml: string): { applied: b
 
     let patchedPages = 0
     for (const target of targets) {
+      const boardPatch = patchBoardContent(target.live, target.next)
+      if (boardPatch === false) continue
+      if (boardPatch === true) {
+        patchedPages += 1
+        continue
+      }
       if (samePageContent(target.live, target.next)) continue
       if (!patchContainerContent(target.live, target.next)) return failure
       patchedPages += 1
