@@ -5025,6 +5025,18 @@ tracks:
       inferred: false
       note: "改了什么：co-design-machine 在 idle 增加 idleLateTurnError 守卫与 backfillClosedTurnError 动作——非 replay 物品帧且为同 lastClosedTurnNumber 的实时 turn/end 带失败原因，或流级失败命中尚未记录错误的收束轮次时，只把错误文案回填到 unclaimedSettled 或末轮，不追加 round、不重复推进 completedSeq/clearPendingSeq；failureTextOf 在 message 与 code 同时存在时输出 message (code)，如 The stream was interrupted. (PI_AI_ERROR)。实际命令与结果：实现线 machine spec 9 例（原 7 + 复现 session-8eba9e8d 与旧回合守卫 2 例）、studio spec 109 例全绿，棘轮 207/218 与 58/58 未新增，git diff check 0；主检出合入后复跑 9 + 109 全绿；build:artifacts 7/7 gates。未验项：两条既有失败文案等值断言按新契约改为带错误码形式（通道断开 (E_DISCONNECT)、默认模型未配置 (MODEL_NOT_CONFIGURED)，等值更精确、toContain 类未动）；真机上游流中断场景未复现验收。未 push。"
 
+    - id: T-444
+      title: 覆盖层流光改 transform 扫光消除首尾跳帧
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-443]
+      inferred: false
+      note: "改了什么：prototype-preview-preload 的 OVERLAY_STYLE_CSS 里 ::after 去掉 background-size/background-repeat 与 background-position 动画，改 transform:translateX(-120%→120%) 的 GPU 合成扫光，光带首尾帧落在 overflow:hidden 容器外；渐变统一为 transparent 25% / 亮 rgba(79,140,255,.24) 与浅 rgba(59,130,246,.26) / 75%；lcoder-overlay-shimmer 周期改为 2.2s ease-in-out，与 lcoder-overlay-breathe 同相位；prefers-reduced-motion 的 content:none 规则未动。实际命令与结果：实现线 prototype-preview-hot-patch spec 5 例与 fast-check -Scope desktop 全绿；主检出复跑 5 例通过，build:artifacts 7/7 gates（Desktop bundle 通过）。未验项：真机动画观感与长时间循环是否仍有跳帧未做视觉确认。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
