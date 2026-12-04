@@ -113,6 +113,7 @@ if ($DryRun) {
   Write-Host 'DryRun：只打印计划，不执行。' -ForegroundColor DarkGray
   foreach ($pkg in $touched) { Write-Host ('  pnpm ' + ($packages[$pkg].typecheck -join ' ')) }
   if ($lintTargets.Count -eq 0) { Write-Host '  oxlint: 无 .ts/.tsx 目标，跳过' } else { Write-Host ('  pnpm exec oxlint ' + ($lintTargets -join ' ')) }
+  if ($touched -contains 'client') { Write-Host '  node lcoder/scripts/verify-client-state-ratchet.mjs' }
   Write-Host ('  pnpm ' + ($testArguments -join ' '))
   Write-Host ('  powershell ' + ($rebuildArguments -join ' '))
   exit 0
@@ -128,6 +129,10 @@ if ($lintTargets.Count -eq 0) {
   Write-Host '⚠ 没有位于 packages/lcoder 的 .ts/.tsx lint 目标，跳过 oxlint。' -ForegroundColor DarkGray
 } elseif (-not (Invoke-Step ('oxlint ' + ($lintTargets -join ' ')) 'pnpm' (@('exec', 'oxlint') + @($lintTargets)))) {
   exit 1
+}
+
+if ($touched -contains 'client') {
+  if (-not (Invoke-Step '客户端状态棘轮门禁' 'node' @('lcoder/scripts/verify-client-state-ratchet.mjs'))) { exit 1 }
 }
 
 if (-not (Invoke-Step ('vitest ' + ($testTargets -join ' ')) 'pnpm' $testArguments)) { exit 1 }
