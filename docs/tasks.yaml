@@ -4965,6 +4965,18 @@ tracks:
       inferred: false
       note: "改了什么：新增 lcoder/scripts/verify-client-state-ratchet.mjs（零依赖 ESM，导出 checkClientStateRatchet，CEILINGS useEffect 218 / useRef 58，拦截非白名单 onPendingInteractions/getPendingInteractions 与 onSessionsChanged 直连，低于水位时提示下调上限）与 .d.mts 类型声明；fast-check.ps1 在 client 视角 oxlint 之后、vitest 之前接入棘轮门禁并在 -DryRun 打印；新增 client-state-ratchet.spec.ts 8 例反例单测；按用户确认新建完整中文版 docs/PROJECT-RULES.zh.md（§0–§6 逐节对齐英文版，含 §1.1 三条铁律与棘轮说明）。实际命令与结果：主检出 node 棘轮脚本输出 218/218、58/58 且 exit 0；fast-check -Scope client -Specs 该 spec typecheck/oxlint/门禁/vitest 8 passed 全绿、rebuild auto 判定产物最新跳过；git diff check 0。未验项：verify-md-links 与 verify-md-wrap 全仓基线本身为红（约 2000 条既有断链、supervisor-prompt.md 换行），中文版链接单独校验可解析、未被点名；仅文档与脚本改动，未跑 build:artifacts 与 rebuild。未 push。"
 
+    - id: T-439
+      title: 外围数据层迁三件套与 effect 合并
+      status: done
+      face: 用户端
+      type: 重构
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-438]
+      inferred: false
+      note: "改了什么：云端资源两个 hook 与人才库 useTalents 的手写拉取/竞态防覆盖改 useQuery（新增 cloudResources/cloudResourceList/talentCatalog/talentBuiltinDetail 键），事件与写操作后按 ['cloud']/['talents'] 前缀失效，对外返回形状与 TalentsHandle 契约不变；新增 state/ui-store（Zustand，接管 leftNavCollapsed 与 chatSidebarWidth 的 localStorage 读写，键与取值格式兼容，存储不可用静默回落）并删除 app.tsx 对应 useState 与两条持久化 effect；co-design-thread 把 completedSeq/previewSeq/clearPendingSeq/applying 四个薄转发 effect 合并为 1 个 actorRef.subscribe + 前值比对。实际命令与结果：实现线 7 个定向 spec 13+24+7+33+8+98+7 全绿，app-launch-route 仍为基线 4 失败 8 通过；棘轮 useRef 58/58、useEffect 218→207（净 -11，未改 CEILINGS）；主检出快进合入后棘轮输出 207/218、58/58 并提示可下调，fast-check -Scope client typecheck/oxlint/棘轮通过、vitest 1401/1405（仅基线 4 例）；rebuild client 完成，build:artifacts 7/7 gates。未验项：未启动应用人工验收；ui-store 未加独立单测（工单未允许新增 spec）；云资源/人才两个 hook 在无 Provider 时自建查询客户端脚手架，供直接渲染 hook 的既有 spec 免改。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
