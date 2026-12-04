@@ -123,6 +123,10 @@ beforeEach(() => {
         waterfallCancelListener = listener
         return () => {}
       },
+      onPendingInteractions: () => () => {},
+      getPendingInteractions: async () => [],
+      clearSessionPending: async () => {},
+      onSessionsChanged: () => () => {},
       eventResult: eventResultMock = vi.fn(async () => {}),
       window: async () => {},
       onCloseRequest: () => () => {},

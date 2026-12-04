@@ -9,12 +9,14 @@ import { statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { IPC_CHANNELS } from './contract.ts'
 import type {
-  DesktopPreferences, DirectoryPickResult, EventOutcome, HostState, PrototypeInteractionMode,
+  DesktopPreferences, DirectoryPickResult, EventOutcome, HostState, HostWaterfall, HostWaterfallCancel,
+  PendingInteractionSnapshot, PrototypeInteractionMode,
   PrototypeSelectionInfo, PrototypeSelectionRect, PrototypeSelectionSnapshot, PrototypeStudioDockAction,
   PrototypeStudioDockState, PrototypeStudioFloatingBounds, PrototypeStudioHtmlPayload, PrototypeStudioMode,
   PrototypeStudioOpenRequest, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult, UpdateCheck, WindowAction,
   WindowStateInfo,
 } from './contract.ts'
+import { createSharedState } from './shared-state.ts'
 import { parseVisualAuditResult } from './prototype-visual-audit.ts'
 import { DESKTOP_MESSAGES, fillDesktop, readDesktopPreferences, writeDesktopPreferences } from './desktop-locale.ts'
 import { isDesktopLocale, preferencePatchOf } from './preferences.ts'
@@ -56,6 +58,12 @@ export interface StudioUiReader {
   studioUiWebContents(): WebContents | undefined
   /** 主窗重载完成后补发最新停靠状态，避免刷新后胶囊消失。 */
   replayStudioDock(): void
+  /** 宿主 waterfall：折进主进程权威 pending 并广播给所有窗口。 */
+  noteWaterfall(event: HostWaterfall): void
+  /** 宿主撤回 waterfall：从权威 pending 移除并广播。 */
+  noteWaterfallCancel(event: HostWaterfallCancel): void
+  /** 会话停跑：清掉该会话名下全部 pending 并广播。 */
+  clearSessionPending(sessionId: string): void
 }
 
 /**
@@ -95,6 +103,28 @@ function outcomeOf(value: unknown): EventOutcome | undefined {
     }
   }
   return undefined
+}
+
+/** 会话服务的写操作；成功后才通知主窗刷新目录，读接口不触发以免自激。 */
+const SESSION_WRITE_METHODS: ReadonlySet<string> = new Set([
+  'create', 'rename', 'delete', 'remove', 'archive', 'unarchive', 'restore', 'fork', 'prompt', 'cancel', 'stop', 'compact',
+])
+
+/**
+ * 把宿主 waterfall 折成权威 pending 快照；不是审批/提问时返回 undefined。
+ * @param event - 宿主推来的 waterfall。
+ * @returns 跨窗口同步的 pending 项。
+ */
+function pendingSnapshotOf(event: HostWaterfall): PendingInteractionSnapshot | undefined {
+  if (event.name !== 'approval/request' && event.name !== 'user-questions/request') return undefined
+  if (event.eventId === '' || event.clientId === '') return undefined
+  return {
+    eventId: event.eventId,
+    clientId: event.clientId,
+    name: event.name,
+    request: event.request,
+    agentId: typeof event.agentId === 'string' ? event.agentId : '',
+  }
 }
 
 function windowAction(value: unknown): WindowAction | undefined {
@@ -377,6 +407,27 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
   let dockState: PrototypeStudioDockState = { open: false, minimized: false }
   /** 主窗只挂一次关闭联动；重建的主窗是新对象，各挂各的。 */
   const parentCloseWired = new WeakSet<BrowserWindow>()
+  /** 主进程唯一的 pending 快照；每次变化广播给主窗与全部 Studio 存活窗口。 */
+  const shared = createSharedState((pending) => { broadcast(IPC_CHANNELS.pendingSnapshot, pending) })
+
+  /**
+   * 广播给主窗与所有 Studio 存活窗口；任一目标已销毁时跳过。
+   * @param channel - 通道名。
+   * @param args - 随通道下发的载荷。
+   */
+  function broadcast(channel: string, ...args: readonly unknown[]): void {
+    const main = deps.window()
+    if (main !== undefined && !main.isDestroyed()) main.webContents.send(channel, ...args)
+    const studioUi = prototypeStudio?.uiWebContents()
+    if (studioUi !== undefined && !studioUi.isDestroyed()) studioUi.send(channel, ...args)
+  }
+
+  /** 只通知主窗：会话目录变化由侧栏消费，Studio 不需要重复拉列表。 */
+  function notifySessionsChanged(): void {
+    const main = deps.window()
+    if (main === undefined || main.isDestroyed()) return
+    main.webContents.send(IPC_CHANNELS.sessionsChanged)
+  }
 
   /** 送出当前停靠状态；主窗未就绪时交给 replayStudioDock 补发。 */
   function sendDockState(): void {
@@ -409,7 +460,12 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     if (request === undefined) return { ok: false, error: { code: 'lcoder/bad-request', message: '调用参数不合法' } }
     const link = deps.link()
     if (link === undefined) return { ok: false, error: { code: 'lcoder/host-not-ready', message: '宿主尚未就绪' } }
-    return link.call(request.namespace, request.method, request.args)
+    const answer = await link.call(request.namespace, request.method, request.args)
+    // 任意窗口的会话写操作成功都通知主窗刷新侧栏；读接口不触发，避免自激循环。
+    if (answer.ok && request.namespace === 'session' && SESSION_WRITE_METHODS.has(request.method)) {
+      notifySessionsChanged()
+    }
+    return answer
   })
   ipcMain.handle(IPC_CHANNELS.streamOpen, (_event: IpcMainInvokeEvent, value: unknown) => {
     const request = callRequest(value)
@@ -430,6 +486,13 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     if (outcome === undefined) throw new Error('lcoder: 回执结果不合法')
     const answer = await deps.link()?.eventResult(value.clientId, value.eventId, outcome)
     if (answer !== undefined && !answer.ok) throw new Error(`lcoder: 回执失败 ${answer.error.code}`)
+    // 回执成功：任意窗口提交后，权威快照都移除该条并统一广播。
+    shared.resolvePending(value.eventId)
+  })
+  ipcMain.handle(IPC_CHANNELS.pendingNow, () => shared.snapshot())
+  ipcMain.handle(IPC_CHANNELS.pendingClearSession, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 会话标识不合法')
+    shared.clearSessionPending(value)
   })
   ipcMain.handle(IPC_CHANNELS.window, (_event: IpcMainInvokeEvent, value: unknown) => {
     const action = windowAction(value)
@@ -732,6 +795,12 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
       return ui === undefined || ui.isDestroyed() ? undefined : ui
     },
     replayStudioDock() { sendDockState() },
+    noteWaterfall(event) {
+      const pending = pendingSnapshotOf(event)
+      if (pending !== undefined) shared.upsertPending(pending)
+    },
+    noteWaterfallCancel(event) { shared.resolvePending(event.eventId) },
+    clearSessionPending(sessionId) { shared.clearSessionPending(sessionId) },
   }
 }
 

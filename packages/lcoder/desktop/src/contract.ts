@@ -81,6 +81,14 @@ export const IPC_CHANNELS = {
   projectRunnerState: 'lcoder:project-runner-state',
   /** 用系统默认浏览器打开受限本地预览地址。 */
   openExternalUrl: 'lcoder:open-external-url',
+  /** 主进程向所有窗口广播权威 pending 快照。 */
+  pendingSnapshot: 'lcoder:pending-snapshot',
+  /** 渲染端首次加载时拉取当前 pending 快照。 */
+  pendingNow: 'lcoder:pending-now',
+  /** 回合结束/停跑后按会话清理 pending。 */
+  pendingClearSession: 'lcoder:pending-clear-session',
+  /** 会话目录被任一窗口改写后，主进程通知主窗刷新侧栏。 */
+  sessionsChanged: 'lcoder:sessions-changed',
 } as const
 
 /** 宿主子进程生命周期状态。 */
@@ -130,6 +138,17 @@ export interface HostWaterfall {
 /** 宿主撤回一条等待中的 waterfall（回合被停掉或请求超时）。 */
 export interface HostWaterfallCancel {
   readonly eventId: string
+}
+
+/** 主进程权威 pending 快照里的一条交互；跨窗口只同步这些字段。 */
+export interface PendingInteractionSnapshot {
+  readonly eventId: string
+  readonly clientId: string
+  /** waterfall 事件名：`approval/request` 或 `user-questions/request`。 */
+  readonly name: string
+  readonly request: object
+  /** 发起交互的 agent 标识，与会话标识同值；空串表示无关联会话。 */
+  readonly agentId: string
 }
 
 /** 客户端对 waterfall 的回执。 */
@@ -515,4 +534,12 @@ export interface LcoderApi {
   onProjectRunnerState(listener: (snapshot: ProjectRunnerSnapshot) => void): () => void
   /** 用系统浏览器打开本地预览地址（仅限 localhost / 127.0.0.1 HTTP(S)）。 */
   openExternalUrl(url: string): Promise<void>
+  /** 订阅主进程权威 pending 快照；返回取消订阅函数。 */
+  onPendingInteractions(listener: (items: readonly PendingInteractionSnapshot[]) => void): () => void
+  /** 拉取当前 pending 快照；新开或刷新的窗口首次加载时用。 */
+  getPendingInteractions(): Promise<readonly PendingInteractionSnapshot[]>
+  /** 回合结束/停跑后清掉该会话名下的 pending，并广播新快照。 */
+  clearSessionPending(sessionId: string): Promise<void>
+  /** 订阅会话目录变化（其它窗口 create/rename/delete/prompt 等写操作后）。 */
+  onSessionsChanged(listener: () => void): () => void
 }

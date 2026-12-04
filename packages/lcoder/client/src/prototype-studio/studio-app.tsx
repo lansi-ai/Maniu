@@ -99,9 +99,6 @@ export interface PrototypeStudioAppProps {
 
 const PROJECT_KEY = 'lcoder.m2.project'
 
-/** 探测路径连续几次看到会话停止才算完成：避免排队中的消息被误判成已结束。 */
-const STOPPED_PROBES_BEFORE_COMPLETE = 2
-
 /** 折叠胶囊与展开浮窗的默认尺寸，与桌面端浮窗几何一致。 */
 const FLOATING_EXPANDED = { width: 380, height: 520 } as const
 const FLOATING_COLLAPSED = { width: 260, height: 48 } as const
@@ -646,8 +643,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   const streamEpochRef = useRef(0)
   /** 跟随流的上下文帧订阅：只挂一次，换会话或卸载时撤掉。 */
   const contextStreamOffRef = useRef<(() => void) | null>(null)
-  /** 探测计数按本轮 sentAt 记账，换一轮就重新数。 */
-  const probeRef = useRef<{ readonly sentAt: number; readonly stopped: number } | null>(null)
   const tRef = useRef(t)
   tRef.current = t
   const [turn, setTurn] = useState<StudioTurnEcho | undefined>(undefined)
@@ -1758,7 +1753,6 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
     const opened = streamRef.current
     streamRef.current = null
     openingRef.current = null
-    probeRef.current = null
     if (opened !== null) void bridge?.cancelStream?.(opened.id)
     contextStreamOffRef.current?.()
     contextStreamOffRef.current = null
@@ -1847,44 +1841,14 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
   }, [props.canManageOfficialResources])
 
   /**
-   * 等待期探测：暂存比本轮新、或会话连续两次报告已停止，就当作这一轮结束。
-   * 事件通道偶发漏帧时靠它退出等待，不再永久卡在「正在调整原型」。
-   * @param sentAt - 本轮发出时刻。
-   * @returns 是否可以结束本轮等待。
+   * 运行期静默刷新预览：本回合 `prototype_stage` 成功后重读暂存并重画画布。
+   * 只刷新画面，不收束回合、不放开发送入口，也不弹提示。
    */
-  const probeTurnComplete = useCallback(async (sentAt: number): Promise<boolean> => {
-    const previous = probeRef.current
-    let stopped = previous !== null && previous.sentAt === sentAt ? previous.stopped : 0
-    try {
-      const view = await withRemoteSession(sessionId => getStagedPrototype(sessionId, requirementId, invoke))
-      setStaged(view.staged)
-      setCommittedHtml(view.committedHtml)
-      if (view.staged !== null) {
-        const created = Date.parse(view.staged.createdAt)
-        if (Number.isFinite(created) && created > sentAt) {
-          probeRef.current = null
-          return true
-        }
-      }
-    } catch {
-      // 单次探测失败不改变等待：事件通道与回合结束帧仍是权威信号。
-    }
-    const sid = chatSessionIdRef.current
-    if (sid === null) return false
-    try {
-      const listed = await invoke('session', 'list', { _request: {} })
-      const value: unknown = listed.ok ? listed.value : undefined
-      if (isRecord(value) && Array.isArray(value.items)) {
-        const items: readonly unknown[] = value.items
-        const found = items.find(item => isRecord(item) && item.sessionId === sid)
-        stopped = isRecord(found) && found.running === false ? stopped + 1 : 0
-      }
-    } catch {
-      // 同上：探测失败不提前结束等待。
-    }
-    probeRef.current = { sentAt, stopped }
-    return stopped >= STOPPED_PROBES_BEFORE_COMPLETE
-  }, [invoke, requirementId, withRemoteSession])
+  const previewStagedChange = useCallback((): void => {
+    void refreshStaged().then((view) => {
+      showStagedView(view)
+    }).catch(() => undefined)
+  }, [refreshStaged, showStagedView])
 
   const sendCoDesign = async (
     instruction: string,
@@ -2926,7 +2890,7 @@ export function PrototypeStudioApp(props: PrototypeStudioAppProps): JSX.Element 
           turn={turn}
           onStageComplete={refreshAfterTurn}
           onRunningChange={setTurnRunning}
-          onProbeComplete={probeTurnComplete}
+          onStagePreview={previewStagedChange}
           onFocusAnchor={focusAnchorOnCanvas}
           changeCard={staged === null
             ? undefined

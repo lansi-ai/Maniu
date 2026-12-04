@@ -12,6 +12,8 @@
  *
  * `prototype_stage` 的第三个作用是模板精调：`requirementId` 传 `__template__` 时只写
  * `.spec/prototypes/__template__/staged.json`，不读需求正文、不产生正文提案，也不接受分端写入。
+ * 已播种多页工作区时唯一写入通道是 `pageId + pageHtml`（落到 `staged/<pageId>.html` 再拼装），
+ * `patches` / `extraCss` / `extraScript` 会被显式拒绝，避免与逐页分片形成两套事实源。
  */
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1189,7 +1191,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_stage',
       description:
-        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；多页模板精调优先按页提交：传 pageId + pageHtml（pageId 填该页 data-tpl-page-id，pageHtml 填该页完整干净正文，可带本页局部 `<style>` 与轻量 `<script>`），宿主落盘到 `.spec/prototypes/__template__/staged/<pageId>.html` 并自动做 `@scope` 隔离，避免跨页污染与旧样式堆叠；改页前先 file_read 该页暂存（`staged/<pageId>.html` 优先，否则 `pages/<pageId>.html`），不要读取或搜索 staged.json；两者必须同时传，不能与 html、portal、patches 混用。简单局部改动仍可用 patches 兜底：按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML；把点选元素改成轮播、弹窗、抽屉、Tab 等复杂交互组件时用 patches + extraCss + extraScript 一次完成（newHtml 只放结构，样式与脚本分别放 extraCss、extraScript），宿主会把局部样式与脚本挂到目标模板页 section 末尾（有 pageId 作用域时 extraCss 自动包 `@scope (section[data-tpl-page-id="<pageId>"])`，无 pageId 作用域时挂页面末尾），仍要过质量门禁。传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
+        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；多页模板精调优先按页提交：传 pageId + pageHtml（pageId 填该页 data-tpl-page-id，pageHtml 填该页完整干净正文，可带本页局部 `<style>` 与轻量 `<script>`），宿主落盘到 `.spec/prototypes/__template__/staged/<pageId>.html` 并自动做 `@scope` 隔离，避免跨页污染与旧样式堆叠；改页前先 file_read 该页暂存（`staged/<pageId>.html` 优先，否则 `pages/<pageId>.html`），不要读取或搜索 staged.json；两者必须同时传，不能与 html、portal、patches 混用。多页模板工作区（manifest.json 已存在）唯一写入通道是按页提交，patches/extraCss/extraScript 会被显式拒绝并提示改用 pageId + pageHtml；没有多页工作区的模板精调与需求原型仍可用 patches 兜底：按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML；把点选元素改成轮播、弹窗、抽屉、Tab 等复杂交互组件时用 patches + extraCss + extraScript 一次完成（newHtml 只放结构，样式与脚本分别放 extraCss、extraScript），宿主会把局部样式与脚本挂到目标模板页 section 末尾（有 pageId 作用域时 extraCss 自动包 `@scope (section[data-tpl-page-id="<pageId>"])`，无 pageId 作用域时挂页面末尾），仍要过质量门禁。传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
       parameters: {
         requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型，传 "__template__" 表示模板精调作用域' },
         portal: {
@@ -1245,6 +1247,8 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         const rawPageHtml = typeof args.pageHtml === 'string' ? args.pageHtml : ''
         const hasPageHtml = rawPageHtml.trim() !== ''
         const hasPage = rawPageId !== '' || hasPageHtml
+        const extraCss = typeof args.extraCss === 'string' ? args.extraCss.trim() : ''
+        const extraScript = typeof args.extraScript === 'string' ? args.extraScript.trim() : ''
         if (hasPage) {
           if (rawPageId === '' || !hasPageHtml) {
             throw new Error('prototype_stage：pageId 与 pageHtml 必须同时传，否则不知道改哪一页、改成什么')
@@ -1255,6 +1259,12 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           if (hasHtml || portal !== undefined || patches.length > 0) {
             throw new Error('prototype_stage：传 pageId/pageHtml 时只替换该页正文，不能同时传 html、portal 或 patches')
           }
+        }
+        // 多页模板工作区只有一条写入通道：按页提交。patch 改整份 HTML 会与逐页分片
+        // 形成两套事实源，下一次按页拼装就可能用旧分片覆盖 patch，因此直接拒绝。
+        if (!hasPage && isTemplate && readTemplateWorkspaceManifest(root) !== undefined
+          && (patches.length > 0 || extraCss !== '' || extraScript !== '')) {
+          throw new Error('prototype_stage：多页模板工作区已统一为按页提交：请直接 file_read 目标页后使用 pageId + pageHtml 调用 prototype_stage，不要再传 patches / extraCss / extraScript。')
         }
         if (!hasHtml && patches.length === 0 && !hasPage) {
           throw new Error('prototype_stage 需要 html 或至少一条 patches：大范围改版传完整 html，模板单页改正文传 pageId + pageHtml，局部修改用 patches 在现有原型上改')
@@ -1419,8 +1429,6 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         }
 
         const base = hasHtml ? rawHtml : stageBaseHtml(root, scopeDir)
-        const extraCss = typeof args.extraCss === 'string' ? args.extraCss.trim() : ''
-        const extraScript = typeof args.extraScript === 'string' ? args.extraScript.trim() : ''
         const edited = patches.length === 0 ? base : applyStagePatches(base, patches)
         const patchPageIds = stagePatchPageIds(patches)
         const html = assertHtml(

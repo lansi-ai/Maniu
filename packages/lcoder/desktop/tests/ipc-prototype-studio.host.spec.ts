@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../src/contract.ts'
-import type { PrototypeSelectionInfo, PrototypeVisualAuditResult } from '../src/contract.ts'
+import type { HostWaterfall, PrototypeSelectionInfo, PrototypeVisualAuditResult } from '../src/contract.ts'
+import type { HostLink } from '../src/link.ts'
 
 const electron = vi.hoisted(() => ({
   handle: vi.fn(),
@@ -105,9 +106,9 @@ const MAIN = makeWindow()
 const WINDOW = MAIN.window
 type Handler = (event: unknown, value?: unknown) => unknown
 
-function install(): (channel: string) => Handler {
+function install(link?: Parameters<typeof registerIpc>[0]['link']): (channel: string) => Handler {
   reader = registerIpc({
-    link: () => undefined,
+    link: link ?? (() => undefined),
     appInfo: () => ({ version: '0.0.0' }),
     window: () => WINDOW,
     hostState: () => ({ kind: 'starting' }),
@@ -526,5 +527,63 @@ describe('对比模式、中缝调宽与主题同步', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('跨窗口共享 pending 与 sessions-changed', () => {
+  const APPROVAL: HostWaterfall = {
+    name: 'approval/request',
+    clientId: 'c1',
+    eventId: 'e1',
+    agentId: 's1',
+    request: { toolName: 'bash', reason: '需要执行命令' },
+  }
+
+  it('waterfall 折进权威快照并广播主窗与 Studio；回执后广播空快照', async () => {
+    const handler = install()
+    if (reader === undefined) throw new Error('没有返回协作界面读取器')
+    reader.noteWaterfall(APPROVAL)
+    expect(electron.send).toHaveBeenLastCalledWith(IPC_CHANNELS.pendingSnapshot, [{
+      eventId: 'e1', clientId: 'c1', name: 'approval/request', request: APPROVAL.request, agentId: 's1',
+    }])
+
+    // 打开工作台后同一份快照也要送到 Studio 窗口。
+    handler(IPC_CHANNELS.prototypeStudioOpen)({}, VALID)
+    studio.uiWebContents.send.mockClear()
+    reader.noteWaterfall({ ...APPROVAL, eventId: 'e2', clientId: 'c2' })
+    expect(studio.uiWebContents.send).toHaveBeenLastCalledWith(IPC_CHANNELS.pendingSnapshot, [
+      { eventId: 'e1', clientId: 'c1', name: 'approval/request', request: APPROVAL.request, agentId: 's1' },
+      { eventId: 'e2', clientId: 'c2', name: 'approval/request', request: APPROVAL.request, agentId: 's1' },
+    ])
+
+    electron.send.mockClear()
+    await handler(IPC_CHANNELS.eventResult)({}, { clientId: 'c1', eventId: 'e1', outcome: { kind: 'next' } })
+    expect(electron.send).toHaveBeenLastCalledWith(IPC_CHANNELS.pendingSnapshot, [
+      { eventId: 'e2', clientId: 'c2', name: 'approval/request', request: APPROVAL.request, agentId: 's1' },
+    ])
+  })
+
+  it('按会话清理 pending 与 session 写操作成功后通知主窗刷新目录', async () => {
+    const callMock = vi.fn(async () => ({ ok: true, value: {} }))
+    const link = { call: callMock } as unknown as HostLink
+    const handler = install(() => link)
+    if (reader === undefined) throw new Error('没有返回协作界面读取器')
+    reader.noteWaterfall({ ...APPROVAL, eventId: 'e1', agentId: 's1' })
+    reader.noteWaterfall({ ...APPROVAL, eventId: 'e2', agentId: 's2' })
+
+    electron.send.mockClear()
+    handler(IPC_CHANNELS.pendingClearSession)({}, 's1')
+    expect(electron.send).toHaveBeenLastCalledWith(IPC_CHANNELS.pendingSnapshot, [
+      { eventId: 'e2', clientId: 'c1', name: 'approval/request', request: APPROVAL.request, agentId: 's2' },
+    ])
+
+    electron.send.mockClear()
+    await handler(IPC_CHANNELS.call)({}, { namespace: 'session', method: 'rename', args: { request: { sessionId: 's1' } } })
+    expect(electron.send).toHaveBeenCalledWith(IPC_CHANNELS.sessionsChanged)
+
+    // 读列表不触发 sessions-changed，否则主窗刷新会自激成死循环。
+    electron.send.mockClear()
+    await handler(IPC_CHANNELS.call)({}, { namespace: 'session', method: 'list', args: { _request: {} } })
+    expect(electron.send).not.toHaveBeenCalledWith(IPC_CHANNELS.sessionsChanged)
   })
 })

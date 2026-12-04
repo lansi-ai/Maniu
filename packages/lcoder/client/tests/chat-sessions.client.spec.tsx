@@ -4,6 +4,7 @@ import { act } from 'react'
 import type { ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { HostEvent, PendingInteractionSnapshot, StreamFrame } from '@maniu/desktop/contract'
 import { App } from '../src/app.tsx'
 import { ChatView, type ChatViewProps } from '../src/shell/chat-view.tsx'
 import { ChatSidebar } from '../src/shell/chat-sidebar.tsx'
@@ -262,9 +263,26 @@ interface CallRecord {
 
 describe('新会话绑定当前项目', () => {
   let calls: CallRecord[]
+  let listItems: unknown[]
+  let pendingItems: readonly PendingInteractionSnapshot[]
+  let sessionsChangedListeners: Array<() => void>
+  let pendingListeners: Array<(items: readonly PendingInteractionSnapshot[]) => void>
+  let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
+  let eventListeners: Array<(event: HostEvent) => void>
+  let clearPendingCalls: string[]
 
   beforeEach(() => {
     calls = []
+    pendingItems = []
+    sessionsChangedListeners = []
+    pendingListeners = []
+    frameListeners = []
+    eventListeners = []
+    clearPendingCalls = []
+    listItems = [
+      { sessionId: 's1', updatedAt: 2, running: false, cwd: 'E:/repo', agentPreset: 'maniu-workbench', title: '会话一' },
+      { sessionId: 's2', updatedAt: 1, running: false, blank: true, cwd: 'E:/repo', agentPreset: 'maniu-workbench' },
+    ]
     localStorage.clear()
     localStorage.setItem(PROJECT_KEY, JSON.stringify(PROJECT))
     Object.defineProperty(window, 'lcoder', {
@@ -277,10 +295,7 @@ describe('新会话绑定当前项目', () => {
             return { ok: true, value: { ok: true, value: state } }
           }
           if (namespace === 'session' && method === 'list') {
-            return {
-              ok: true,
-              value: { items: [{ sessionId: 's1', updatedAt: 1, running: false, cwd: 'E:/repo', agentPreset: 'maniu-workbench' }] },
-            }
+            return { ok: true, value: { items: listItems } }
           }
           if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'new-1', agentPreset: 'maniu-workbench' } }
           return { ok: true, value: {} }
@@ -289,10 +304,42 @@ describe('新会话绑定当前项目', () => {
         hostStateNow: async () => ({ kind: 'ready', url: 'http://127.0.0.1:1' }),
         openStream: vi.fn(async () => 'stream-1'),
         cancelStream: async () => {},
-        onStreamFrame: () => () => {},
-        onEvent: () => () => {},
+        onStreamFrame: (listener: (streamId: string, frame: StreamFrame) => void) => {
+          frameListeners.push(listener)
+          return () => {
+            const index = frameListeners.indexOf(listener)
+            if (index >= 0) frameListeners.splice(index, 1)
+          }
+        },
+        onEvent: (listener: (event: HostEvent) => void) => {
+          eventListeners.push(listener)
+          return () => {
+            const index = eventListeners.indexOf(listener)
+            if (index >= 0) eventListeners.splice(index, 1)
+          }
+        },
         onWaterfall: () => () => {},
         onWaterfallCancel: () => () => {},
+        onPendingInteractions: (listener: (items: readonly PendingInteractionSnapshot[]) => void) => {
+          pendingListeners.push(listener)
+          return () => {
+            const index = pendingListeners.indexOf(listener)
+            if (index >= 0) pendingListeners.splice(index, 1)
+          }
+        },
+        getPendingInteractions: async () => pendingItems,
+        clearSessionPending: async (sessionId: string) => {
+          clearPendingCalls.push(sessionId)
+          pendingItems = pendingItems.filter(item => item.agentId !== sessionId)
+          for (const listener of pendingListeners) listener(pendingItems)
+        },
+        onSessionsChanged: (listener: () => void) => {
+          sessionsChangedListeners.push(listener)
+          return () => {
+            const index = sessionsChangedListeners.indexOf(listener)
+            if (index >= 0) sessionsChangedListeners.splice(index, 1)
+          }
+        },
         eventResult: async () => {},
         window: async () => {},
         onCloseRequest: () => () => {},
@@ -357,5 +404,88 @@ describe('新会话绑定当前项目', () => {
     await flush()
     expect(container.querySelector('.nav.nav-collapsed')).toBeNull()
     expect(element('chat-sidebar')).not.toBeNull()
+  })
+
+  it('收到主进程 sessions-changed 后防抖拉取权威列表，侧栏出现新会话', async () => {
+    await act(async () => { root.render(<App />) })
+    await flush()
+    await act(async () => { element('dashboard-quick-chat').click() })
+    await flush()
+
+    listItems = [
+      ...listItems,
+      { sessionId: 's3', updatedAt: 9, running: false, cwd: 'E:/repo', agentPreset: 'maniu-workbench', title: '外部新建的会话' },
+    ]
+    await act(async () => {
+      for (const listener of sessionsChangedListeners) listener()
+      // 合并窗口 200ms：等到防抖真正触发再断言。
+      await new Promise(resolve => setTimeout(resolve, 260))
+    })
+    await flush()
+    expect(element('session-list').textContent).toContain('外部新建的会话')
+  })
+
+  it('运行态从空白壳开始后置 blank=false，会话不会因为切走而从侧栏消失', async () => {
+    await act(async () => { root.render(<App />) })
+    await flush()
+    await act(async () => { element('dashboard-quick-chat').click() })
+    await flush()
+    // s2 初始是空白壳：没有内容前不进侧栏。
+    expect(container.querySelector('[data-session-id="s2"]')).toBeNull()
+
+    await act(async () => {
+      for (const listener of eventListeners) {
+        listener({ name: 'api-session/status', args: ['s2', true] })
+      }
+    })
+    await flush()
+    expect(container.querySelector('[data-session-id="s2"]')).not.toBeNull()
+  })
+
+  it('ChatView 只收当前会话 pending；跟随流 turn/end 清理该会话残留', async () => {
+    await act(async () => { root.render(<App />) })
+    await flush()
+    await act(async () => { element('dashboard-quick-chat').click() })
+    await flush()
+    const s1 = container.querySelector<HTMLElement>('[data-testid="session-item"][data-session-id="s1"]')
+    expect(s1).not.toBeNull()
+    await act(async () => { s1?.click() })
+    await flush()
+
+    pendingItems = [
+      {
+        eventId: 'e1',
+        clientId: 'c1',
+        name: 'user-questions/request',
+        request: { questions: [{ id: 'q1', question: '只给会话一的问题', options: [] }] },
+        agentId: 's1',
+      },
+      {
+        eventId: 'e2',
+        clientId: 'c2',
+        name: 'user-questions/request',
+        request: { questions: [{ id: 'q2', question: '会话二的问题', options: [] }] },
+        agentId: 's2',
+      },
+    ]
+    await act(async () => {
+      for (const listener of pendingListeners) listener(pendingItems)
+    })
+    await flush()
+    const pane = element('chat-pending')
+    expect(pane.textContent).toContain('只给会话一的问题')
+    expect(pane.textContent).not.toContain('会话二的问题')
+
+    await act(async () => {
+      for (const listener of frameListeners) {
+        listener('stream-1', {
+          kind: 'item',
+          value: { type: 'event', event: { type: 'turn/end', seq: 9, time: Date.now(), data: { turn: 1, reason: { kind: 'completed' } } } },
+        })
+      }
+    })
+    await flush()
+    expect(clearPendingCalls).toContain('s1')
+    expect(query('chat-pending')).toBeNull()
   })
 })

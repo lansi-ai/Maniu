@@ -11,6 +11,7 @@ import type {
   HostWaterfall,
   HostWaterfallCancel,
   LcoderApi,
+  PendingInteractionSnapshot,
   PrototypeSelectionRect,
   PrototypeSelectionSnapshot,
   PrototypeVisualAuditResult,
@@ -115,6 +116,12 @@ export interface StudioBridge {
   readonly onWaterfall?: (listener: (event: HostWaterfall) => void) => () => void
   readonly onWaterfallCancel?: (listener: (event: HostWaterfallCancel) => void) => () => void
   readonly eventResult?: (clientId: string, eventId: string, outcome: EventOutcome) => Promise<void>
+  /** 订阅主进程权威 pending 快照。 */
+  readonly onPendingInteractions?: (listener: (items: readonly PendingInteractionSnapshot[]) => void) => () => void
+  /** 新开/刷新的窗口首次拉取 pending 快照。 */
+  readonly getPendingInteractions?: () => Promise<readonly PendingInteractionSnapshot[]>
+  /** 回合结束/停跑后清该会话残留 pending。 */
+  readonly clearSessionPending?: (sessionId: string) => Promise<void>
   readonly onPrototypeSelection?: StudioHostApi['onPrototypeSelection']
   readonly onPrototypeStudioPageChanged?: StudioHostApi['onPrototypeStudioPageChanged']
   readonly openPrototypeStudio?: StudioHostApi['openPrototypeStudio']
@@ -150,6 +157,9 @@ export function studioBridge(): StudioBridge | undefined {
     onWaterfall: listener => host.onWaterfall(listener),
     onWaterfallCancel: listener => host.onWaterfallCancel(listener),
     eventResult: (clientId, eventId, outcome) => host.eventResult(clientId, eventId, outcome),
+    onPendingInteractions: listener => host.onPendingInteractions(listener),
+    getPendingInteractions: () => host.getPendingInteractions(),
+    clearSessionPending: sessionId => host.clearSessionPending(sessionId),
     onPrototypeSelection: listener => host.onPrototypeSelection(listener),
     onPrototypeStudioPageChanged: listener => host.onPrototypeStudioPageChanged(listener),
     openPrototypeStudio: request => host.openPrototypeStudio(request),

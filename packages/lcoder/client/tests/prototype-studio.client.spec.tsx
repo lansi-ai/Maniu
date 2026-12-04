@@ -40,7 +40,7 @@ import type {
 import { AnchorComposer, type StudioAnchorDraft } from '../src/prototype-studio/anchor-composer.tsx'
 import { buildStudioCoDesignPrompt } from '../src/prototype/prompt.ts'
 import { ChangeCard } from '../src/prototype-studio/change-card.tsx'
-import { CoDesignThread, TURN_PROBE_INTERVAL_MS, type StudioTurnEcho } from '../src/prototype-studio/co-design-thread.tsx'
+import { CoDesignThread, type StudioTurnEcho } from '../src/prototype-studio/co-design-thread.tsx'
 import {
   chatSessionStorageKey,
   PrototypeStudioApp,
@@ -3046,32 +3046,58 @@ describe('协作流实时进度', () => {
     expect(element('studio-turn-running')).toBeNull()
   })
 
-  it('等待期每两秒探测一次，暂存更新后退出等待', async () => {
-    vi.useFakeTimers()
-    try {
-      const onStageComplete = vi.fn()
-      const onProbeComplete = vi.fn(async () => true)
-      const bridge = makeStreamBridge()
-      await act(async () => {
-        root.render(
-          <CoDesignThread
-            t={t}
-            bridge={bridge}
-            sessionId="chat-1"
-            streamId="stream-1"
-            turn={turn()}
-            onStageComplete={onStageComplete}
-            onProbeComplete={onProbeComplete}
-          />,
-        )
+  it('同一回合 3 次 prototype_stage 成功只静默刷新一次预览，turn/end 前不收束', async () => {
+    const onStageComplete = vi.fn()
+    const onStagePreview = vi.fn()
+    const bridge = makeStreamBridge()
+    await render(
+      <CoDesignThread
+        t={t}
+        bridge={bridge}
+        sessionId="chat-1"
+        streamId="stream-1"
+        turn={turn()}
+        onStageComplete={onStageComplete}
+        onStagePreview={onStagePreview}
+      />,
+    )
+    emitFrame({ type: 'event', event: { type: 'turn/start', seq: 1, time: Date.now() + 1, data: { turn: 1 } } })
+    for (let index = 0; index < 3; index += 1) {
+      const callId = `call-${String(index + 1)}`
+      emitFrame({
+        type: 'event',
+        event: {
+          type: 'tool/call', seq: 2 + index * 2, time: Date.now() + 1,
+          data: { callId, name: 'prototype_stage', arguments: '{"requirement":"REQ-01"}' },
+        },
       })
-      await act(async () => { await vi.advanceTimersByTimeAsync(TURN_PROBE_INTERVAL_MS) })
-      expect(onProbeComplete).toHaveBeenCalledTimes(1)
-      expect(onStageComplete).toHaveBeenCalledTimes(1)
-      expect(element('studio-turn-running')).toBeNull()
-    } finally {
-      vi.useRealTimers()
+      emitFrame({
+        type: 'event',
+        event: {
+          type: 'tool/result', seq: 3 + index * 2, time: Date.now() + 1,
+          data: {
+            message: {
+              toolCallId: callId,
+              isError: false,
+              content: [{ type: 'text', text: '{"ok":true,"staged_path":".spec/prototypes/REQ-01/staged.json"}' }],
+            },
+          },
+        },
+      })
     }
+    await flush()
+    // 成功暂存只刷新预览，绝不提前收束、也不放开发送入口。
+    expect(onStagePreview).toHaveBeenCalledTimes(1)
+    expect(onStageComplete).not.toHaveBeenCalled()
+    expect(element('studio-turn-running')).not.toBeNull()
+    expect(elements('studio-round')).toHaveLength(0)
+
+    // 匹配本回合的 turn/end 一到立即收束。
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 8, time: Date.now() + 2, data: { turn: 1, reason: { kind: 'completed' } } } })
+    await flush()
+    expect(onStageComplete).toHaveBeenCalledTimes(1)
+    expect(element('studio-turn-running')).toBeNull()
+    expect(elements('studio-round')).toHaveLength(1)
   })
 })
 

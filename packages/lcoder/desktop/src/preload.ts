@@ -4,10 +4,10 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { IPC_CHANNELS } from './contract.ts'
 import type {
   CloseRequest, DesktopLocaleId, DesktopPreferences, DirectoryPickResult, EventOutcome, HostEvent, HostState,
-  HostWaterfall, HostWaterfallCancel, LcoderApi, ProjectRunnerSnapshot, PrototypeSelectionInfo,
-  PrototypeSelectionSnapshot, PrototypeStudioDockAction, PrototypeStudioDockState, PrototypeStudioFloatingRect,
-  PrototypeStudioPageInfo, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult, RemoteResult, StreamFrame,
-  UpdateCheck, WindowStateInfo,
+  HostWaterfall, HostWaterfallCancel, LcoderApi, PendingInteractionSnapshot, ProjectRunnerSnapshot,
+  PrototypeSelectionInfo, PrototypeSelectionSnapshot, PrototypeStudioDockAction, PrototypeStudioDockState,
+  PrototypeStudioFloatingRect, PrototypeStudioPageInfo, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult,
+  RemoteResult, StreamFrame, UpdateCheck, WindowStateInfo,
 } from './contract.ts'
 
 function onHostState(listener: (state: HostState) => void): () => void {
@@ -80,6 +80,22 @@ function onFocusSession(listener: (sessionId: string) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, sessionId: string): void => { listener(sessionId) }
   ipcRenderer.on(IPC_CHANNELS.focusSession, handler)
   return () => { ipcRenderer.removeListener(IPC_CHANNELS.focusSession, handler) }
+}
+
+function onPendingInteractions(
+  listener: (items: readonly PendingInteractionSnapshot[]) => void,
+): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, items: readonly PendingInteractionSnapshot[]): void => {
+    listener(items)
+  }
+  ipcRenderer.on(IPC_CHANNELS.pendingSnapshot, handler)
+  return () => { ipcRenderer.removeListener(IPC_CHANNELS.pendingSnapshot, handler) }
+}
+
+function onSessionsChanged(listener: () => void): () => void {
+  const handler = (): void => { listener() }
+  ipcRenderer.on(IPC_CHANNELS.sessionsChanged, handler)
+  return () => { ipcRenderer.removeListener(IPC_CHANNELS.sessionsChanged, handler) }
 }
 
 /** 界面字号换算出的页面缩放下限；更小的值会让自绘标题栏命中区过窄。 */
@@ -171,6 +187,12 @@ const api: LcoderApi = {
     ipcRenderer.invoke(IPC_CHANNELS.focusSessionInMainWindow, sessionId) as Promise<void>,
   onFocusSession,
   openExternalUrl: url => ipcRenderer.invoke(IPC_CHANNELS.openExternalUrl, url) as Promise<void>,
+  onPendingInteractions,
+  getPendingInteractions: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.pendingNow) as Promise<readonly PendingInteractionSnapshot[]>,
+  clearSessionPending: (sessionId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.pendingClearSession, sessionId) as Promise<void>,
+  onSessionsChanged,
 }
 
 contextBridge.exposeInMainWorld('lcoder', api)

@@ -451,4 +451,49 @@ describe('prototype_stage 模板工作区分页暂存', () => {
     expect(staged.changedDomPaths).toContain('section[data-tpl-page-id="tpl-page-2"]')
     expect(result.changed_dom_paths).toEqual([...staged.changedDomPaths])
   })
+
+  it('有 manifest 时 patches/extraCss 被拒绝，pageId + pageHtml 仍正常落盘', async () => {
+    const { spec } = makeSpec()
+    seedTemplateWorkspace(spec, INSPECT_TEMPLATE_HTML)
+    const tool = createPrototypeTools(spec).find(item => item.name === 'prototype_stage')
+    if (tool === undefined) throw new Error('没有 prototype_stage')
+
+    await expect(callTool(tool, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['局部改首页'],
+      patches: [{
+        domPath: 'section[data-tpl-page-id="tpl-page-1"] > ul:nth-child(2) > li:nth-child(1)',
+        action: 'replace',
+        newHtml: '<li>补丁不该落盘</li>',
+      }],
+      changedDomPaths: [],
+    })).rejects.toThrow(/多页模板工作区已统一为按页提交/)
+    await expect(callTool(tool, {
+      requirementId: '__template__',
+      changeKind: 'visual',
+      summary: ['附加样式'],
+      extraCss: '.x{color:#ff0000}',
+      changedDomPaths: [],
+    })).rejects.toThrow(/不要再传 patches \/ extraCss \/ extraScript/)
+
+    // 拒绝后磁盘保持播种基线，没有半截写入。
+    expect(readStagedPrototype(spec, '__template__')).toBeNull()
+
+    // 按页提交仍是唯一合法通道，且正常落盘到 staged/<pageId>.html。
+    expect((await callTool(tool, {
+      requirementId: '__template__',
+      pageId: 'tpl-page-1',
+      pageHtml: '<nav>导航</nav><ul><li>按页新正文</li></ul>',
+      changeKind: 'business',
+      summary: ['首页改正文'],
+      changedDomPaths: [],
+    })).ok).toBe(true)
+    const pagePath = join(spec, 'prototypes', '__template__', 'staged', 'tpl-page-1.html')
+    expect(readFileSync(pagePath, 'utf8')).toContain('按页新正文')
+    const staged = readStagedPrototype(spec, '__template__')
+    if (staged === null) throw new Error('按页暂存后应当有 staged.json')
+    expect(staged.html).toContain('按页新正文')
+    expect(staged.html).not.toContain('补丁不该落盘')
+  })
 })

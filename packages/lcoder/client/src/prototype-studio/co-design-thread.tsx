@@ -3,9 +3,9 @@
  * 并在流内回答提问。不打开全局任务浮卡，也不改会话归属。
  */
 
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
-import type { HostEvent, StreamFrame } from '@maniu/desktop/contract'
+import type { HostEvent, PendingInteractionSnapshot, StreamFrame } from '@maniu/desktop/contract'
 import { ListTree } from 'lucide-react'
 import type { EventOutcome } from '../contract.ts'
 import { interactionOf, pendingForSession, type PendingInteraction, type QuestionDrafts } from '../chat/pending.ts'
@@ -13,12 +13,9 @@ import type { Translate } from '../locale.ts'
 import { renderMarkdown } from '../markdown/markdown.tsx'
 import { QuestionCard, type AnswerResult } from '../shell/pending-cards.tsx'
 import { emptyOpLiveFeed, foldOpLiveFrame, type OpLiveFeed, type OpLiveTrailItem } from '../shell/op-live-feed.ts'
-import { actionOfFrame, chatReducer, emptyChat, type ChatRow } from '../store.ts'
+import { actionOfFrame, chatReducer, emptyChat, resultOutput, type ChatRow } from '../store.ts'
 import type { StudioAnchorDraft } from './anchor-composer.tsx'
 import type { StudioBridge } from './bridge.ts'
-
-/** 等待期探测暂存与运行态的间隔；事件通道漏帧时由它兜底结束等待。 */
-export const TURN_PROBE_INTERVAL_MS = 2000
 
 /** 流标识比首批帧晚到时先缓存的帧数上限；超出即丢弃最旧的，只影响已过期进度。 */
 const MAX_BUFFERED_FRAMES = 400
@@ -70,10 +67,10 @@ export interface CoDesignThreadProps {
   /** 回合运行态上报；上层据此锁住发送入口。 */
   readonly onRunningChange?: (running: boolean) => void | undefined
   /**
-   * 等待期兜底探测：暂存已比本轮新或会话已停止时返回 true。
-   * 缺省时只靠运行态回执与回合结束帧。
+   * 运行期静默刷新画布预览：跟随流收到本回合 `prototype_stage` 成功结果时触发，
+   * 每轮最多一次；只刷新画面，不收束回合、不放开发送入口。
    */
-  readonly onProbeComplete?: ((sentAt: number) => Promise<boolean>) | undefined
+  readonly onStagePreview?: (() => void) | undefined
   /** 最新一轮收束后要显示的暂存改动卡；卡片跟在该轮回复后面。 */
   readonly changeCard?: ReactNode | undefined
   /** 点历史气泡里的锚点标签时在画布上居中定位并闪烁该元素。 */
@@ -238,6 +235,35 @@ function turnNumberOf(value: unknown): number | null {
   return typeof turn === 'number' && Number.isFinite(turn) ? turn : null
 }
 
+/** 工具调用帧里的 callId 与工具名；tool/result 只带 callId，靠它关联回工具。 */
+function toolCallOf(value: unknown): { readonly callId: string; readonly name: string } | undefined {
+  if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return undefined
+  if (value.event.type !== 'tool/call') return undefined
+  const data = isRecord(value.event.data) ? value.event.data : undefined
+  const callId = data !== undefined && typeof data.callId === 'string' ? data.callId : ''
+  const name = data !== undefined && typeof data.name === 'string' ? data.name : ''
+  return callId === '' || name === '' ? undefined : { callId, name }
+}
+
+/** 一次 `tool/result` 是否是 `prototype_stage` 的成功结果（结果 JSON 的 ok:true）。 */
+function isPrototypeStageSuccess(value: unknown, toolNames: ReadonlyMap<string, string>): boolean {
+  if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return false
+  if (value.event.type !== 'tool/result') return false
+  const data = isRecord(value.event.data) ? value.event.data : undefined
+  const message = data !== undefined && isRecord(data.message) ? data.message : undefined
+  if (message === undefined || message.isError === true) return false
+  const callId = typeof message.toolCallId === 'string' ? message.toolCallId : ''
+  if (callId === '' || toolNames.get(callId) !== 'prototype_stage') return false
+  const text = resultOutput(message.content).trim()
+  if (text === '') return false
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return isRecord(parsed) && parsed.ok === true
+  } catch {
+    return false
+  }
+}
+
 /** 宿主事件帧自带的 epoch 毫秒时间戳；快照、历史记录或非法值返回 undefined。 */
 function eventTimeOf(value: unknown): number | undefined {
   if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return undefined
@@ -299,7 +325,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   feedRef.current = feed
   /** 展开中的过程面板：`running` 表示本轮正在跑，其余键是已收束轮次的 sentAt。 */
   const [processOpen, setProcessOpen] = useState<string | null>(null)
-  const [pending, setPending] = useState<readonly PendingInteraction[]>([])
+  const [pendingSnapshots, setPendingSnapshots] = useState<readonly PendingInteractionSnapshot[]>([])
   /** 草稿按交互 id 存在流组件里：流每帧重渲染（计时、进度）也不会丢用户填了一半的答案。 */
   const [drafts, setDrafts] = useState<Readonly<Record<string, QuestionDrafts>>>({})
   const [eventRunning, setEventRunning] = useState(false)
@@ -324,14 +350,27 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
   const turnErrorRef = useRef('')
   /** 本回合在流里看到的真实回合号；只有与它一致的 turn/end 才算本轮结束。 */
   const activeTurnNumberRef = useRef<number | null>(null)
+  /** 本回合工具调用名，按 callId 索引：`tool/result` 只带 callId，靠它关联回工具。 */
+  const toolNamesRef = useRef<Map<string, string>>(new Map())
+  /** 已触发过静默预览刷新的一轮 sentAt；每轮最多一次。 */
+  const previewedSentAtRef = useRef(0)
   /** 当前轮次的发出时刻；渲染期同步，避免流回调闭包读到上一轮的值。 */
   const activeSentAtRef = useRef(0)
   const translateRef = useRef(t)
   translateRef.current = t
   const stageCompleteRef = useRef(onStageComplete)
   stageCompleteRef.current = onStageComplete
+  const stagePreviewRef = useRef(props.onStagePreview)
+  stagePreviewRef.current = props.onStagePreview
   const runningChangeRef = useRef(props.onRunningChange)
   runningChangeRef.current = props.onRunningChange
+  /** 回合结束/停跑时清该会话残留 pending；主进程负责真正移除并广播。 */
+  const clearSessionPending = useCallback((): void => {
+    if (sessionId === null) return
+    void bridge?.clearSessionPending?.(sessionId)
+  }, [bridge, sessionId])
+  const clearSessionPendingRef = useRef(clearSessionPending)
+  clearSessionPendingRef.current = clearSessionPending
 
   const applying = turn !== undefined && turn.sentAt > settledAt
   const activeSentAt = turn === undefined ? 0 : turn.sentAt
@@ -402,6 +441,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
         const activeTurnNumber = activeTurnNumberRef.current
         if (activeTurnNumber !== null && turnNumberOf(frame.value) === activeTurnNumber) {
           setTurnEndAt(eventTime ?? Date.now())
+          clearSessionPendingRef.current()
           const failure = turnFailureOf(frame.value)
           if (failure !== '') {
             recordTurnFailure(failure)
@@ -418,6 +458,15 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     }
     const action = actionOfFrame(frame.value)
     if (action !== undefined) dispatch(action)
+    // 工具名按 callId 记账；随后的 tool/result 只带 callId，靠这里关联回工具。
+    const call = toolCallOf(frame.value)
+    if (call !== undefined) toolNamesRef.current.set(call.callId, call.name)
+    // 运行期收到 prototype_stage 成功结果：只静默刷新一次画布，不收束回合、不放开发送。
+    if (live && isPrototypeStageSuccess(frame.value, toolNamesRef.current)
+      && previewedSentAtRef.current !== sentAt) {
+      previewedSentAtRef.current = sentAt
+      stagePreviewRef.current?.()
+    }
     // 进度快照属于当前运行态，历史补放不覆盖它，免得上一轮的工具行和正文漏进本轮。
     if (!replay) setFeed(current => foldOpLiveFrame(current, frame.value))
   }, [recordTurnFailure, settle])
@@ -454,6 +503,8 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     liveReplyRef.current = ''
     runningSinceRef.current = 0
     turnErrorRef.current = ''
+    toolNamesRef.current.clear()
+    previewedSentAtRef.current = 0
     // 上一轮的回合开始/结束时刻不能算到新一轮头上，否则会立刻误判本轮已结束。
     setTurnStartAt(0)
     setTurnEndAt(0)
@@ -484,22 +535,11 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     if (applying && turnStartAt >= activeSentAt && turnEndAt >= activeSentAt) settle()
   }, [applying, activeSentAt, turnStartAt, turnEndAt, settle])
 
-  /** 保障 3：每两秒探测暂存与运行态，事件通道漏帧时也能退出等待。 */
+  /** 宿主报告本回合从运行中回落后清掉该会话残留 pending；turn/end 已在帧里清过一次。 */
   useEffect(() => {
-    const probe = props.onProbeComplete
-    if (!applying || activeSentAt === 0 || probe === undefined) return
-    const sentAt = activeSentAt
-    let cancelled = false
-    const timer = setInterval(() => {
-      void probe(sentAt).then((done) => {
-        if (!cancelled && done) settle()
-      }).catch(() => undefined)
-    }, TURN_PROBE_INTERVAL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [applying, activeSentAt, props.onProbeComplete, settle])
+    if (eventRunning || activeSentAt <= 0 || runningSinceRef.current < activeSentAt) return
+    clearSessionPending()
+  }, [activeSentAt, clearSessionPending, eventRunning])
 
   useEffect(() => {
     const off = bridge?.onEvent?.((event: HostEvent) => {
@@ -515,25 +555,17 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     return () => { off?.() }
   }, [bridge, sessionId])
 
+  /** pending 只消费主进程权威快照：首次拉取 + 变化广播，不在本组件本地增删。 */
   useEffect(() => {
-    const off = bridge?.onWaterfall?.((event) => {
-      const interaction = interactionOf(event.name, event.clientId, event.eventId, event.request, event.agentId)
-      if (interaction === undefined) return
-      setPending((current) => {
-        if (current.some(item => item.id === interaction.id)) {
-          return current.map(item => item.id === interaction.id ? interaction : item)
-        }
-        return [...current, interaction]
-      })
-    })
-    return () => { off?.() }
-  }, [bridge])
-
-  useEffect(() => {
-    const off = bridge?.onWaterfallCancel?.((event) => {
-      setPending(current => current.filter(item => item.eventId !== event.eventId))
-    })
-    return () => { off?.() }
+    const off = bridge?.onPendingInteractions?.((items) => { setPendingSnapshots(items) })
+    let active = true
+    void bridge?.getPendingInteractions?.()
+      .then((items) => { if (active) setPendingSnapshots(items) })
+      .catch(() => undefined)
+    return () => {
+      active = false
+      off?.()
+    }
   }, [bridge])
 
   const nextBrief = briefOf(chat.rows)
@@ -546,6 +578,11 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     runningChangeRef.current?.(applying)
   }, [applying])
 
+  const pending = useMemo(
+    () => pendingSnapshots.flatMap(item =>
+      interactionOf(item.name, item.clientId, item.eventId, item.request, item.agentId) ?? []),
+    [pendingSnapshots],
+  )
   const mine = sessionId === null ? [] : pendingForSession(pending, sessionId)
   const questions = mine.filter(item => item.kind === 'question')
   const turnAnchors = turn === undefined ? [] : turn.anchors
@@ -559,7 +596,7 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
     if (bridge?.eventResult === undefined) return { ok: false, message: t('studio.answerUnavailable') }
     try {
       await bridge.eventResult(interaction.clientId, interaction.eventId, outcome)
-      setPending(current => current.filter(item => item.id !== interaction.id))
+      // 主进程会在回执成功后 resolve 权威快照并广播；这里不本地删，避免双源。
       return { ok: true }
     } catch (cause: unknown) {
       return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }

@@ -8,7 +8,10 @@ import {
   PanelLeftClose, PanelLeftOpen, Settings, SquareKanban, Users,
   type LucideIcon,
 } from 'lucide-react'
-import type { CloseRequest, EventOutcome, HostEvent, HostState, HostWaterfall, HostWaterfallCancel, PrototypeStudioDockState } from '@maniu/desktop/contract'
+import type {
+  CloseRequest, EventOutcome, HostEvent, HostState, HostWaterfall, PendingInteractionSnapshot,
+  PrototypeStudioDockState,
+} from '@maniu/desktop/contract'
 import { actionOfFrame, chatReducer, emptyChat, summaryOf, type ChatAction, type SessionSummary } from './store.ts'
 import { translate, type MessageKey, type Translate } from './locale.ts'
 import { browserStorage, markWelcomeSeen, usePreferences, welcomeSeen } from './prefs.ts'
@@ -54,7 +57,7 @@ import {
   modelCatalogOf, reconcileChatModel, recordedModelOf, type ChatModelAvailability, type ChatModelCatalog,
   type ChatModelOption, type ChatModelSelectionView, type ChatPendingAttachment,
 } from './chat/composer.ts'
-import { interactionOf, type PendingInteraction } from './chat/pending.ts'
+import { interactionOf, pendingForSession, type PendingInteraction } from './chat/pending.ts'
 import { reassemblePrototype, type PrototypeReassembleValue } from './prototype/remote.ts'
 import { useSessionControl } from './chat/use-session-control.ts'
 import { useOpLiveFeeds, type OpLiveFeed } from './shell/op-live-feed.ts'
@@ -133,6 +136,8 @@ const PROJECT_KEY = 'lcoder.m2.project'
 const SESSION_KEY = 'lcoder.s1.session'
 /** 会话结束到重读看板的防抖间隔：等任务文件写完再读，避免读到收口中。 */
 const SESSION_END_RELOAD_DELAY_MS = 300
+/** 会话目录变化合并窗口：多窗口连续写操作只拉一次权威列表。 */
+const SESSIONS_CHANGED_DEBOUNCE_MS = 200
 /** 停止滚动多久后收起滚动条；显隐只改颜色，不影响布局宽度。 */
 const SCROLL_IDLE_MS = 900
 /** 左侧导航一键收起的本地存储键。 */
@@ -202,6 +207,11 @@ const HOST_RANK: Readonly<Record<HostState['kind'], number>> = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 跟随流的一帧是否是回合结束事件；用于清掉该会话残留 pending。 */
+function isTurnEndFrame(value: unknown): boolean {
+  return isRecord(value) && value.type === 'event' && isRecord(value.event) && value.event.type === 'turn/end'
 }
 
 function newRequestId(): string {
@@ -279,7 +289,13 @@ export function App(): JSX.Element {
   }
   const [taskRequirement, setTaskRequirement] = useState<string | null>(null)
   const [projectNotice, setProjectNotice] = useState<string | null>(null)
-  const [pending, setPending] = useState<readonly PendingInteraction[]>([])
+  const [pendingSnapshots, setPendingSnapshots] = useState<readonly PendingInteractionSnapshot[]>([])
+  /** 主进程权威 pending 快照折成界面交互；归属只认 agentId 与会话号字符串相等。 */
+  const pending = useMemo(
+    () => pendingSnapshots.flatMap(item =>
+      interactionOf(item.name, item.clientId, item.eventId, item.request, item.agentId) ?? []),
+    [pendingSnapshots],
+  )
   // 作答弹窗的打开状态提升到 App：任务卡入口与中性兜底入口都经这里打开同一个弹窗。
   const [answerIds, setAnswerIds] = useState<readonly string[] | null>(null)
   const [closeRequest, setCloseRequest] = useState<CloseRequest | null>(null)
@@ -320,6 +336,8 @@ export function App(): JSX.Element {
   /** 原型页注册的「按台账重建剩余计划」入口；历史页续跑原型轮次时优先用它。 */
   const prototypeResumeRef = useRef<((run: TaskRunRecord) => Promise<{ readonly ok: boolean; readonly message: string }>) | null>(null)
   const sessionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** 会话目录变化的防抖计时器；多窗口连续写合并成一次列表拉取。 */
+  const sessionsChangedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 云端模型的可选集合与当前选择；发给新会话前按它对齐，避免首条消息落到本地默认模型。 */
   const launchCloudRef = useRef<LaunchCloudModels>({ kind: 'unknown', options: [], selection: undefined })
   // 流式帧先排队、按 80ms 合并提交；逐帧 dispatch 会让整段消息与背景层反复重绘。
@@ -557,40 +575,63 @@ export function App(): JSX.Element {
       if (event.name === 'api-session/status' && typeof first === 'string') {
         const running = event.args[1]
         if (typeof running !== 'boolean') return
-        setSessions(current => current.map(item => item.sessionId === first ? { ...item, running } : item))
+        // 一旦报运行中，空白壳就变成真实会话，切走也不能再从侧栏消失。
+        setSessions(current => current.map(item => item.sessionId === first
+          ? { ...item, running, ...(running ? { blank: false } : {}) }
+          : item))
         return
       }
       if (event.name === 'api-session/activity' && typeof first === 'string') {
         const updatedAt = event.args[1]
         if (typeof updatedAt !== 'number') return
-        setSessions(current => sortSessions(current.map(item => item.sessionId === first ? { ...item, updatedAt } : item)))
+        setSessions(current => sortSessions(current.map(item => item.sessionId === first
+          ? { ...item, updatedAt, blank: false }
+          : item)))
+        return
+      }
+      if (event.name === 'api-session/renamed' && typeof first === 'string') {
+        // 标题/时间以宿主权威列表为准：整表刷新一次，避免只改内存里的旧摘要。
+        void loadSessions()
       }
     })
     return off
-  }, [loadCatalog])
+  }, [loadCatalog, loadSessions])
 
   useEffect(() => {
-    const off = window.lcoder.onWaterfall((event: HostWaterfall) => {
-      const interaction = interactionOf(event.name, event.clientId, event.eventId, event.request, event.agentId)
-      if (interaction === undefined) return
-      // 审批/提问卡出现时先把排队中的流式帧落下去，卡片与工具卡不会差一帧先后。
-      batcher.flush()
-      setPending((current) => {
-        // 重连后同一请求会带新代际重投；回执必须用新一代的 clientId。
-        if (current.some(item => item.id === interaction.id)) {
-          return current.map(item => item.id === interaction.id ? interaction : item)
-        }
-        return [...current.slice(-3), interaction]
-      })
+    // 任一窗口的会话写操作成功后主进程广播；合并 200ms 后拉一次权威列表。
+    const off = window.lcoder.onSessionsChanged(() => {
+      if (sessionsChangedTimerRef.current !== null) clearTimeout(sessionsChangedTimerRef.current)
+      sessionsChangedTimerRef.current = setTimeout(() => {
+        sessionsChangedTimerRef.current = null
+        void loadSessions()
+      }, SESSIONS_CHANGED_DEBOUNCE_MS)
     })
+    return () => {
+      off()
+      if (sessionsChangedTimerRef.current !== null) {
+        clearTimeout(sessionsChangedTimerRef.current)
+        sessionsChangedTimerRef.current = null
+      }
+    }
+  }, [loadSessions])
+
+  useEffect(() => {
+    // waterfall 只用来把排队中的流式帧先落下去，卡片与工具卡不会差一帧先后；
+    // pending 本身以主进程权威快照为准，这里不再本地增删。
+    const off = window.lcoder.onWaterfall((_event: HostWaterfall) => { batcher.flush() })
     return off
   }, [batcher])
 
   useEffect(() => {
-    const off = window.lcoder.onWaterfallCancel((event: HostWaterfallCancel) => {
-      setPending(current => current.filter(item => item.eventId !== event.eventId))
-    })
-    return off
+    const off = window.lcoder.onPendingInteractions((items) => { setPendingSnapshots(items) })
+    let active = true
+    void window.lcoder.getPendingInteractions()
+      .then((items) => { if (active) setPendingSnapshots(items) })
+      .catch(() => undefined)
+    return () => {
+      active = false
+      off()
+    }
   }, [])
 
   useEffect(() => window.lcoder.onCloseRequest(setCloseRequest), [])
@@ -632,6 +673,10 @@ export function App(): JSX.Element {
       if (frame.kind === 'item') {
         const action = actionOfFrame(frame.value)
         if (action !== undefined) batcher.push(action)
+        if (isTurnEndFrame(frame.value)) {
+          const session = activeRef.current
+          if (session !== null) void window.lcoder.clearSessionPending(session)
+        }
         return
       }
       if (frame.kind === 'error') {
@@ -910,7 +955,7 @@ export function App(): JSX.Element {
   ): Promise<AnswerResult> => {
     try {
       await window.lcoder.eventResult(interaction.clientId, interaction.eventId, outcome)
-      setPending(current => current.filter(item => item.id !== interaction.id))
+      // 主进程回执成功后 resolve 权威快照并广播；渲染端不再本地删，避免双源。
       return { ok: true }
     } catch (error: unknown) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) }
@@ -1885,7 +1930,7 @@ export function App(): JSX.Element {
                   activeRunId={activeRunId}
                   onSelectRun={setActiveRunId}
                   onSelectSession={selectSession}
-                  pending={pending}
+                  pending={active === null ? [] : pendingForSession(pending, active)}
                   onAnswer={answer}
                   onSend={send}
                   onStop={() => { void stop() }}

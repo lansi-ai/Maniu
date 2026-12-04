@@ -182,12 +182,22 @@ async function boot(): Promise<void> {
       onEvent: (event) => {
         if (event.name === 'api-session/status') {
           const [sessionId, running] = event.args
-          if (typeof sessionId === 'string' && typeof running === 'boolean') runningTurns.update(sessionId, running)
+          if (typeof sessionId === 'string' && typeof running === 'boolean') {
+            runningTurns.update(sessionId, running)
+            // 停跑即回合结束：清掉该会话残留的审批/提问，避免跨窗口挂卡。
+            if (!running) studioUi?.clearSessionPending(sessionId)
+          }
         }
         send(IPC_CHANNELS.events, event)
       },
-      onWaterfall: (event) => { send(IPC_CHANNELS.waterfall, event) },
-      onWaterfallCancel: (event) => { send(IPC_CHANNELS.waterfallCancel, event) },
+      onWaterfall: (event) => {
+        studioUi?.noteWaterfall(event)
+        send(IPC_CHANNELS.waterfall, event)
+      },
+      onWaterfallCancel: (event) => {
+        studioUi?.noteWaterfallCancel(event)
+        send(IPC_CHANNELS.waterfallCancel, event)
+      },
       onStreamFrame: (streamId, frame) => {
         modelDebug?.record(streamId, frame)
         send(IPC_CHANNELS.streamFrame, streamId, frame)
