@@ -421,6 +421,76 @@ describe('prototype_stage 模板工作区分页暂存', () => {
     writeAtomic(prototypePath(spec, '__template__', 'index.html'), html)
   }
 
+  function seedEditablePage() {
+    const { spec } = makeSpec()
+    const pageHtml = '<nav>浏览</nav><ul><li>同类</li><li>同类</li></ul><script>document.body.dataset.ready="1"</script>'
+    seedTemplateWorkspace(spec, INSPECT_TEMPLATE_HTML.replace(
+      '</body>',
+      `<section class="lcoder-tpl-page" data-tpl-page-id="tpl-page-6" data-tpl-page-name="浏览">${pageHtml}</section></body>`,
+    ))
+    const tool = createPrototypeTools(spec).find(item => item.name === 'prototype_stage')
+    if (tool === undefined) throw new Error('没有 prototype_stage')
+    const stage = (args: Record<string, unknown>) => callTool(tool, {
+      requirementId: '__template__',
+      pageId: 'tpl-page-6',
+      changeKind: 'visual',
+      summary: ['更新浏览页'],
+      ...args,
+    })
+    return { spec, stage, pageHtml }
+  }
+
+  it('pageEdits 首次使用正式分页源码，按顺序替换并同步 staged.json', async () => {
+    const { spec, stage, pageHtml } = seedEditablePage()
+    const workspacePath = join(spec, 'prototypes', '__template__')
+    const committedPage = join(workspacePath, 'pages', 'tpl-page-6.html')
+    expect(readFileSync(committedPage, 'utf8')).toBe(pageHtml)
+
+    await expect(stage({ pageEdits: [
+      { oldText: '浏览', newText: '类目' },
+      { oldText: '类目', newText: '分类 $&' },
+    ] })).resolves.toMatchObject({ ok: true, page_id: 'tpl-page-6' })
+
+    const editedPage = pageHtml.replace('浏览', () => '分类 $&')
+    expect(readFileSync(join(workspacePath, 'staged', 'tpl-page-6.html'), 'utf8')).toBe(editedPage)
+    expect(readStagedPrototype(spec, '__template__')?.html).toContain(editedPage)
+    expect(readFileSync(committedPage, 'utf8')).toBe(pageHtml)
+  })
+
+  it('连续 pageEdits 以该页最新暂存源码叠加', async () => {
+    const { spec, stage, pageHtml } = seedEditablePage()
+
+    await expect(stage({ pageEdits: [{ oldText: '浏览', newText: '类目' }] })).resolves.toMatchObject({ ok: true })
+    await expect(stage({ pageEdits: [{ oldText: '类目', newText: '分类' }] })).resolves.toMatchObject({ ok: true })
+
+    const expected = pageHtml.replace('浏览', '分类')
+    expect(readFileSync(join(spec, 'prototypes', '__template__', 'staged', 'tpl-page-6.html'), 'utf8')).toBe(expected)
+    expect(readStagedPrototype(spec, '__template__')?.html).toContain(expected)
+  })
+
+  it('pageEdits 匹配失败时报告条目并保留原暂存文件', async () => {
+    const { spec, stage } = seedEditablePage()
+    const workspacePath = join(spec, 'prototypes', '__template__')
+    await expect(stage({ pageEdits: [{ oldText: '浏览', newText: '分类' }] })).resolves.toMatchObject({ ok: true })
+    const stagedPaths = [join(workspacePath, 'staged', 'tpl-page-6.html'), join(workspacePath, 'staged.json')]
+    const before = stagedPaths.map(path => readFileSync(path, 'utf8'))
+
+    await expect(stage({ pageEdits: [
+      { oldText: '分类', newText: '类目' },
+      { oldText: '浏览', newText: '已改' },
+    ] })).rejects.toThrow(/第 2 项未匹配到原文.*file_read/)
+    await expect(stage({ pageEdits: [{ oldText: '同类', newText: '类目' }] })).rejects.toThrow(/第 1 项命中 2 处.*补充前后文/)
+    await expect(stage({ pageEdits: [] })).rejects.toThrow(/至少需要一项替换/)
+    await expect(stage({ pageEdits: [{ oldText: '', newText: '类目' }] })).rejects.toThrow(/第 1 项.*oldText 不能为空/)
+    await expect(stage({ pageEdits: [], pageHtml: '' })).rejects.toThrow(/pageHtml 与 pageEdits 必须二选一/)
+    await expect(stage({
+      pageEdits: [{ oldText: '分类', newText: '类目' }],
+      extraScript: 'document.body.dataset.ready="2"',
+    })).rejects.toThrow(/不要再传 patches \/ extraCss \/ extraScript/)
+
+    expect(stagedPaths.map(path => readFileSync(path, 'utf8'))).toEqual(before)
+  })
+
   it('有 manifest 时 pageId + pageHtml 写 staged/<pageId>.html 并生成 staged.json', async () => {
     const { spec } = makeSpec()
     seedTemplateWorkspace(spec, INSPECT_TEMPLATE_HTML)

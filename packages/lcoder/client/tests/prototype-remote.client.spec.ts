@@ -422,7 +422,7 @@ describe('原型协作提示词', () => {
     expect(prompt).not.toContain('prototype_draft')
   })
 
-  it('多页模板提示词要求先读目标页再按 pageId + pageHtml 写回，变量与跳页用真实约定', () => {
+  it('多页模板提示词要求先读目标页再按页提交，变量与跳页用真实约定', () => {
     const prompt = buildStudioCoDesignPrompt({
       requirementId: '__template__',
       requirementTitle: '__template__',
@@ -435,11 +435,12 @@ describe('原型协作提示词', () => {
       ],
       activePageId: 'tpl-page-1',
     })
-    // 局部修改先读页再写回：首轮工作区给出目标页唯一读写入口，并要求先 file_read 再按 pageId + pageHtml 提交。
+    // 局部修改先读页，再按 pageId + pageEdits 提交。
     expect(prompt).toContain('【模板多页工作区】')
     expect(prompt).toContain('目标页路径：`.spec/prototypes/__template__/staged/tpl-page-1.html`（有暂存优先），否则 `.spec/prototypes/__template__/pages/tpl-page-1.html`（正式版）')
     expect(prompt).toContain('改页前先 file_read 目标页（staged 优先，没有暂存再读 pages）')
-    expect(prompt).toContain('pageId + pageHtml 提交完整干净正文')
+    expect(prompt).toContain('局部小改优先用 pageId + pageEdits')
+    expect(prompt).toContain('整页大改再用 pageId + pageHtml 提交完整正文')
     expect(prompt).toContain('极简修改流')
     // 视觉自由度：复杂组件用自包含 HTML + CSS + 轻量 JS，跨页走 data-go-page。
     expect(prompt).toContain('自包含 HTML + CSS + 轻量 JS')

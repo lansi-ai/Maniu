@@ -12,7 +12,7 @@
  *
  * `prototype_stage` 的第三个作用是模板精调：`requirementId` 传 `__template__` 时只写
  * `.spec/prototypes/__template__/staged.json`，不读需求正文、不产生正文提案，也不接受分端写入。
- * 已播种多页工作区时唯一写入通道是 `pageId + pageHtml`（落到 `staged/<pageId>.html` 再拼装），
+ * 多页工作区按 `pageId` 提交 `pageEdits` 或 `pageHtml`，统一落到 `staged/<pageId>.html` 再拼装。
  * `patches` / `extraCss` / `extraScript` 会被显式拒绝，避免与逐页分片形成两套事实源。
  */
 import { Buffer } from 'node:buffer'
@@ -28,7 +28,7 @@ import { hasSpecRoot, resolveRoot } from '../kernel/spec-root.js'
 import type { RootInput } from '../kernel/spec-root.js'
 import {
   assertChunkId, assertPrototypeRelativePath, designSystemDir, isProjectScopeDir, isTemplateScopeDir,
-  MAX_HTML_BYTES, prototypePath, prototypeScopeDir, TEMPLATE_SCOPE_DIR,
+  MAX_HTML_BYTES, prototypePath, prototypeScopeDir, TEMPLATE_SCOPE_DIR, templatePagePath, templateStagedPagePath,
 } from '../prototype/paths.js'
 import type { PrototypePortalSlot } from '../prototype/paths.js'
 import {
@@ -498,6 +498,36 @@ function replaceTemplatePageSection(html: string, pageId: string, pageHtml: stri
     throw new Error(`prototype_stage：模板里找不到 pageId 为「${pageId}」的页面 section，请先在画布确认页面后重试`)
   }
   return html.slice(0, span.bodyStart) + pageHtml + html.slice(span.bodyEnd)
+}
+
+/** 按顺序替换页内唯一匹配的原文。 */
+function applyPageEdits(source: string, edits: readonly { readonly oldText: string; readonly newText: string }[]): string {
+  if (edits.length === 0) throw new Error('prototype_stage：pageEdits 至少需要一项替换')
+  let next = source
+  for (const [index, { oldText, newText }] of edits.entries()) {
+    const item = `prototype_stage：pageEdits 第 ${String(index + 1)} 项`
+    if (oldText === '') throw new Error(`${item}的 oldText 不能为空`)
+    const first = next.indexOf(oldText)
+    if (first === -1) throw new Error(`${item}未匹配到原文，请先 file_read 核对目标页源码`)
+    let count = 1
+    for (let match = next.indexOf(oldText, first + 1); match !== -1; match = next.indexOf(oldText, match + 1)) {
+      count += 1
+    }
+    if (count > 1) throw new Error(`${item}命中 ${String(count)} 处，请补充前后文使其唯一匹配`)
+    next = next.slice(0, first) + newText + next.slice(first + oldText.length)
+  }
+  return next
+}
+
+/** 读取单页暂存源码，只有暂存文件不存在时才读正式分页。 */
+function readTemplatePageSource(root: string, pageId: string): string {
+  const stagedPath = templateStagedPagePath(root, pageId)
+  try {
+    return readFileSync(stagedPath, 'utf8')
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+  }
+  return readFileSync(templatePagePath(root, pageId), 'utf8')
 }
 
 /**
@@ -1191,7 +1221,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
     defineTool({
       name: 'prototype_stage',
       description:
-        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方单页模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；多页模板精调优先按页提交：传 pageId + pageHtml（pageId 填该页 data-tpl-page-id，pageHtml 填该页完整干净正文，可带本页局部 `<style>` 与轻量 `<script>`），宿主落盘到 `.spec/prototypes/__template__/staged/<pageId>.html` 并自动做 `@scope` 隔离，避免跨页污染与旧样式堆叠；改页前先 file_read 该页暂存（`staged/<pageId>.html` 优先，否则 `pages/<pageId>.html`），不要读取或搜索 staged.json；两者必须同时传，不能与 html、portal、patches 混用。多页模板工作区（manifest.json 已存在）唯一写入通道是按页提交，patches/extraCss/extraScript 会被显式拒绝并提示改用 pageId + pageHtml；没有多页工作区的模板精调与需求原型仍可用 patches 兜底：按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML；把点选元素改成轮播、弹窗、抽屉、Tab 等复杂交互组件时用 patches + extraCss + extraScript 一次完成（newHtml 只放结构，样式与脚本分别放 extraCss、extraScript），宿主会把局部样式与脚本挂到目标模板页 section 末尾（有 pageId 作用域时 extraCss 自动包 `@scope (section[data-tpl-page-id="<pageId>"])`，无 pageId 作用域时挂页面末尾），仍要过质量门禁。传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
+        '把一次交互/多轮打磨的原型改动暂存为 staged.json，不覆盖正式版 index.html、不改需求正文。requirementId 可选：不传时把改动暂存为项目级统一活原型（.spec/prototypes/__project__/），传需求编号时暂存到该需求自己的原型，传保留值 "__template__" 时暂存到模板精调作用域（.spec/prototypes/__template__/）：模板精调只打磨当前官方模板，不读也不改任何业务需求正文与项目级正式原型，不接受 portal 分端写入。双端产品拆分生成时每次只提交一端：传 portal（user 或 admin）且 html 只写该端完整页面，不要包含另一端、不要手写端切换条；宿主把两端分别落到 .spec/prototypes/__project__/portals/，两端齐全后自动装配成一份双端单文件并注入主题与端切换运行时。html 是完整单文件 HTML（非空、≤512KB、无外链脚本）；多页模板局部小改优先用 pageId + pageEdits 精确替换，免去重吐整页；整页大改再用 pageId + pageHtml 提交完整正文（可带本页局部 `<style>` 与轻量 `<script>`），pageId 填该页 data-tpl-page-id，宿主落盘到 `.spec/prototypes/__template__/staged/<pageId>.html` 并自动做 `@scope` 隔离，避免跨页污染与旧样式堆叠；改页前先 file_read 该页暂存（`staged/<pageId>.html` 优先，否则 `pages/<pageId>.html`），不要读取或搜索 staged.json；pageEdits 与 pageHtml 二选一，不能和 html、portal 混用。多页模板工作区（manifest.json 已存在）只接受按页提交，拒绝 patches、extraCss 与 extraScript；没有多页工作区的模板精调与需求原型仍可用 patches 兜底：按 domPath 对当前基准（暂存版优先，其次正式版）做 remove/replace/style，不必重吐整份 HTML；把点选元素改成轮播、弹窗、抽屉、Tab 等复杂交互组件时用 patches + extraCss + extraScript 一次完成（newHtml 只放结构，样式与脚本分别放 extraCss、extraScript），宿主会把局部样式与脚本挂到目标模板页 section 末尾（有 pageId 作用域时 extraCss 自动包 `@scope (section[data-tpl-page-id="<pageId>"])`，无 pageId 作用域时挂页面末尾），仍要过质量门禁。传 portal 时只收完整 html。changeKind 区分 visual（只动表现）与 business（涉及业务口径），summary 是 1 到 4 条人话摘要，changedDomPaths 是本次涉及的元素路径（patch 的 domPath 会自动并入）。requirementProposedContent 可选，给出拟定的需求正文全文；正文基线由宿主读盘取得，不采信模型传入的旧正文，项目级与模板精调暂存不改任何需求正文。先过质量门禁，失败不动任何文件；确认后由宿主受控提交落盘。',
       parameters: {
         requirementId: { type: 'string', description: '需求编号，如 REQ-01；可选，不传表示项目级统一活原型，传 "__template__" 表示模板精调作用域' },
         portal: {
@@ -1200,8 +1230,20 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           description: '本次只提交的一端：user 用户端或 admin 管理端；可选，不传表示提交完整单端或双端页面。传了它只写该端完整 html，宿主自动装配双端',
         },
         html: { type: 'string', description: '大范围改版时的完整单文件 HTML，内联 CSS、无脚本外链；与 patches 至少给一个，≤512KB' },
-        pageId: { type: 'string', description: '模板精调专用：要替换正文的模板页 id（画布上 section 的 data-tpl-page-id），必须与 pageHtml 同时传，且 requirementId 只能是 "__template__"' },
-        pageHtml: { type: 'string', description: '模板精调专用：该页完整干净正文，可带本页局部 style 与轻量 script；落盘到 staged/<pageId>.html 并自动 @scope 隔离，保留 section 属性与其它页。与 pageId 同时传，不能和 html、portal、patches 混用' },
+        pageId: { type: 'string', description: '模板精调专用：要替换正文的模板页 id（画布上 section 的 data-tpl-page-id），搭配 pageHtml 或 pageEdits，且 requirementId 只能是 "__template__"' },
+        pageHtml: { type: 'string', description: '模板精调专用：该页完整正文，可带本页局部 style 与轻量 script；落盘到 staged/<pageId>.html 并自动 @scope 隔离，保留 section 属性与其它页。与 pageId 同时传，不能和 pageEdits、html、portal、patches 混用' },
+        pageEdits: {
+          type: 'array',
+          description: '多页模板局部小改专用（与 pageId 配合、与 pageHtml 二选一）：对目标页最新源码按顺序做精确唯一替换，免去重抄整页。每项含 oldText（须在页内精确出现 1 次，可带前后文消歧）与 newText。',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              oldText: { type: 'string', required: true },
+              newText: { type: 'string', required: true },
+            },
+          },
+        },
         patches: {
           type: 'array',
           description: '局部修改，按顺序应用；每项给 domPath 与 action：remove 删除该元素，replace 配 newHtml 换掉它，style 配 newCss 只改它的内联样式。目标元素必须命中，不静默跳过',
@@ -1246,28 +1288,35 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         const rawPageId = typeof args.pageId === 'string' ? args.pageId.trim() : ''
         const rawPageHtml = typeof args.pageHtml === 'string' ? args.pageHtml : ''
         const hasPageHtml = rawPageHtml.trim() !== ''
-        const hasPage = rawPageId !== '' || hasPageHtml
+        const pageEdits = args.pageEdits
+        const hasPage = rawPageId !== '' || hasPageHtml || pageEdits !== undefined
         const extraCss = typeof args.extraCss === 'string' ? args.extraCss.trim() : ''
         const extraScript = typeof args.extraScript === 'string' ? args.extraScript.trim() : ''
+        const hasTemplateWorkspace = isTemplate && readTemplateWorkspaceManifest(root) !== undefined
+        if (args.pageHtml !== undefined && pageEdits !== undefined) {
+          throw new Error('prototype_stage：pageHtml 与 pageEdits 必须二选一，不能同时传')
+        }
+        // 多页工作区只按页落盘，避免整份 HTML 与逐页分片分开演进。
+        if (hasTemplateWorkspace && (!hasPage || args.patches !== undefined
+          || args.extraCss !== undefined || args.extraScript !== undefined)) {
+          throw new Error('prototype_stage：多页模板工作区已统一为按页提交：请直接 file_read 目标页后使用 pageId + pageEdits 或 pageId + pageHtml，不要再传 patches / extraCss / extraScript。')
+        }
         if (hasPage) {
-          if (rawPageId === '' || !hasPageHtml) {
-            throw new Error('prototype_stage：pageId 与 pageHtml 必须同时传，否则不知道改哪一页、改成什么')
+          if (rawPageId === '' || (!hasPageHtml && pageEdits === undefined)) {
+            throw new Error('prototype_stage：pageId 和 pageHtml 或 pageEdits 必须同时传，否则不知道改哪一页、改成什么')
           }
           if (!isTemplate) {
-            throw new Error('prototype_stage：pageId/pageHtml 只用于模板精调作用域（requirementId 传 "__template__"）')
+            throw new Error('prototype_stage：pageId、pageHtml 与 pageEdits 只用于模板精调作用域（requirementId 传 "__template__"）')
+          }
+          if (pageEdits !== undefined && !hasTemplateWorkspace) {
+            throw new Error('prototype_stage：pageEdits 仅用于已播种的多页模板工作区，请重新打开模板后重试')
           }
           if (hasHtml || portal !== undefined || patches.length > 0) {
-            throw new Error('prototype_stage：传 pageId/pageHtml 时只替换该页正文，不能同时传 html、portal 或 patches')
+            throw new Error('prototype_stage：按页提交时只替换该页正文，不能同时传 html、portal 或 patches')
           }
         }
-        // 多页模板工作区只有一条写入通道：按页提交。patch 改整份 HTML 会与逐页分片
-        // 形成两套事实源，下一次按页拼装就可能用旧分片覆盖 patch，因此直接拒绝。
-        if (!hasPage && isTemplate && readTemplateWorkspaceManifest(root) !== undefined
-          && (patches.length > 0 || extraCss !== '' || extraScript !== '')) {
-          throw new Error('prototype_stage：多页模板工作区已统一为按页提交：请直接 file_read 目标页后使用 pageId + pageHtml 调用 prototype_stage，不要再传 patches / extraCss / extraScript。')
-        }
         if (!hasHtml && patches.length === 0 && !hasPage) {
-          throw new Error('prototype_stage 需要 html 或至少一条 patches：大范围改版传完整 html，模板单页改正文传 pageId + pageHtml，局部修改用 patches 在现有原型上改')
+          throw new Error('prototype_stage 需要 html 或至少一条 patches：大范围改版传完整 html，模板按页改正文传 pageId + pageHtml 或 pageId + pageEdits，其它原型局部修改用 patches')
         }
         // changeKind 的取值由工具参数的 enum 约束，execute 不再重复判定。
         const changeKind = args.changeKind
@@ -1289,9 +1338,12 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
         const baseContent = prototypeScopeText(root, scopeDir)
 
         if (hasPage) {
-          // 模板单页改正文：基准是当前暂存版或正式模板，只替换这一页内部正文。
+          const nextPageHtml = pageEdits === undefined
+            ? rawPageHtml
+            : applyPageEdits(readTemplatePageSource(root, rawPageId), pageEdits)
+          const pageHtml = assertHtml(nextPageHtml, 'prototype_stage')
+          // 用当前完整暂存版或正式模板检查更新后的页面质量。
           const pageBase = stageBaseHtml(root, scopeDir)
-          const pageHtml = assertHtml(rawPageHtml, 'prototype_stage')
           const html = assertHtml(replaceTemplatePageSection(pageBase, rawPageId, pageHtml), 'prototype_stage')
           const stagedHtml = injectPrototypeRuntimeShell(html)
           const pageQuality = validatePrototypeHtml(stagedHtml, baseContent, {})
@@ -1307,7 +1359,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
           }
           const pagePaths: string[] = [...new Set([`section[data-tpl-page-id="${rawPageId}"]`, ...explicitPaths])]
           // 播种过多页模板时工作区清单已落盘：按页改正文只落该页分片，再由工作区拼回暂存 HTML。
-          if (isTemplateScopeDir(scopeDir) && readTemplateWorkspaceManifest(root) !== undefined) {
+          if (hasTemplateWorkspace) {
             const staged = writeStagedTemplatePage(root, {
               pageId: rawPageId,
               pageHtml,
@@ -1325,7 +1377,7 @@ export function createPrototypeTools(rootInput: RootInput): ToolDefinition[] {
               patch_count: 0,
               created_at: staged.createdAt,
               staged_path: `.spec/prototypes/${scopeDir}/staged.json`,
-              note: '该页正文已写入 pages 分片并暂存到 staged.json；模板正式版、section 属性与其它页未改动，确认后由宿主受控提交。',
+              note: '该页正文已写入 staged 分片并同步 staged.json；模板正式版、section 属性与其它页未改动，确认后由宿主受控提交。',
             }
           }
           const staged: StagedPrototype = {

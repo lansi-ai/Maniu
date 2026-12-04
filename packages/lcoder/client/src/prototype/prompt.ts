@@ -1308,7 +1308,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
   const stagedFirstClause = input.hasStaged === undefined ? '（staged 优先，没有暂存再读 pages）' : ''
   const requirementLines = multiPage
     ? [
-      `1. 极简修改流：只改界面表现，prototype_stage 固定 requirementId "__template__" 与 changeKind 'visual'；改页前先 file_read 目标页${stagedFirstClause}，改完用 pageId + pageHtml 提交完整干净正文（含本页局部 style/轻量 script；引擎自动 @scope 隔离），summary 给 1 到 4 条人话要点，不要读取或搜索 staged.json。`,
+      `1. 极简修改流：只改界面表现，prototype_stage 固定 requirementId "__template__" 与 changeKind 'visual'；改页前先 file_read 目标页${stagedFirstClause}，改完后局部小改优先用 pageId + pageEdits（精确替换 oldText→newText，不必重抄整页），整页大改再用 pageId + pageHtml 提交完整正文（含本页局部 style/轻量 script；引擎自动 @scope 隔离），summary 给 1 到 4 条人话要点，不要读取或搜索 staged.json。`,
       `2. 视觉与组件自由度：颜色、圆角、阴影、字体只复用${cssVariables.length > 0 ? '下方变量清单里的真实变量' : 'tokens.css 的 :root 变量'}（禁止臆造），亮暗主题都要清晰可读；新建或改造轮播、弹窗、抽屉、步骤条等复杂组件时，直接用标准自包含 HTML + CSS + 轻量 JS 干净实现，不要盲套不熟悉内部结构的 .ui-* 复杂类；跨页跳转用 data-go-page，其余页保持原样。`,
       '3. 看图排障与交付：带截图或整页复核时，先对照截图与 file_read 的源码定位根因，一次改净（禁止用 !important 糊弄）；暂存不会覆盖正式版，能按常识补全的修改仍直接暂存出图，仅当指令明显有歧义（例如用户想新增或改造的功能在模板里已有专门页面）、涉及扩大改动范围（例如一句「改底栏」要同步改多页底栏）、或与已有页面定位冲突需要用户拍板时，直接调用 ask_user_question 弹 1 个精简的选项确认卡（推荐方案放第一个选项），不要只在纯文本末尾口头询问，也不要硬猜覆盖当前页；工具返回失败项时按失败项修正后重试 1 到 2 次，其余情况直接交付，用简洁人话说明根因与改动。',
     ]

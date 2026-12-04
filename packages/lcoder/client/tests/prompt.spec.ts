@@ -114,7 +114,8 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
     const delivery = prompt.split('【交付要求】')[1] ?? ''
     expect(delivery.match(/^\d+\. /gm) ?? []).toHaveLength(3)
     expect(delivery).toContain('极简修改流')
-    expect(delivery).toContain('pageId + pageHtml 提交完整干净正文')
+    expect(delivery).toContain('局部小改优先用 pageId + pageEdits（精确替换 oldText→newText，不必重抄整页）')
+    expect(delivery).toContain('整页大改再用 pageId + pageHtml 提交完整正文')
     expect(delivery).toContain('视觉与组件自由度')
     expect(delivery).toContain('data-go-page')
     expect(delivery).toContain('看图排障与交付')
