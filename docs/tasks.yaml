@@ -4941,6 +4941,18 @@ tracks:
       inferred: false
       note: "改了什么：新增 visual-audit-machine（idle/fixing/fixed/residual，issues/detailOpen/autoHealUsed/healTurnPending/autoHealRequestSeq，RESET/AUDIT_CLEAN/AUDIT_FOUND/HEAL_SEND_FAILED/TOGGLE_DETAIL）与 5 例纯状态机单测；studio-app 删掉视觉审计 3 个 useState 与 2 个 ref，改 useActorRef/useSelector，自动追修由 autoHealRequestSeq 单调计数驱动，暂存读取删 stagedReadDisposedRef 改 prototypeStaged 查询并保留 skipStagedReadRef；prototype-page 拆 EnsureQueryClientProvider 薄外壳，蓝图读取与 load() 的暂存/快照读取改 queryClient.query（staleTime 0，写后仍取最新），新增 prototype 前缀查询键。实际命令与结果：实现线机器 spec 5/5、studio 98/98、原型页 49/49、面板 13/13；主检出复跑 5+49 全绿；fast-check -Scope client typecheck/oxlint 通过、vitest 1393/1397（仍仅 app-launch-route 基线 4 例失败）；rebuild client 完成，build:artifacts 7/7 gates。未验项：未启动应用人工验收；实现线子会话中途额度耗尽，剩余 prototype-page 迁移与验证由监督窗口接手完成；因 fetchQuery 在 5.108 标记 deprecated，改用 queryClient.query 以过 no-deprecated 门禁。未 push。"
 
+    - id: T-437
+      title: 详情页只读查询迁三件套并落盘状态分层铁律
+      status: done
+      face: 用户端
+      type: 重构
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-436]
+      inferred: false
+      note: "改了什么：requirement-detail 拆 EnsureQueryClientProvider 薄外壳，评审报告/版本对比/修订批注三处手写读盘改 useQuery（新增 requirementReport/requirementCompare/requirementAnnotations 键，批注 staleTime Infinity 并删 snapshotCache ref 与 disposed 标记）；task-detail 同法拆壳，implementing 期证据清单改 taskEvidence 查询并在验收后 invalidate；docs/PROJECT-RULES.md §0 Stack 更新为 React 19 · XState v5 · Zustand v5 · TanStack Query v5，新增 §1.1 前端状态分层三条硬约束（只读查询用 Query、跨组件共享态与宿主事件镜像用 Zustand store、流式与乱序生命周期用 XState 机器）。实际命令与结果：实现线六个定向 spec 145/145；主检出合入（先 rebase 消解 query-keys 追加冲突）后复跑 11+48+13+45+24+4 全绿；fast-check -Scope client typecheck/oxlint 通过、vitest 1393/1397（仅 app-launch-route 基线 4 例失败）；rebuild client 完成，build:artifacts 7/7 gates。未验项：docs/PROJECT-RULES.zh.md 仓库中不存在（用户此前主动删除，按规则不恢复），双语同步仅落英文版；未跑 test:docs／markdown 门禁；未启动应用人工验收。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
