@@ -7,8 +7,8 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC_CHANNELS } from './contract.ts'
 import type {
-  PrototypeInteractionMode, PrototypeStudioFloatingBounds, PrototypeStudioHtmlPayload,
-  PrototypeStudioInspectControl, PrototypeStudioMode, PrototypeStudioOpenRequest,
+  PrototypeInteractionMode, PrototypeStudioFloatingBounds, PrototypeStudioHotPatchRequest,
+  PrototypeStudioHtmlPayload, PrototypeStudioInspectControl, PrototypeStudioMode, PrototypeStudioOpenRequest,
   PrototypeStudioSelectedAnchor,
 } from './contract.ts'
 import { REPO_ROOT } from './profile.ts'
@@ -343,6 +343,8 @@ export interface PrototypeStudioController {
   setInteraction(mode: PrototypeInteractionMode): void
   loadHtml(payload: PrototypeStudioHtmlPayload): void
   highlightPaths(paths: readonly string[]): void
+  /** 把本轮正在修改的 DOM 路径同步到 after/before 画布；空数组清除流光覆盖层。 */
+  setEditingPaths(paths: readonly string[]): void
   /** 把已选锚点编号同步到 after/before 画布。 */
   syncSelectedAnchors(anchors: readonly PrototypeStudioSelectedAnchor[]): void
   /** 胶囊悬停闪烁；null 清除。 */
@@ -407,6 +409,8 @@ function makeStudioUiView(request: PrototypeStudioOpenRequest): WebContentsView 
 
 const STUDIO_COMPARE_ZOOM_BASE_WIDTH = 1120
 const STUDIO_COMPARE_ZOOM_MIN = 0.45
+/** 原地热更新的等待上限；超时即按失败回退整页加载，避免画布停在旧内容。 */
+const STUDIO_HOT_PATCH_TIMEOUT_MS = 800
 
 function isCompareMode(mode: PrototypeStudioMode): boolean {
   return mode === 'compare-side-by-side' || mode === 'compare-fullscreen-pinned'
@@ -425,6 +429,15 @@ function studioPageIdOf(value: unknown): string {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return ''
   const pageId: unknown = Reflect.get(value, 'pageId')
   return typeof pageId === 'string' ? pageId.trim() : ''
+}
+
+/** 从画布热更新回执里取请求号与是否生效；形状不对按无效回执丢弃。 */
+function hotPatchResultOf(value: unknown): { readonly requestId: string; readonly applied: boolean } | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const requestId: unknown = Reflect.get(value, 'requestId')
+  const applied: unknown = Reflect.get(value, 'applied')
+  if (typeof requestId !== 'string' || requestId === '') return undefined
+  return { requestId, applied: applied === true }
 }
 
 function compareControlFor(role: 'before' | 'after', active: boolean): PrototypeStudioInspectControl {
@@ -473,10 +486,24 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
 
   let beforeView: WebContentsView | undefined
   let beforeHtml = request.beforeHtml
+  /** before 画布最近一次真正 loadURL 的 HTML；同一份正式版不重复整页重载。 */
+  let lastLoadedBeforeHtml: string | undefined
   let mode: PrototypeStudioMode = request.mode ?? 'split'
   let interaction: PrototypeInteractionMode = 'interact'
   /** 画布重载后要补发的锚点编号；不补发会让右侧胶囊还在、画布标号消失。 */
   let selectedAnchors: readonly PrototypeStudioSelectedAnchor[] = []
+  /** 本轮正在修改的 DOM 路径；画布重载后补发，让流光覆盖层跟着恢复。 */
+  let editingDomPaths: readonly string[] = []
+  /** after 画布是否已有可热更新的页面；首轮或回退整页加载期间为 false。 */
+  let afterLoaded = false
+  /** 最近一次 after 载入请求序号；迟到的失败回退不能覆盖更新的内容。 */
+  let afterLoadSeq = 0
+  let hotPatchSeq = 0
+  /** 等待回执的原地热更新；超时或画布回退时立即结算。 */
+  const pendingHotPatches = new Map<string, {
+    readonly resolve: (applied: boolean) => void
+    readonly timer: ReturnType<typeof setTimeout>
+  }>()
   /** 锚点定位请求要跨过一次画布重载：切页后新页面载入完成再补发一次。 */
   let pendingFocusDomPath: string | undefined
   let pendingFocusTimer: ReturnType<typeof setTimeout> | undefined
@@ -494,8 +521,13 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   window.contentView.addChildView(uiView)
   // 画布内点导航切页：只转发 after 画布（before 是对照版本），由协作界面同步右侧页面胶囊。
   afterView.webContents.on('ipc-message', (_event, channel: string, ...args: unknown[]) => {
-    if (channel !== IPC_CHANNELS.prototypeStudioPageChanged) return
     if (disposed || window.isDestroyed()) return
+    if (channel === IPC_CHANNELS.prototypeStudioHotPatchResult) {
+      const result = hotPatchResultOf(args[0])
+      if (result !== undefined) settleHotPatch(result.requestId, result.applied)
+      return
+    }
+    if (channel !== IPC_CHANNELS.prototypeStudioPageChanged) return
     const pageId = studioPageIdOf(args[0])
     if (pageId === '') return
     const ui = uiView.webContents
@@ -524,6 +556,57 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     }
   }
 
+  /** 结算一次原地热更新；迟到或重复的回执按已结算忽略。 */
+  function settleHotPatch(requestId: string, applied: boolean): void {
+    const pending = pendingHotPatches.get(requestId)
+    if (pending === undefined) return
+    pendingHotPatches.delete(requestId)
+    clearTimeout(pending.timer)
+    pending.resolve(applied)
+  }
+
+  /** 整页加载 after 画布：加载期间禁发热更新，did-finish-load 后再恢复。 */
+  function loadAfterHtml(html: string): void {
+    afterLoaded = false
+    if (afterView.webContents.isDestroyed()) return
+    void afterView.webContents.loadURL(prototypePreviewDataUrl(html))
+  }
+
+  /**
+   * 请求 after 画布原地应用新 HTML；画布回执 applied 或 800ms 超时后结算。
+   * 画布未就绪、窗口销毁或发送失败都按失败处理，由调用方回退整页 loadURL。
+   */
+  function requestHotPatch(html: string): Promise<boolean> {
+    if (disposed || window.isDestroyed() || afterView.webContents.isDestroyed()) return Promise.resolve(false)
+    hotPatchSeq += 1
+    const requestId = `hot-patch-${String(hotPatchSeq)}`
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        pendingHotPatches.delete(requestId)
+        resolve(false)
+      }, STUDIO_HOT_PATCH_TIMEOUT_MS)
+      pendingHotPatches.set(requestId, { resolve, timer })
+      const request: PrototypeStudioHotPatchRequest = { requestId, html }
+      afterView.webContents.send(IPC_CHANNELS.prototypeStudioHotPatch, request)
+    })
+  }
+
+  /**
+   * 载入新版 after HTML：已验证过页面则先原地热更新，画布回执不可用才回退整页加载。
+   * 首轮或画布正在整页加载时仍走 loadURL，避免向半成品页面打补丁。
+   */
+  async function applyAfterHtml(html: string): Promise<void> {
+    afterLoadSeq += 1
+    const seq = afterLoadSeq
+    if (!afterLoaded) {
+      loadAfterHtml(html)
+      return
+    }
+    const applied = await requestHotPatch(html)
+    // 只有最新一次请求可以回退整页加载；迟到的失败不能覆盖后发的新内容。
+    if (!applied && seq === afterLoadSeq) loadAfterHtml(html)
+  }
+
   function syncCompareBadges(active: boolean): void {
     if (disposed || window.isDestroyed()) return
     if (!afterView.webContents.isDestroyed()) {
@@ -541,10 +624,14 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   function syncCanvasControls(view: WebContentsView, role: 'before' | 'after'): void {
     view.webContents.on('did-finish-load', () => {
       if (disposed || view.webContents.isDestroyed()) return
+      if (role === 'after') afterLoaded = true
       view.webContents.setZoomFactor(role === 'before' ? beforeZoom : afterZoom)
       view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { interactionMode: interaction })
       if (selectedAnchors.length > 0) {
         view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { selectedAnchors })
+      }
+      if (editingDomPaths.length > 0) {
+        view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, { editingDomPaths })
       }
       if (isCompareMode(mode)) {
         view.webContents.send(IPC_CHANNELS.prototypeStudioInspectControl, compareControlFor(role, true))
@@ -594,6 +681,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   void afterView.webContents.loadURL(prototypePreviewDataUrl(request.html))
   if (isCompareMode(mode) && beforeHtml !== undefined) {
     void ensureBeforeView().webContents.loadURL(prototypePreviewDataUrl(beforeHtml))
+    lastLoadedBeforeHtml = beforeHtml
   }
   layout()
   if (isCompareMode(mode)) syncCompareBadges(true)
@@ -606,6 +694,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       mode = next
       if (nowCompare && beforeHtml !== undefined && beforeView === undefined) {
         void ensureBeforeView().webContents.loadURL(prototypePreviewDataUrl(beforeHtml))
+        lastLoadedBeforeHtml = beforeHtml
       }
       layout()
       if (nowCompare) syncCompareBadges(true)
@@ -616,17 +705,29 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       sendToCanvases({ interactionMode: next })
     },
     loadHtml(payload) {
-      void afterView.webContents.loadURL(prototypePreviewDataUrl(payload.html))
-      if (payload.beforeHtml !== undefined && payload.beforeHtml !== '') {
-        beforeHtml = payload.beforeHtml
-        void ensureBeforeView().webContents.loadURL(prototypePreviewDataUrl(payload.beforeHtml))
-      }
+      // 高亮先于新内容下发：热更新在同一帧应用覆盖层时能读到本轮改动路径。
       if (payload.highlightDomPaths !== undefined) {
         sendToCanvases({ highlightDomPaths: [...payload.highlightDomPaths] })
+      }
+      void applyAfterHtml(payload.html)
+      // 正式版没变就不重复整页重载；before 画布只在并排对比时才有。
+      if (payload.beforeHtml !== undefined && payload.beforeHtml !== '') {
+        if (payload.beforeHtml !== lastLoadedBeforeHtml || beforeView === undefined) {
+          beforeHtml = payload.beforeHtml
+          lastLoadedBeforeHtml = payload.beforeHtml
+          void ensureBeforeView().webContents.loadURL(prototypePreviewDataUrl(payload.beforeHtml))
+        }
       }
       layout()
     },
     highlightPaths(paths) { sendToCanvases({ highlightDomPaths: [...paths] }) },
+    setEditingPaths(paths) {
+      editingDomPaths = paths
+        .map(path => path.trim())
+        .filter(path => path !== '')
+        .slice(0, 200)
+      sendToCanvases({ editingDomPaths })
+    },
     syncSelectedAnchors(anchors) {
       selectedAnchors = anchors.map(anchor => ({ domPath: anchor.domPath, index: anchor.index }))
       sendToCanvases({ selectedAnchors })
@@ -677,6 +778,11 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
     dispose() {
       if (disposed) return
       disposed = true
+      for (const pending of pendingHotPatches.values()) {
+        clearTimeout(pending.timer)
+        pending.resolve(false)
+      }
+      pendingHotPatches.clear()
       if (pendingFocusTimer !== undefined) {
         clearTimeout(pendingFocusTimer)
         pendingFocusTimer = undefined

@@ -122,6 +122,8 @@ let focusSessionCalls: string[]
 let selectedAnchorCalls: StudioSelectedAnchor[][]
 /** 胶囊悬停下发的路径；null 表示移出。 */
 let hoveredAnchorCalls: (string | null)[]
+/** 每轮下发给画布的“修改中”DOM 路径。 */
+let editingPathCalls: string[][]
 /** 一键同类的下发路径。 */
 let selectSimilarCalls: string[]
 /** 锚点定位请求的路径。 */
@@ -198,6 +200,7 @@ function makeBridge(): StudioBridge {
     setPrototypeStudioMode: vi.fn(async (mode: string) => { modeCalls.push(mode) }),
     loadPrototypeStudioHtml: vi.fn(async (payload: StudioHtmlPayload) => { loadCalls.push(payload) }),
     highlightPrototypeStudioPaths: vi.fn(async (paths: readonly string[]) => { highlightCalls.push([...paths]) }),
+    setEditingPaths: vi.fn(async (paths: readonly string[]) => { editingPathCalls.push([...paths]) }),
     syncSelectedAnchors: vi.fn(async (anchors: readonly StudioSelectedAnchor[]) => {
       selectedAnchorCalls.push(anchors.map(anchor => ({ ...anchor })))
     }),
@@ -251,6 +254,7 @@ beforeEach(() => {
   focusSessionCalls = []
   selectedAnchorCalls = []
   hoveredAnchorCalls = []
+  editingPathCalls = []
   selectSimilarCalls = []
   focusAnchorCalls = []
   selectionListeners = []
@@ -2686,6 +2690,31 @@ describe('发送时序', () => {
     // 挂载时先读一次目录供模型芯片展示；发送时目录已空，只能在建会话后复用这份快照。
     expect(order).toEqual(['session/modelCatalog', 'session/create', 'openStream', 'session/prompt'])
     expect(element('studio-turn-running')).not.toBeNull()
+  })
+})
+
+describe('修改中流光路径', () => {
+  it('回合运行即下发本轮锚点去重路径，回合结束立即清空', async () => {
+    state.staged = null
+    const bridge = makeStreamBridge()
+    await renderApp(bridge)
+
+    emitSelection('body > div.hero', '核心数值卡')
+    emitSelection('body > div.hero', '重复点选')
+    emitSelection('form > input', '邮箱')
+    await typeInstruction('把主按钮改成主色')
+    await click('studio-send-instruction')
+
+    expect(editingPathCalls.at(-1)).toEqual(['body > div.hero', 'form > input'])
+    expect(element('studio-turn-running')).not.toBeNull()
+
+    emitLiveTurnStart()
+    emitEvent('api-session/status', 'chat-1', true)
+    await flush()
+    emitEvent('api-session/status', 'chat-1', false)
+    await flush()
+
+    expect(editingPathCalls.at(-1)).toEqual([])
   })
 })
 

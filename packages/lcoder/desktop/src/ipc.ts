@@ -692,6 +692,16 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     if (anchors === undefined) throw new Error('lcoder: 锚点编号不合法')
     prototypeStudio?.syncSelectedAnchors(anchors)
   })
+  ipcMain.handle(IPC_CHANNELS.prototypeStudioSetEditingPaths, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (!Array.isArray(value)) throw new Error('lcoder: 编辑路径不合法')
+    const paths: string[] = []
+    for (const path of value) {
+      if (typeof path !== 'string') throw new Error('lcoder: 编辑路径不合法')
+      const trimmed = path.trim()
+      if (trimmed !== '') paths.push(trimmed.slice(0, 2000))
+    }
+    prototypeStudio?.setEditingPaths(paths)
+  })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioHoverAnchor, (_event: IpcMainInvokeEvent, value: unknown) => {
     if (value !== null && typeof value !== 'string') throw new Error('lcoder: 锚点悬停路径不合法')
     prototypeStudio?.setHoveredAnchor(value === null ? null : value.slice(0, 2000))

@@ -91,6 +91,8 @@ export interface StudioHostApi {
   loadPrototypeStudioHtml(payload: StudioHtmlPayload): Promise<void>
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
   syncSelectedAnchors(anchors: readonly StudioSelectedAnchor[]): Promise<void>
+  /** 把本轮正在修改的 DOM 路径同步到画布；空数组立即清除流光覆盖层。 */
+  setEditingPaths?(paths: readonly string[]): Promise<void>
   setHoveredAnchor(domPath: string | null): Promise<void>
   selectSimilarAnchors(domPath: string): Promise<void>
   focusAnchor(domPath: string): Promise<void>
@@ -130,6 +132,7 @@ export interface StudioBridge {
   readonly loadPrototypeStudioHtml?: StudioHostApi['loadPrototypeStudioHtml']
   readonly highlightPrototypeStudioPaths?: StudioHostApi['highlightPrototypeStudioPaths']
   readonly syncSelectedAnchors?: StudioHostApi['syncSelectedAnchors']
+  readonly setEditingPaths?: StudioHostApi['setEditingPaths']
   readonly setHoveredAnchor?: StudioHostApi['setHoveredAnchor']
   readonly selectSimilarAnchors?: StudioHostApi['selectSimilarAnchors']
   readonly focusAnchor?: StudioHostApi['focusAnchor']
@@ -168,6 +171,7 @@ export function studioBridge(): StudioBridge | undefined {
     loadPrototypeStudioHtml: payload => host.loadPrototypeStudioHtml(payload),
     highlightPrototypeStudioPaths: paths => host.highlightPrototypeStudioPaths(paths),
     syncSelectedAnchors: anchors => host.syncSelectedAnchors(anchors),
+    setEditingPaths: paths => host.setEditingPaths(paths),
     setHoveredAnchor: domPath => host.setHoveredAnchor(domPath),
     selectSimilarAnchors: domPath => host.selectSimilarAnchors(domPath),
     focusAnchor: domPath => host.focusAnchor(domPath),

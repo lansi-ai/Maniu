@@ -130,6 +130,20 @@ function finiteNumberOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
+/** 本轮锚点去重后的非空 DOM 路径；画布用它绘制修改中的流光覆盖层。 */
+function editingPathsOfAnchors(anchors: readonly StudioAnchorDraft[] | undefined): string[] {
+  if (anchors === undefined) return []
+  const seen = new Set<string>()
+  const paths: string[] = []
+  for (const anchor of anchors) {
+    const path = anchor.domPath.trim()
+    if (path === '' || seen.has(path)) continue
+    seen.add(path)
+    paths.push(path)
+  }
+  return paths
+}
+
 /** 合并上下文用量：新帧只覆盖它确实报了的字段，另一半沿用上一帧。 */
 function mergeContextUsage(current: ChatContextUsage, next: ChatContextUsage): ChatContextUsage {
   const used = next.used ?? current.used
@@ -818,7 +832,15 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     pendingAutoHealRef.current = null
     visualAuditActorRef.send({ type: 'RESET' })
     void bridge?.markAuditPaths?.([])
+    // 手动改稿、切页或新会话都会中断当前修改：立刻撤掉画布上的流光覆盖层。
+    void bridge?.setEditingPaths?.([])
   }, [bridge, visualAuditActorRef])
+
+  /** 协作流运行态：本轮有锚点才点亮流光覆盖层，回合结束立即撤掉。 */
+  const handleRunningChange = (running: boolean): void => {
+    setTurnRunning(running)
+    void bridge?.setEditingPaths?.(running ? editingPathsOfAnchors(turn?.anchors) : [])
+  }
 
   useEffect(() => () => {
     if (visualAuditTimerRef.current !== null) clearTimeout(visualAuditTimerRef.current)
@@ -2929,7 +2951,7 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
           streamId={followStreamId}
           turn={turn}
           onStageComplete={refreshAfterTurn}
-          onRunningChange={setTurnRunning}
+          onRunningChange={handleRunningChange}
           onStagePreview={previewStagedChange}
           onFocusAnchor={focusAnchorOnCanvas}
           changeCard={staged === null

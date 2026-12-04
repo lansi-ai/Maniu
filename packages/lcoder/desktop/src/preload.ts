@@ -159,6 +159,8 @@ const api: LcoderApi = {
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioHighlightPaths, paths) as Promise<void>,
   syncSelectedAnchors: (anchors: readonly PrototypeStudioSelectedAnchor[]) =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSyncAnchors, [...anchors]) as Promise<void>,
+  setEditingPaths: (paths: readonly string[]) =>
+    ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioSetEditingPaths, [...paths]) as Promise<void>,
   setHoveredAnchor: (domPath: string | null) =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeStudioHoverAnchor, domPath) as Promise<void>,
   selectSimilarAnchors: (domPath: string) =>

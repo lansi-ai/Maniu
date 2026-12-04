@@ -57,6 +57,39 @@ const PICKER_CURSOR_STYLE = [
   '[data-testid="prototype-preview-hint"] button { cursor: pointer !important; }',
 ].join('\n')
 
+/** 覆盖层根节点标记：固定定位、不拦截指针；所有修改中覆盖块都挂在它下面。 */
+const OVERLAY_LAYER_ATTR = 'data-lcoder-overlay-node'
+/** 单个覆盖块的标记；移除时先标记 leaving 淡出再删。 */
+const OVERLAY_BLOCK_ATTR = 'data-lcoder-overlay-block'
+/** 覆盖层样式表标记；注入到 documentElement，原型重写 body/head 也不会丢。 */
+const OVERLAY_STYLE_ATTR = 'data-lcoder-overlay-style'
+/** 编辑中根属性：让既有 #N 选中标号整体降透明度。 */
+const EDITING_ROOT_ATTR = 'data-lcoder-editing'
+const OVERLAY_FADE_IN_MS = 180
+const OVERLAY_FADE_OUT_MS = 200
+const OVERLAY_FLASH_MS = 650
+const OVERLAY_MAX_PATHS = 200
+
+const OVERLAY_STYLE_CSS = [
+  `[${OVERLAY_LAYER_ATTR}="true"]{position:fixed;inset:0;z-index:2147483600;pointer-events:none;overflow:hidden;contain:layout style;}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}]{position:absolute;box-sizing:border-box;pointer-events:none;opacity:0;transition:opacity ${String(OVERLAY_FADE_IN_MS)}ms ease-out;}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-ready="true"]{opacity:1;}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-leaving="true"]{opacity:0 !important;transition:opacity ${String(OVERLAY_FADE_OUT_MS)}ms ease-in !important;}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-surface]{position:absolute;inset:0;box-sizing:border-box;border-radius:inherit;background:rgba(79,140,255,.09);border:1px solid rgba(79,140,255,.42);box-shadow:inset 0 0 0 1px rgba(79,140,255,.08);animation:lcoder-overlay-breathe 2.2s ease-in-out infinite;overflow:hidden;}`,
+  `[${OVERLAY_LAYER_ATTR}="true"][data-lcoder-overlay-theme="light"] [data-lcoder-overlay-surface]{background:rgba(59,130,246,.10);border-color:rgba(59,130,246,.45);}`,
+  '[data-lcoder-overlay-surface]::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 32%,rgba(79,140,255,.22) 50%,transparent 68%);background-size:220% 100%;background-repeat:no-repeat;animation:lcoder-overlay-shimmer 2.1s linear infinite;pointer-events:none;}',
+  `[${OVERLAY_LAYER_ATTR}="true"][data-lcoder-overlay-theme="light"] [data-lcoder-overlay-surface]::after{background-image:linear-gradient(110deg,transparent 32%,rgba(59,130,246,.24) 50%,transparent 68%);}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-flash]{position:absolute;box-sizing:border-box;pointer-events:none;border:1.5px solid rgba(34,197,94,.65);background:rgba(34,197,94,.10);border-radius:inherit;}`,
+  `html[${EDITING_ROOT_ATTR}="true"] [data-lcoder-selected-index],html[${EDITING_ROOT_ATTR}="true"] [data-lcoder-selected-badge]{opacity:.35 !important;}`,
+  '@keyframes lcoder-overlay-breathe{0%,100%{opacity:.78;}50%{opacity:1;}}',
+  '@keyframes lcoder-overlay-shimmer{0%{background-position:0% 0;}100%{background-position:100% 0;}}',
+  '@media (prefers-reduced-motion: reduce){',
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-surface]{animation:none !important;opacity:1 !important;}`,
+  '[data-lcoder-overlay-surface]::after{animation:none !important;content:none !important;}',
+  '}',
+].join('\n')
+
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -109,6 +142,10 @@ ipcRenderer.on(IPC_CHANNELS.prototypeStudioInspectControl, (_event, payload: unk
     setSelectionMode(interaction === 'select')
     return
   }
+  if (Array.isArray(payload.editingDomPaths)) {
+    applyEditingOverlays(document, payload.editingDomPaths)
+    return
+  }
   let appliedAnchorControl = false
   if (Array.isArray(payload.selectedAnchors)) {
     applySelectedAnchors(payload.selectedAnchors)
@@ -130,6 +167,20 @@ ipcRenderer.on(IPC_CHANNELS.prototypeStudioInspectControl, (_event, payload: unk
     paths.push(path.slice(0, 2000))
   }
   applyHighlightPaths(paths)
+})
+
+// 原地热更新下行：画布同步应用新 HTML 并回执结果；失败由主进程回退整页加载。
+ipcRenderer.on(IPC_CHANNELS.prototypeStudioHotPatch, (_event, payload: unknown) => {
+  if (!isRecord(payload)) return
+  const requestId = typeof payload.requestId === 'string' ? payload.requestId : ''
+  const html = typeof payload.html === 'string' ? payload.html : ''
+  if (requestId === '' || html === '') return
+  const result = applyHotPatchHtml(document, html)
+  ipcRenderer.send(IPC_CHANNELS.prototypeStudioHotPatchResult, {
+    requestId,
+    applied: result.applied,
+    patchedPages: result.patchedPages,
+  })
 })
 
 // 体检红框下行：只接受字符串数组，空数组清除全部标注。
@@ -527,6 +578,9 @@ function markChanged(element: HTMLElement): void {
 /** 按 DOM 路径集合标记待修改元素；空集合只清旧标记。 */
 function applyHighlightPaths(paths: readonly string[]): void {
   clearChangedMarks()
+  lastHighlightDomPaths = paths.length > 0 ? [...paths] : []
+  // 清空高亮且当前没有编辑覆盖层时，上一轮的编辑路径不再算“刚结束”，避免下次热更新误闪。
+  if (paths.length === 0 && overlayPaths.length === 0) recentEditingDomPaths = []
   if (paths.length === 0) return
   const wanted = new Set(paths)
   for (const element of document.querySelectorAll('*')) {
@@ -807,6 +861,478 @@ function applyAuditMarks(paths: readonly string[]): void {
   }
 }
 
+/** 当前覆盖层宿主文档与路径；同一时刻只服务一个画布文档。 */
+let overlayDoc: Document | undefined
+let overlayLayer: HTMLElement | undefined
+let overlayRaf: number | null = null
+let overlayPaths: readonly string[] = []
+let overlayBlocks = new Map<string, HTMLElement>()
+/** 最近一次非空的编辑路径：热更新收尾微闪在没有 highlightDomPaths 时兜底。 */
+let recentEditingDomPaths: readonly string[] = []
+/** 最近一次高亮路径：本轮暂存改动区域，热更新生效后用它做绿色微闪。 */
+let lastHighlightDomPaths: readonly string[] = []
+
+function lcoderChromeSelector(): string {
+  return `[data-lcoder-canvas-chrome],[${OVERLAY_LAYER_ATTR}="true"]`
+}
+
+function hasLcoderAttribute(element: Element): boolean {
+  for (const attribute of element.attributes) {
+    if (attribute.name.startsWith('data-lcoder-')) return true
+  }
+  return false
+}
+
+/** 注入覆盖层样式；挂 documentElement，原型换 head/body 都不会丢掉。 */
+function ensureOverlayStyle(doc: Document): void {
+  if (doc.querySelector(`style[${OVERLAY_STYLE_ATTR}]`) !== null) return
+  const style = doc.createElement('style')
+  style.setAttribute(OVERLAY_STYLE_ATTR, '')
+  style.textContent = OVERLAY_STYLE_CSS
+  doc.documentElement.append(style)
+}
+
+/** 取或建覆盖层根节点；切换文档时丢掉旧层，避免节点挂错 document。 */
+function ensureOverlayLayer(doc: Document): HTMLElement {
+  ensureOverlayStyle(doc)
+  if (overlayLayer !== undefined && overlayLayer.ownerDocument === doc && doc.documentElement.contains(overlayLayer)) {
+    return overlayLayer
+  }
+  overlayLayer?.remove()
+  const layer = doc.createElement('div')
+  layer.setAttribute(OVERLAY_LAYER_ATTR, 'true')
+  layer.setAttribute('aria-hidden', 'true')
+  doc.documentElement.append(layer)
+  overlayLayer = layer
+  overlayDoc = doc
+  overlayBlocks = new Map()
+  return layer
+}
+
+/** 画布主题：模板壳在 body 写 data-stage-theme，浅色主题走更淡的蓝。 */
+function overlayThemeOf(doc: Document): 'light' | 'dark' {
+  const theme = doc.body.getAttribute('data-stage-theme')
+    ?? doc.documentElement.getAttribute('data-stage-theme')
+  return theme === 'light' ? 'light' : 'dark'
+}
+
+/** 目标元素的计算圆角；取不到或为 0 时用 6px，避免直角覆盖块太硬。 */
+function borderRadiusOf(element: Element): string {
+  const view = element.ownerDocument.defaultView
+  if (view === null) return '6px'
+  try {
+    const value = view.getComputedStyle(element).borderRadius.trim()
+    if (value === '' || value === '0px' || value === '0') return '6px'
+    return value
+  } catch {
+    return '6px'
+  }
+}
+
+/** 归一化下行路径：去空白、去重、限长限数量。 */
+function normalizeOverlayPaths(paths: readonly unknown[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const value of paths) {
+    if (typeof value !== 'string') continue
+    const path = value.trim().slice(0, 2000)
+    if (path === '' || seen.has(path)) continue
+    seen.add(path)
+    result.push(path)
+    if (result.length >= OVERLAY_MAX_PATHS) break
+  }
+  return result
+}
+
+/** 下一帧回调；测试文档没有 defaultView 时退回宏任务。 */
+function nextOverlayFrame(doc: Document, callback: () => void): void {
+  const view = doc.defaultView
+  if (view !== null && typeof view.requestAnimationFrame === 'function') {
+    view.requestAnimationFrame(callback)
+    return
+  }
+  setTimeout(callback, 0)
+}
+
+/** 建一个覆盖块；外层只负责定位与淡入淡出，内层负责呼吸与斜向流光。 */
+function createOverlayBlock(doc: Document, layer: HTMLElement, kind: 'editing' | 'flash'): HTMLElement {
+  const block = doc.createElement('div')
+  block.setAttribute(OVERLAY_BLOCK_ATTR, 'true')
+  block.setAttribute('data-lcoder-overlay-kind', kind)
+  const surface = doc.createElement('div')
+  surface.setAttribute(kind === 'flash' ? 'data-lcoder-overlay-flash' : 'data-lcoder-overlay-surface', 'true')
+  block.append(surface)
+  layer.append(block)
+  nextOverlayFrame(doc, () => {
+    if (block.isConnected) block.setAttribute('data-lcoder-overlay-ready', 'true')
+  })
+  return block
+}
+
+/** 让覆盖块贴合目标矩形；目标不存在时隐藏，绝不读取或改写目标样式。 */
+function positionOverlayBlock(block: HTMLElement, target: Element | undefined): void {
+  if (target === undefined) {
+    block.hidden = true
+    return
+  }
+  const rect = target.getBoundingClientRect()
+  block.hidden = false
+  block.style.left = `${String(Math.round(rect.left))}px`
+  block.style.top = `${String(Math.round(rect.top))}px`
+  block.style.width = `${String(Math.max(0, Math.round(rect.width)))}px`
+  block.style.height = `${String(Math.max(0, Math.round(rect.height)))}px`
+  block.style.borderRadius = borderRadiusOf(target)
+}
+
+/** 重排全部编辑覆盖块；平移/缩放/滚动/热更新后都可以安全重跑。 */
+function syncEditingOverlays(doc: Document): void {
+  if (overlayDoc !== doc || overlayLayer === undefined) return
+  overlayLayer.setAttribute('data-lcoder-overlay-theme', overlayThemeOf(doc))
+  for (const [path, block] of overlayBlocks) {
+    positionOverlayBlock(block, elementByDomPath(path))
+  }
+}
+
+/** 启动逐帧同步；停止条件由路径清空或文档切换负责。 */
+function startOverlaySync(doc: Document): void {
+  if (overlayDoc !== doc || overlayPaths.length === 0) return
+  const view = doc.defaultView
+  if (view === null || typeof view.requestAnimationFrame !== 'function' || overlayRaf !== null) return
+  const tick = (): void => {
+    overlayRaf = null
+    if (overlayPaths.length === 0 || overlayDoc !== doc) return
+    syncEditingOverlays(doc)
+    overlayRaf = view.requestAnimationFrame(tick)
+  }
+  overlayRaf = view.requestAnimationFrame(tick)
+}
+
+function stopOverlaySync(doc: Document | undefined): void {
+  if (overlayRaf === null) return
+  doc?.defaultView?.cancelAnimationFrame(overlayRaf)
+  overlayRaf = null
+}
+
+/** 淡出并移除旧覆盖块；超时后再删，避免立刻消失的闪断。 */
+function retireOverlayBlock(block: HTMLElement): void {
+  block.setAttribute('data-lcoder-overlay-leaving', 'true')
+  setTimeout(() => { block.remove() }, OVERLAY_FADE_OUT_MS)
+}
+
+/**
+ * 应用本轮编辑路径：按 DOM 路径画固定定位的冷蓝流光框。
+ * 覆盖块只读取 `getBoundingClientRect()` 与计算圆角，不改目标元素任何样式。
+ * @param doc - 目标文档。
+ * @param paths - 本轮正在修改的 DOM 路径；空数组淡出并清除全部覆盖块。
+ */
+export function applyEditingOverlays(doc: Document, paths: readonly unknown[]): void {
+  const layer = ensureOverlayLayer(doc)
+  layer.setAttribute('data-lcoder-overlay-theme', overlayThemeOf(doc))
+  const nextPaths = normalizeOverlayPaths(paths)
+  overlayPaths = nextPaths
+  if (nextPaths.length > 0) recentEditingDomPaths = [...nextPaths]
+  doc.documentElement.toggleAttribute(EDITING_ROOT_ATTR, nextPaths.length > 0)
+
+  const wanted = new Set(nextPaths)
+  for (const [path, block] of overlayBlocks) {
+    if (wanted.has(path)) continue
+    overlayBlocks.delete(path)
+    retireOverlayBlock(block)
+  }
+  for (const path of nextPaths) {
+    let block = overlayBlocks.get(path)
+    if (block === undefined) {
+      block = createOverlayBlock(doc, layer, 'editing')
+      block.setAttribute('data-dom-path', path)
+      overlayBlocks.set(path, block)
+    }
+    positionOverlayBlock(block, elementByDomPath(path))
+  }
+  layer.toggleAttribute('data-lcoder-overlay-idle', nextPaths.length === 0)
+  if (nextPaths.length === 0) {
+    stopOverlaySync(doc)
+    // 空路径先让覆盖块淡出；同一时刻没有新路径才把空层也摘掉，避免留下不可见节点。
+    setTimeout(() => {
+      if (overlayPaths.length > 0 || overlayLayer !== layer) return
+      layer.remove()
+      overlayLayer = undefined
+      overlayDoc = undefined
+    }, OVERLAY_FADE_OUT_MS)
+    return
+  }
+  startOverlaySync(doc)
+}
+
+/** 热更新收尾微闪：给本次改动路径加 650ms 柔和绿框，到时自动移除。 */
+function flashUpdatedOverlays(doc: Document, paths: readonly string[]): void {
+  const nextPaths = normalizeOverlayPaths(paths)
+  if (nextPaths.length === 0) return
+  const layer = ensureOverlayLayer(doc)
+  for (const path of nextPaths) {
+    const block = createOverlayBlock(doc, layer, 'flash')
+    block.setAttribute('data-dom-path', path)
+    positionOverlayBlock(block, elementByDomPath(path))
+    setTimeout(() => {
+      block.remove()
+      // 闪光块是最后一批视觉节点且当前不在编辑时，把空层也一起摘掉。
+      if (overlayPaths.length > 0 || overlayLayer !== layer) return
+      if (layer.querySelectorAll(`[${OVERLAY_BLOCK_ATTR}]`).length > 0) return
+      layer.remove()
+      overlayLayer = undefined
+      overlayDoc = undefined
+    }, OVERLAY_FLASH_MS)
+  }
+}
+
+/** 覆盖层活动期间的滚动/resize 兜底同步（逐帧循环之外的低频路径）。 */
+function syncActiveOverlays(): void {
+  if (overlayDoc === undefined || overlayPaths.length === 0) return
+  syncEditingOverlays(overlayDoc)
+}
+
+/** 单页原型可能用这些约定容器承载正文；没有 section 时只认它们才敢原地替换。 */
+const STABLE_BODY_ROOT_IDS = new Set(['app', 'root', 'main'])
+
+function stableSinglePageRoot(body: Element): Element | undefined {
+  let only: Element | undefined
+  let count = 0
+  for (const child of body.children) {
+    if (child.hasAttribute('data-lcoder-canvas-chrome') || child.hasAttribute(OVERLAY_LAYER_ATTR)) continue
+    count += 1
+    only = child
+    const id = child.getAttribute('id') ?? ''
+    if (STABLE_BODY_ROOT_IDS.has(id) || child.tagName.toLowerCase() === 'main') return child
+  }
+  return count === 1 ? only : undefined
+}
+
+function pageSectionsOf(body: Element): Element[] {
+  return Array.from(body.querySelectorAll('section[data-tpl-page-id]'))
+    .filter(section => section.closest(lcoderChromeSelector()) === null)
+}
+
+function pageIdOfSection(section: Element): string {
+  return (section.getAttribute('data-tpl-page-id') ?? '').trim()
+}
+
+/** 把源元素的普通属性同步到目标元素；lcoder 检查器属性一律不参与。 */
+function copyPlainAttributes(live: Element, next: Element): void {
+  for (const attribute of Array.from(live.attributes)) {
+    if (attribute.name.startsWith('data-lcoder-')) continue
+    if (!next.hasAttribute(attribute.name)) live.removeAttribute(attribute.name)
+  }
+  for (const attribute of Array.from(next.attributes)) {
+    if (attribute.name.startsWith('data-lcoder-')) continue
+    if (live.getAttribute(attribute.name) !== attribute.value) live.setAttribute(attribute.name, attribute.value)
+  }
+}
+
+function headStyleBlocksOf(doc: Document): Element[] {
+  return Array.from(doc.head.querySelectorAll('style')).filter(style => !hasLcoderAttribute(style))
+}
+
+/** 只更新内容或属性发生变化的 head 样式块；未变块保持原节点引用。 */
+function syncHeadStyles(doc: Document, nextDoc: Document): void {
+  const live = headStyleBlocksOf(doc)
+  const incoming = headStyleBlocksOf(nextDoc)
+  for (let index = 0; index < incoming.length; index += 1) {
+    const nextStyle = incoming[index]
+    if (nextStyle === undefined) continue
+    const current = live[index]
+    if (current === undefined) {
+      doc.head.append(doc.importNode(nextStyle, true))
+      continue
+    }
+    if (samePlainAttributes(current, nextStyle) && current.textContent === nextStyle.textContent) continue
+    copyPlainAttributes(current, nextStyle)
+    current.textContent = nextStyle.textContent
+  }
+  for (let index = incoming.length; index < live.length; index += 1) live[index]?.remove()
+}
+
+function samePlainAttributes(left: Element, right: Element): boolean {
+  const leftAttributes = Array.from(left.attributes).filter(attribute => !attribute.name.startsWith('data-lcoder-'))
+  const rightAttributes = Array.from(right.attributes).filter(attribute => !attribute.name.startsWith('data-lcoder-'))
+  if (leftAttributes.length !== rightAttributes.length) return false
+  return rightAttributes.every(attribute => left.getAttribute(attribute.name) === attribute.value)
+}
+
+/** body 数据属性随新版本同步；sticky 的 lcoder 根属性除外。 */
+function syncBodyAttributes(doc: Document, nextDoc: Document): void {
+  const live = doc.body
+  const next = nextDoc.body
+  for (const attribute of Array.from(live.attributes)) {
+    if (attribute.name.startsWith('data-lcoder-')) continue
+    if (!next.hasAttribute(attribute.name)) live.removeAttribute(attribute.name)
+  }
+  for (const attribute of Array.from(next.attributes)) {
+    if (attribute.name.startsWith('data-lcoder-')) continue
+    if (live.getAttribute(attribute.name) !== attribute.value) live.setAttribute(attribute.name, attribute.value)
+  }
+}
+
+interface ScrollSnapshot {
+  readonly path: readonly number[]
+  readonly top: number
+  readonly left: number
+}
+
+/** 采集容器内所有滚动位置；用子节点下标记录，替换后仍能找回同一结构位置。 */
+function collectScrollSnapshots(root: Element): ScrollSnapshot[] {
+  const snapshots: ScrollSnapshot[] = []
+  const record = (element: Element, path: readonly number[]): void => {
+    if (element.scrollTop > 0 || element.scrollLeft > 0) {
+      snapshots.push({ path, top: element.scrollTop, left: element.scrollLeft })
+    }
+  }
+  record(root, [])
+  const visit = (element: Element, path: readonly number[]): void => {
+    record(element, path)
+    for (let index = 0; index < element.children.length; index += 1) {
+      const child = element.children[index]
+      if (child !== undefined) visit(child, [...path, index])
+    }
+  }
+  for (let index = 0; index < root.children.length; index += 1) {
+    const child = root.children[index]
+    if (child !== undefined) visit(child, [index])
+  }
+  return snapshots
+}
+
+function restoreScrollSnapshots(root: Element, snapshots: readonly ScrollSnapshot[]): void {
+  for (const snapshot of snapshots) {
+    let element = root
+    let found = true
+    for (const index of snapshot.path) {
+      const child = element.children.item(index)
+      if (child === null) {
+        found = false
+        break
+      }
+      element = child
+    }
+    if (!found) continue
+    element.scrollTop = snapshot.top
+    element.scrollLeft = snapshot.left
+  }
+}
+
+function scriptKey(script: Element): string {
+  return `${script.getAttribute('src') ?? ''}\u0000${script.getAttribute('type') ?? ''}\u0000${script.textContent}`
+}
+
+/** 只重建新增或内容变化的脚本节点；未变脚本保持原引用，不重复执行。 */
+function rerunChangedScripts(container: Element, previous: readonly Element[]): void {
+  const scripts = Array.from(container.querySelectorAll('script'))
+  scripts.forEach((script, index) => {
+    const before = previous[index]
+    if (before !== undefined && scriptKey(before) === scriptKey(script)) return
+    const executable = container.ownerDocument.createElement('script')
+    for (const attribute of Array.from(script.attributes)) executable.setAttribute(attribute.name, attribute.value)
+    executable.textContent = script.textContent
+    script.replaceWith(executable)
+  })
+}
+
+/** 去掉检查器临时节点与属性后的页面内容指纹；选中序号框不应被当成内容改动。 */
+function normalizedInnerHtml(element: Element): string {
+  const clone = element.cloneNode(true)
+  if (clone.nodeType !== Node.ELEMENT_NODE) return element.innerHTML
+  const root = clone as Element
+  for (const node of root.querySelectorAll('[data-lcoder-canvas-chrome]')) node.remove()
+  for (const node of [root, ...Array.from(root.querySelectorAll('*'))]) {
+    for (const attribute of Array.from(node.attributes)) {
+      if (attribute.name.startsWith('data-lcoder-')) node.removeAttribute(attribute.name)
+    }
+  }
+  return root.innerHTML
+}
+
+/** 页面内容与关键属性完全一致时不触碰原节点。 */
+function samePageContent(live: Element, next: Element): boolean {
+  if (normalizedInnerHtml(live) !== normalizedInnerHtml(next)) return false
+  return samePlainAttributes(live, next)
+}
+
+/**
+ * 在一个容器内原地应用新内容：先采集滚动位置，只替换 innerHTML，
+ * 重跑新增/变化脚本后立刻恢复滚动；外层画布 transform 完全不受影响。
+ */
+function patchContainerContent(live: Element, next: Element): boolean {
+  if (live.tagName !== next.tagName) return false
+  const scrolls = collectScrollSnapshots(live)
+  const previousScripts = Array.from(live.querySelectorAll('script'))
+  live.innerHTML = next.innerHTML
+  copyPlainAttributes(live, next)
+  rerunChangedScripts(live, previousScripts)
+  restoreScrollSnapshots(live, scrolls)
+  return true
+}
+
+/**
+ * 把整份新 HTML 原地热更新到当前文档；不经过 IPC，纯 DOM 操作。
+ *
+ * 安全回退：画布布局变化、模板页增删、单页没有稳定正文容器、解析失败时
+ * 返回 `{ applied:false }`，由主进程回退整页 loadURL。
+ * @param doc - 当前画布文档。
+ * @param nextHtml - 新版本完整 HTML。
+ * @returns 是否应用成功与本轮实际替换的页数。
+ */
+export function applyHotPatchHtml(doc: Document, nextHtml: string): { applied: boolean; patchedPages: number } {
+  const failure = { applied: false, patchedPages: 0 }
+  try {
+    const nextDoc = new DOMParser().parseFromString(nextHtml, 'text/html')
+    const liveBody = doc.body
+    const nextBody = nextDoc.body
+    const liveLayout = liveBody.getAttribute('data-canvas-layout') ?? ''
+    const nextLayout = nextBody.getAttribute('data-canvas-layout') ?? ''
+    if (liveLayout !== nextLayout) return failure
+
+    const liveSections = pageSectionsOf(liveBody)
+    const nextSections = pageSectionsOf(nextBody)
+    const targets: Array<{ readonly live: Element; readonly next: Element }> = []
+    if (liveSections.length > 0 || nextSections.length > 0) {
+      const liveIds = liveSections.map(pageIdOfSection).sort()
+      const nextIds = nextSections.map(pageIdOfSection).sort()
+      if (liveIds.length !== nextIds.length) return failure
+      if (liveIds.some((pageId, index) => pageId !== nextIds[index])) return failure
+      const nextById = new Map(nextSections.map(section => [pageIdOfSection(section), section]))
+      for (const live of liveSections) {
+        const next = nextById.get(pageIdOfSection(live))
+        if (next === undefined) return failure
+        targets.push({ live, next })
+      }
+    } else {
+      const liveRoot = stableSinglePageRoot(liveBody)
+      const nextRoot = stableSinglePageRoot(nextBody)
+      if (liveRoot === undefined || nextRoot === undefined) return failure
+      if (liveRoot.tagName !== nextRoot.tagName) return failure
+      targets.push({ live: liveRoot, next: nextRoot })
+    }
+
+    syncBodyAttributes(doc, nextDoc)
+    syncHeadStyles(doc, nextDoc)
+
+    let patchedPages = 0
+    for (const target of targets) {
+      if (samePageContent(target.live, target.next)) continue
+      if (!patchContainerContent(target.live, target.next)) return failure
+      patchedPages += 1
+    }
+
+    if (overlayDoc === doc) syncEditingOverlays(doc)
+    const flashPaths = lastHighlightDomPaths.length > 0
+      ? lastHighlightDomPaths
+      : overlayPaths.length > 0 ? overlayPaths : recentEditingDomPaths
+    flashUpdatedOverlays(doc, flashPaths)
+    if (lastHighlightDomPaths.length === 0 && overlayPaths.length === 0) recentEditingDomPaths = []
+    return { applied: true, patchedPages }
+  } catch {
+    return failure
+  }
+}
+
 function onOver(event: MouseEvent): void {
   const target = event.target
   if (!(target instanceof HTMLElement) || target === highlighted) return
@@ -1056,6 +1582,8 @@ function install(): void {
   window.addEventListener('keydown', onKeyDown, true)
   window.addEventListener('keyup', onKeyUp, true)
   window.addEventListener('blur', onBlur)
+  window.addEventListener('scroll', syncActiveOverlays, true)
+  window.addEventListener('resize', syncActiveOverlays)
   window.addEventListener('error', onWindowError)
   window.addEventListener('unhandledrejection', onUnhandledRejection)
 }

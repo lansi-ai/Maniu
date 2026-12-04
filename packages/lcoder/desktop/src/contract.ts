@@ -45,6 +45,8 @@ export const IPC_CHANNELS = {
   prototypeStudioLoadHtml: 'lcoder:prototype-studio-load-html',
   /** 给原型画布标记需要修改的 DOM 路径。 */
   prototypeStudioHighlightPaths: 'lcoder:prototype-studio-highlight-paths',
+  /** 把本轮正在修改的 DOM 路径同步到画布，画布据此绘制流光覆盖层。 */
+  prototypeStudioSetEditingPaths: 'lcoder:prototype-studio-set-editing-paths',
   /** 把已选锚点编号同步到画布，画布按编号绘制常驻选中态。 */
   prototypeStudioSyncAnchors: 'lcoder:prototype-studio-sync-anchors',
   /** 胶囊悬停时让画布闪烁对应元素；null 清除。 */
@@ -57,6 +59,10 @@ export const IPC_CHANNELS = {
   prototypeStudioSetFloatingBounds: 'lcoder:prototype-studio-set-floating-bounds',
   /** 主进程下发到原型画布 preload 的检查器控制（交互模式与高亮路径）。 */
   prototypeStudioInspectControl: 'lcoder:prototype-studio-inspect-control',
+  /** 主进程请求画布原地应用新 HTML；画布经结果通道回执。 */
+  prototypeStudioHotPatch: 'lcoder:prototype-studio-hot-patch',
+  /** 原型画布 preload 回执原地热更新是否生效。 */
+  prototypeStudioHotPatchResult: 'lcoder:prototype-studio-hot-patch-result',
   /** 主进程把工作台的停靠状态推给主窗（最小化后显示恢复胶囊）。 */
   prototypeStudioDockState: 'lcoder:prototype-studio-dock-state',
   /** 主窗请求恢复或关闭停靠的工作台。 */
@@ -344,6 +350,23 @@ export interface PrototypeStudioHtmlPayload {
   readonly highlightDomPaths?: readonly string[]
 }
 
+/**
+ * 主进程发给画布的原地热更新请求。
+ *
+ * `requestId` 原样带回结果通道，用来把并发请求和迟到的回执配对。
+ */
+export interface PrototypeStudioHotPatchRequest {
+  readonly requestId: string
+  readonly html: string
+}
+
+/** 画布对原地热更新的回执；`applied` 为 false 时主进程回退整页 loadURL。 */
+export interface PrototypeStudioHotPatchResult {
+  readonly requestId: string
+  readonly applied: boolean
+  readonly patchedPages: number
+}
+
 /** 画布上常驻的已选锚点：序号从 1 起，按 domPath 定位元素。 */
 export interface PrototypeStudioSelectedAnchor {
   readonly domPath: string
@@ -364,6 +387,8 @@ export type PrototypeStudioInspectControl =
     readonly selectSimilarDomPath?: string
     /** 请求画布居中定位并闪烁该元素。 */
     readonly focusDomPath?: string
+    /** 本轮正在修改的 DOM 路径；画布据此绘制流光覆盖层，空数组清除。 */
+    readonly editingDomPaths?: readonly string[]
   }
 
 /**
@@ -485,6 +510,8 @@ export interface LcoderApi {
   highlightPrototypeStudioPaths(paths: readonly string[]): Promise<void>
   /** 把已选锚点编号同步到画布；空数组清除常驻选中态。 */
   syncSelectedAnchors(anchors: readonly PrototypeStudioSelectedAnchor[]): Promise<void>
+  /** 把本轮正在修改的 DOM 路径同步到画布；空数组立即清除流光覆盖层。 */
+  setEditingPaths(paths: readonly string[]): Promise<void>
   /** 让画布闪烁指定元素；传 null 清除闪烁。 */
   setHoveredAnchor(domPath: string | null): Promise<void>
   /** 请求画布把该元素的同类项批量上抛。 */
