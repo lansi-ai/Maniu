@@ -65,7 +65,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+if ([Console]::OutputEncoding.CodePage -ne 65001) {
+  [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+}
 $OutputEncoding = [Text.UTF8Encoding]::new()
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

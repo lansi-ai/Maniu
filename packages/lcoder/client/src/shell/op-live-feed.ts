@@ -600,6 +600,13 @@ function hasFollowApi(): boolean {
     && typeof window.lcoder.onStreamFrame === 'function'
 }
 
+function hasHostStateApi(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.lcoder !== 'undefined'
+    && typeof window.lcoder.hostState === 'function'
+    && typeof window.lcoder.hostStateNow === 'function'
+}
+
 /**
  * 为一组后台在途会话订阅被动 `session/follow` 流，按节流批量更新实时过程快照。
  * @param sessionIds - 当前需要跟踪的会话标识集合。
@@ -607,6 +614,7 @@ function hasFollowApi(): boolean {
  */
 export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<string, OpLiveFeed>> {
   const [feeds, setFeeds] = useState<Readonly<Record<string, OpLiveFeed>>>({})
+  const [hostReady, setHostReady] = useState(() => !hasHostStateApi())
   const streamsRef = useRef<Map<string, StreamEntry>>(new Map())
   const streamToSessionRef = useRef<Map<string, string>>(new Map())
   const latestRef = useRef<Record<string, OpLiveFeed>>({})
@@ -614,6 +622,24 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const uniqueKey = [...new Set(sessionIds)].sort().join('\u0000')
+
+  useEffect(() => {
+    if (!hasHostStateApi()) {
+      setHostReady(true)
+      return
+    }
+    let eventSeen = false
+    const off = window.lcoder.hostState((state) => {
+      eventSeen = true
+      setHostReady(state.kind === 'ready')
+    })
+    void window.lcoder.hostStateNow()
+      .then((state) => {
+        if (!eventSeen) setHostReady(state.kind === 'ready')
+      })
+      .catch(() => undefined)
+    return off
+  }, [])
 
   const scheduleFlush = (): void => {
     dirtyRef.current = true
@@ -655,7 +681,7 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
 
   useEffect(() => {
     if (!hasFollowApi()) return
-    const desired = new Set(uniqueKey === '' ? [] : uniqueKey.split('\u0000'))
+    const desired = hostReady ? new Set(uniqueKey === '' ? [] : uniqueKey.split('\u0000')) : new Set<string>()
     for (const [sessionId, entry] of [...streamsRef.current.entries()]) {
       if (desired.has(sessionId)) continue
       entry.cancelled = true
@@ -691,7 +717,7 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
         // 被动过程流打开失败时静默降级，不影响主轮询判定。
       })
     }
-  }, [uniqueKey])
+  }, [uniqueKey, hostReady])
 
   return feeds
 }
