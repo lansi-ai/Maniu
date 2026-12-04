@@ -1269,7 +1269,7 @@ export function buildStudioCoDesignPrompt(input: StudioCoDesignInput): string {
       ...(workspacePage === undefined
         ? []
         : [targetPagePathLine(workspacePage.pageId)]),
-      '- 保留其余页面的 section 与 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变；模板源码不写设备画框、无限画布节点、连线脚本或 lcoder-inf-manifest，这些由 Studio 现场套壳。',
+      '- 保留其余页面的 section 与 data-tpl-page-id / data-tpl-page-name / data-tpl-portal 原样不变；模板源码不写设备画框、无限画布节点或清单，这些由 Studio 现场套壳。',
       ...(cssVariables.length > 0
         ? [`速查 CSS 变量（只允许这些）：${cssVariables.join('、')}（${cssVariableListNote}）（严禁臆造未定义变量名，颜色、圆角、阴影与字体只用这些真实变量或给可降级值）。`]
         : ['可读变量源：`.spec/prototypes/__template__/tokens.css` 的 `:root`；禁止臆造未定义的变量名。']),

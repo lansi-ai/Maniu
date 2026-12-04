@@ -362,28 +362,6 @@ describe('行业与我的模板面板', () => {
     expect(container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc')).toBe(srcDoc)
   })
 
-  it('页面 Tab 的「当前页跳转与反馈」速览点击聚焦目标页', async () => {
-    await act(async () => {
-      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
-    })
-    await flush()
-
-    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
-    await press(container.querySelector('[data-testid="proto-tpl-rail-tab-pages"]'))
-    const links = container.querySelector('[data-testid="proto-tpl-page-links"]')
-    expect(links).not.toBeNull()
-    expect(links?.textContent).toContain('当前页跳转与反馈')
-    const chips = [...(links?.querySelectorAll<HTMLButtonElement>('.proto-tpl-link-chip') ?? [])]
-    expect(chips.length).toBeGreaterThan(0)
-    // 第一页至少有底部导航跳转；第一条指向同端第二页。
-    expect(chips[0]?.getAttribute('data-kind')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-tpl-canvas-bar"]')?.textContent).toContain('1/5')
-
-    await press(chips[0] ?? null)
-    expect(container.querySelector('[data-testid="proto-tpl-canvas-bar"]')?.textContent).toContain('2/5')
-    expect(container.querySelector('[data-testid="proto-tpl-page-1"]')?.getAttribute('aria-pressed')).toBe('true')
-  })
-
   it('右侧窄栏由拖拽变量控制宽度，左画布在前、控制台在后且带手柄', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
@@ -651,12 +629,9 @@ describe('行业与我的模板面板', () => {
     expect(srcdoc).toContain('data-frame-height="800"')
     expect(srcdoc).toContain('transform:scale(0.5)')
     expect(srcdoc).toContain('data-lcoder-overlay-node')
-    expect(srcdoc).toContain('lcoder-inf-edges')
-    // 连线治本：按钮锚点 + 走廊正交路由，标签带底衬，状态/导航线只在选中页出现。
-    expect(srcdoc).toContain('function anchorPointOf(')
-    expect(srcdoc).toContain('function routeCorridorEdge(')
-    expect(srcdoc).toContain('lcoder-inf-edge-label-bg')
-    expect(srcdoc).toContain("if (edge.kind === 'nav') return state.showNav && edge.from === state.selected;")
+    // 连线层已整体移除：画布不再输出 SVG 连线或锚点脚本。
+    expect(srcdoc).not.toContain('lcoder-inf-edges')
+    expect(srcdoc).not.toContain('lcoder-inf-edge')
   })
 
   it('放大预览弹窗保持 1:1，不跟随容器缩放', async () => {

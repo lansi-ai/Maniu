@@ -17,7 +17,6 @@ import {
   setTemplateStudioPreviewState,
 } from '../src/prototype/studio-entry.ts'
 import type { TemplatePreviewState } from '../src/prototype/infinite-canvas.ts'
-import { collectTemplateCanvasEdges } from '../src/prototype/infinite-canvas.ts'
 import { buildPatternOverlayScript, PATTERN_PREVIEW_CSS } from '../src/prototype/patterns.ts'
 import { BUILTIN_PROTOTYPE_TEMPLATES } from '../src/prototype/templates.ts'
 
@@ -111,7 +110,6 @@ describe('模板画布文档', () => {
       expect(document.html).toContain(`data-tpl-page-id="${page.pageId}"`)
     }
     expect(document.html).toBe(buildTemplateStudioHtml(input))
-    expect(document.links.length).toBeGreaterThan(0)
   })
 })
 
@@ -122,7 +120,7 @@ describe('无限画布文档', () => {
     framed: false,
   })
 
-  it('画布布局一次渲染全部页面，并带连线层、状态泳道与底部工具条', () => {
+  it('画布布局一次渲染全部页面，并带状态泳道与底部工具条', () => {
     const input = canvasInput()
     const html = buildTemplateStudioHtml(input)
     const document = new DOMParser().parseFromString(html, 'text/html')
@@ -134,7 +132,8 @@ describe('无限画布文档', () => {
     expect(document.querySelectorAll('section[data-tpl-page-id]')).toHaveLength(pageCount)
     expect(html).toContain('lcoder-inf-stage')
     expect(html).toContain('lcoder-inf-world')
-    expect(html).toContain('lcoder-inf-edges')
+    expect(html).not.toContain('lcoder-inf-edges')
+    expect(html).not.toContain('lcoder-inf-edge')
     expect(html).toContain('lcoder-inf-lane')
     // 状态规范卡：Sheet / Modal / Loading / 四态提示各一张，且不在页面正文里。
     expect(document.querySelectorAll('[data-lcoder-overlay-node]')).toHaveLength(4)
@@ -146,9 +145,6 @@ describe('无限画布文档', () => {
     expect(html).toContain('data-inf-zoom-action="fit"')
     expect(html).not.toContain('data-inf-zoom-action="focus"')
     expect(html).toContain('data-inf-zoom-action="restore"')
-    expect(html).toContain('data-inf-edge-cycle')
-    expect(html).toContain('data-inf-toggle="states"')
-    expect(html).toContain('data-inf-toggle="nav"')
     // 顶部文字胶囊全部收成图标键，每个都带 aria-label 与向上 Tooltip。
     expect(html).toContain('class="lcoder-inf-icon" data-inf-zoom-action="out"')
     expect(html).toContain('flex-wrap: nowrap;')
@@ -157,7 +153,7 @@ describe('无限画布文档', () => {
     expect(document.querySelector('.lcoder-inf-board-head')?.getAttribute('title')).not.toBe('')
   })
 
-  it('零污染：工具条、连线、状态卡与演练浮层都不进页面正文容器', () => {
+  it('零污染：工具条、状态卡与演练浮层都不进页面正文容器', () => {
     const html = buildTemplateStudioHtml(canvasInput())
     const document = new DOMParser().parseFromString(html, 'text/html')
 
@@ -172,22 +168,11 @@ describe('无限画布文档', () => {
     }
   })
 
-  it('连线渲染走走廊正交路由，标签与图元同组，overlay/nav 只跟随选中页', () => {
+  it('画布不再输出 SVG 连线层与正交路由脚本', () => {
     const html = buildTemplateStudioHtml(canvasInput())
-    expect(html).toContain('function routeCorridorEdge(')
-    expect(html).toContain('function anchorPointOf(')
-    expect(html).toContain("edgeGroup.setAttribute('class', 'lcoder-inf-edge kind-'")
-    // 标签底衬与文字都挂在同一条 <g class="lcoder-inf-edge"> 上，再整体入层。
-    const labelBg = html.indexOf('edgeGroup.appendChild(labelBg)')
-    const label = html.indexOf('edgeGroup.appendChild(label)')
-    const push = html.indexOf('group.appendChild(edgeGroup)')
-    expect(labelBg).toBeGreaterThan(-1)
-    expect(label).toBeGreaterThan(labelBg)
-    expect(push).toBeGreaterThan(label)
-    // 状态线/导航线只有选中页（或悬停）才出现，全览不再拉蜘蛛网。
-    expect(html).toContain("if (edge.kind === 'nav') return state.showNav && edge.from === state.selected;")
-    expect(html).toContain('return edge.from === state.selected || edge.id === state.hoveredEdge;')
-    expect(html).toContain('data-target-glow')
+    expect(html).not.toContain('lcoder-inf-edges')
+    expect(html).not.toContain('lcoder-inf-edge')
+    expect(html).not.toContain('data-target-glow')
   })
 
   it('single 布局保持单页激活与自然滚动，画布 chrome 由样式隐藏', () => {
@@ -237,7 +222,6 @@ describe('无限画布文档', () => {
       'body[data-stage-theme="dark"] .lcoder-inf-grid',
       'body[data-stage-theme="dark"] .lcoder-inf-lane',
       'body[data-stage-theme="dark"] .lcoder-inf-board-head',
-      'body[data-stage-theme="dark"] .lcoder-inf-edge-label-bg',
       'body[data-stage-theme="dark"] .lcoder-inf-state-body',
       'body[data-stage-theme="dark"] .lcoder-inf-float',
       'body[data-stage-theme="dark"] .lcoder-inf-zoom',
@@ -274,19 +258,6 @@ describe('无限画布文档', () => {
     expect((canvas.match(/<body[^>]*data-canvas-layout=/gu) ?? [])).toHaveLength(1)
   })
 
-  it('连线按语义分色，并给出面板可用的当前页跳转速览', () => {
-    const document = buildTemplateStudioDocument(canvasInput())
-
-    expect(document.html).toContain('lcoder-inf-edge kind-')
-    expect(document.links.some(link => link.kind === 'overlay')).toBe(true)
-    expect(document.links.some(link => link.kind === 'success')).toBe(true)
-    expect(document.links.some(link => link.kind === 'error')).toBe(true)
-    expect(document.links.some(link => link.kind === 'nav')).toBe(true)
-    expect(document.links.filter(link => link.from === 'tpl-page-1').length).toBeGreaterThan(0)
-    expect(document.links.some(link => link.targetState === 'sheet')).toBe(true)
-    expect(document.links.some(link => link.targetPageId === 'tpl-page-2')).toBe(true)
-  })
-
   it('提示运行时覆盖四态语义色，缺省回落到普通提示', () => {
     for (const variant of ['success', 'error', 'warning', 'info']) {
       expect(PATTERN_PREVIEW_CSS).toContain(`[data-variant="${variant}"]`)
@@ -301,47 +272,7 @@ describe('无限画布文档', () => {
   })
 })
 
-describe('连线锚点与状态网收敛', () => {
-  /** 一页最小输入：只关心触发结构与连线，不依赖内置模板文案。 */
-  function pageOf(
-    pageId: string,
-    pageName: string,
-    html: string,
-    portal: 'mobile' | 'desktop' = 'mobile',
-  ): Parameters<typeof collectTemplateCanvasEdges>[0][number] {
-    return { pageId, pageName, portal, html }
-  }
-
-  it('单个主按钮不再生成状态卡连线，只有表单提交才演练 Loading 与提示四态', () => {
-    const plain = collectTemplateCanvasEdges([
-      pageOf('p1', '首页', '<section><button class="ui-btn ui-btn-primary" type="button">保存</button></section>'),
-    ], t)
-    expect(plain.some(edge => edge.to === 'state:loading')).toBe(false)
-    expect(plain.filter(edge => edge.from === 'p1' && edge.to === 'state:toasts')).toHaveLength(0)
-
-    const submit = collectTemplateCanvasEdges([
-      pageOf('p2', '结算', '<form class="ui-card"><button class="ui-btn ui-btn-primary" type="submit">提交订单</button></form>'),
-    ], t)
-    const loading = submit.find(edge => edge.from === 'p2' && edge.to === 'state:loading')
-    expect(loading?.triggerSelector).toBe('button.ui-btn.ui-btn-primary')
-    expect(loading?.triggerIndex).toBe(0)
-    expect(submit.filter(edge => edge.from === 'p2' && edge.to === 'state:toasts')).toHaveLength(2)
-  })
-
-  it('业务跳转边记录触发元素的选择器与序号，兜底连线绑定首个业务按钮', () => {
-    const edges = collectTemplateCanvasEdges([
-      pageOf('p1', '首页', '<section><button class="ui-btn ui-btn-secondary" type="button" data-go-page="详情">查看</button></section>'),
-      pageOf('p2', '详情', '<section><div class="ui-media-card"><button class="ui-btn ui-btn-primary" type="button">加入购物车</button></div></section>'),
-    ], t)
-
-    const jump = edges.find(edge => edge.from === 'p1' && edge.to === 'p2')
-    expect(jump).toMatchObject({ kind: 'flow', triggerSelector: '[data-go-page]', triggerIndex: 0 })
-    // p2 没有显式跳转：按页序兜底到 p1，并钉在页内第一个业务按钮上。
-    const fallback = edges.find(edge => edge.from === 'p2' && edge.to === 'p1')
-    expect(fallback?.triggerSelector).toBe('button.ui-btn.ui-btn-primary')
-    expect(fallback?.triggerIndex).toBe(0)
-  })
-
+describe('画布零污染', () => {
   it('抽取页面正文时不夹带锚点或画布节点', () => {
     const html = buildTemplateStudioHtml({ ...retailInput(), layout: 'canvas', framed: false })
     for (const page of extractTemplateStudioPages(html)) {
@@ -370,7 +301,7 @@ describe('画布运行时', () => {
     return document.body
   }
 
-  it('泳道排布、SVG 连线、缩放、选中与一键还原都能实际执行', () => {
+  it('泳道排布、缩放、选中与一键还原都能实际执行', () => {
     const body = mountCanvas()
     const stage = body.querySelector<HTMLElement>('.lcoder-inf-stage')
     expect(stage).not.toBeNull()
@@ -378,13 +309,13 @@ describe('画布运行时', () => {
     const boards = body.querySelectorAll<HTMLElement>('.lcoder-tpl-page[data-lcoder-board]')
     expect(boards).toHaveLength(14)
     expect(boards[0]?.style.left).not.toBe('')
-    expect(body.querySelectorAll('.lcoder-inf-edge').length).toBeGreaterThan(0)
-    expect(body.querySelectorAll('.lcoder-inf-edge-label').length).toBeGreaterThan(0)
     expect(body.querySelector('[data-inf-current]')?.textContent).not.toBe('')
     expect(body.querySelector('.lcoder-inf-simbar')).toBeNull()
     expect(body.querySelector('[data-inf-drill]')).toBeNull()
+    // 连线层已整体移除：画布只留泳道画板。
+    expect(body.querySelector('.lcoder-inf-edges, .lcoder-inf-edge')).toBeNull()
 
-    // 顶部画板标题不会被 chrome 拦截：按住把手拖动会实时改画板坐标并重绘连线。
+    // 顶部画板标题不会被 chrome 拦截：按住把手拖动会实时改画板坐标。
     const head = body.querySelector<HTMLElement>('.lcoder-tpl-page[data-lcoder-board] .lcoder-inf-board-head')
     expect(head?.querySelector('.lcoder-inf-board-grip')?.getAttribute('aria-hidden')).toBe('true')
     const dragged = head?.closest<HTMLElement>('.lcoder-tpl-page[data-lcoder-board]')
@@ -399,18 +330,6 @@ describe('画布运行时', () => {
     const beforeZoom = zoom?.textContent
     body.querySelector<HTMLElement>('[data-inf-zoom-action="in"]')?.click()
     expect(zoom?.textContent).not.toBe(beforeZoom)
-
-    const edges = body.querySelector<HTMLElement>('.lcoder-inf-edges')
-    const cycle = body.querySelector<HTMLElement>('[data-inf-edge-cycle]')
-    cycle?.click()
-    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('all')
-    expect(edges?.style.display).toBe('')
-    cycle?.click()
-    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('off')
-    expect(edges?.style.display).toBe('none')
-    cycle?.click()
-    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('selected')
-    expect(edges?.style.display).toBe('')
 
     const target = boards[3]
     if (target === undefined) throw new Error('缺少目标画板')
@@ -435,10 +354,9 @@ describe('画布运行时', () => {
     }))
     expect(body.querySelectorAll('.lcoder-overlay-toast')).toHaveLength(0)
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'lcoder-canvas-restore' } }))
-    // 还原回到选中页连线模式；演练浮层全部清空。
+    // 还原回到自动排布；演练浮层全部清空。
     expect(body.getAttribute('data-canvas-layout')).toBe('canvas')
     expect(body.querySelectorAll('.lcoder-inf-loading, .lcoder-overlay-backdrop, .lcoder-overlay-toast')).toHaveLength(0)
-    expect(body.querySelectorAll('.lcoder-inf-edge.is-dimmed').length).toBeGreaterThan(0)
     expect(body.innerHTML).not.toBe('')
     // 探针跑完清掉宿主，避免影响同文件其它用例。
     body.innerHTML = ''
@@ -448,7 +366,7 @@ describe('画布运行时', () => {
     expect(docBefore).not.toBe('')
   })
 
-  it('底部工具条图标化：缩放、全览、恢复、连线循环与两个开关都带实时 Tooltip', () => {
+  it('底部工具条图标化：缩放、全览与恢复都带实时 Tooltip，连线开关已移除', () => {
     const body = mountCanvas()
     const bar = body.querySelector<HTMLElement>('.lcoder-inf-bar')
     expect(bar).not.toBeNull()
@@ -468,42 +386,10 @@ describe('画布运行时', () => {
     const restore = bar?.querySelector<HTMLElement>('[data-inf-zoom-action="restore"]')
     expect(restore?.getAttribute('aria-label')).toBe('恢复自动排布')
 
-    const edges = body.querySelector<HTMLElement>('.lcoder-inf-edges')
-    const cycle = bar?.querySelector<HTMLElement>('[data-inf-edge-cycle]')
-    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('selected')
-    expect(cycle?.className).toContain('is-on')
-    expect(cycle?.getAttribute('data-tip')).toContain('仅选中页')
-    cycle?.click()
-    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('all')
-    expect(cycle?.getAttribute('data-tip')).toContain('全部')
-    cycle?.click()
-    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('off')
-    expect(cycle?.className).not.toContain('is-on')
-    expect(cycle?.getAttribute('data-tip')).toContain('隐藏')
-    expect(edges?.style.display).toBe('none')
-    cycle?.click()
-    expect(cycle?.getAttribute('data-inf-edge-mode')).toBe('selected')
-    expect(cycle?.className).toContain('is-on')
-
-    const states = bar?.querySelector<HTMLElement>('[data-inf-toggle="states"]')
-    expect(states?.getAttribute('aria-pressed')).toBe('true')
-    expect(states?.getAttribute('data-tip')).toContain('已开启')
-    states?.click()
-    expect(states?.getAttribute('aria-pressed')).toBe('false')
-    expect(states?.getAttribute('data-tip')).toContain('已关闭')
-    states?.click()
-    expect(states?.getAttribute('aria-pressed')).toBe('true')
-
-    const nav = bar?.querySelector<HTMLElement>('[data-inf-toggle="nav"]')
-    expect(nav?.className).not.toContain('is-on')
-    expect(nav?.getAttribute('data-tip')).toContain('已关闭')
-    nav?.click()
-    expect(nav?.getAttribute('aria-pressed')).toBe('true')
-    expect(nav?.className).toContain('is-on')
-    expect(nav?.getAttribute('data-tip')).toContain('已开启')
-    // 首尾两枚 Tooltip 贴边对齐，窄窗口向上弹出也不越界。
+    expect(bar?.querySelector('[data-inf-edge-cycle]')).toBeNull()
+    expect(bar?.querySelector('[data-inf-toggle]')).toBeNull()
+    // 首枚 Tooltip 贴边对齐，窄窗口向上弹出也不越界。
     expect(out?.getAttribute('data-tip-align')).toBe('start')
-    expect(nav?.getAttribute('data-tip-align')).toBe('end')
 
     body.innerHTML = ''
     for (const name of ['data-canvas-layout', 'data-mobile-width', 'data-mobile-height', 'data-active-page', 'data-framed']) {

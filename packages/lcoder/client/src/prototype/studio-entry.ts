@@ -24,10 +24,7 @@ import {
   setTemplateStudioLayout,
   setTemplateStudioMobileSize,
   setTemplateStudioPreviewState,
-  templateCanvasLinks,
-  readTemplateCanvasManifest,
   type TemplateCanvasLayout,
-  type TemplateCanvasLink,
   type TemplateCanvasMobileSize,
   type TemplatePreviewState,
 } from './infinite-canvas.ts'
@@ -268,7 +265,7 @@ function escapeAttribute(value: string): string {
 /**
  * 纯模板源码的基础排版：只保留平铺页面与激活页显隐。
  *
- * 设备画框、泳道、连线与画布脚本都属于 Studio 现场套壳，不能写进模板源码；
+ * 设备画框、泳道与画布脚本都属于 Studio 现场套壳，不能写进模板源码；
  * 这里只让源码单独打开时按页面自然铺排。
  */
 const TEMPLATE_SOURCE_CSS = `html, body { min-height: 100%; }
@@ -320,7 +317,7 @@ export function buildTemplateStudioContext(input: BuildTemplateStudioHtmlInput):
 /**
  * 渲染纯模板源码：只产出设计系统变量、`.ui-*` 基础样式与平铺页面正文。
  *
- * 这份 HTML 是播种与 AI 精调的基线，绝不带设备画框、无限画布、连线脚本或清单；
+ * 这份 HTML 是播种与 AI 精调的基线，绝不带设备画框、无限画布或清单；
  * Studio 需要展示时再现场套上画布壳，模板数据本身保持与画布实现解耦。
  * @param context - 模板页与激活页。
  * @param library - 提供令牌与基础层的设计系统。
@@ -419,19 +416,17 @@ export interface TemplateStudioDocumentPage {
   readonly portal: 'mobile' | 'desktop'
 }
 
-/** 多页画布文档：一次构造同时给出 HTML、页面顺序与当前页跳转速览。 */
+/** 多页画布文档：一次构造同时给出 HTML 与页面顺序。 */
 export interface TemplateStudioDocument {
   readonly html: string
   readonly pages: readonly TemplateStudioDocumentPage[]
-  /** 全部连线；右侧「当前页跳转与反馈」按 from 过滤。 */
-  readonly links: readonly (TemplateCanvasLink & { readonly from: string })[]
 }
 
 /**
- * 构造可嵌进资源库画布或 Studio 的模板文档：一次生成 HTML、页面顺序与连线。
+ * 构造可嵌进资源库画布或 Studio 的模板文档：一次生成 HTML 与页面顺序。
  * 面板不再为了 pageId 反查单独重建一遍上下文。
  * @param input - 模板、当前页、素材库、主题、布局与是否带设备画框。
- * @returns 画布 HTML、按文档顺序排列的页面与连线速览。
+ * @returns 画布 HTML 与按文档顺序排列的页面。
  */
 export function buildTemplateStudioDocument(input: BuildTemplateStudioHtmlInput): TemplateStudioDocument {
   const context = buildTemplateStudioContext(input)
@@ -444,11 +439,6 @@ export function buildTemplateStudioDocument(input: BuildTemplateStudioHtmlInput)
     input.mobileSize,
     input.stageTheme,
   )
-  const manifest = readTemplateCanvasManifest(html)
-  const links = templateCanvasLinks(manifest?.edges ?? []).flatMap((link) => {
-    const edge = manifest?.edges.find(item => item.id === link.id)
-    return edge === undefined ? [] : [{ ...link, from: edge.from }]
-  })
   return {
     html,
     pages: context.pages.map(page => ({
@@ -456,7 +446,6 @@ export function buildTemplateStudioDocument(input: BuildTemplateStudioHtmlInput)
       pageName: page.pageName,
       portal: page.portal,
     })),
-    links,
   }
 }
 

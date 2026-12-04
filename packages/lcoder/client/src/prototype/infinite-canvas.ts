@@ -2,11 +2,11 @@
  * 模板预览的统一运行时：单页精调画框与资源库无限画布共用同一份文档骨架。
  *
  * 两种布局只是同一份 DOM 的两套定位规则：`single` 居中显示激活页并自然滚动，
- * `canvas` 把所有页面同时铺进泳道并叠加状态规范卡与连线。布局开关只改
+ * `canvas` 把所有页面同时铺进泳道并叠加状态规范卡。布局开关只改
  * `body[data-canvas-layout]`，不重载 iframe；`lcoder-set-layout` 消息也走同一入口。
  *
  * 零污染红线：`section[data-tpl-page-id]` 内只放 `.lcoder-phone-body` / `.lcoder-desktop-body`
- * 页面正文；画布工具条、泳道标题、SVG 连线层、演练浮层与状态卡都标
+ * 页面正文；画布工具条、泳道标题、演练浮层与状态卡都标
  * `data-lcoder-canvas-chrome` / `data-lcoder-overlay-node`，且不落在正文容器内。
  */
 
@@ -51,51 +51,11 @@ const DESKTOP_CANVAS_SCALE = 0.5
 export const CANVAS_ZOOM_MIN = 0.14
 export const CANVAS_ZOOM_MAX = 1.6
 
-/** 连线语义：页面流、弹窗/加载、成功、错误、导航与管理员端。 */
-export type TemplateCanvasEdgeKind = 'flow' | 'overlay' | 'success' | 'error' | 'nav' | 'admin'
-
 /** 状态规范卡节点 id。 */
 export const CANVAS_STATE_SHEET = 'state:sheet'
 export const CANVAS_STATE_MODAL = 'state:modal'
 export const CANVAS_STATE_LOADING = 'state:loading'
 export const CANVAS_STATE_TOASTS = 'state:toasts'
-
-/** 画布上的一条连线；右侧「当前页跳转与反馈」也读同一份清单。 */
-export interface TemplateCanvasEdge {
-  readonly id: string
-  readonly from: string
-  readonly to: string
-  readonly kind: TemplateCanvasEdgeKind
-  readonly label: string
-  /**
-   * 触发元素在来源页内的选择器；运行时就地找按钮，把连线钉到它的右缘。
-   * 只描述页面已有结构，不向页面正文注入任何属性。
-   */
-  readonly triggerSelector?: string
-  /** 同一选择器在来源页内的序号；与 `triggerSelector` 成对出现。 */
-  readonly triggerIndex?: number
-}
-
-/** 面板用的连线速览条目。 */
-export interface TemplateCanvasLink {
-  readonly id: string
-  readonly kind: TemplateCanvasEdgeKind
-  readonly label: string
-  /** 目标页 id；指向状态卡时为 null。 */
-  readonly targetPageId: string | null
-  /** 目标状态卡对应的演练态；普通页面为 null。 */
-  readonly targetState: TemplatePreviewState | null
-}
-
-/** 画布文档清单：页面顺序与连线都由构造时算好，运行时不重复推导。 */
-export interface TemplateCanvasManifest {
-  readonly pages: readonly {
-    readonly pageId: string
-    readonly pageName: string
-    readonly portal: 'mobile' | 'desktop'
-  }[]
-  readonly edges: readonly TemplateCanvasEdge[]
-}
 
 /** 渲染一份模板画布文档的输入。 */
 export interface RenderTemplateCanvasInput {
@@ -223,7 +183,7 @@ const TEMPLATE_UNFRAMED_CSS = `body { background: #ffffff; }
 }
 .lcoder-desktop-body { min-height: 100vh; }`
 
-/** 无限画布样式：画布工具条、泳道、画板、连线与状态规范卡。 */
+/** 无限画布样式：画布工具条、泳道、画板与状态规范卡。 */
 const CANVAS_LAYOUT_CSS = `
 /* ── 单页模式：只显示激活页，保持居中画框与自然滚动 ── */
 body[data-canvas-layout="single"] .lcoder-inf-stage { position: static; min-height: 100vh; overflow: visible; background: transparent; }
@@ -362,49 +322,6 @@ body[data-stage-theme="dark"] .lcoder-tpl-page[data-lcoder-board][data-selected=
 }
 @keyframes lcoder-inf-spin { to { transform: rotate(360deg); } }
 
-/* SVG 连线层：走廊正交路由，画板之上；容器放行，单条连线可交互。 */
-.lcoder-inf-edges { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; z-index: 6; }
-.lcoder-inf-edge { pointer-events: auto; cursor: pointer; transition: opacity 0.15s ease; }
-.lcoder-inf-edge-hit { fill: none; stroke: transparent; stroke-width: 14; }
-.lcoder-inf-edge-path { fill: none; stroke: #3b82f6; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.15s, stroke-width 0.15s; }
-.lcoder-inf-edge.kind-overlay .lcoder-inf-edge-path { stroke: #d97706; stroke-dasharray: 6 4; }
-.lcoder-inf-edge.kind-success .lcoder-inf-edge-path { stroke: #16a34a; stroke-width: 2.2; }
-.lcoder-inf-edge.kind-error .lcoder-inf-edge-path { stroke: #dc2626; stroke-dasharray: 4 4; }
-.lcoder-inf-edge.kind-nav .lcoder-inf-edge-path { stroke: #64748b; stroke-dasharray: 5 5; stroke-width: 1.5; }
-.lcoder-inf-edge.kind-admin .lcoder-inf-edge-path { stroke: #a855f7; }
-.lcoder-inf-edge.is-soft { opacity: 0.48; }
-.lcoder-inf-edge.is-dimmed { opacity: 0.1; pointer-events: none; }
-.lcoder-inf-edge.is-focused .lcoder-inf-edge-path { stroke-width: 3; filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.55)); }
-.lcoder-inf-edge.is-focused.kind-admin .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(168, 85, 247, 0.55)); }
-.lcoder-inf-edge.is-focused.kind-overlay .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(217, 119, 6, 0.55)); }
-.lcoder-inf-edge.is-focused.kind-success .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(22, 163, 74, 0.55)); }
-.lcoder-inf-edge.is-focused.kind-error .lcoder-inf-edge-path { filter: drop-shadow(0 0 5px rgba(220, 38, 38, 0.55)); }
-.lcoder-inf-edge-flow {
-  fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 5 14; stroke-linecap: round;
-  animation: lcoder-inf-edge-dash 1s linear infinite;
-}
-@keyframes lcoder-inf-edge-dash { from { stroke-dashoffset: 38; } to { stroke-dashoffset: 0; } }
-.lcoder-inf-edge-dot { fill: #3b82f6; stroke: #fff; stroke-width: 2; }
-.lcoder-inf-edge.kind-overlay .lcoder-inf-edge-dot { fill: #d97706; }
-.lcoder-inf-edge.kind-success .lcoder-inf-edge-dot { fill: #16a34a; }
-.lcoder-inf-edge.kind-error .lcoder-inf-edge-dot { fill: #dc2626; }
-.lcoder-inf-edge.kind-nav .lcoder-inf-edge-dot { fill: #64748b; }
-.lcoder-inf-edge.kind-admin .lcoder-inf-edge-dot { fill: #a855f7; }
-.lcoder-inf-edge-label-bg { fill: #ffffff; stroke: #3b82f6; stroke-width: 1.2; }
-.lcoder-inf-edge.kind-overlay .lcoder-inf-edge-label-bg { stroke: #d97706; }
-.lcoder-inf-edge.kind-success .lcoder-inf-edge-label-bg { stroke: #16a34a; }
-.lcoder-inf-edge.kind-error .lcoder-inf-edge-label-bg { stroke: #dc2626; }
-.lcoder-inf-edge.kind-nav .lcoder-inf-edge-label-bg { stroke: #64748b; }
-.lcoder-inf-edge.kind-admin .lcoder-inf-edge-label-bg { stroke: #a855f7; }
-body[data-stage-theme="dark"] .lcoder-inf-edge-label-bg { fill: #14161f; }
-.lcoder-inf-edge-label {
-  fill: #334155; font-size: 10.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central;
-}
-body[data-stage-theme="dark"] .lcoder-inf-edge-label { fill: #e2e8f0; }
-.lcoder-tpl-page[data-lcoder-board][data-target-glow="true"] .lcoder-inf-frame {
-  border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.32), 0 16px 38px rgba(15, 23, 42, 0.2);
-}
-
 /* 状态规范泳道卡。 */
 .lcoder-inf-state {
   position: absolute; display: flex; flex-direction: column; gap: 6px;
@@ -444,7 +361,7 @@ body[data-stage-theme="dark"] .lcoder-inf-state-body { background: #14141a; bord
 .lcoder-inf-state-actions span { flex: 1; text-align: center; padding: 3px 0; border-radius: 6px; background: rgba(15, 23, 42, 0.08); font-size: 10px; }
 .lcoder-inf-state-actions span.primary { background: #3b82f6; color: #fff; }
 
-/* 悬浮工具条：顶部当前页与底部缩放、连线开关。 */
+/* 悬浮工具条：顶部当前页与底部缩放、全览。 */
 .lcoder-inf-float, .lcoder-inf-bar {
   position: absolute; z-index: 10; display: inline-flex; align-items: center; gap: 4px;
   border-radius: 999px; border: 1px solid rgba(15, 23, 42, 0.16);
@@ -471,8 +388,6 @@ body[data-stage-theme="dark"] .lcoder-inf-float span { color: #9898a6; }
 }
 .lcoder-inf-icon:hover { background: rgba(15, 23, 42, 0.08); }
 body[data-stage-theme="dark"] .lcoder-inf-icon:hover { background: rgba(255, 255, 255, 0.1); }
-.lcoder-inf-icon.is-on { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; border-color: rgba(59, 130, 246, 0.35); }
-body[data-stage-theme="dark"] .lcoder-inf-icon.is-on { color: #93c5fd; }
 .lcoder-inf-icon svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .lcoder-inf-pill {
   padding: 3px 8px; border: 0; border-radius: 999px; background: transparent;
@@ -571,290 +486,6 @@ function stateCardsHtml(t: Translate): string {
     </div>
   </article>
 </div>`
-}
-
-/** 连接提示词抽取用的属性名；顺序即优先级。 */
-const CANVAS_GO_ATTRIBUTES = ['data-go-page', 'data-nav-page', 'data-page'] as const
-
-/** 页面跳转触发元素。 */
-const CANVAS_LINK_SELECTOR = '[data-go-page], [data-nav-page], [data-page], a[href^="#tpl-page-"]'
-
-/** 公共导航元素；没有显式目标时按文案或序号落到同端页面。 */
-const CANVAS_NAV_SELECTOR = '.preview-tabbar button, .preview-side .preview-nav, .tabbar button, [role="tablist"] button, [data-sidebar-nav]'
-
-/** 表单主提交按钮；只有表单提交才演练状态卡，避免每个主按钮都生成状态网。 */
-const CANVAS_SUBMIT_SELECTOR = 'form button[type="submit"], form .ui-btn-primary'
-
-/** 稳定的业务按钮类名：`is-*` 是运行时状态类，不能进选择器。 */
-const CANVAS_STABLE_CLASS = /^(?!is-)[A-Za-z_][\w-]*$/u
-
-/** 内置模板没有显式跳转时的兜底起点：页内第一个业务按钮。 */
-const CANVAS_FALLBACK_TRIGGER_SELECTOR = '.ui-media-card button, .ui-btn-primary, .ui-btn-secondary, .ui-quick-entry, tbody button'
-
-/** 连线锚点：触发元素的选择器与页内序号。 */
-interface CanvasTriggerAnchor {
-  readonly selector: string
-  readonly index: number
-}
-
-/**
- * 触发元素在页面内的可复现选择器：只依赖已有属性与稳定类名。
- * @param element - 页面里的触发元素。
- * @returns 可在画板正文里重新命中的 CSS 选择器。
- */
-function canvasTriggerSelector(element: Element): string {
-  for (const attribute of CANVAS_GO_ATTRIBUTES) {
-    if (element.hasAttribute(attribute)) return `[${attribute}]`
-  }
-  if (element.hasAttribute('data-open-sheet')) return '[data-open-sheet]'
-  if (element.hasAttribute('data-open-modal')) return '[data-open-modal]'
-  if (element instanceof HTMLAnchorElement) return 'a[href^="#tpl-page-"]'
-  const tag = element.tagName.toLowerCase()
-  const classes = [...element.classList].filter(name => CANVAS_STABLE_CLASS.test(name))
-  return classes.length === 0 ? tag : `${tag}.${classes.join('.')}`
-}
-
-/**
- * 生成触发锚点：选择器与页内序号成对，运行时用同一份选择器找回按钮。
- * @param scope - 页面正文根节点。
- * @param element - 触发元素。
- * @returns 选择器与序号。
- */
-function canvasTriggerAnchor(scope: ParentNode, element: Element): CanvasTriggerAnchor {
-  const selector = canvasTriggerSelector(element)
-  const index = [...scope.querySelectorAll(selector)].indexOf(element)
-  return { selector, index: index < 0 ? 0 : index }
-}
-
-/** 归一化页面名与导航文案：去空白后比较包含关系。 */
-function normalizeCanvasName(value: string | null | undefined): string {
-  return (value ?? '').replace(/\s+/gu, '').trim()
-}
-
-/**
- * 把一个跳转目标解析成页面 id：先同端、再全量，逐级放宽到包含匹配。
- * @param raw - 属性值、锚点或导航文案。
- * @param pages - 文档里的页面清单。
- * @param portal - 来源页所属端。
- * @returns 目标页 id，或 null。
- */
-function resolveCanvasTarget(
-  raw: string,
-  pages: RenderTemplateCanvasInput['pages'],
-  portal: 'mobile' | 'desktop',
-): string | null {
-  const wanted = raw.trim()
-  if (wanted === '') return null
-  const normalized = normalizeCanvasName(wanted)
-  const ordered = [...pages].sort((left, right) => {
-    const leftSame = left.portal === portal ? 0 : 1
-    const rightSame = right.portal === portal ? 0 : 1
-    return leftSame - rightSame
-  })
-  const exact = ordered.find(page => page.pageId === wanted)
-  if (exact !== undefined) return exact.pageId
-  const byName = ordered.find(page => normalizeCanvasName(page.pageName) === normalized)
-  if (byName !== undefined) return byName.pageId
-  if (normalized === '') return null
-  const fuzzy = ordered.find((page) => {
-    const name = normalizeCanvasName(page.pageName)
-    return name !== '' && (name.includes(normalized) || normalized.includes(name))
-  })
-  return fuzzy?.pageId ?? null
-}
-
-/** 触发元素的可见文案；取不到时退回子节点文本。 */
-function canvasTriggerText(element: Element): string {
-  return element.textContent.replace(/\s+/gu, ' ').trim()
-}
-
-/**
- * 无显式目标的底部/侧栏导航按位置与母版推导目标：首个导航回首页，
- * 末个回个人中心或最后一页，中间按列表/记录/详情页型就近匹配。
- * @param samePortal - 同端页面。
- * @param navIndex - 导航项在同类导航中的序号。
- * @param navCount - 同类导航总数。
- * @returns 目标页，推导不到时返回 undefined。
- */
-function inferNavPage(
-  samePortal: RenderTemplateCanvasInput['pages'],
-  navIndex: number,
-  navCount: number,
-): RenderTemplateCanvasInput['pages'][number] | undefined {
-  if (navIndex < 0 || samePortal.length === 0) return undefined
-  if (navIndex === 0) return samePortal[0]
-  if (navIndex === navCount - 1) {
-    return samePortal.find(page => /profile-grid|settings/iu.test(page.pattern ?? '')) ?? samePortal.at(-1)
-  }
-  if (navIndex === 1) {
-    return samePortal.find(page => /card-grid|record-list|master-detail|crud-table/iu.test(page.pattern ?? ''))
-      ?? samePortal[1]
-  }
-  if (navIndex === 2) {
-    return samePortal.find(page => /record-list|detail|master-detail/iu.test(page.pattern ?? ''))
-      ?? samePortal[Math.min(navIndex, samePortal.length - 1)]
-  }
-  return samePortal[Math.min(navIndex, samePortal.length - 1)]
-}
-
-/**
- * 计算一套模板的默认跳转与反馈连线。
- *
- * 已标注 `data-go-page` 等属性的元素优先；普通底部/侧栏导航按文案或同端页序解析。
- * 每条连线都记录触发元素的选择器与序号，运行时可把线钉到按钮右缘，而不是画板角。
- * 只有表单提交才演练 Loading 与四态提示；单个主按钮不再衍生状态网。
- * 没有任何跳转的页面（只有导航项也算）按同端页序连到下一页，并优先绑定页内第一个业务按钮。
- * 状态卡自带固定闭环：Sheet/Modal 确认成功、Loading 成功与失败。
- * @param pages - 文档页面。
- * @param t - 取词函数。
- * @returns 去重后的连线清单。
- */
-export function collectTemplateCanvasEdges(
-  pages: RenderTemplateCanvasInput['pages'],
-  t: Translate,
-): readonly TemplateCanvasEdge[] {
-  const edges: TemplateCanvasEdge[] = []
-  const seen = new Set<string>()
-  const add = (
-    from: string,
-    to: string,
-    kind: TemplateCanvasEdgeKind,
-    label: string,
-    trigger?: CanvasTriggerAnchor,
-  ): void => {
-    if (from === to) return
-    const key = `${from}|${to}|${kind}`
-    if (seen.has(key)) return
-    seen.add(key)
-    edges.push({
-      id: `edge-${String(edges.length + 1)}`,
-      from,
-      to,
-      kind,
-      label,
-      ...(trigger === undefined ? {} : { triggerSelector: trigger.selector, triggerIndex: trigger.index }),
-    })
-  }
-  const parser = typeof DOMParser === 'undefined' ? null : new DOMParser()
-
-  for (const page of pages) {
-    if (parser === null) continue
-    const document = parser.parseFromString(page.html, 'text/html')
-    const scope = document.body
-    const samePortal = pages.filter(item => item.portal === page.portal)
-    const index = samePortal.findIndex(item => item.pageId === page.pageId)
-
-    const sheetTrigger = scope.querySelector('[data-open-sheet]')
-    if (sheetTrigger !== null) {
-      add(page.pageId, CANVAS_STATE_SHEET, 'overlay', t('protoTpl.canvas.edgeSheet'), canvasTriggerAnchor(scope, sheetTrigger))
-    }
-    const modalTrigger = scope.querySelector('[data-open-modal]')
-    if (modalTrigger !== null) {
-      add(page.pageId, CANVAS_STATE_MODAL, 'overlay', t('protoTpl.canvas.edgeModal'), canvasTriggerAnchor(scope, modalTrigger))
-    }
-    const submitTrigger = scope.querySelector(CANVAS_SUBMIT_SELECTOR)
-    if (submitTrigger !== null) {
-      const submitAnchor = canvasTriggerAnchor(scope, submitTrigger)
-      add(page.pageId, CANVAS_STATE_LOADING, 'overlay', t('protoTpl.canvas.edgeSubmit'), submitAnchor)
-      add(page.pageId, CANVAS_STATE_TOASTS, 'success', t('protoTpl.canvas.edgeSuccess'), submitAnchor)
-      add(page.pageId, CANVAS_STATE_TOASTS, 'error', t('protoTpl.canvas.edgeError'), submitAnchor)
-    }
-
-    let explicitCount = 0
-    const triggers = [...scope.querySelectorAll(`${CANVAS_LINK_SELECTOR}, ${CANVAS_NAV_SELECTOR}`)]
-    const navTriggers = triggers.filter(trigger => trigger.matches(CANVAS_NAV_SELECTOR))
-    for (const trigger of triggers) {
-      let target: string | null = null
-      let navigational = false
-      for (const attribute of CANVAS_GO_ATTRIBUTES) {
-        const value = trigger.getAttribute(attribute)
-        if (value !== null && value !== '') {
-          target = resolveCanvasTarget(value, pages, page.portal)
-          break
-        }
-      }
-      if (target === null && trigger instanceof HTMLAnchorElement) {
-        const href = trigger.getAttribute('href') ?? ''
-        if (href.startsWith('#tpl-page-')) {
-          target = resolveCanvasTarget(href.slice(1), pages, page.portal)
-        }
-      }
-      if (target === null) {
-        const text = canvasTriggerText(trigger)
-        if (text !== '') target = resolveCanvasTarget(text, pages, page.portal)
-      }
-      if (target === null) {
-        const navPosition = navTriggers.indexOf(trigger)
-        const inferred = inferNavPage(samePortal, navPosition, navTriggers.length)
-        if (inferred !== undefined) {
-          target = inferred.pageId
-          navigational = true
-        }
-      }
-      if (target === null || target === page.pageId) continue
-      const hasExplicit = CANVAS_GO_ATTRIBUTES.some((attribute) => {
-        const value = trigger.getAttribute(attribute)
-        return value !== null && value !== ''
-      }) || (trigger instanceof HTMLAnchorElement
-        && (trigger.getAttribute('href') ?? '').startsWith('#tpl-page-'))
-      const kind: TemplateCanvasEdgeKind = hasExplicit
-        ? (page.portal === 'desktop' ? 'admin' : 'flow')
-        : navigational || trigger.matches(CANVAS_NAV_SELECTOR) ? 'nav' : 'flow'
-      const label = canvasTriggerText(trigger) === ''
-        ? t('protoTpl.canvas.edgeContinue')
-        : canvasTriggerText(trigger)
-      add(page.pageId, target, kind, label, canvasTriggerAnchor(scope, trigger))
-      // 公共导航不算业务跳转：内置模板仍要有一条按页序的兜底业务线。
-      if (kind !== 'nav') explicitCount += 1
-    }
-
-    if (explicitCount === 0 && index >= 0) {
-      const next = samePortal[(index + 1) % samePortal.length]
-      if (next !== undefined && next.pageId !== page.pageId) {
-        const fallback = scope.querySelector(CANVAS_FALLBACK_TRIGGER_SELECTOR)
-        add(
-          page.pageId,
-          next.pageId,
-          page.portal === 'desktop' ? 'admin' : 'flow',
-          t('protoTpl.canvas.edgeContinue'),
-          fallback === null ? undefined : canvasTriggerAnchor(scope, fallback),
-        )
-      }
-    }
-  }
-
-  add(CANVAS_STATE_SHEET, CANVAS_STATE_TOASTS, 'success', t('protoTpl.canvas.edgeSheetConfirm'))
-  add(CANVAS_STATE_MODAL, CANVAS_STATE_TOASTS, 'success', t('protoTpl.canvas.edgeModalConfirm'))
-  add(CANVAS_STATE_LOADING, CANVAS_STATE_TOASTS, 'success', t('protoTpl.canvas.edgeLoaded'))
-  add(CANVAS_STATE_LOADING, CANVAS_STATE_TOASTS, 'error', t('protoTpl.canvas.edgeFailed'))
-  return edges
-}
-
-/**
- * 把连线折成面板速览条目：页面目标带 pageId，状态目标带对应演练态。
- * @param edges - 画布连线。
- * @returns 面板可直接渲染的条目。
- */
-export function templateCanvasLinks(edges: readonly TemplateCanvasEdge[]): readonly TemplateCanvasLink[] {
-  return edges.map((edge) => {
-    const state = stateIdToPreview(edge.to, edge.kind)
-    return {
-      id: edge.id,
-      kind: edge.kind,
-      label: edge.label,
-      targetPageId: edge.to.startsWith('state:') ? null : edge.to,
-      targetState: state,
-    }
-  })
-}
-
-/** 状态卡目标 → 演练态；toasts 卡按连线语义取四态之一。 */
-function stateIdToPreview(target: string, kind: TemplateCanvasEdgeKind): TemplatePreviewState | null {
-  if (target === CANVAS_STATE_SHEET) return 'sheet'
-  if (target === CANVAS_STATE_MODAL) return 'modal'
-  if (target === CANVAS_STATE_LOADING) return 'loading'
-  if (target === CANVAS_STATE_TOASTS) return kind === 'error' ? 'error' : 'success'
-  return null
 }
 
 /** 把一页正文包进手机框或宽屏画框，再套上画板外框。 */
@@ -1130,53 +761,32 @@ ${buildPatternOverlayScript()};
 }
 
 /**
- * 无限画布运行时：泳道排布、缩放平移、连线、状态演练与一键还原。
+ * 无限画布运行时：泳道排布、缩放平移、状态演练与一键还原。
  *
- * 只按数据属性与清单工作，不猜业务文案；工具条按钮全部在此绑定。
+ * 只按数据属性工作，不猜业务文案；工具条按钮全部在此绑定。
  * 选择模式（Alt 或 `documentElement.dataset.lcoderSelectMode`）下所有手势直接放行。
  * @param t - 取词函数；工具条与状态卡文案全部来自词典。
  * @returns 可内联进画布文档的脚本源码。
  */
 function canvasRuntimeScript(t: Translate): string {
   const overlayOptions = JSON.stringify(patternOverlayOptions(t)).replaceAll('<', '\\u003c')
-  const toolbarOptions = JSON.stringify({
-    edgeTipSelected: t('protoTpl.canvas.edgeTipSelected'),
-    edgeTipAll: t('protoTpl.canvas.edgeTipAll'),
-    edgeTipOff: t('protoTpl.canvas.edgeTipOff'),
-    statesTipOn: t('protoTpl.canvas.statesTipOn'),
-    statesTipOff: t('protoTpl.canvas.statesTipOff'),
-    navTipOn: t('protoTpl.canvas.navTipOn'),
-    navTipOff: t('protoTpl.canvas.navTipOff'),
-  }).replaceAll('<', '\\u003c')
   return `(function () {
   var OPTIONS = ${overlayOptions};
-  var TOOLBAR = ${toolbarOptions};
-  var MANIFEST = { pages: [], edges: [] };
-  var manifestNode = document.getElementById('lcoder-inf-manifest');
-  if (manifestNode !== null) {
-    try { MANIFEST = JSON.parse(manifestNode.textContent || '{}'); } catch (error) { MANIFEST = { pages: [], edges: [] }; }
-  }
   var stage = document.querySelector('.lcoder-inf-stage');
   var world = stage === null ? null : stage.querySelector('.lcoder-inf-world');
   if (stage === null || world === null) return;
-  var svg = stage.querySelector('.lcoder-inf-edges');
   var ZOOM_MIN = ${String(CANVAS_ZOOM_MIN)};
   var ZOOM_MAX = ${String(CANVAS_ZOOM_MAX)};
   var MOBILE_COLUMNS = 4;
   var state = {
     scale: 1, x: 0, y: 0,
     selected: document.body.getAttribute('data-active-page') || '',
-    edgeMode: 'selected',
-    showStates: true,
-    showNav: false,
     mobile: { width: 390, height: 844 },
     positions: {},
     custom: {},
     sim: 'normal',
     drag: null,
-    pan: null,
-    hoveredEdge: '',
-    hoveredTriggerEdge: ''
+    pan: null
   };
   function isCanvas() { return document.body.getAttribute('data-canvas-layout') === 'canvas'; }
   function selectMode(event) {
@@ -1296,15 +906,7 @@ function canvasRuntimeScript(t: Translate): string {
     var maxBottom = statesTop + 250;
     world.style.width = (maxRight + pad) + 'px';
     world.style.height = (maxBottom + pad) + 'px';
-    if (svg !== null) {
-      svg.setAttribute('width', String(maxRight + pad));
-      svg.setAttribute('height', String(maxBottom + pad));
-      svg.style.width = (maxRight + pad) + 'px';
-      svg.style.height = (maxBottom + pad) + 'px';
-    }
     applyPositions();
-    applyEdgeVisibility();
-    renderEdges();
   }
   function applyPositions() {
     var list = boards();
@@ -1339,237 +941,6 @@ function canvasRuntimeScript(t: Translate): string {
       return { x: custom.x, y: custom.y, w: box.w, h: box.h };
     }
     return null;
-  }
-  function edgeVisible(edge) {
-    if (state.edgeMode === 'off') return false;
-    if (edge.kind === 'overlay' || edge.to.indexOf('state:') === 0) {
-      if (!state.showStates) return false;
-      return edge.from === state.selected || edge.id === state.hoveredEdge;
-    }
-    if (edge.kind === 'nav') return state.showNav && edge.from === state.selected;
-    return true;
-  }
-  function anchorPointOf(edge, fromBox) {
-    var scale = state.scale > 0 ? state.scale : 1;
-    if (typeof edge.triggerSelector === 'string' && edge.triggerSelector !== '') {
-      var board = boardOf(edge.from);
-      if (board !== null) {
-        var node = board.querySelectorAll(edge.triggerSelector)[Number(edge.triggerIndex || 0)];
-        if (node !== undefined && node !== null) {
-          var boardRect = board.getBoundingClientRect();
-          var nodeRect = node.getBoundingClientRect();
-          return {
-            x: fromBox.x + (nodeRect.right - boardRect.left) / scale,
-            y: fromBox.y + (nodeRect.top + nodeRect.height / 2 - boardRect.top) / scale
-          };
-        }
-      }
-    }
-    return { x: fromBox.x + fromBox.w, y: fromBox.y + Math.min(140, fromBox.h * 0.35) };
-  }
-  function targetPointOf(fromBox, toBox, start) {
-    var sameRow = Math.abs(fromBox.y - toBox.y) < 40;
-    var gap = toBox.x - (fromBox.x + fromBox.w);
-    if (sameRow && gap > 20 && gap < 220) {
-      return { x: toBox.x - 2, y: Math.min(toBox.y + toBox.h - 40, Math.max(toBox.y + 70, start.y)) };
-    }
-    if (toBox.y > fromBox.y) return { x: toBox.x + toBox.w / 2, y: toBox.y + 34 };
-    if (toBox.y < fromBox.y) return { x: toBox.x + toBox.w / 2, y: toBox.y + toBox.h - 2 };
-    return { x: toBox.x + toBox.w / 2, y: toBox.y + 34 };
-  }
-  // 走廊正交路由：只走画板之间与行间空隙，折角 14px 圆角，绝不压画板正面。
-  function routeCorridorEdge(start, end, fromBox, toBox, laneOffset) {
-    var radius = 14;
-    var pts = [start];
-    var sameRow = Math.abs(fromBox.y - toBox.y) < 40;
-    var gap = toBox.x - (fromBox.x + fromBox.w);
-    var outX, corridorY;
-    if (sameRow && gap > 20 && gap < 220) {
-      var midX = fromBox.x + fromBox.w + gap / 2 + laneOffset;
-      pts.push({ x: midX, y: start.y }, { x: midX, y: end.y }, end);
-    } else if (sameRow) {
-      outX = start.x + 28 + laneOffset;
-      corridorY = fromBox.y - 46 + laneOffset;
-      pts.push({ x: outX, y: start.y }, { x: outX, y: corridorY }, { x: end.x, y: corridorY }, end);
-    } else if (toBox.y > fromBox.y) {
-      outX = Math.max(start.x + 26, fromBox.x + fromBox.w + 26) + laneOffset;
-      corridorY = fromBox.y + fromBox.h + 54 + laneOffset;
-      pts.push({ x: outX, y: start.y }, { x: outX, y: corridorY }, { x: end.x, y: corridorY }, end);
-    } else {
-      outX = Math.max(start.x + 26, fromBox.x + fromBox.w + 26) + laneOffset;
-      corridorY = toBox.y + toBox.h + 54 + laneOffset;
-      pts.push({ x: outX, y: start.y }, { x: outX, y: corridorY }, { x: end.x, y: corridorY }, end);
-    }
-    var d = 'M ' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
-    for (var index = 1; index < pts.length - 1; index += 1) {
-      var p0 = pts[index - 1], p1 = pts[index], p2 = pts[index + 1];
-      var d1 = Math.sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y));
-      var d2 = Math.sqrt((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y));
-      var rad = Math.min(radius, d1 / 2, d2 / 2);
-      var ax = p1.x - ((p1.x - p0.x) / (d1 || 1)) * rad;
-      var ay = p1.y - ((p1.y - p0.y) / (d1 || 1)) * rad;
-      var bx = p1.x + ((p2.x - p1.x) / (d2 || 1)) * rad;
-      var by = p1.y + ((p2.y - p1.y) / (d2 || 1)) * rad;
-      d += ' L ' + ax.toFixed(1) + ' ' + ay.toFixed(1) + ' Q ' + p1.x.toFixed(1) + ' ' + p1.y.toFixed(1)
-        + ', ' + bx.toFixed(1) + ' ' + by.toFixed(1);
-    }
-    var last = pts[pts.length - 1];
-    d += ' L ' + last.x.toFixed(1) + ' ' + last.y.toFixed(1);
-    // 标签落在最长线段中点：横线读字最稳，不会被折角切碎。
-    var best = { len: 0, mx: (start.x + end.x) / 2, my: (start.y + end.y) / 2 };
-    for (var seg = 0; seg < pts.length - 1; seg += 1) {
-      var dx = pts[seg + 1].x - pts[seg].x;
-      var dy = pts[seg + 1].y - pts[seg].y;
-      var len = Math.sqrt(dx * dx + dy * dy);
-      if (len > best.len) best = { len: len, mx: (pts[seg].x + pts[seg + 1].x) / 2, my: (pts[seg].y + pts[seg + 1].y) / 2 };
-    }
-    return { d: d, mx: best.mx, my: best.my };
-  }
-  function clearTargetGlow() {
-    var glow = Array.prototype.slice.call(stage.querySelectorAll('[data-target-glow="true"]'));
-    for (var index = 0; index < glow.length; index += 1) glow[index].removeAttribute('data-target-glow');
-  }
-  function setTargetGlow(pageId) {
-    var board = boardOf(pageId);
-    if (board !== null) board.setAttribute('data-target-glow', 'true');
-  }
-  function triggerEdgeOf(target) {
-    if (!(target instanceof Element)) return null;
-    var board = target.closest('.lcoder-tpl-page[data-lcoder-board]');
-    if (board === null) return null;
-    var pageId = board.getAttribute('data-tpl-page-id') || '';
-    for (var index = 0; index < MANIFEST.edges.length; index += 1) {
-      var edge = MANIFEST.edges[index];
-      if (edge.from !== pageId || typeof edge.triggerSelector !== 'string' || edge.triggerSelector === '') continue;
-      var node = board.querySelectorAll(edge.triggerSelector)[Number(edge.triggerIndex || 0)];
-      if (node !== undefined && node !== null && (node === target || node.contains(target))) return edge;
-    }
-    return null;
-  }
-  function openEdgeTarget(edge) {
-    if (edge.to === '${CANVAS_STATE_SHEET}') { setPreviewState('sheet'); return; }
-    if (edge.to === '${CANVAS_STATE_MODAL}') { setPreviewState('modal'); return; }
-    if (edge.to === '${CANVAS_STATE_LOADING}') { setPreviewState('loading'); return; }
-    if (edge.to.indexOf('state:') === 0) { setPreviewState(edge.kind === 'error' ? 'error' : 'success'); return; }
-    selectPage(edge.to);
-    smoothFocus(edge.to);
-  }
-  function smoothFocus(id) {
-    world.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
-    focusBoard(id);
-  }
-  function bindEdgeHover(edgeGroup, edge) {
-    edgeGroup.addEventListener('mouseenter', function () {
-      if (state.hoveredEdge === edge.id) return;
-      state.hoveredEdge = edge.id;
-      setTargetGlow(edge.to);
-      renderEdges();
-    });
-    edgeGroup.addEventListener('mouseleave', function () {
-      if (state.hoveredEdge === '') return;
-      state.hoveredEdge = '';
-      clearTargetGlow();
-      renderEdges();
-    });
-    edgeGroup.addEventListener('click', function (event) {
-      event.stopPropagation();
-      openEdgeTarget(edge);
-    });
-  }
-  function applyEdgeVisibility() {
-    if (svg === null) return;
-    svg.style.display = state.edgeMode === 'off' || !isCanvas() ? 'none' : '';
-  }
-  function renderEdges() {
-    if (svg === null || !isCanvas()) return;
-    var group = svg.querySelector('[data-inf-edges]');
-    if (group === null) return;
-    while (group.firstChild !== null) group.removeChild(group.firstChild);
-    var defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-    var colors = { flow: '#3b82f6', overlay: '#d97706', success: '#16a34a', error: '#dc2626', nav: '#64748b', admin: '#a855f7' };
-    var kinds = Object.keys(colors);
-    for (var index = 0; index < kinds.length; index += 1) {
-      var kindName = kinds[index];
-      var marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
-      marker.setAttribute('id', 'lcoder-inf-arrow-' + kindName);
-      marker.setAttribute('viewBox', '0 0 10 10');
-      marker.setAttribute('refX', '8');
-      marker.setAttribute('refY', '5');
-      marker.setAttribute('markerWidth', '6');
-      marker.setAttribute('markerHeight', '6');
-      marker.setAttribute('orient', 'auto-start-reverse');
-      var head = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      head.setAttribute('d', 'M 1 1.5 L 8.5 5 L 1 8.5 z');
-      head.setAttribute('fill', colors[kindName]);
-      marker.appendChild(head);
-      defs.appendChild(marker);
-    }
-    group.appendChild(defs);
-    for (var scan = 0; scan < MANIFEST.edges.length; scan += 1) {
-      var edge = MANIFEST.edges[scan];
-      if (!edgeVisible(edge)) continue;
-      var from = boxOf(edge.from);
-      var to = boxOf(edge.to);
-      if (from === null || to === null) continue;
-      var related = edge.from === state.selected || edge.to === state.selected;
-      var isHovered = edge.id === state.hoveredEdge || edge.id === state.hoveredTriggerEdge;
-      var focused = isHovered || (state.edgeMode === 'selected' && related) || (edge.kind === 'overlay' && related);
-      var dimmed = !isHovered && state.edgeMode === 'selected' && !related;
-      var soft = state.edgeMode === 'all' && !focused && !dimmed;
-      var start = anchorPointOf(edge, from);
-      var end = targetPointOf(from, to, start);
-      var laneOffset = ((scan % 5) - 2) * 11;
-      var routed = routeCorridorEdge(start, end, from, to, laneOffset);
-      var edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      edgeGroup.setAttribute('class', 'lcoder-inf-edge kind-' + edge.kind
-        + (focused ? ' is-focused' : '')
-        + (dimmed ? ' is-dimmed' : '')
-        + (soft ? ' is-soft' : ''));
-      edgeGroup.setAttribute('data-edge-kind', edge.kind);
-      var hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      hit.setAttribute('class', 'lcoder-inf-edge-hit');
-      hit.setAttribute('d', routed.d);
-      edgeGroup.appendChild(hit);
-      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('class', 'lcoder-inf-edge-path');
-      path.setAttribute('d', routed.d);
-      path.setAttribute('marker-end', 'url(#lcoder-inf-arrow-' + edge.kind + ')');
-      edgeGroup.appendChild(path);
-      if (focused) {
-        var flow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        flow.setAttribute('class', 'lcoder-inf-edge-flow');
-        flow.setAttribute('d', routed.d);
-        edgeGroup.appendChild(flow);
-      }
-      var dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      dot.setAttribute('class', 'lcoder-inf-edge-dot');
-      dot.setAttribute('cx', start.x.toFixed(1));
-      dot.setAttribute('cy', start.y.toFixed(1));
-      dot.setAttribute('r', '4.5');
-      edgeGroup.appendChild(dot);
-      // 清爽原则：标签只在高亮态出现，全览时不把文案铺满走廊。
-      if (focused) {
-        var text = edge.label || '';
-        var labelWidth = Math.max(66, text.length * 11.5 + 18);
-        var labelBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        labelBg.setAttribute('class', 'lcoder-inf-edge-label-bg');
-        labelBg.setAttribute('x', (routed.mx - labelWidth / 2).toFixed(1));
-        labelBg.setAttribute('y', (routed.my - 12).toFixed(1));
-        labelBg.setAttribute('width', labelWidth.toFixed(1));
-        labelBg.setAttribute('height', '24');
-        labelBg.setAttribute('rx', '11');
-        edgeGroup.appendChild(labelBg);
-        var label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        label.setAttribute('class', 'lcoder-inf-edge-label');
-        label.setAttribute('x', routed.mx.toFixed(1));
-        label.setAttribute('y', routed.my.toFixed(1));
-        label.textContent = text;
-        edgeGroup.appendChild(label);
-      }
-      bindEdgeHover(edgeGroup, edge);
-      group.appendChild(edgeGroup);
-    }
-    applyEdgeVisibility();
   }
   function applyTransform() {
     world.style.transform = 'translate(' + state.x + 'px, ' + state.y + 'px) scale(' + state.scale + ')';
@@ -1628,7 +999,6 @@ function canvasRuntimeScript(t: Translate): string {
     }
     if (document.body.getAttribute('data-active-page') !== id) document.body.setAttribute('data-active-page', id);
     updateFloat();
-    renderEdges();
   }
   function closeSim() {
     if (typeof window.__lcoderCloseOverlay === 'function') window.__lcoderCloseOverlay();
@@ -1678,51 +1048,10 @@ function canvasRuntimeScript(t: Translate): string {
     }
     if (typeof window.__lcoderShowToast === 'function') window.__lcoderShowToast(toastText(next), next);
   }
-  function setEdgeMode(mode) {
-    if (mode !== 'selected' && mode !== 'all' && mode !== 'off') return;
-    state.edgeMode = mode;
-    var tip = mode === 'selected' ? TOOLBAR.edgeTipSelected : (mode === 'all' ? TOOLBAR.edgeTipAll : TOOLBAR.edgeTipOff);
-    var cycle = stage.querySelector('[data-inf-edge-cycle]');
-    if (cycle !== null) {
-      cycle.classList.toggle('is-on', mode !== 'off');
-      cycle.setAttribute('data-inf-edge-mode', mode);
-      cycle.setAttribute('data-tip', tip);
-      cycle.setAttribute('aria-label', tip);
-    }
-    var buttons = stage.querySelectorAll('[data-inf-edge]');
-    for (var index = 0; index < buttons.length; index += 1) {
-      buttons[index].classList.toggle('is-on', buttons[index].getAttribute('data-inf-edge') === mode);
-    }
-    renderEdges();
-    applyEdgeVisibility();
-  }
-  function setToggle(kind, enabled) {
-    if (kind === 'states') state.showStates = enabled;
-    if (kind === 'nav') state.showNav = enabled;
-    var tip = kind === 'states'
-      ? (enabled ? TOOLBAR.statesTipOn : TOOLBAR.statesTipOff)
-      : (enabled ? TOOLBAR.navTipOn : TOOLBAR.navTipOff);
-    var buttons = stage.querySelectorAll('[data-inf-toggle]');
-    for (var index = 0; index < buttons.length; index += 1) {
-      var button = buttons[index];
-      if (button.getAttribute('data-inf-toggle') !== kind) continue;
-      button.classList.toggle('is-on', enabled);
-      button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-      button.setAttribute('data-tip', tip);
-      button.setAttribute('aria-label', tip);
-    }
-    renderEdges();
-  }
   function restoreAll() {
     state.custom = {};
     state.sim = 'normal';
-    state.hoveredEdge = '';
-    state.hoveredTriggerEdge = '';
-    clearTargetGlow();
     setPreviewState('normal');
-    setEdgeMode('selected');
-    setToggle('states', true);
-    setToggle('nav', false);
     layout();
     fitAll();
     var active = document.body.getAttribute('data-active-page') || (boards()[0] === undefined ? '' : boards()[0].getAttribute('data-tpl-page-id'));
@@ -1740,13 +1069,6 @@ function canvasRuntimeScript(t: Translate): string {
     state.y = py - (py - state.y) * ratio;
     state.scale = next;
     applyTransform();
-  }
-  function nudge(id, dx, dy) {
-    var box = boxOf(id);
-    if (box === null) return;
-    state.custom[id] = { x: box.x + dx, y: box.y + dy };
-    applyPositions();
-    renderEdges();
   }
   function notifyOpenSingle(id) {
     if (window.parent === window) return;
@@ -1773,38 +1095,7 @@ function canvasRuntimeScript(t: Translate): string {
       else if (action === 'restore') restoreAll();
       return;
     }
-    var edgeButton = target.closest('[data-inf-edge-cycle]');
-    if (edgeButton !== null) {
-      var order = ['selected', 'all', 'off'];
-      var current = order.indexOf(state.edgeMode);
-      setEdgeMode(order[(current + 1) % order.length] || 'selected');
-      return;
-    }
-    var toggleButton = target.closest('[data-inf-toggle]');
-    if (toggleButton !== null) {
-      var kind = toggleButton.getAttribute('data-inf-toggle');
-      setToggle(kind, kind === 'states' ? !state.showStates : !state.showNav);
-    }
   }, true);
-  stage.addEventListener('mouseover', function (event) {
-    if (!isCanvas() || selectMode(event)) return;
-    var target = event.target;
-    var edge = triggerEdgeOf(target);
-    if (edge === null || edge.id === state.hoveredTriggerEdge) return;
-    state.hoveredTriggerEdge = edge.id;
-    setTargetGlow(edge.to);
-    renderEdges();
-  });
-  stage.addEventListener('mouseout', function (event) {
-    if (state.hoveredTriggerEdge === '') return;
-    var target = event.target;
-    var related = event.relatedTarget;
-    if (related instanceof Element && triggerEdgeOf(related) !== null) return;
-    if (target instanceof Element && triggerEdgeOf(target) === null) return;
-    state.hoveredTriggerEdge = '';
-    clearTargetGlow();
-    renderEdges();
-  });
   stage.addEventListener('pointerdown', function (event) {
     if (!isCanvas() || selectMode(event) || event.button !== 0) return;
     world.style.transition = 'none';
@@ -1834,7 +1125,6 @@ function canvasRuntimeScript(t: Translate): string {
       var dy = (event.clientY - state.drag.startY) / state.scale;
       state.custom[state.drag.id] = { x: state.drag.originX + dx, y: state.drag.originY + dy };
       applyPositions();
-      renderEdges();
       return;
     }
     if (state.pan !== null) {
@@ -1920,15 +1210,6 @@ function canvasRuntimeScript(t: Translate): string {
 }
 
 /**
- * 把页面与连线清单序列化进文档；`<` 转义避免正文里出现提前闭合的 script。
- * @param manifest - 页面顺序与连线。
- * @returns 可直接嵌入 `<script type="application/json">` 的文本。
- */
-function serializeCanvasManifest(manifest: TemplateCanvasManifest): string {
-  return JSON.stringify(manifest).replaceAll('<', '\\u003c')
-}
-
-/**
  * 渲染一份可嵌入 iframe 的模板画布文档。
  * @param input - 页面、主题、设计系统、布局与初始预览态。
  * @returns 单文件 HTML；`body` 上的 `data-canvas-layout` 决定单页或画布。
@@ -1937,10 +1218,6 @@ export function renderTemplateCanvasHtml(input: RenderTemplateCanvasInput): stri
   const layout: TemplateCanvasLayout = input.layout === 'canvas' ? 'canvas' : 'single'
   const stageTheme: 'light' | 'dark' = input.stageTheme ?? input.theme
   const mobileSize = input.mobileSize ?? DEFAULT_CANVAS_MOBILE_SIZE
-  const manifest: TemplateCanvasManifest = {
-    pages: input.pages.map(page => ({ pageId: page.pageId, pageName: page.pageName, portal: page.portal })),
-    edges: collectTemplateCanvasEdges(input.pages, input.t),
-  }
   const activeRules = input.pages
     .map(page => `body[data-active-page="${page.pageId}"] .lcoder-tpl-page[data-tpl-page-id="${page.pageId}"] { display: block; }`)
     .join('\n')
@@ -1972,7 +1249,6 @@ ${activeRules}
     <div class="lcoder-inf-lane" data-lane="mobile" data-lcoder-canvas-chrome><span class="lcoder-inf-lane-dot mobile"></span><span>${escapeCanvasText(input.t('protoTpl.canvas.laneMobile'))}</span><span class="lcoder-inf-lane-meta">${String(mobileSize.width)}×${String(mobileSize.height)}</span></div>
     <div class="lcoder-inf-lane" data-lane="desktop" data-lcoder-canvas-chrome><span class="lcoder-inf-lane-dot desktop"></span><span>${escapeCanvasText(input.t('protoTpl.canvas.laneDesktop'))}</span><span class="lcoder-inf-lane-meta">1280×800</span></div>
     <div class="lcoder-inf-lane" data-lane="states" data-lcoder-canvas-chrome><span class="lcoder-inf-lane-dot states"></span><span>${escapeCanvasText(input.t('protoTpl.canvas.laneStates'))}</span></div>
-    <svg class="lcoder-inf-edges" data-lcoder-canvas-chrome xmlns="http://www.w3.org/2000/svg"><g data-inf-edges></g></svg>
 ${input.pages.map((page, index) => pageSectionHtml(page, index, mobileSize, input.t)).join('\n')}
 ${stateCardsHtml(input.t)}
   </div>
@@ -1984,13 +1260,8 @@ ${stateCardsHtml(input.t)}
     <span class="lcoder-inf-sep"></span>
     <button type="button" class="lcoder-inf-icon" data-inf-zoom-action="fit" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.fitAll'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.fitAll'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
     <button type="button" class="lcoder-inf-icon" data-inf-zoom-action="restore" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.restore'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.restore'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
-    <span class="lcoder-inf-sep"></span>
-    <button type="button" class="lcoder-inf-icon is-on" data-inf-edge-cycle data-inf-edge-mode="selected" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.edgeTipSelected'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.edgeTipSelected'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 18H12a3 3 0 0 0 3-3V9a3 3 0 0 1 3-3h-1.5"/></svg></button>
-    <button type="button" class="lcoder-inf-icon is-on" data-inf-toggle="states" aria-pressed="true" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.statesTipOn'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.statesTipOn'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg></button>
-    <button type="button" class="lcoder-inf-icon" data-inf-toggle="nav" data-tip-align="end" aria-pressed="false" data-tip="${escapeCanvasAttribute(input.t('protoTpl.canvas.navTipOff'))}" aria-label="${escapeCanvasAttribute(input.t('protoTpl.canvas.navTipOff'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
   </div>
 </div>
-<script type="application/json" id="lcoder-inf-manifest">${serializeCanvasManifest(manifest)}</script>
 <script>
 ${templatePageScript(input.t)}
 </script>
@@ -1999,43 +1270,6 @@ ${canvasRuntimeScript(input.t)}
 </script>
 </body>
 </html>`
-}
-
-/**
- * 读取画布文档里的清单；文档缺失或损坏时返回 null。
- * @param html - 画布单文件 HTML。
- * @returns 页面顺序与连线，或 null。
- */
-export function readTemplateCanvasManifest(html: string): TemplateCanvasManifest | null {
-  if (html.trim() === '' || typeof DOMParser === 'undefined') return null
-  const document = new DOMParser().parseFromString(html, 'text/html')
-  const node = document.getElementById('lcoder-inf-manifest')
-  if (node === null) return null
-  try {
-    const parsed: unknown = JSON.parse(node.textContent)
-    if (typeof parsed !== 'object' || parsed === null) return null
-    const value = parsed as { pages?: unknown; edges?: unknown }
-    return {
-      pages: Array.isArray(value.pages)
-        ? value.pages.filter((entry): entry is TemplateCanvasManifest['pages'][number] => (
-          typeof entry === 'object' && entry !== null
-          && typeof Reflect.get(entry, 'pageId') === 'string'
-          && typeof Reflect.get(entry, 'pageName') === 'string'
-        ))
-        : [],
-      edges: Array.isArray(value.edges)
-        ? value.edges.filter((entry): entry is TemplateCanvasEdge => (
-          typeof entry === 'object' && entry !== null
-          && typeof Reflect.get(entry, 'id') === 'string'
-          && typeof Reflect.get(entry, 'from') === 'string'
-          && typeof Reflect.get(entry, 'to') === 'string'
-          && typeof Reflect.get(entry, 'label') === 'string'
-        ))
-        : [],
-    }
-  } catch {
-    return null
-  }
 }
 
 /** 改写 body 上的预览态属性；其余状态交给运行时在载入后演练。 */

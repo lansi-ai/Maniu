@@ -30,7 +30,7 @@ import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameSize } 
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
 import { PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
-import { DEFAULT_CANVAS_MOBILE_SIZE, type TemplatePreviewState } from '../prototype/infinite-canvas.ts'
+import { DEFAULT_CANVAS_MOBILE_SIZE } from '../prototype/infinite-canvas.ts'
 import { buildTemplateStudioDocument, loadTemplateStudioContext, openTemplateInStudio } from '../prototype/studio-entry.ts'
 import { studioDockApi } from '../prototype-studio/dock-api.ts'
 import { chatSessionStorageKey } from '../prototype-studio/studio-app.tsx'
@@ -474,11 +474,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     )
   }, [])
 
-  /** 在画布里演练一个状态卡动作；页面目标仍走切页消息。 */
-  const postPreviewState = useCallback((state: TemplatePreviewState): void => {
-    iframeRef.current?.contentWindow?.postMessage({ type: 'lcoder-preview-state', state }, '*')
-  }, [])
-
   /** 主题按钮：未覆写时从程序主题起步，点一次后固定为相反值。 */
   const togglePreviewTheme = (): void => {
     setPreviewTheme(current => ((current ?? appTheme) === 'light' ? 'dark' : 'light'))
@@ -763,10 +758,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const canvasResolution = activeDevice === 'desktop'
     ? t('protoTpl.canvasDesktopResolution')
     : t('protoTpl.phoneSizeReadout', { width: phoneSize.width, height: phoneSize.height })
-  const currentPageId = pages[pageIndex]?.pageId ?? ''
-  const currentLinks = currentPageId === ''
-    ? []
-    : (canvas?.links ?? []).filter(link => link.from === currentPageId)
 
   const activeFilters: readonly { readonly kind: 'portal' | 'category'; readonly label: string }[] = [
     ...(portalFilter === 'all' ? [] : [{ kind: 'portal' as const, label: portalLabel(portalFilter, t) }]),
@@ -1216,43 +1207,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       ))}
                     </div>
                   ))}
-                </div>
-                <div className="proto-tpl-rail-group" data-testid="proto-tpl-page-links">
-                  <div className="proto-tpl-rail-group-title">
-                    <span>{t('protoTpl.canvas.pageLinks')}</span>
-                    <span>{t('protoTpl.canvas.pageLinksCount', { count: currentLinks.length })}</span>
-                  </div>
-                  {currentLinks.length === 0 ? (
-                    <p className="proto-tpl-page-links-empty">{t('protoTpl.canvas.pageLinksEmpty')}</p>
-                  ) : (
-                    <div className="proto-tpl-link-chips">
-                      {currentLinks.map((link) => {
-                        const targetIndex = link.targetPageId === null
-                          ? -1
-                          : pages.findIndex(page => page.pageId === link.targetPageId)
-                        const targetName = targetIndex >= 0
-                          ? pages[targetIndex]?.pageName ?? ''
-                          : t('protoTpl.canvas.linkState')
-                        return (
-                          <button
-                            key={link.id}
-                            type="button"
-                            className="proto-tpl-link-chip"
-                            data-kind={link.kind}
-                            data-testid={`proto-tpl-page-link-${link.id}`}
-                            onClick={() => {
-                              if (targetIndex >= 0) setActivePageIndex(targetIndex)
-                              else if (link.targetState !== null) postPreviewState(link.targetState)
-                            }}
-                          >
-                            <span className="proto-tpl-link-dot" aria-hidden="true" />
-                            <span className="proto-tpl-link-label">{link.label}</span>
-                            <span className="proto-tpl-link-target">{targetName}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
                 </div>
                 <div className="proto-tpl-rail-group">
                   <h4>{t('protoTpl.detailGuide')}</h4>
