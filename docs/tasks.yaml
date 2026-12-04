@@ -5037,6 +5037,18 @@ tracks:
       inferred: false
       note: "改了什么：prototype-preview-preload 的 OVERLAY_STYLE_CSS 里 ::after 去掉 background-size/background-repeat 与 background-position 动画，改 transform:translateX(-120%→120%) 的 GPU 合成扫光，光带首尾帧落在 overflow:hidden 容器外；渐变统一为 transparent 25% / 亮 rgba(79,140,255,.24) 与浅 rgba(59,130,246,.26) / 75%；lcoder-overlay-shimmer 周期改为 2.2s ease-in-out，与 lcoder-overlay-breathe 同相位；prefers-reduced-motion 的 content:none 规则未动。实际命令与结果：实现线 prototype-preview-hot-patch spec 5 例与 fast-check -Scope desktop 全绿；主检出复跑 5 例通过，build:artifacts 7/7 gates（Desktop bundle 通过）。未验项：真机动画观感与长时间循环是否仍有跳帧未做视觉确认。未 push。"
 
+    - id: T-445
+      title: 移动端原型隐藏滚动条占宽
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-444]
+      inferred: false
+      note: "改了什么：patterns.ts 的 PATTERN_PREVIEW_CSS 给 .preview-mobile-body 增加 scrollbar-width:none 与 -ms-overflow-style:none，并新增 .preview-mobile-body::-webkit-scrollbar{display:none}，消除 Windows Electron（Chromium 121+）因 scrollbar-width:thin 高于 ::-webkit-scrollbar 造成的右侧 10–12px 透明滚动条槽；libraries.ts 的 * 规则保持不变（避免影响其它滚动容器），确认全仓仅 patterns.ts 一处定义 .preview-mobile-body。实际命令与结果：实现线 prototype-patterns spec 6 例、prototype-page spec 49 例全绿，fast-check -Scope client 全绿，git diff check 0；主检出复跑 patterns 6 例通过，build:artifacts 7/7 gates。未验项：Windows Electron 实机滚动条视觉与左右边距对称性未做截图验收；跨平台（macOS overlay 滚动条）未复测。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
