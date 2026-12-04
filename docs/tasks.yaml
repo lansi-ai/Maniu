@@ -4869,6 +4869,18 @@ tracks:
       inferred: false
       note: "改了什么：契约增 similarCount 与 InspectControl 的 selectedAnchors/hoveredDomPath/selectSimilarDomPath 三个可选下行，preload/bridge 透出 syncSelectedAnchors/setHoveredAnchor/selectSimilarAnchors；preload 按 domPath 画 2.5px 蓝框与 #N 浮标（chrome 标记、pointer-events none），悬停闪烁，report 前剥离标号与临时属性；新增 findSimilarElements（section 内 innerPath 或 同标签+首类名+label，去重 target 第一、上限 20），Alt+Shift 点击或下行指令批量上报且仅首个带 rect；window 缓存并在画布重载后补发 selectedAnchors；client 从 domPath 提取 section[data-tpl-page-id] 反查真实页名修跨页页名，anchors 增删清空同步画布标号与悬停联动，similarCount>=2 时显示 studio-select-similar（#root 锁色）触发全选；双语补 1 键。实际命令与结果：实现线 i18n 1318 文件 0、preload host 31 例、studio 93 例、build:check 2/2、git diff check 0；主检出合入后两份 spec 通过，rebuild lcoder-desktop 与 client 完成并重启。未验项：真机蓝框/浮标视觉与 Alt+Shift 交互、真实截图链路；三条新通道未补 ipc host 用例。未 push。"
 
+    - id: T-431
+      title: 点击锚点在画布居中定位并闪烁高亮
+      status: done
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-430]
+      inferred: false
+      note: "改了什么：InspectControl 增 focusDomPath，preload 与 bridge 透出 focusAnchor；preload 收到后解析目标（跨页先通知切页再下一帧定位），画布模式发 lcoder-focus-element 给引擎（选中该页、scale<0.85 平滑到 0.85、目标居中到视口），单页模式 scrollIntoView 平滑居中，目标加 data-lcoder-focus-flash 蓝色光环 1200ms 自动移除且不进 outerHTML；infinite-canvas 处理 focus 消息；studio-app 增 focusAnchorOnCanvas（单页先切页再 focus）并传给锚点条与对话流；输入卡胶囊与历史锚点标签改为可点按钮触发定位（保留插入 #N）；主进程额外记录 2s pending focus 供切页重载后补发。实际命令与结果：实现线 i18n 1318 文件 0、preload host 32 例、studio 95 例、window host 26 例、build:check 2/2、git diff check 0；主检出合入后两份 spec 通过，rebuild lcoder-desktop 与 client 完成并重启。未验项：真机点击视觉与动画手感。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
