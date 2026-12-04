@@ -4917,6 +4917,18 @@ tracks:
       inferred: false
       note: "改了什么：@maniu/client 引入 xstate^5.33.4、@xstate/react^6.1.0、zustand^5.1.0、@tanstack/react-query^5.108.4，新增 state/ 三件套基础层（queryKeys、QueryClient 与 EnsureQueryClientProvider、按 bridge 实例隔离的 Zustand pending store）；新增 co-design-machine 显式三态（idle/awaitingTurnStart/running），turn/start 先到直接进 running 根治 #05ad91，等待态结构上忽略迟到 turn/end 与停跑，回复只取本轮新增 chat 行切片防串台，乱序先收束的轮次等 SYNC_TURN 合并；co-design-thread 删掉 12 个 useRef 与手工状态机，只保留 drafts/processOpen 两个 UI state，副作用收敛到 completedSeq/previewSeq/clearPendingSeq 三个单调计数器；studio-app 用 EnsureQueryClientProvider 兜底、modelCatalog 改 useQuery 与事件失效、setTurn 提前到 invoke 之前并在失败时回滚；main.tsx 双入口包 AppQueryProvider。实际命令与结果：实现线 machine spec 7/7、prototype-studio spec 98/98、git diff check 0；fast-check -Scope client typecheck/oxlint 通过、vitest 1382/1386，唯一失败文件 app-launch-route 4 例经主检出基线复现为既有失败，与本单无关；主检出快进合入（分支先 rebase 过台账提交）、pnpm install 对齐依赖、两份 spec 复跑 7+98 全绿、rebuild client 完成、pnpm run build:artifacts 7/7 gates 通过。未验项：真实宿主并发与数据库；verify-export-jsdoc / verify-no-unknown-casts 全仓基线为红，新增文件零告警；未 push。"
 
+    - id: T-435
+      title: 收编主窗口会话与模型目录状态
+      status: done
+      face: 用户端
+      type: 重构
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-434]
+      inferred: false
+      note: "改了什么：新增 state/sessions-store（Zustand vanilla store，sessions/finishedSessionIds/lastError，setSessions/applyHostEvent/refresh/bindBridge，统一 commit 负责排序、running 比对与结束通知，导出 sortSessions 供 app 复用）；pendingSnapshots 改用一期 pending-store；sessions/sessionsRef/runningSessionsRef/sessionsChangedTimerRef/finishedSessionIds 与五个 api-session 手动分支全部删除，loadSessions 委托权威 refresh；catalog 改 TanStack useQuery 并新增独立 appModelCatalog 键，避免与工作室目录缓存互相污染；App 拆薄外壳由 EnsureQueryClientProvider 兜底；新增 sessions-store 纯 store 单测 6 例。实际命令与结果：实现线 7 个定向 spec 中 store 6/6、app-session-refresh 3/3、chat-sessions 11/11、chat-cloud-models 9/9、chat-cloud-fallback 5/5、pending-notification 14/14 全绿，app-launch-route 仍为基线 4 失败 8 通过未新增；fast-check -Scope client typecheck/oxlint 通过、vitest 1388/1392，git diff check 0；主检出快进合入后两份 spec 复跑 6+3 全绿，rebuild client 完成，pnpm run build:artifacts 7/7 gates 通过。未验项：未启动应用人工验收；实现线记录三处必要偏离（settleRunTurn 遍历全部 ended id、loadSessions 移至 markSessionRunning 之前避免 vanilla store 误报结束、卸载清 QueryClient 缓存避免 gc 计时器留存），均已由定向 spec 覆盖。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
