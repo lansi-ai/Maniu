@@ -5013,6 +5013,18 @@ tracks:
       inferred: false
       note: "改了什么：复用 prototypeStudioInspectControl 下行通道新增 editingDomPaths，window/ipc/preload/contract 与 client bridge 暴露 setEditingPaths，did-finish-load 补发；studio-app 在回合运行期下发本轮锚点去重 domPath、结束或切页新会话时清空；画布 preload 新增隔离流光覆盖层（data-lcoder-overlay-node 固定层、按 rect 对齐、绝不改目标 style，暗浅双主题锁定样式、圆角继承、呼吸与斜向流光、prefers-reduced-motion 静框、选中编号框降 0.35、收尾 650ms 绿色微闪）；新增导出纯函数 applyHotPatchHtml（布局切换/页集合增删/无稳定容器回退，head style 差量，未变页零触碰，变化页采滚动快照→替换 section innerHTML→仅重跑变化脚本→恢复滚动）；window.ts 首次 loadURL、后续 800ms 请求响应热补丁、回执 applied:false 或超时回退整页，beforeHtml 相同则跳过重载。实际命令与结果：新增 hot-patch spec 5 例、preview preload host 32 例、preview window host 4 例、studio spec 109 例（原 108 + 1）全绿；主检出复跑同计数；棘轮 207/218、58/58；git diff check 0；build:artifacts 7/7 gates（首次运行 client-src 依赖瞬时失败，重跑全绿）。未验项：视觉基准 tmp/ui-prototypes/studio-editing-overlay-and-hotpatch.html 未被 git 跟踪，worktree 内不可见，仅按工单给定样式值实现，未做截图比对；build:check 仍被用户 prune 的文件阻断（packages/client/modules/src/assets.ts、apps/web/product-isolation.ts），跨包契约改动仅由 desktop/client 两侧 typecheck 覆盖；真机平移缩放与热更新零闪屏未人工验收。未 push。"
 
+    - id: T-443
+      title: 迟到回合错误回填到已收束轮次
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-442]
+      inferred: false
+      note: "改了什么：co-design-machine 在 idle 增加 idleLateTurnError 守卫与 backfillClosedTurnError 动作——非 replay 物品帧且为同 lastClosedTurnNumber 的实时 turn/end 带失败原因，或流级失败命中尚未记录错误的收束轮次时，只把错误文案回填到 unclaimedSettled 或末轮，不追加 round、不重复推进 completedSeq/clearPendingSeq；failureTextOf 在 message 与 code 同时存在时输出 message (code)，如 The stream was interrupted. (PI_AI_ERROR)。实际命令与结果：实现线 machine spec 9 例（原 7 + 复现 session-8eba9e8d 与旧回合守卫 2 例）、studio spec 109 例全绿，棘轮 207/218 与 58/58 未新增，git diff check 0；主检出合入后复跑 9 + 109 全绿；build:artifacts 7/7 gates。未验项：两条既有失败文案等值断言按新契约改为带错误码形式（通道断开 (E_DISCONNECT)、默认模型未配置 (MODEL_NOT_CONFIGURED)，等值更精确、toContain 类未动）；真机上游流中断场景未复现验收。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
