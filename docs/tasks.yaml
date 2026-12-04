@@ -4989,6 +4989,18 @@ tracks:
       inferred: false
       note: "改了什么：prompt.ts 抽出 collectAnchorPageIds，按锚点覆盖页数分三路——多锚点禁止回退 activePageId，改输出「本轮目标页路径（共 N 页，需逐页 file_read 并分别调用 prototype_stage 提交）」清单并列表全命中的 staged/pages 精确路径（首轮与续轮同款）；单锚点保持唯一目标页精简路径；无锚点只给「当前查看页路径」作默认参考并提示多页时逐页读改，移除本轮只改这一份与唯一目标页措辞；通用多文件说明按 hasStaged 只提实际目录。实际命令与结果：实现线 prompt 20 例、prototype-remote 30 例、prototype-planner 10 例全绿，棘轮 207/218、58/58 未新增，git diff check 0；主检出合入后三份 spec 复跑 20+30+10 全绿；rebuild client 完成，build:artifacts 7/7 gates。未验项：多页清单项缩进两格以兼容 prototype-remote 既有「顶级 - 【 恰 3 行」断言；无锚点保留一行默认参考页路径措辞以兼容既有 hasStaged 路径断言，锁定语已移除；未启动应用人工验收提示词实际效果。未 push。"
 
+    - id: T-441
+      title: 原型角色装配清单工具并在对话流显示本轮任务卡
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-04'
+      date: '2026-12-04'
+      dep: [T-440]
+      inferred: false
+      note: "改了什么：preset-maniu-prototype 内挂回 @deepseek-ai/dsh-tool-todo（allowParallelInProgress:false，host-only 全局禁用不动），原型 persona 工具清单与 ROLE_TOOLS.prototype 补 todo_write 并写入多步骤清单纪律；client co-design-machine 接入 todo/write（按 streamId、回合号、seq 去重，seq 须晚于本轮 turn/start，空数组为有效清空，开轮清空余额、收尾把最后非空清单冻结进 StudioSettledRound），co-design-thread 新增 studio-turn-task-card/-toggle/-count/-row 任务卡（首次非空自动展开、手动收起后保持、历史轮默认折叠、失败或中断保留进度并去动画），studio.css 补冷蓝主题样式与 reduced-motion，prompt 加多步骤清单引导，locale 中英各补 5 键。实际命令与结果：内核线 surface 48、desktop-profile-tools 14、persona-surface 26、新增 studio-todo-follow 1（真实 todo 工具经 SessionController.follow 断言开场与增量帧含 todo/write）全绿；客户端线 machine 7、prompt 22、studio 108 全绿，主检出复跑同结果；verify-client-ui-i18n 通过、棘轮 207/218 与 58/58 通过、git diff check 0；build:artifacts 7/7 gates 通过。未验项：build:check 在主检出失败，失败项均为用户此前 prune 的文件（packages/client/modules/src/assets.ts、apps/web/product-isolation.ts 等），非本单改动；verify-cordis-config 因 packages/bundle/web-app 缺失同样崩在既有问题；真实宿主联调与截图视觉回归未做；单步骤按清单少于 2 项判定不渲染卡片。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
