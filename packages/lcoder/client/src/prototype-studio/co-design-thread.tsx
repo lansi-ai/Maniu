@@ -607,16 +607,6 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
 
   return (
     <section className="studio-thread" data-testid="studio-thread">
-      {questions.map(interaction => (
-        <QuestionCard
-          key={interaction.id}
-          t={t}
-          interaction={interaction}
-          onAnswer={answer}
-          value={drafts[interaction.id]}
-          onChange={(next) => { setDrafts(current => ({ ...current, [interaction.id]: next })) }}
-        />
-      ))}
       {rounds.map((round) => {
         const failed = round.error !== undefined && round.error !== ''
         const isLatest = round === latestSettled
@@ -670,35 +660,46 @@ export function CoDesignThread(props: CoDesignThreadProps): JSX.Element {
           </div>
         )
       })}
-      {applying && (
-        <>
-          {hasTurn && <UserTurn instruction={turn.instruction} anchors={turnAnchors} onFocusAnchor={props.onFocusAnchor} />}
-          <div className="studio-turn-progress" data-testid="studio-turn-running" role="status">
-            <span className="studio-turn-progress-bar" aria-hidden="true" />
-            <span className="studio-turn-progress-text">{t('studio.turnApplying')}</span>
-            {(activity !== '' || runningProcessCount > 0) && (
-              <div className="studio-turn-activity-row">
-                <span className="studio-turn-activity" data-testid="studio-turn-activity">{activity}</span>
-                {runningProcessCount > 0 && (
-                  <ProcessToggle
-                    count={runningProcessCount}
-                    open={runningProcessOpen}
-                    t={t}
-                    onToggle={() => { setProcessOpen(current => (current === 'running' ? null : 'running')) }}
-                  />
-                )}
-              </div>
-            )}
-            {runningProcessOpen && (
-              <TurnProcessPanel trail={feed.trail} reasoning={feed.reasoning ?? ''} t={t} />
-            )}
-            {streamText !== '' && (
-              <p className="studio-turn-live-text" data-testid="studio-turn-live-text">{streamText}</p>
-            )}
-          </div>
-        </>
+      {applying && hasTurn && (
+        <UserTurn instruction={turn.instruction} anchors={turnAnchors} onFocusAnchor={props.onFocusAnchor} />
       )}
-      {!applying && rounds.length === 0 && !hasTurn && (
+      {/* 提问卡跟在当前轮指令之后：新一轮的提问不能跑到旧对话上方。 */}
+      {questions.map(interaction => (
+        <QuestionCard
+          key={interaction.id}
+          t={t}
+          interaction={interaction}
+          onAnswer={answer}
+          value={drafts[interaction.id]}
+          onChange={(next) => { setDrafts(current => ({ ...current, [interaction.id]: next })) }}
+        />
+      ))}
+      {applying && (
+        <div className="studio-turn-progress" data-testid="studio-turn-running" role="status">
+          <span className="studio-turn-progress-bar" aria-hidden="true" />
+          <span className="studio-turn-progress-text">{t('studio.turnApplying')}</span>
+          {(activity !== '' || runningProcessCount > 0) && (
+            <div className="studio-turn-activity-row">
+              <span className="studio-turn-activity" data-testid="studio-turn-activity">{activity}</span>
+              {runningProcessCount > 0 && (
+                <ProcessToggle
+                  count={runningProcessCount}
+                  open={runningProcessOpen}
+                  t={t}
+                  onToggle={() => { setProcessOpen(current => (current === 'running' ? null : 'running')) }}
+                />
+              )}
+            </div>
+          )}
+          {runningProcessOpen && (
+            <TurnProcessPanel trail={feed.trail} reasoning={feed.reasoning ?? ''} t={t} />
+          )}
+          {streamText !== '' && (
+            <p className="studio-turn-live-text" data-testid="studio-turn-live-text">{streamText}</p>
+          )}
+        </div>
+      )}
+      {!applying && rounds.length === 0 && !hasTurn && questions.length === 0 && (
         <p className="studio-thread-empty" data-testid="studio-thread-empty">{t('studio.threadEmpty')}</p>
       )}
     </section>

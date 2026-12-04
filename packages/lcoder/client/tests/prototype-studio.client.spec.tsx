@@ -6,7 +6,7 @@ import type { JSX } from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HostEvent, RemoteResult, StreamFrame } from '@maniu/desktop/contract'
+import type { HostEvent, PendingInteractionSnapshot, RemoteResult, StreamFrame } from '@maniu/desktop/contract'
 import { translate, type Translate } from '../src/locale.ts'
 import type { ChatPendingImage } from '../src/chat/composer.ts'
 import type { PrototypeVisualAuditResult } from '@maniu/desktop/contract'
@@ -3098,6 +3098,138 @@ describe('协作流实时进度', () => {
     expect(onStageComplete).toHaveBeenCalledTimes(1)
     expect(element('studio-turn-running')).toBeNull()
     expect(elements('studio-round')).toHaveLength(1)
+  })
+})
+
+describe('协作流提问卡跟随当前轮', () => {
+  /** 主进程权威待答快照替身：初值由 getPendingInteractions 返回，变化只能靠广播。 */
+  function makePendingBridge(initial: readonly PendingInteractionSnapshot[] = []): {
+    readonly bridge: StudioBridge
+    readonly broadcast: (items: readonly PendingInteractionSnapshot[]) => void
+  } {
+    let items = initial
+    const listeners: Array<(items: readonly PendingInteractionSnapshot[]) => void> = []
+    const bridge: StudioBridge = {
+      ...makeStreamBridge(),
+      eventResult: vi.fn(async () => {}),
+      getPendingInteractions: vi.fn(async () => items),
+      onPendingInteractions: (listener) => {
+        listeners.push(listener)
+        return () => {
+          const index = listeners.indexOf(listener)
+          if (index >= 0) listeners.splice(index, 1)
+        }
+      },
+      clearSessionPending: vi.fn(async () => {}),
+    }
+    return {
+      bridge,
+      broadcast: (next) => {
+        items = next
+        act(() => {
+          for (const listener of [...listeners]) listener(next)
+        })
+      },
+    }
+  }
+
+  /** 一条提问快照；归属只看 agentId 与会话号是否相等。 */
+  function questionSnapshot(agentId: string, eventId: string, text: string): PendingInteractionSnapshot {
+    return {
+      eventId,
+      clientId: `client-${agentId}`,
+      name: 'user-questions/request',
+      request: {
+        questions: [{
+          id: `q-${eventId}`,
+          question: text,
+          options: [{ label: '仅当前页' }, { label: '全部页面' }],
+        }],
+      },
+      agentId,
+    }
+  }
+
+  /** 先让第 1 轮正常收束，再发出第 2 轮并带上真实回合号；返回第 2 轮的回显。 */
+  async function startSecondRound(bridge: StudioBridge): Promise<StudioTurnEcho> {
+    const first: StudioTurnEcho = { instruction: '都改成分类', anchors: [], sentAt: Date.now() - 1000 }
+    await render(
+      <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={first} onStageComplete={vi.fn()} />,
+    )
+    emitLiveTurnStart(1)
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 2, time: Date.now(), data: { turn: 1, reason: { kind: 'completed' } } } })
+    await flush()
+    expect(elements('studio-round')).toHaveLength(1)
+
+    const second: StudioTurnEcho = { instruction: '确认范围', anchors: [], sentAt: Date.now() }
+    await act(async () => {
+      root.render(
+        <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" turn={second} onStageComplete={vi.fn()} />,
+      )
+    })
+    await flush()
+    emitLiveTurnStart(2)
+    return second
+  }
+
+  it('第 2 轮提问排在当前轮指令之后、进度之前，且只显示当前会话的卡', async () => {
+    const { bridge, broadcast } = makePendingBridge()
+    await startSecondRound(bridge)
+    broadcast([
+      questionSnapshot('chat-1', 'evt-1', '只改当前页还是全部页面？'),
+      questionSnapshot('chat-2', 'evt-2', '别的会话的提问'),
+    ])
+    await flush()
+
+    const thread = element('studio-thread')
+    expect(thread).not.toBeNull()
+    const nodes = [...(thread as HTMLElement).querySelectorAll<HTMLElement>('[data-testid]')]
+    const round = element('studio-round') as HTMLElement
+    const currentInstruction = elements('studio-user-instruction').at(-1) as HTMLElement
+    const card = element('question-card') as HTMLElement
+    const running = element('studio-turn-running') as HTMLElement
+    const order = [round, currentInstruction, card, running].map(node => nodes.indexOf(node))
+    expect(order.every(index => index >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((left, right) => left - right))
+
+    expect(elements('question-card')).toHaveLength(1)
+    expect(card.textContent).toContain('只改当前页还是全部页面？')
+    expect(card.textContent).not.toContain('别的会话的提问')
+  })
+
+  it('回执带回正确 clientId 与 eventId，清空快照后卡片收起且第 2 轮由匹配 turn/end 收束', async () => {
+    const { bridge, broadcast } = makePendingBridge()
+    const second = await startSecondRound(bridge)
+    broadcast([questionSnapshot('chat-1', 'evt-1', '确认范围？')])
+    await flush()
+
+    await click('question-option')
+    await click('question-submit')
+    const call = vi.mocked(bridge.eventResult).mock.calls[0]
+    expect(call?.[0]).toBe('client-chat-1')
+    expect(call?.[1]).toBe('evt-1')
+    expect(call?.[2]).toEqual({
+      kind: 'result',
+      value: { answers: [{ id: 'q-evt-1', selected: ['仅当前页'] }] },
+    })
+
+    broadcast([])
+    await flush()
+    expect(element('question-card')).toBeNull()
+
+    emitFrame({ type: 'event', event: { type: 'turn/end', seq: 3, time: second.sentAt + 2, data: { turn: 2, reason: { kind: 'completed' } } } })
+    await flush()
+    expect(elements('studio-round')).toHaveLength(2)
+    expect(element('studio-turn-running')).toBeNull()
+  })
+
+  it('重开工作室时已有待答快照也能显示卡片，不显示空白提示', async () => {
+    const { bridge } = makePendingBridge([questionSnapshot('chat-1', 'evt-1', '确认范围？')])
+    await render(
+      <CoDesignThread t={t} bridge={bridge} sessionId="chat-1" streamId="stream-1" onStageComplete={vi.fn()} />,
+    )
+    expect(element('question-card')).not.toBeNull()
+    expect(element('studio-thread-empty')).toBeNull()
   })
 })
 
