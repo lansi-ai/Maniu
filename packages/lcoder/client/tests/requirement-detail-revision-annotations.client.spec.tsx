@@ -186,6 +186,8 @@ async function press(node: Element | null): Promise<void> {
   await act(async () => {
     (node as HTMLElement).click()
     await new Promise(resolve => setTimeout(resolve, 0))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await new Promise(resolve => setTimeout(resolve, 0))
   })
 }
 

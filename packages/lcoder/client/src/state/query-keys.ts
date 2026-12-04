@@ -15,4 +15,30 @@ export const queryKeys = {
   prototypeSnapshots: (scopeSessionId: string) => ['prototype', 'snapshots', scopeSessionId] as const,
   /** 原型页工作台蓝图：按工作区作用域会话隔离。 */
   prototypeBlueprint: (scopeSessionId: string) => ['prototype', 'blueprint', scopeSessionId] as const,
+  /**
+   * 需求详情里的单份评审报告。
+   * @param path - 报告在仓库里的相对路径。
+   * @returns 报告查询键。
+   */
+  requirementReport: (path: string) => ['requirement', 'report', path] as const,
+  /**
+   * 需求某一版本与上一版本的只读对照。
+   * @param reqId - 需求编号。
+   * @param version - 参与对照的版本号。
+   * @returns 版本对照查询键。
+   */
+  requirementCompare: (reqId: string, version: string) => ['requirement', 'compare', reqId, version] as const,
+  /**
+   * 需求版本快照批注数据。
+   * @param cacheKey - 作用域、需求与最新版本组成的缓存身份。
+   * @returns 批注快照查询键。
+   */
+  requirementAnnotations: (cacheKey: string) => ['requirement', 'annotations', cacheKey] as const,
+  /**
+   * 任务提交验收所需的证据清单。
+   * @param projectPath - 项目仓库路径。
+   * @param taskId - 任务编号。
+   * @returns 验收证据查询键。
+   */
+  taskEvidence: (projectPath: string, taskId: string) => ['task', 'evidence', projectPath, taskId] as const,
 } as const

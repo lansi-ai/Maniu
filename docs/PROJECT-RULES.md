@@ -7,7 +7,7 @@ English | [中文](PROJECT-RULES.zh.md)
 ## 0. Project snapshot (read before starting)
 
 - **Product**: LCoder, a specification-driven development workbench for Windows and macOS desktop, packaging the `.spec` specification library, task state machine, and agent tool-surface control as a DeepSeek Harness plugin layer.
-- **Stack**: TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 18
+- **Stack**: TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 19 · XState v5 · Zustand v5 · TanStack Query v5
 - **Baseline**: DeepSeek Harness `0.2.2-alpha.2`, released 2026-10-30
 - **Current main line**: MVP-0, getting the workbench running locally and closing T-02
 - **Naming**: packages `@maniu/kernel` and `@maniu/workspace`; main branch `lcoder/main`
@@ -26,6 +26,12 @@ English | [中文](PROJECT-RULES.zh.md)
 - 🚫 Prefer adding over modifying; upstream changes touch only the assembly layer (patch layer, aggregate tsconfig), never component internals.
 - 🚫 Every new contact point requires human review; `upstream-diff.sh` reports conflicts but cannot judge how deep a change goes.
 - ✅ Every specification entry needs a source and a code binding; an entry without a source may not be `confirmed`.
+
+## 1.1 Front-end state layering (hard rules)
+
+- **Read-only async queries (IPC / files / cloud) must use TanStack Query v5** (`useQuery` plus the keys in `packages/lcoder/client/src/state/query-keys.ts`). Do not add new `useEffect` + `let disposed/active = true` hand-rolled fetch loops or hand-written `Map` caches.
+- **Cross-component shared state and host-event mirrors** (`onEvent` / `onPendingInteractions` and the like) must live in a Zustand v5 store (`packages/lcoder/client/src/state/*-store.ts`). Do not add `xxxRef.current = xxx` to bypass a stale closure.
+- **Streaming, multi-stage, or order-sensitive lifecycles** must be modeled as an XState v5 machine (`*-machine.ts`) with DOM-free machine unit tests. Do not assemble a state machine from several boolean `useState` values plus `useEffect`.
 
 ## 2. Directory placement
 

@@ -195,7 +195,11 @@ async function renderDetail(
       />,
     )
   })
-  await act(async () => { await Promise.resolve() })
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
 }
 
 async function press(testId: string): Promise<void> {

@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { createPortal } from 'react-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Chip, Separator } from '@heroui/react'
 import { ChevronDown, ChevronRight, ChevronUp, FileCode2, History, Sparkles, Table2, X } from 'lucide-react'
 import type { ProjectScope } from '../workspace/use-workspaces.ts'
@@ -23,6 +24,8 @@ import type { ReviewDecisions } from '../intake/prompts.ts'
 import { DetailDrawer } from './detail-drawer.tsx'
 import { ProposalDiff } from './proposal-compare.tsx'
 import { AnnotatedDocumentBody, AnnotationToggle, RevisionAnnotationFilters } from './requirement-annotations.tsx'
+import { EnsureQueryClientProvider } from '../state/query-client.tsx'
+import { queryKeys } from '../state/query-keys.ts'
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
 
@@ -169,6 +172,21 @@ type AnnotationsState =
   | { readonly status: 'ready'; readonly snapshots: readonly VersionSnapshot[] }
   | { readonly status: 'failed'; readonly message: string }
 
+/** 单份评审报告的查询结果：正文或结构化原因。 */
+type ReportRead =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly message: string }
+
+/** 版本对照的查询结果：逐行差异或结构化原因。 */
+type VersionDiffRead =
+  | { readonly ok: true; readonly lines: readonly DiffLine[] }
+  | { readonly ok: false; readonly message: string }
+
+/** 批注快照的查询结果：全部版本或结构化原因。 */
+type AnnotationsRead =
+  | { readonly ok: true; readonly snapshots: readonly VersionSnapshot[] }
+  | { readonly ok: false; readonly message: string }
+
 /** 当前文档标签承载的内容：草稿、历史版本快照或某一轮评审报告。 */
 type ActiveDocKind = 'draft' | 'version' | 'report'
 
@@ -280,13 +298,20 @@ export interface RequirementDetailProps {
  * 状态提示）、文档 Tab 栏、当前选中文档的专属操作栏、当前文档正文。草稿、版本快照与各轮
  * 评审报告各自只展示自己的一份正文，非当前标签用 `hidden` 留在 DOM 供既有查询。评审报告
  * 直接渲染全文 Markdown，不再另列摘要卡或待改项卡片墙；阶段 chips 保留 DOM 但不再展示。
+ * 自带查询上下文，直接渲染本组件的单测无需自带 Provider。
  * @param props - 需求、项目、投影与会话列表。
  * @returns 详情面板。
  */
 export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
+  return <EnsureQueryClientProvider><RequirementDetailBody {...props} /></EnsureQueryClientProvider>
+}
+
+/** 需求详情主体；运行时要求上层已有查询上下文。 */
+function RequirementDetailBody(props: RequirementDetailProps): JSX.Element {
   const t = props.t ?? zhText
   const row = props.row
   const modify = props.modify ?? CLOSED_MODIFY
+  const queryClient = useQueryClient()
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const todoNoteRef = useRef<HTMLTextAreaElement>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -349,18 +374,14 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
   /** 评审面只承载最新一轮；历史轮次在抽屉里只读展开。 */
   const activeReview = workface === 'review' ? latestReview : null
   const reportPath = activeReview === null ? null : specPath(activeReview.report)
-  const [report, setReport] = useState<ReportState>({ status: 'loading' })
   const [compareVersion, setCompareVersion] = useState<number | null>(null)
-  const [versionDiff, setVersionDiff] = useState<VersionDiffState>({ status: 'idle' })
 
   // 只读修改批注：默认关闭，开启后才按需求编号并发读取版本快照，读到的结果按编号与版本数缓存。
   const latestVersion = row.versions.reduce((max, version) => Math.max(max, version.n), 0)
   const canAnnotate = latestVersion >= 2 || (row.amendments?.length ?? 0) > 0
   const annotationCacheKey = `${props.project.scopeSessionId}:${row.id}:${String(latestVersion)}`
-  const snapshotCache = useRef<Map<string, readonly VersionSnapshot[]>>(new Map())
   const annotationLayoutRef = useRef<HTMLDivElement>(null)
   const [annotationsOpen, setAnnotationsOpen] = useState(false)
-  const [annotations, setAnnotations] = useState<AnnotationsState>({ status: 'idle' })
   const [annotationFilter, setAnnotationFilter] = useState<VersionFilter>('all')
   /** 从结论行跳转时待校正的批注版本；批注数据就绪后决定筛选还是回退全部。 */
   const [pendingAnnotationVersion, setPendingAnnotationVersion] = useState<number | null>(null)
@@ -368,24 +389,22 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
   const [expandedAnnotations, setExpandedAnnotations] = useState<ReadonlySet<string>>(() => new Set())
   const [expandedSegments, setExpandedSegments] = useState<ReadonlySet<string>>(() => new Set())
 
-  // 内联报告与阅读器走同一条宿主文件通道；轮次或项目变化时重读，卸载后不再落状态。
-  useEffect(() => {
-    if (reportPath === null) return
-    let disposed = false
-    setReport({ status: 'loading' })
-    void readWorkspaceText(props.project.scopeSessionId, reportPath, REPORT_LINES)
-      .then((answer) => {
-        if (disposed) return
-        setReport(answer.ok
-          ? { status: 'ready', path: reportPath, text: answer.text }
-          : { status: 'failed', path: reportPath, message: `${answer.error.code}: ${answer.error.message}` })
-      })
-      .catch((cause: unknown) => {
-        if (disposed) return
-        setReport({ status: 'failed', path: reportPath, message: cause instanceof Error ? cause.message : String(cause) })
-      })
-    return () => { disposed = true }
-  }, [reportPath, props.project.scopeSessionId])
+  // 内联报告走查询缓存：以报告路径为身份，读取失败保留结构化原因。
+  const reportQuery = useQuery({
+    queryKey: queryKeys.requirementReport(reportPath ?? ''),
+    enabled: reportPath !== null,
+    queryFn: async ({ queryKey }): Promise<ReportRead> => {
+      const path = queryKey[2]
+      try {
+        const answer = await readWorkspaceText(props.project.scopeSessionId, path, REPORT_LINES)
+        return answer.ok
+          ? { ok: true, text: answer.text }
+          : { ok: false, message: `${answer.error.code}: ${answer.error.message}` }
+      } catch (cause: unknown) {
+        return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
+      }
+    },
+  })
 
   // 切换报告轮次时清空逐条裁决、展开行与筛选，避免把上一轮的勾选带到新一轮。
   useEffect(() => {
@@ -398,37 +417,31 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
   }, [reportPath])
 
   // 版本对照只读：读 v(n-1) 与 v(n) 两份快照做逐行差异，不写回规格库。
-  useEffect(() => {
-    if (compareVersion === null) return
-    let disposed = false
-    setVersionDiff({ status: 'loading' })
-    const prevPath = versionPath(row.id, compareVersion - 1)
-    const nextPath = versionPath(row.id, compareVersion)
-    void Promise.all([
-      readWorkspaceText(props.project.scopeSessionId, prevPath, REPORT_LINES),
-      readWorkspaceText(props.project.scopeSessionId, nextPath, REPORT_LINES),
-    ]).then(([prev, next]) => {
-      if (disposed) return
-      if (!prev.ok) {
-        setVersionDiff({ status: 'failed', message: `${prev.error.code}: ${prev.error.message}` })
-        return
+  const versionDiffQuery = useQuery({
+    queryKey: queryKeys.requirementCompare(row.id, String(compareVersion ?? '')),
+    enabled: compareVersion !== null,
+    queryFn: async ({ queryKey }): Promise<VersionDiffRead> => {
+      const requirementId = queryKey[2]
+      const version = Number(queryKey[3])
+      const prevPath = versionPath(requirementId, version - 1)
+      const nextPath = versionPath(requirementId, version)
+      try {
+        const [prev, next] = await Promise.all([
+          readWorkspaceText(props.project.scopeSessionId, prevPath, REPORT_LINES),
+          readWorkspaceText(props.project.scopeSessionId, nextPath, REPORT_LINES),
+        ])
+        if (!prev.ok) return { ok: false, message: `${prev.error.code}: ${prev.error.message}` }
+        if (!next.ok) return { ok: false, message: `${next.error.code}: ${next.error.message}` }
+        return { ok: true, lines: diffLines(prev.text, next.text) }
+      } catch (cause: unknown) {
+        return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
       }
-      if (!next.ok) {
-        setVersionDiff({ status: 'failed', message: `${next.error.code}: ${next.error.message}` })
-        return
-      }
-      setVersionDiff({ status: 'ready', lines: diffLines(prev.text, next.text) })
-    }).catch((cause: unknown) => {
-      if (disposed) return
-      setVersionDiff({ status: 'failed', message: cause instanceof Error ? cause.message : String(cause) })
-    })
-    return () => { disposed = true }
-  }, [compareVersion, row.id, props.project.scopeSessionId])
+    },
+  })
 
   // 切换需求或版本数时收起批注并清空派生状态，避免沿用上一份需求的批注选中项。
   useEffect(() => {
     setAnnotationsOpen(false)
-    setAnnotations({ status: 'idle' })
     setAnnotationFilter('all')
     setPendingAnnotationVersion(null)
     setSelectedAnnotation(null)
@@ -436,26 +449,18 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     setExpandedSegments(new Set())
   }, [row.id, latestVersion])
 
-  // 批注快照并发读取：缓存命中直接复用，失败带结构化原因；只读，不写回规格库。
-  useEffect(() => {
-    if (!annotationsOpen) return
-    const cached = snapshotCache.current.get(annotationCacheKey)
-    if (cached !== undefined) {
-      setAnnotations({ status: 'ready', snapshots: cached })
-      return
-    }
-    let disposed = false
-    setAnnotations({ status: 'loading' })
-    const ordered = [...row.versions].sort((left, right) => left.n - right.n)
-    void Promise.all(ordered.map(version =>
-      readWorkspaceText(props.project.scopeSessionId, versionPath(row.id, version.n), REPORT_LINES)))
-      .then((answers) => {
-        if (disposed) return
+  // 批注快照按需并发读取：查询缓存常驻，关闭再开启直接复用；只读，不写回规格库。
+  const annotationsQuery = useQuery({
+    queryKey: queryKeys.requirementAnnotations(annotationCacheKey),
+    enabled: annotationsOpen,
+    staleTime: Infinity,
+    queryFn: async (): Promise<AnnotationsRead> => {
+      try {
+        const ordered = [...row.versions].sort((left, right) => left.n - right.n)
+        const answers = await Promise.all(ordered.map(version =>
+          readWorkspaceText(props.project.scopeSessionId, versionPath(row.id, version.n), REPORT_LINES)))
         const failed = answers.find(answer => !answer.ok)
-        if (failed) {
-          setAnnotations({ status: 'failed', message: `${failed.error.code}: ${failed.error.message}` })
-          return
-        }
+        if (failed) return { ok: false, message: `${failed.error.code}: ${failed.error.message}` }
         const snapshots: VersionSnapshot[] = ordered.map((version, index) => {
           const answer = answers[index]
           const text = answer !== undefined && answer.ok ? answer.text : ''
@@ -471,15 +476,46 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
         if (latestVersion <= 1 && lastAmendment !== undefined) {
           snapshots.push({ version: 2, at: lastAmendment.at, note: lastAmendment.summary, text: row.text })
         }
-        snapshotCache.current.set(annotationCacheKey, snapshots)
-        setAnnotations({ status: 'ready', snapshots })
-      })
-      .catch((cause: unknown) => {
-        if (disposed) return
-        setAnnotations({ status: 'failed', message: cause instanceof Error ? cause.message : String(cause) })
-      })
-    return () => { disposed = true }
-  }, [annotationsOpen, annotationCacheKey, row.id, row.text, latestVersion, props.project.scopeSessionId])
+        return { ok: true, snapshots }
+      } catch (cause: unknown) {
+        return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
+      }
+    },
+  })
+
+  /** 与当前报告标签匹配的读取结果；上一轮结果不复用到新一轮。 */
+  const activeReport: ReportState | undefined = reportPath === null || reportQuery.data === undefined
+    ? undefined
+    : reportQuery.data.ok
+      ? { status: 'ready', path: reportPath, text: reportQuery.data.text }
+      : { status: 'failed', path: reportPath, message: reportQuery.data.message }
+
+  /** 版本对照面板的读取状态；关闭后保留上次结果，重新打开另一版本时重新进入加载。 */
+  const versionDiff: VersionDiffState = compareVersion === null
+    ? { status: 'idle' }
+    : versionDiffQuery.data === undefined
+      ? { status: 'loading' }
+      : versionDiffQuery.data.ok
+        ? { status: 'ready', lines: versionDiffQuery.data.lines }
+        : { status: 'failed', message: versionDiffQuery.data.message }
+
+  /** 批注轨道的读取状态；未开启且无缓存时保持空闲。 */
+  const annotations: AnnotationsState = annotationsQuery.data === undefined
+    ? { status: annotationsOpen ? 'loading' : 'idle' }
+    : annotationsQuery.data.ok
+      ? { status: 'ready', snapshots: annotationsQuery.data.snapshots }
+      : { status: 'failed', message: annotationsQuery.data.message }
+
+  /** 写入成功后让报告、对照与批注查询按需重取；关闭的面板在再次启用时再取。 */
+  const refreshDetailQueries = (): void => {
+    if (reportPath !== null) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.requirementReport(reportPath) })
+    }
+    if (compareVersion !== null) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.requirementCompare(row.id, String(compareVersion)) })
+    }
+    void queryClient.invalidateQueries({ queryKey: queryKeys.requirementAnnotations(annotationCacheKey) })
+  }
 
   const revisionData = useMemo<RevisionAnnotations | null>(() => {
     if (annotations.status !== 'ready') return null
@@ -563,7 +599,10 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     try {
       const outcome = await runCommand(props.project.scopeSessionId, line)
       setResult(outcome)
-      if (outcome.ok) props.onReload()
+      if (outcome.ok) {
+        refreshDetailQueries()
+        props.onReload()
+      }
     } finally {
       setBusy(null)
     }
@@ -586,6 +625,7 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     try {
       const answer = await run(arg)
       setResult({ ok: answer.ok, text: answer.message })
+      if (answer.ok) refreshDetailQueries()
     } finally {
       setBusy(null)
     }
@@ -597,7 +637,10 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     try {
       const outcome = await runCommand(props.project.scopeSessionId, `/task_assign ${entry.task} ${entry.role}`)
       setAssigns(current => ({ ...current, [entry.task]: outcome }))
-      if (outcome.ok) props.onReload()
+      if (outcome.ok) {
+        refreshDetailQueries()
+        props.onReload()
+      }
     } finally {
       setBusy(null)
     }
@@ -673,10 +716,6 @@ export function RequirementDetail(props: RequirementDetailProps): JSX.Element {
     )
   }
 
-  /** 与当前报告标签匹配的读取结果；上一轮结果不复用到新一轮。 */
-  const activeReport = reportPath !== null && report.status !== 'loading' && report.path === reportPath
-    ? report
-    : undefined
   const parsedReport = activeReport?.status === 'ready' ? parseReviewReport(activeReport.text) : undefined
   const todos: readonly ReviewTodo[] = parsedReport?.todos ?? []
   const hasTodos = todos.length > 0

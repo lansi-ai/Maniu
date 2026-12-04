@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Chip } from '@heroui/react'
 import { createPortal } from 'react-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Check, ChevronDown, FileText, Loader2, Pencil, Play, Trash2, X } from 'lucide-react'
 import { ProjectRunnerPanel, findLaunchCommand, useProjectRunner } from '../components/project-runner.tsx'
 import type { SpecProjection } from '../spec/load.ts'
@@ -31,6 +32,8 @@ import { createTalent, listTalents, loadBuiltinPresets, loadProjectIdentity } fr
 import type { BuiltinPresetView, TalentRow } from '../talents/model.ts'
 import { DetailDrawer } from './detail-drawer.tsx'
 import { TaskAttachments } from './task-attachments.tsx'
+import { EnsureQueryClientProvider } from '../state/query-client.tsx'
+import { queryKeys } from '../state/query-keys.ts'
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
 const ARCHITECT_PRESET_ID = 'maniu-architect'
@@ -533,14 +536,20 @@ function textList(values: readonly string[]): JSX.Element {
 }
 
 /**
- * 画出任务详情抽屉。
+ * 画出任务详情抽屉；自带查询上下文，直接渲染本组件的单测无需自带 Provider。
  * @param props - 任务、投影与操作回调。
  * @returns 详情面板。
  */
 export function TaskDetail(props: TaskDetailProps): JSX.Element {
+  return <EnsureQueryClientProvider><TaskDetailBody {...props} /></EnsureQueryClientProvider>
+}
+
+/** 任务详情主体；运行时要求上层已有查询上下文。 */
+function TaskDetailBody(props: TaskDetailProps): JSX.Element {
   const t = props.t ?? zhText
   const task = props.task
   const contract = contractOf(props.projection, task.id)
+  const queryClient = useQueryClient()
   const [pickerOpen, setPickerOpen] = useState(false)
   const [assigneePane, setAssigneePane] = useState<'profile' | 'picker'>('picker')
   const assigneeAnchorRef = useRef<HTMLDivElement>(null)
@@ -586,7 +595,6 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setMergeError(null)
     setManualMergeOpen(false)
   }, [task.id])
-  const [evidenceState, setEvidenceState] = useState<TaskEvidenceState | null>(null)
   /** 当前后台会话的启动时刻；宽限期从这一刻算。 */
   const bgStartedAtRef = useRef(0)
   /** 已结束的会话：同一条会话只收口一次，避免宽限复查与 feed 回调重复处理。 */
@@ -749,7 +757,6 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
     setPickerOpen(false)
     setFlowConfirm(null)
     setReopenReason('')
-    setEvidenceState(null)
     bgStartedAtRef.current = 0
     finishedBgRef.current.clear()
     if (graceTimerRef.current !== null) {
@@ -804,20 +811,21 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
   }, [flowConfirm])
 
   const evidenceKey = task.evidence.join('\u0000')
-  useEffect(() => {
-    // 只有开发中才需要「提交验收」的证据清单；其它状态不额外读盘。
-    if (task.state !== 'implementing' || !('lcoder' in window)) {
-      setEvidenceState(null)
-      return
-    }
-    let cancelled = false
-    const required = evidenceKey === '' ? [] : evidenceKey.split('\u0000')
-    void readTaskEvidence(specFilesOf(props.project.scopeSessionId), task.id, required)
-      .then((state) => {
-        if (!cancelled) setEvidenceState(state)
-      })
-    return () => { cancelled = true }
-  }, [evidenceKey, props.project.scopeSessionId, task.id, task.state])
+  // 只有开发中才需要「提交验收」的证据清单；其它状态不额外读盘。
+  const evidenceQuery = useQuery({
+    queryKey: queryKeys.taskEvidence(props.project.path, task.id),
+    enabled: task.state === 'implementing' && 'lcoder' in window,
+    queryFn: async (): Promise<TaskEvidenceState> => {
+      const required = evidenceKey === '' ? [] : evidenceKey.split('\u0000')
+      return readTaskEvidence(specFilesOf(props.project.scopeSessionId), task.id, required)
+    },
+  })
+  const evidenceState = task.state === 'implementing' && 'lcoder' in window ? evidenceQuery.data ?? null : null
+
+  /** 触发验收或刷新证据后让证据清单重取；未启用的查询在下次进入开发中时再取。 */
+  const invalidateEvidence = (): void => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.taskEvidence(props.project.path, task.id) })
+  }
 
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<TaskActionResult | null>(null)
@@ -895,6 +903,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       // 评审会话可能因证据不足而没有收口：任务状态是唯一结论，助手回复给违规清单。
       const report = await readLastAssistantText(op.sessionId)
       const state = await readTaskState(props.project.scopeSessionId, task.id)
+      invalidateEvidence()
       props.onReload()
       if (state === 'closed') {
         settleRun('done')
@@ -917,6 +926,7 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       settleRun('done')
       setFlowFailure(null)
       setResult({ ok: true, text: detail === '' ? t('task.dev.done') : detail, sessionId: op.sessionId })
+      invalidateEvidence()
       props.onReload()
       return
     }
@@ -1253,7 +1263,10 @@ export function TaskDetail(props: TaskDetailProps): JSX.Element {
       } else {
         setResult(outcome)
       }
-      if (outcome.ok) props.onReload()
+      if (outcome.ok) {
+        invalidateEvidence()
+        props.onReload()
+      }
     } finally {
       setBusy(null)
     }
