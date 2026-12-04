@@ -2,9 +2,10 @@
  * 模型可见的写文件/执行命令工具的配置自检。
  *
  * 事实来源有两层：
- *   - 上游 web-app bundle 在宿主机面关掉 `tool-fs` / `tool-fs-search` / `tool-bash` /
+ *   - host-only profile 在宿主机面关掉 `tool-fs` / `tool-fs-search` / `tool-bash` /
  *     `tool-pwsh` / `tool-jobs` / `tool-skill` / `tool-workflow`，改由 preset 自己挂；
- *   - LCoder 的十二个 preset 只挂 persona、ask-user、compaction、kernel 与 subagent。
+ *   - LCoder 的十二个 preset 只挂 persona、ask-user、compaction、kernel 与 subagent，
+ *     原型角色另挂 tool-todo。
  *
  * 任何一层改了，模型就会重新拿到 `read` / `write` / `edit` / `bash` / `pwsh`，绕过
  * `file_edit` 的规格根写入闸与 `cmd_run` 的命令登记。这里把两层都钉住。
@@ -16,7 +17,7 @@ import { parse } from 'yaml'
 
 const PROFILE = readFileSync(new URL('../../../../lcoder/desktop-profile.patch.yml', import.meta.url), 'utf8')
 const SLICE = readFileSync(new URL('../../../../lcoder/desktop-profile.slice.yml', import.meta.url), 'utf8')
-const WEB_APP = readFileSync(new URL('../../../bundle/web-app/cordis.patch.yml', import.meta.url), 'utf8')
+const HOST_ONLY = readFileSync(new URL('../../../../lcoder/host-only-profile.patch.yml', import.meta.url), 'utf8')
 
 /** 上游宿主机面必须关掉的行：留一行给模型，就能绕过受控写入口。 */
 const HOST_PLANE_OFF_ROWS: readonly string[] = [
@@ -41,6 +42,10 @@ const PRESET_PLUGIN_ALLOWLIST: readonly string[] = [
   '@maniu/kernel',
   '@deepseek-ai/dsh-tool-subagent',
 ]
+
+/** 只给原型角色追加的工具插件：多步骤原型修改的清单。 */
+const PROTOTYPE_ONLY_PLUGINS: readonly string[] = ['@deepseek-ai/dsh-tool-todo']
+const PROTOTYPE_PRESET = 'preset-maniu-prototype'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -72,6 +77,24 @@ function pluginNames(value: unknown, out: string[]): void {
   for (const nested of Object.values(value)) pluginNames(nested, out)
 }
 
+/** 在子树里找指定包名的插件行；隔离组也走同一条路。 */
+function findPlugin(value: unknown, name: string): Record<string, unknown> | undefined {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = findPlugin(entry, name)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  if (!isRecord(value)) return undefined
+  if (value.name === name) return value
+  for (const nested of Object.values(value)) {
+    const found = findPlugin(nested, name)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 describe('桌面 profile 的模型可见写文件与执行命令工具', () => {
   const profileRows = rowsOf(parse(PROFILE))
   const sliceRows = rowsOf(parse(SLICE))
@@ -90,7 +113,8 @@ describe('桌面 profile 的模型可见写文件与执行命令工具', () => {
     for (const preset of presets) {
       const names: string[] = []
       pluginNames(isRecord(preset.config) ? preset.config.plugins : undefined, names)
-      const extra = [...new Set(names.filter(name => !PRESET_PLUGIN_ALLOWLIST.includes(name)))]
+      const extra = [...new Set(names.filter(name => !PRESET_PLUGIN_ALLOWLIST.includes(name)
+        && !(preset.id === PROTOTYPE_PRESET && PROTOTYPE_ONLY_PLUGINS.includes(name))))]
       expect(
         extra,
         `${String(preset.id)} 挂了白名单外的插件；写文件与执行命令只能经 @maniu/kernel`,
@@ -98,9 +122,27 @@ describe('桌面 profile 的模型可见写文件与执行命令工具', () => {
     }
   })
 
-  it.each(HOST_PLANE_OFF_ROWS)('web-app bundle 在宿主机面关掉 %s', (id) => {
-    const row = rowsOf(parse(WEB_APP)).find(candidate => candidate.id === id)
-    expect(row, `web-app bundle 缺 ${id} 行`).toBeDefined()
+  it('只有原型角色挂 todo_write，且保持单活跃项纪律', () => {
+    for (const preset of presets) {
+      const plugins = isRecord(preset.config) ? preset.config.plugins : undefined
+      const names: string[] = []
+      pluginNames(plugins, names)
+      const todoRows = names.filter(name => PROTOTYPE_ONLY_PLUGINS.includes(name))
+      if (preset.id !== PROTOTYPE_PRESET) {
+        // 其它内置角色的工具面保持不变：intake / architect / pm / dev / git / ops /
+        // review / scheduler / flow / manager / requirement-editor 都不拿 todo_write。
+        expect(todoRows, `${String(preset.id)} 不应挂 todo 工具`).toEqual([])
+        continue
+      }
+      expect(todoRows).toEqual(['@deepseek-ai/dsh-tool-todo'])
+      const todo = findPlugin(plugins, '@deepseek-ai/dsh-tool-todo')
+      expect(isRecord(todo?.config) ? todo.config.allowParallelInProgress : undefined).toBe(false)
+    }
+  })
+
+  it.each(HOST_PLANE_OFF_ROWS)('host-only profile 在宿主机面关掉 %s', (id) => {
+    const row = rowsOf(parse(HOST_ONLY)).find(candidate => candidate.id === id)
+    expect(row, `host-only profile 缺 ${id} 行`).toBeDefined()
     expect(row?.disabled).toBe(true)
   })
 

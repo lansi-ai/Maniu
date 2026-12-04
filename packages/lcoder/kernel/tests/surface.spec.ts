@@ -200,7 +200,7 @@ describe('角色天花板', () => {
   it('原型设计师只拿到读取与原型工具，没有代码、签署、过审与拆分类能力', () => {
     expect(ROLES).toContain('prototype')
     expect(ROLE_TOOLS.prototype).toEqual([
-      'file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question',
+      'file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question', 'todo_write',
     ])
     for (const tool of ['file_edit', 'cmd_run', 'contract_sign', 'task_close', 'requirement_approve', 'requirement_split_plan']) {
       expect(ROLE_TOOLS.prototype).not.toContain(tool)

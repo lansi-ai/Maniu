@@ -288,9 +288,10 @@ export const ROLE_TOOLS: Readonly<Record<RoleId, readonly string[]>> = {
    * 按点选上报调用 prototype_patch 做元素级修改，或用 prototype_stage 暂存多轮打磨；
    * 大项目先用 prototype_blueprint 落功能蓝图，再按端与分片用 prototype_stage_chunk 生成。
    * 仅放行读取与原型暂存/落盘；没有 file_edit / cmd_run / 签署 / 过审 / 拆分类能力。
-   * `ask_user_question` 由 preset 的 ask-user 工具提供，不在本包掩码里，列出仅作口径。
+   * `ask_user_question` 由 preset 的 ask-user 工具提供，`todo_write` 由 preset 的 tool-todo 提供，
+   * 都不在本包掩码里，列出仅作口径。
    */
-  prototype: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question'],
+  prototype: ['file_read', 'file_outline', 'file_search', 'file_list', 'spec_query', 'task_read', 'prototype_draft', 'prototype_patch', 'prototype_stage', 'prototype_inspect', 'prototype_blueprint', 'prototype_stage_chunk', 'ask_user_question', 'todo_write'],
 }
 
 /**
