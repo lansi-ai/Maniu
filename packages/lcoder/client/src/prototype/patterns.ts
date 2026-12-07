@@ -829,6 +829,7 @@ export function buildPatternOverlayScript(): string {
 export const PATTERN_PREVIEW_CSS = `body { padding: 0; margin: 0; background: var(--bg-canvas); }
 .preview-mobile { display: flex; flex-direction: column; min-height: 100vh; background: var(--bg-canvas); }
 .preview-mobile-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 18px; overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
+.preview-mobile-body > * { flex-shrink: 0; }
 .preview-mobile-body::-webkit-scrollbar { display: none; }
 .preview-tabbar {
   display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; flex: 0 0 56px;

@@ -90,6 +90,7 @@ describe('母版实时换肤预览', () => {
     const rule = html.match(/\.preview-mobile-body \{[^}]*/u)?.[0] ?? ''
     expect(rule).toContain('scrollbar-width: none')
     expect(html).toContain('.preview-mobile-body::-webkit-scrollbar { display: none; }')
+    expect(html).toContain('.preview-mobile-body > * { flex-shrink: 0; }')
   })
 
   it('桌面端输出宽屏骨架与居中弹窗入口', () => {
