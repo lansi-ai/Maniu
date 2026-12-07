@@ -5109,6 +5109,30 @@ tracks:
       inferred: false
       note: "改了什么：templates.ts 新增可选 theme 与 accentOverride，normalizeTemplateDraft 校验亮暗枚举与六位十六进制主色，本机存储、模板包 JSON、云端 manifest、Studio 本机覆盖、资源库上传与模板编辑器编辑保存六条链路全部往返；studio-app 的外观待保存状态改由 appearanceDiffers(当前草稿, 已保存基线) 算出，只改素材、主题或主色即点亮保存，改回已保存值取消，保存成功刷新基线，失败保留草稿并显示原因；applyTemplateAppearance 保留显式主色，只有重置清空覆盖；studio-entry 的 buildTemplateStudioContext 按显式 theme、模板 theme、亮色顺序解析并透传 accentOverride；prototype-templates-panel 预览与发布、template-editor-modal 编辑保存、cloud/resources 读取（非法值丢弃不抛错）、sync-builtin manifest 同步；prototype-page.tsx 只服务新建模板故未改，locale 与 studio.css 无新增文案故未改。实际命令与结果：实现线 vitest prototype-studio 121、templates 15、cloud-resources 15、templates-panel 与 resource-library-framed 与 studio-tooltip 55 全绿，client 全量 1438 passed、4 failed（app-launch-route 基线既有，stash 对照一致），verify-client-ui-i18n 0 违规，git diff check 0；主检出 rebase 到 T-449 后合并无冲突，复跑 4 份 spec 173 passed，rebuild -Scope client 完成。未验项：fast-check 的 typecheck 与 oxlint 在 worktree 因 packages/lcoder/desktop/lib 缺失无法转绿（60 个错误与干净树 stash 对照一致，改动零新增），合入后未补跑；真机外观切换、跨页锚点与暂存正文保留未人工验收；未跑 build 与 build:check。未 push。"
 
+    - id: T-451
+      title: 编辑覆盖层整块呼吸并按手机画框裁剪
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-450]
+      inferred: false
+      note: "改了什么：prototype-preview-preload 把覆盖块拆成内层填色加背景模糊、独立描边层，只有 data-lcoder-overlay-kind=editing 的块按 3.2s 关键帧循环（0/12/90/100% 清晰、46%–60% 峰值 blur(8px)），删除旧斜向扫光；定位收敛成一套可见窗口规则——视口、设备/画板画框内盒（继承内圆角）与各级 overflow 祖先可视盒逐级求交，块保持完整矩形、只把窗口外部分用 clip-path 裁到内层（父层不做裁剪以免背影根让 backdrop-filter 失效），交集为空则隐藏块但保留、滚回即恢复，热更新微闪与编辑块共用该规则；覆盖层仍挂 documentElement，屏幕矩形不反向换算，画框圆角按 rect.width/offsetWidth 缩放；热更新后清空目标与样式事实缓存并按新 DOM 重解析；studio-app 的编辑路径按页面归属加 DOM 路径去重，跨页同名组件不合并，本轮暂存成功后把可归属的 changedDomPaths 并入本轮覆盖，回合结束/中断/切页清空，历史回合与其它会话路径不进入。实际命令与结果：实现线 desktop tsc --noEmit 0 error、oxlint 0 error、vitest hot-patch 13 passed、studio-window host 31 passed、preview-preload host 34 passed、client prototype-studio 122 passed，反向验证停掉重跑脚本后新用例必失败；主检出复跑 hot-patch 与 prototype-studio 共 135 passed，build:artifacts 7/7 gates。未验项：真机呼吸观感、峰值是否读不清、手机壳圆角与滚动裁剪的实际像素、并排缩放下的覆盖层均未人工验收；1280×800 与 1100×660、浅深主题、系统减少动态效果未人工验收；build:check 仍为基线失败（用户剪枝文件与既有测试类型错误，本单改动零新增）。未 push。"
+
+    - id: T-452
+      title: 热更新重建 DOM 后无条件重跑页内脚本
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-451]
+      inferred: false
+      note: "改了什么：根因是 patchContainerContent 用 innerHTML 换掉整段正文后，rerunChangedScripts 在脚本正文未变时直接跳过重跑，旧节点监听器已随节点销毁，导致纯 HTML/CSS 热更新后该页交互集体失效；改为 rerunContainerScripts，只要重建了 DOM 就无条件重建并重跑容器内全部内联脚本（保留属性与 textContent、replaceWith 新节点），删除 scriptKey 与跳过分支，未改动页仍在 samePageContent/patchBoardContent 阶段跳过故零扰动。window.ts 的 applyAfterHtml 记录 lastAppliedAfterHtml（首次 loadURL 与每次热更新成功或回退整页加载后写入），afterLoaded 且 HTML 与已生效内容相同时直接跳过，避免 onStagePreview 与 refreshAfterTurn 连着两跳把刚修好的交互再杀一遍。补两条回归：脚本正文不变时点击仍生效、连续两跳同源脚本都重新执行。实际命令与结果：desktop tsc --noEmit 0 error、oxlint 0 error、vitest hot-patch 13 passed（含既有滚动恢复/画板几何/目标样式未改断言）、preview-preload host 34 passed，反向验证停掉重跑后新用例必失败；主检出复跑 hot-patch 与 prototype-studio 共 135 passed，build:artifacts 7/7 gates。未验项：applyAfterHtml 同源去重没有 host 侧用例（约束只允许改 preload/window/热更新用例），建议后续补一条同 HTML 二次 loadHtml 不再发热更新的用例；contract.ts 与 bridge.ts 注释仍写「流光覆盖层」（不在本单允许改动清单内），文案未同步；真机连续两跳交互未人工验收。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
