@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { SessionSummary } from '../src/store.ts'
 import type { ProjectScope, WorkspaceRow } from '../src/workspace/use-workspaces.ts'
 import {
-  groupSessionsWithRuns, isFlowSession, normalizedPath, seedHiddenOf, visibleSessionsOf,
+  groupSessionsWithRuns, isFlowSession, normalizedPath, seedHiddenOf, sessionCategoryOf, UTILITY_SESSION_TITLE_PREFIX,
+  visibleSessionsOf,
 } from '../src/shell/session-groups.ts'
+import { translate } from '../src/locale.ts'
 import type { TaskRunRecord } from '../src/shell/task-runs.ts'
 import { sessionLabel } from '../src/shell/chat-view.tsx'
 
@@ -66,6 +68,32 @@ describe('visibleSessionsOf', () => {
       row('blank-run', { blank: true, running: true, cwd: 'E:/Repo' }),
     ]
     expect(visibleSessionsOf(sessions, PROJECT, WORKSPACES, null).map(item => item.sessionId)).toEqual(['prototype-run'])
+  })
+
+  it('工具任务默认不进会话列表，显式打开时保留', () => {
+    const sessions = [
+      row('tool', { title: `${UTILITY_SESSION_TITLE_PREFIX}沉淀素材与模板`, cwd: 'E:/Repo' }),
+      row('keep', { cwd: 'E:/Repo' }),
+    ]
+    expect(visibleSessionsOf(sessions, PROJECT, WORKSPACES, null).map(item => item.sessionId)).toEqual(['keep'])
+    expect(visibleSessionsOf(sessions, PROJECT, WORKSPACES, 'tool').map(item => item.sessionId)).toEqual(['tool', 'keep'])
+    expect(visibleSessionsOf(sessions, null, WORKSPACES, null).map(item => item.sessionId)).toEqual(['keep'])
+  })
+})
+
+describe('sessionCategoryOf', () => {
+  const assetTitle = translate('zh', 'studio.templateSessionTitle', { name: '柔和卡片' })
+
+  it('工具任务前缀归 utility，模板精调标题归 asset', () => {
+    expect(sessionCategoryOf(row('tool', { title: `${UTILITY_SESSION_TITLE_PREFIX}沉淀素材与模板` }))).toBe('utility')
+    expect(sessionCategoryOf(row('tool-en', { title: 'Utility · distill assets' }))).toBe('utility')
+    expect(sessionCategoryOf(row('asset', { title: assetTitle }))).toBe('asset')
+  })
+
+  it('具体项目任务归 task，其余协作归 project', () => {
+    expect(sessionCategoryOf(row('task', { title: 'T-457 资源沉淀实现' }))).toBe('task')
+    expect(sessionCategoryOf(row('dev', { title: '研发实施任务：登录改造' }))).toBe('task')
+    expect(sessionCategoryOf(row('chat', { title: '继续完善这个页面' }))).toBe('project')
   })
 })
 

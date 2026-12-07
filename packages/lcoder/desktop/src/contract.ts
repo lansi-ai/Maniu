@@ -1,5 +1,9 @@
 /** 主进程与渲染端共用的窄 IPC 契约（S1）。 */
 
+import type { ScannedResourceCodeDir } from './resource-distill-scan.ts'
+
+export type { ScannedResourceCodeDir } from './resource-distill-scan.ts'
+
 /** 渲染端可见的 IPC 通道名；主进程与 preload 都从这里取，避免字面量漂移。 */
 export const IPC_CHANNELS = {
   hostState: 'lcoder:host-state',
@@ -23,6 +27,8 @@ export const IPC_CHANNELS = {
   preferencesRead: 'lcoder:preferences-read',
   preferencesWrite: 'lcoder:preferences-write',
   pickDirectory: 'lcoder:pick-directory',
+  /** 选择代码目录并只读扫描，供资源库 AI 沉淀使用。 */
+  pickAndScanResourceCodeDir: 'lcoder:pick-and-scan-resource-code-dir',
   /** 主窗请求打开独立原型预览窗口。 */
   prototypePreviewOpen: 'lcoder:prototype-preview-open',
   /** 预览窗口把点选元素上报给主进程。 */
@@ -253,6 +259,11 @@ export type UpdateCheck =
 /** 主进程目录选择的回执；失败带人能读的原因，不静默变成取消。 */
 export type DirectoryPickResult =
   | { readonly ok: true; readonly path: string | null }
+  | { readonly ok: false; readonly message: string }
+
+/** 只读扫描的回执；失败带人能读的原因，不静默变成空结果。 */
+export type ResourceCodeDirPickResult =
+  | { readonly ok: true; readonly value: ScannedResourceCodeDir | null }
   | { readonly ok: false; readonly message: string }
 
 /** 预览元素的视口矩形；坐标与尺寸均为整数像素。 */
@@ -536,6 +547,11 @@ export interface LcoderApi {
    * @returns 选中的目录；取消返回 null，打不开时抛错而不是当作取消。
    */
   pickDirectory(defaultPath?: string): Promise<string | null>
+  /**
+   * 弹出系统目录选择框，并只读扫描选中的前端代码目录。
+   * @returns 扫描结果；用户取消返回 null，打不开或扫描失败时抛错而不是当作取消。
+   */
+  pickAndScanResourceCodeDir(): Promise<ScannedResourceCodeDir | null>
   /** 在独立沙箱窗口里交互预览一份 HTML 原型；只由主窗口调用。 */
   openPrototypePreview(html: string): Promise<void>
   /** 订阅独立预览窗口的元素点选上报；返回取消订阅函数。 */

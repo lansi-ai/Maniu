@@ -35,6 +35,8 @@ import {
   createUserTemplate, parseTemplatePackJson,
 } from '../prototype/templates.ts'
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
+import { ResourceDistillModal } from './resource-distill-modal.tsx'
+import type { ResourceDistillResult } from '../prototype/resource-distill.ts'
 import { ResourceProjectsPanel } from './resource-projects-panel.tsx'
 import { EnsureQueryClientProvider } from '../state/query-client.tsx'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
@@ -244,6 +246,8 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
   const [projectRefresh, setProjectRefresh] = useState(0)
   const [templateGroup, setTemplateGroup] = useState<'industry' | 'patterns'>('industry')
   const [templateCreateOpen, setTemplateCreateOpen] = useState(false)
+  /** 顶栏「新建」打开的 AI 沉淀弹窗；素材与模板分区共用同一入口。 */
+  const [distillOpen, setDistillOpen] = useState(false)
   /** 模板右栏收起态由顶栏开关持有并持久化；面板只负责渲染。 */
   const [templateRailCollapsed, setTemplateRailCollapsed] = useState(storedRightRailCollapsed)
   /** 当前选中模板是否有未发布本地修改；收起右栏时用它决定顶栏提醒点。 */
@@ -310,6 +314,23 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
   useEffect(() => {
     setPreviewAccent(null)
   }, [selectedId])
+
+  /** 沉淀完成：选中新资源、切到对应分区并给一条轻提示。 */
+  const handleDistillSaved = (result: ResourceDistillResult): void => {
+    if (result.libraryId !== null) {
+      setSelectedId(result.libraryId)
+      setSection('styles')
+    } else if (result.templateId !== null) {
+      setTemplateGroup('industry')
+      setSection('templates')
+    }
+    const names = [
+      ...(result.libraryId !== null ? [t('resourceDistill.targetStyle')] : []),
+      ...(result.templateId !== null ? [t('resourceDistill.targetTemplate')] : []),
+    ]
+    setNotice({ kind: 'success', text: t('resourceDistill.success', { parts: names.join(t('resourceDistill.join')) }) })
+    setProjectRefresh(value => value + 1)
+  }
 
   const overlayState = useOverlayState({
     isOpen: modal.kind !== 'closed',
@@ -933,6 +954,15 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
           {section === 'styles' && (
             <>
               <Button
+                variant="primary"
+                size="sm"
+                data-testid="proto-lib-distill-open"
+                onPress={() => { setDistillOpen(true) }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {t('resourceDistill.create')}
+              </Button>
+              <Button
                 variant="secondary"
                 size="sm"
                 data-testid="proto-lib-import"
@@ -954,6 +984,15 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
           )}
           {section === 'templates' && (
             <>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="proto-lib-distill-open"
+                onPress={() => { setDistillOpen(true) }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {t('resourceDistill.create')}
+              </Button>
               <Button
                 isIconOnly
                 variant="ghost"
@@ -1647,6 +1686,13 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
             </Modal.Backdrop>
           </Modal.Root>
         </>
+      )}
+
+      {distillOpen && (
+        <ResourceDistillModal
+          onClose={() => { setDistillOpen(false) }}
+          onSaved={handleDistillSaved}
+        />
       )}
     </section>
   )

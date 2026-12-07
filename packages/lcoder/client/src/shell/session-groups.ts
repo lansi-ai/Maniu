@@ -8,6 +8,29 @@ import type { ProjectScope, WorkspaceRow } from '../workspace/use-workspaces.ts'
 import type { TaskRunRecord } from './task-runs.ts'
 import { currentPresetId, isFlowPreset, isFlowSeedText, isIntakePreset } from '../talents/model.ts'
 
+/** 会话的业务归属：项目任务、项目内协作、模板资产或工具辅助。 */
+export type SessionCategory = 'task' | 'project' | 'asset' | 'utility'
+
+/** 工具任务会话的固定标题前缀；不进入任何业务项目看板。 */
+export const UTILITY_SESSION_TITLE_PREFIX = '工具任务 · '
+
+/** 兼容英文界面下已经产生的工具任务标题。 */
+const UTILITY_TITLE_PREFIXES = [UTILITY_SESSION_TITLE_PREFIX, 'Utility · '] as const
+
+/**
+ * 按标题判定会话归属：工具任务、模板资产、具体项目任务或项目内协作。
+ * @param session - 会话摘要。
+ * @returns 四类归属之一。
+ */
+export function sessionCategoryOf(session: SessionSummary): SessionCategory {
+  const title = cleanTitleText(session.title) ?? ''
+  if (UTILITY_TITLE_PREFIXES.some(prefix => title.startsWith(prefix))) return 'utility'
+  const zh: Translate = (key, params) => translate('zh', key, params)
+  if (parseTemplateSessionTitle(title, zh) !== undefined) return 'asset'
+  if (/T-\d{2,}|研发实施任务/u.test(title)) return 'task'
+  return 'project'
+}
+
 /** 会话历史抽屉的三种分类维度：按岗位、按人员、按任务。 */
 export type SessionGroupMode = 'role' | 'person' | 'task'
 
@@ -443,7 +466,8 @@ export function normalizedPath(path: string): string {
 
 /**
  * 对话页可见会话：只留当前项目且不是非活动空白壳的会话。
- * 没有当前项目时只过滤空白壳，保持登录门禁前的列表可用。
+ * 工具任务会话不进项目列表，除非用户显式打开它；运行中条目仍由顶栏与执行历史承载。
+ * 没有当前项目时只过滤空白壳与工具任务，保持登录门禁前的列表可用。
  * @param sessions - 完整会话列表。
  * @param project - 当前项目；未选择时为 null。
  * @param workspaces - 项目行，提供会话 id 归属。
@@ -456,14 +480,15 @@ export function visibleSessionsOf(
   workspaces: readonly WorkspaceRow[],
   active: string | null,
 ): SessionSummary[] {
-  const notBlankShell = (session: SessionSummary): boolean =>
-    !session.blank || session.sessionId === active
-  if (project === null) return sessions.filter(notBlankShell)
+  const visible = (session: SessionSummary): boolean =>
+    (!session.blank || session.sessionId === active)
+    && (session.sessionId === active || sessionCategoryOf(session) !== 'utility')
+  if (project === null) return sessions.filter(visible)
   const row = workspaces.find(item => item.workspaceId === project.workspaceId)
   const ids = new Set(row?.sessionIds ?? [])
   const target = normalizedPath(project.path)
   return sessions.filter((session) => {
-    if (!notBlankShell(session)) return false
+    if (!visible(session)) return false
     return ids.has(session.sessionId)
       || (session.cwd !== undefined && normalizedPath(session.cwd) === target)
   })

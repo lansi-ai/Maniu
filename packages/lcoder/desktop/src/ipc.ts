@@ -13,12 +13,13 @@ import type {
   PendingInteractionSnapshot, PrototypeInteractionMode,
   PrototypeSelectionInfo, PrototypeSelectionRect, PrototypeSelectionSnapshot, PrototypeStudioDockAction,
   PrototypeStudioDockState, PrototypeStudioFloatingBounds, PrototypeStudioHtmlPayload, PrototypeStudioMode,
-  PrototypeStudioOpenRequest, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult, UpdateCheck, WindowAction,
-  WindowStateInfo,
+  PrototypeStudioOpenRequest, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult, ResourceCodeDirPickResult,
+  UpdateCheck, WindowAction, WindowStateInfo,
 } from './contract.ts'
 import { createSharedState } from './shared-state.ts'
 import { mobilePreviewServer } from './mobile-preview-server.ts'
 import { parseVisualAuditResult } from './prototype-visual-audit.ts'
+import { scanResourceCodeDirectory } from './resource-distill-scan.ts'
 import { DESKTOP_MESSAGES, fillDesktop, readDesktopPreferences, writeDesktopPreferences } from './desktop-locale.ts'
 import { isDesktopLocale, preferencePatchOf } from './preferences.ts'
 import type { HostLink } from './link.ts'
@@ -527,6 +528,26 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
       const picked = result.canceled ? null : (result.filePaths[0] ?? null)
       if (picked !== null) writeDesktopPreferences({ lastPickedDirectory: picked })
       return { ok: true, path: picked }
+    } catch (cause: unknown) {
+      return {
+        ok: false,
+        message: fillDesktop(messages.pickDirectoryFailed, {
+          detail: cause instanceof Error ? cause.message : String(cause),
+        }),
+      }
+    }
+  })
+  ipcMain.handle(IPC_CHANNELS.pickAndScanResourceCodeDir, async (): Promise<ResourceCodeDirPickResult> => {
+    const window = deps.window()
+    const messages = DESKTOP_MESSAGES[deps.locale()]
+    const options: OpenDialogOptions = {
+      properties: ['openDirectory'],
+      title: messages.pickDirectoryTitle,
+    }
+    try {
+      const result = window === undefined ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(window, options)
+      const picked = result.canceled ? null : (result.filePaths[0] ?? null)
+      return { ok: true, value: picked === null ? null : scanResourceCodeDirectory(picked) }
     } catch (cause: unknown) {
       return {
         ok: false,

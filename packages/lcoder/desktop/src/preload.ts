@@ -7,7 +7,7 @@ import type {
   HostWaterfall, HostWaterfallCancel, LcoderApi, MobilePreviewState, PendingInteractionSnapshot, ProjectRunnerSnapshot,
   PrototypeSelectionInfo, PrototypeSelectionSnapshot, PrototypeStudioDockAction, PrototypeStudioDockState,
   PrototypeStudioFloatingRect, PrototypeStudioPageInfo, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult,
-  RemoteResult, StreamFrame, UpdateCheck, WindowStateInfo,
+  RemoteResult, ResourceCodeDirPickResult, ScannedResourceCodeDir, StreamFrame, UpdateCheck, WindowStateInfo,
 } from './contract.ts'
 
 function onHostState(listener: (state: HostState) => void): () => void {
@@ -143,6 +143,11 @@ const api: LcoderApi = {
     const answer = await ipcRenderer.invoke(IPC_CHANNELS.pickDirectory, defaultPath) as DirectoryPickResult
     if (!answer.ok) throw new Error(answer.message)
     return answer.path
+  },
+  pickAndScanResourceCodeDir: async (): Promise<ScannedResourceCodeDir | null> => {
+    const answer = await ipcRenderer.invoke(IPC_CHANNELS.pickAndScanResourceCodeDir) as ResourceCodeDirPickResult
+    if (!answer.ok) throw new Error(answer.message)
+    return answer.value
   },
   openPrototypePreview: html => ipcRenderer.invoke(IPC_CHANNELS.prototypePreviewOpen, html) as Promise<void>,
   onPrototypeSelection,
