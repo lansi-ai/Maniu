@@ -1737,21 +1737,20 @@ function restoreScrollSnapshots(root: Element, snapshots: readonly ScrollSnapsho
   }
 }
 
-function scriptKey(script: Element): string {
-  return `${script.getAttribute('src') ?? ''}\u0000${script.getAttribute('type') ?? ''}\u0000${script.textContent}`
-}
-
-/** 只重建新增或内容变化的脚本节点；未变脚本保持原引用，不重复执行。 */
-function rerunChangedScripts(container: Element, previous: readonly Element[]): void {
-  const scripts = Array.from(container.querySelectorAll('script'))
-  scripts.forEach((script, index) => {
-    const before = previous[index]
-    if (before !== undefined && scriptKey(before) === scriptKey(script)) return
+/**
+ * 重建并重新执行容器内全部内联脚本。
+ *
+ * `patchContainerContent` 用 `innerHTML` 换掉了整段正文，旧节点上的监听器与初始化
+ * 全部随节点销毁；脚本正文没变也必须重跑，否则这一页的交互会在热更新后集体失效。
+ * @param container - 刚被重建正文的容器。
+ */
+function rerunContainerScripts(container: Element): void {
+  for (const script of Array.from(container.querySelectorAll('script'))) {
     const executable = container.ownerDocument.createElement('script')
     for (const attribute of Array.from(script.attributes)) executable.setAttribute(attribute.name, attribute.value)
     executable.textContent = script.textContent
     script.replaceWith(executable)
-  })
+  }
 }
 
 /** 去掉检查器临时节点与属性后的页面内容指纹；选中序号框不应被当成内容改动。 */
@@ -1783,7 +1782,7 @@ function samePageContent(live: Element, next: Element): boolean {
 
 /**
  * 在一个容器内原地应用新内容：先采集滚动位置，只替换 innerHTML，
- * 重跑新增/变化脚本后立刻恢复滚动；外层画布 transform 完全不受影响。
+ * 重建并重跑容器内全部脚本后立刻恢复滚动；外层画布 transform 完全不受影响。
  * @param live - 当前容器。
  * @param next - 新版本同位置容器。
  * @param copyAttributes - 是否同步普通属性；画板缩放层保留运行时缩放，不覆盖属性。
@@ -1792,10 +1791,9 @@ function samePageContent(live: Element, next: Element): boolean {
 function patchContainerContent(live: Element, next: Element, copyAttributes = true): boolean {
   if (live.tagName !== next.tagName) return false
   const scrolls = collectScrollSnapshots(live)
-  const previousScripts = Array.from(live.querySelectorAll('script'))
   live.innerHTML = next.innerHTML
   if (copyAttributes) copyPlainAttributes(live, next)
-  rerunChangedScripts(live, previousScripts)
+  rerunContainerScripts(live)
   restoreScrollSnapshots(live, scrolls)
   return true
 }

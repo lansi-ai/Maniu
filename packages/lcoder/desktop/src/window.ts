@@ -508,6 +508,8 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   let beforeHtml = request.beforeHtml
   /** before 画布最近一次真正 loadURL 的 HTML；同一份正式版不重复整页重载。 */
   let lastLoadedBeforeHtml: string | undefined
+  /** after 画布最近一次真正生效的 HTML；同一份内容不重复热更新，避免重建 DOM 杀掉页内交互。 */
+  let lastAppliedAfterHtml: string | undefined = request.html
   let mode: PrototypeStudioMode = request.mode ?? 'split'
   let interaction: PrototypeInteractionMode = 'interact'
   /** 画布重载后要补发的锚点编号；不补发会让右侧胶囊还在、画布标号消失。 */
@@ -631,6 +633,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   /** 整页加载 after 画布：加载期间禁发热更新，did-finish-load 后再恢复。 */
   function loadAfterHtml(html: string): void {
     afterLoaded = false
+    lastAppliedAfterHtml = html
     if (afterView.webContents.isDestroyed()) return
     void afterView.webContents.loadURL(prototypePreviewDataUrl(html))
   }
@@ -657,8 +660,13 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   /**
    * 载入新版 after HTML：已验证过页面则先原地热更新，画布回执不可用才回退整页加载。
    * 首轮或画布正在整页加载时仍走 loadURL，避免向半成品页面打补丁。
+   *
+   * 同一份 HTML 已经在画布上生效时直接跳过：重复热更新只会重建整段 DOM，
+   * 把页内脚本刚接好的交互再杀一遍。
+   * @param html - 新版完整 HTML。
    */
   async function applyAfterHtml(html: string): Promise<void> {
+    if (afterLoaded && html === lastAppliedAfterHtml) return
     afterLoadSeq += 1
     const seq = afterLoadSeq
     if (!afterLoaded) {
@@ -666,6 +674,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
       return
     }
     const applied = await requestHotPatch(html)
+    if (applied && seq === afterLoadSeq) lastAppliedAfterHtml = html
     // 只有最新一次请求可以回退整页加载；迟到的失败不能覆盖后发的新内容。
     if (!applied && seq === afterLoadSeq) loadAfterHtml(html)
   }

@@ -131,6 +131,39 @@ function byId(id: string): HTMLElement {
   return element
 }
 
+/** 带内联脚本的单页正文：脚本给按钮写 aria-current 并接上点击计数。 */
+function scriptedPageBody(text: string): string {
+  return [
+    '<div class="lcoder-canvas-mobile"><div class="lcoder-phone">',
+    '<div class="lcoder-phone-body">',
+    `<button id="btn" type="button">${text}</button>`,
+    '<script>var el = document.getElementById("btn");'
+      + 'el.setAttribute("aria-current", "true");'
+      + 'el.addEventListener("click", function () { el.setAttribute("data-clicks", "1") })</script>',
+    '</div></div></div>',
+  ].join('')
+}
+
+/** 把正文包成一份完整 HTML，供热更新按整页解析。 */
+function fullPageHtml(bodyHtml: string): string {
+  return `<!doctype html><html><head></head><body>${bodyHtml}</body></html>`
+}
+
+/**
+ * 按浏览器口径装载首屏：正文用 innerHTML 挂上，再把页面脚本以 DOM 插入方式跑一次。
+ * jsdom 不执行 innerHTML 里解析出来的脚本，但会执行插入 DOM 的新脚本节点。
+ * @param text - 首屏按钮文案。
+ */
+function mountScriptedPage(text: string): void {
+  document.body.innerHTML = scriptedPageBody(text)
+  const scripts = [...document.querySelectorAll('script')]
+  const script = scripts[scripts.length - 1]
+  if (script === undefined) throw new Error('缺少页面脚本')
+  const executable = document.createElement('script')
+  executable.textContent = script.textContent
+  script.replaceWith(executable)
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
@@ -224,6 +257,50 @@ describe('applyHotPatchHtml', () => {
     afterChildren.forEach((child, index) => { expect(child).toBe(untouchedChildren[index]) })
     expect(scalers[1]?.querySelector('.copy')?.textContent).toBe('第二页修改后')
     expect(untouchedScaler.querySelector('.copy')?.textContent).toBe('第一页正文')
+  })
+
+  it('HTML 变化但脚本文本不变时重建并重跑脚本，页内点击仍然生效', () => {
+    mountScriptedPage('修改前')
+    const button = byId('btn')
+    expect(button.getAttribute('aria-current')).toBe('true')
+    button.click()
+    expect(button.getAttribute('data-clicks')).toBe('1')
+
+    const scriptsBefore = [...document.querySelectorAll('script')]
+    const result = applyHotPatchHtml(document, fullPageHtml(scriptedPageBody('修改后')))
+
+    expect(result).toEqual({ applied: true, patchedPages: 1 })
+    const after = byId('btn')
+    // 正文整段重建：按钮换了新节点，脚本写下的运行态随旧节点一起消失。
+    expect(after).not.toBe(button)
+    expect(after.textContent).toBe('修改后')
+    // 脚本正文一字未改也要换新节点重跑，运行态与点击逻辑才回到新按钮上。
+    const scriptsAfter = [...document.querySelectorAll('script')]
+    expect(scriptsAfter).toHaveLength(1)
+    expect(scriptsAfter[0]).not.toBe(scriptsBefore[0])
+    expect(scriptsAfter[0]?.textContent).toBe(scriptsBefore[0]?.textContent)
+    expect(after.getAttribute('aria-current')).toBe('true')
+    after.click()
+    expect(after.getAttribute('data-clicks')).toBe('1')
+  })
+
+  it('连续两跳同源脚本（onStagePreview 与 refreshAfterTurn）都会重新执行并保住点击', () => {
+    mountScriptedPage('修改前')
+
+    // 第一跳：脚本不变，DOM 重建后重跑，运行态与监听器回到新按钮上。
+    expect(applyHotPatchHtml(document, fullPageHtml(scriptedPageBody('第二版')))).toEqual({ applied: true, patchedPages: 1 })
+    const firstHopButton = byId('btn')
+    expect(firstHopButton.getAttribute('aria-current')).toBe('true')
+    firstHopButton.click()
+    expect(firstHopButton.getAttribute('data-clicks')).toBe('1')
+
+    // 第二跳：同一段脚本随重建的 DOM 再重跑一次，第一跳刚接好的交互不会再次失效。
+    expect(applyHotPatchHtml(document, fullPageHtml(scriptedPageBody('第三版')))).toEqual({ applied: true, patchedPages: 1 })
+    const secondHopButton = byId('btn')
+    expect(secondHopButton).not.toBe(firstHopButton)
+    expect(secondHopButton.getAttribute('aria-current')).toBe('true')
+    secondHopButton.click()
+    expect(secondHopButton.getAttribute('data-clicks')).toBe('1')
   })
 })
 
