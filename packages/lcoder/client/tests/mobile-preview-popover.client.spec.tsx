@@ -284,6 +284,83 @@ describe('MobilePreviewButton', () => {
     expect(bridge.startMobilePreview).not.toHaveBeenCalled()
   })
 
+  it('挂载按钮不静默上传云端预览，只有点扫码按钮才建链', async () => {
+    mockCloud()
+    const upsert = vi.mocked(cloudFace.upsertMobilePreview)
+    const { bridge } = makeBridge()
+    await act(async () => { await defaultMobilePreviewStore.getState().detectCloud() })
+    await act(async () => {
+      root.render(
+        <MobilePreviewButton
+          t={t}
+          getHtml={() => { return HTML }}
+          currentPageId="tpl-page-3"
+          bridge={bridge}
+        />,
+      )
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(upsert).not.toHaveBeenCalled()
+    expect(defaultMobilePreviewStore.getState().cloud).toBeNull()
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-button"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(upsert).toHaveBeenCalledWith({ html: HTML })
+    expect(defaultMobilePreviewStore.getState().cloud?.id).toBe(CLOUD_PREVIEW.id)
+  })
+
+  it('已开启项目原型预览后切到模板 HTML，点扫码按钮复用原 id 原地更新', async () => {
+    mockCloud()
+    const upsert = vi.mocked(cloudFace.upsertMobilePreview)
+    const { bridge } = makeBridge()
+    const projectHtml = '<!doctype html><html><body><p>project</p></body></html>'
+    const templateHtml = '<!doctype html><html><body><p>template</p></body></html>'
+    await act(async () => { await defaultMobilePreviewStore.getState().detectCloud() })
+    await act(async () => {
+      root.render(
+        <MobilePreviewButton
+          t={t}
+          getHtml={() => { return projectHtml }}
+          currentPageId="tpl-page-3"
+          bridge={bridge}
+        />,
+      )
+    })
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-button"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(upsert).toHaveBeenCalledWith({ html: projectHtml })
+    expect(defaultMobilePreviewStore.getState().cloud?.id).toBe(CLOUD_PREVIEW.id)
+
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-scrim"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => {
+      root.render(
+        <MobilePreviewButton
+          t={t}
+          getHtml={() => { return templateHtml }}
+          currentPageId="tpl-page-3"
+          bridge={bridge}
+        />,
+      )
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(upsert).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-button"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(upsert).toHaveBeenLastCalledWith({ id: CLOUD_PREVIEW.id, html: templateHtml })
+  })
+
   it('syncKey 变化携带同一 id 更新云端预览', async () => {
     mockCloud()
     const upsert = vi.mocked(cloudFace.upsertMobilePreview)

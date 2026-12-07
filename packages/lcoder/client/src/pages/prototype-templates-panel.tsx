@@ -892,6 +892,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         getHtml={() => { return canvas?.html ?? null }}
                         currentPageId={`tpl-page-${String(pageIndex + 1)}`}
                         currentPageName={activePageName}
+                        syncKey={`${selected?.id ?? ''}:${activeLibrary.id}:${effectivePreviewTheme}:${String(pageIndex)}`}
                       />
                       <button
                         type="button"

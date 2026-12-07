@@ -65,10 +65,10 @@ export interface MobilePreviewStoreState {
    */
   detectCloud(): Promise<void>
   /**
-   * 按当前模式开启预览；云端需要 HTML，局域网只需要桥已绑定。
+   * 按当前模式开启预览；已开启且 HTML 变化时复用同一条短链或局域网服务原地更新。
    * @param html - 当前展示的原型 HTML。
    * @param syncKey - 本轮内容标识，用作首次上传的去重基线。
-   * @returns 开启完成。
+   * @returns 开启或更新完成。
    */
   ensureActive(html: string, syncKey?: string | number): Promise<void>
   /**
@@ -97,6 +97,9 @@ export function createMobilePreviewStore(): MobilePreviewStore {
   let offBridge: (() => void) | undefined
   let lastSyncKey: string | number | undefined
   let lastCloudSyncKey: string | number | undefined
+  // 云端短链与局域网服务各自记住已上传的 HTML，避免同一份内容被重复推送。
+  let lastCloudHtml: string | undefined
+  let lastLanHtml: string | undefined
   let detectFlight: Promise<void> | undefined
   let cloudFlight: Promise<void> | undefined
   let modeTouched = false
@@ -137,8 +140,10 @@ export function createMobilePreviewStore(): MobilePreviewStore {
         if (cloud === null || syncKey === undefined || lastCloudSyncKey === syncKey) return
         lastCloudSyncKey = syncKey
         void cloudFace.upsertMobilePreview({ id: cloud.id, html }).then((answer) => {
-          if (answer.ok) set({ cloud: answer.value })
-          else {
+          if (answer.ok) {
+            lastCloudHtml = html
+            set({ cloud: answer.value })
+          } else {
             lastCloudSyncKey = undefined
             set({ cloudError: 'failed' })
           }
@@ -151,7 +156,9 @@ export function createMobilePreviewStore(): MobilePreviewStore {
       const bridge = activeBridge
       if (bridge === undefined || syncKey === undefined || lastSyncKey === syncKey || !get().state.running) return
       lastSyncKey = syncKey
-      void bridge.updateMobilePreview({ html }).catch(() => {
+      void bridge.updateMobilePreview({ html }).then(() => {
+        lastLanHtml = html
+      }).catch(() => {
         // 推送失败允许下一次 syncKey 重试，不让一次网络抖动永久堵住热同步。
         lastSyncKey = undefined
       })
@@ -178,12 +185,15 @@ export function createMobilePreviewStore(): MobilePreviewStore {
         if (get().cloudAvailable === null) await get().detectCloud()
         const { mode, cloudAvailable, cloud } = get()
         if (mode === 'cloud' && cloudAvailable === true) {
-          if (cloud !== null) return
           if (cloudFlight !== undefined) return cloudFlight
+          if (cloud !== null && html === lastCloudHtml) return
           cloudFlight = (async () => {
             set({ cloudBusy: true, cloudError: null })
-            const answer = await cloudFace.upsertMobilePreview({ html })
+            const answer = await cloudFace.upsertMobilePreview(
+              cloud === null ? { html } : { id: cloud.id, html },
+            )
             if (answer.ok) {
+              lastCloudHtml = html
               lastCloudSyncKey = syncKey
               set({ cloud: answer.value, cloudBusy: false })
             } else {
@@ -197,7 +207,16 @@ export function createMobilePreviewStore(): MobilePreviewStore {
           return cloudFlight
         }
         const bridge = activeBridge
-        if (bridge !== undefined && !get().state.running) await bridge.startMobilePreview({ html })
+        if (bridge === undefined) return
+        if (!get().state.running) {
+          await bridge.startMobilePreview({ html })
+          lastLanHtml = html
+          return
+        }
+        if (html !== lastLanHtml) {
+          await bridge.updateMobilePreview({ html })
+          lastLanHtml = html
+        }
       }
       return run()
     },
@@ -213,10 +232,12 @@ export function createMobilePreviewStore(): MobilePreviewStore {
       if (current === 'cloud') {
         const id = get().cloud?.id
         lastCloudSyncKey = undefined
+        lastCloudHtml = undefined
         set({ cloud: null })
         if (id !== undefined) void cloudFace.deleteMobilePreview({ id })
-      } else if (get().state.running) {
-        void activeBridge?.stopMobilePreview()
+      } else {
+        lastLanHtml = undefined
+        if (get().state.running) void activeBridge?.stopMobilePreview()
       }
       return get().ensureActive(html)
     },
@@ -224,10 +245,12 @@ export function createMobilePreviewStore(): MobilePreviewStore {
       if (get().mode === 'cloud') {
         const id = get().cloud?.id
         lastCloudSyncKey = undefined
+        lastCloudHtml = undefined
         set({ cloud: null, cloudBusy: false, cloudError: null })
         if (id !== undefined) await cloudFace.deleteMobilePreview({ id })
         return
       }
+      lastLanHtml = undefined
       await activeBridge?.stopMobilePreview()
     },
     reset: () => {
@@ -239,6 +262,8 @@ export function createMobilePreviewStore(): MobilePreviewStore {
       cloudFlight = undefined
       lastSyncKey = undefined
       lastCloudSyncKey = undefined
+      lastCloudHtml = undefined
+      lastLanHtml = undefined
       modeTouched = false
       set({
         state: IDLE_STATE,

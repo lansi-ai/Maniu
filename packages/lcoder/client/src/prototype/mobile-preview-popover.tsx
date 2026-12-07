@@ -1,7 +1,7 @@
 /**
  * 三入口共用的手机扫码预览轻弹窗：入口只传 HTML 与当前页，状态和订阅都收在 store。
  *
- * 组件不引入 useEffect/useRef：桥绑定、登录态探测、云端上传与 AI 热同步都通过
+ * 组件不引入 useEffect/useRef：桥绑定、开启、云端上传与 AI 热同步都由点击和
  * useSyncExternalStore 的订阅回调驱动，跨窗状态只有一份权威源。
  */
 
@@ -42,8 +42,8 @@ export interface MobilePreviewButtonProps {
 }
 
 /**
- * 订阅权威状态，并在订阅建立时绑定桥、开启当前模式、推送一次当前 HTML。
- * 订阅回调在 React 的提交阶段执行，不在渲染期写外部状态。
+ * 订阅权威状态，并在订阅建立时绑定桥、把已开启的预览热同步到最新 HTML。
+ * 开启动作只由用户点击触发；订阅回调在 React 的提交阶段执行，不在渲染期写外部状态。
  */
 function useBridgeStatus(
   bridge: MobilePreviewBridge | undefined,
@@ -54,9 +54,7 @@ function useBridgeStatus(
     const store = defaultMobilePreviewStore
     const offStore = store.subscribe(notify)
     const offBridge = bridge === undefined ? undefined : store.getState().bindBridge(bridge)
-    const html = getHtml()
-    void store.getState().ensureActive(html ?? '', syncKey)
-    store.getState().syncHtml(html, syncKey)
+    store.getState().syncHtml(getHtml(), syncKey)
     return () => {
       offBridge?.()
       offStore()
@@ -221,7 +219,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
     : lanUrl
   const qrSvg = useQrSvg(url)
 
-  /** 按当前模式开启；未运行时才发请求，避免重复占用端口或重复建链。 */
+  /** 按当前模式开启或更新预览；已开启时只把最新 HTML 原地推给手机。 */
   const startPreview = (): void => {
     const html = getHtml()
     if (html === null || html === '') return
