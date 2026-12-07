@@ -5217,6 +5217,18 @@ tracks:
       inferred: false
       note: "改了什么：chat-transcript.tsx 的 scrollTimer 从 useRef<ReturnType<typeof setTimeout> | null> 改为 useRef<number | null>，与 window.setTimeout / window.clearTimeout 在浏览器里的真实返回值一致；ReturnType<typeof window.setTimeout> 实测仍被 @types/node 重载解析成 NodeJS.Timeout，故不采用。零运行时改动、useRef 数量不变。实际命令与结果：实现线 tsc -p client/tsconfig.json --noEmit 不再出现 chat-transcript(851) TS2322（其余为缺 desktop/lib 的基线错误），git diff check 干净；主检出 ff 合入后 tsc -b 无错误，build:artifacts 7/7 gates（26.18s）。未验项：未跑 build:check 与真机验证；此修复是用户批准的基线清理，不属于任何业务工单。未 push。"
 
+    - id: T-460
+      title: 修复沉淀弹窗透明背景与手机预览虚拟网卡混入
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-459]
+      inferred: false
+      note: "改了什么：resource-distill-modal 把主窗不存在的 var(--bg-surface)/var(--bg-subtle) 全部换成 var(--surface, #ffffff) 与 var(--surface-secondary, var(--default))，覆盖弹窗主体、次按钮、上传区、芯片、输入框与错误条；mobile-preview-popover 核查后对齐 10 处同类错用与无兜底变量；mobile-preview-server 的 hostLanAddresses 改 Object.entries(...).flatMap 保留真实网卡名，虚拟识别拆为 VIRTUAL_NIC、TUNNEL_NIC 两段正则并加 198.18/198.19 保留段判定，classifyLanAddresses 只要存在物理网卡就只返回非虚拟列表、全虚拟时才兜底且无推荐项；测试断言 vEthernet/VMnet8/Meta 与真实以太网混排时只返回以太网一条且 recommended。实际命令与结果：vitest desktop server 7/7、resource-distill 7/7、popover 10/10 全绿，i18n 0 违规，棘轮 207/218 与 58/58 未涨，git diff check 干净；主检出核对 4 文件 diff 后 ff 合入；按新流程包内改动未跑 build:artifacts。未验项：真实 Windows 网卡枚举、扫码后手机可达性、弹窗背景视觉未人工验收；首次提交因正则行超长被 lint 拦下拆分后成功。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
