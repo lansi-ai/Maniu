@@ -270,7 +270,8 @@ export function createResourceDistillStore(): ResourceDistillStore {
         invoke(input)
       },
       retryFailed: async () => {
-        if (lastStart === undefined || get().steps.length === 0) return
+        const pending = lastStart
+        if (pending === undefined || get().steps.length === 0) return
         const state = get()
         const completed = state.steps.filter(step => step.status === 'done').map(step => step.id)
         set({
@@ -279,7 +280,7 @@ export function createResourceDistillStore(): ResourceDistillStore {
           unreadFailure: false,
           steps: state.steps.map(step => step.status === 'done'
             ? step
-            : { ...step, status: 'pending' as const, detail: lastStart.describe({ type: 'retry', step: step.id }) }),
+            : { ...step, status: 'pending' as const, detail: pending.describe({ type: 'retry', step: step.id }) }),
         })
         const resume: ResourceDistillResume = {
           sessionId: state.sessionId ?? '',
@@ -289,7 +290,7 @@ export function createResourceDistillStore(): ResourceDistillStore {
           }),
           completed,
         }
-        invoke(lastStart, resume)
+        invoke(pending, resume)
       },
       abort: () => {
         controller?.abort()

@@ -575,7 +575,7 @@ async function runDistillRound(args: DistillRoundArgs): Promise<ParsedResourceDi
   })
   const waiting = waitForAssistant(args.bridge, streamId, chunks, {
     onChars: args.onChars,
-    signal: args.signal,
+    ...(args.signal === undefined ? {} : { signal: args.signal }),
   })
   const content = args.carryMaterials ? buildPromptContent(prompt, imagesOf(args.images)) : prompt
   const accepted = await args.bridge.call('session', 'prompt', {

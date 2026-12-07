@@ -6,11 +6,11 @@ import type { LcoderApi } from '@maniu/desktop/contract'
 import { AlertTriangle, CheckCircle2, Circle, LayoutTemplate, Palette, X } from 'lucide-react'
 import { translate, type MessageKey, type Translate } from '../locale.ts'
 import {
-  runResourceDistillSteps, type DistillStepRunArgs, type ResourceDistillCodeFile,
+  runResourceDistillSteps, type ResourceDistillCodeFile,
   type ResourceDistillImage, type ResourceDistillResult, type ResourceDistillStepId,
 } from '../prototype/resource-distill.ts'
 import {
-  createResourceDistillStore, type DistillDetailEvent, type DistillStepRunner,
+  createResourceDistillStore, type DistillDetailEvent, type DistillStepRunArgs, type DistillStepRunner,
   type ResourceDistillStore, type ResourceDistillStoreState,
 } from '../state/resource-distill-store.ts'
 
