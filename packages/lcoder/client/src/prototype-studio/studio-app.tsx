@@ -119,6 +119,44 @@ const STUDIO_PANEL_MAX_WIDTH = 640
 /** 主题工具条可选主色：与素材库编辑器保持同一组色板。 */
 const STUDIO_ACCENT_CHOICES: readonly string[] = ['#006FEE', '#7C3AED', '#E1251B', '#059669', '#D97706', '#18181B']
 
+/**
+ * 模板外观三元组：素材库、亮暗主题与显式主色。
+ *
+ * `accent` 为 null 表示没有覆盖，沿用所选素材库在当前主题下的默认主色。
+ */
+interface TemplateAppearance {
+  readonly libraryId: string
+  readonly theme: 'light' | 'dark'
+  readonly accent: string | null
+}
+
+/**
+ * 取上下文当前的外观三元组。
+ * @param context - 模板精调上下文；非模板模式为 null。
+ * @returns 外观三元组；没有上下文时为 null。
+ */
+function appearanceOfContext(context: TemplateStudioContext | null): TemplateAppearance | null {
+  if (context === null) return null
+  return {
+    libraryId: context.libraryId,
+    theme: context.theme,
+    accent: context.accentOverride ?? null,
+  }
+}
+
+/**
+ * 两份外观是否一致；任一维度不同即视为待保存。
+ * @param draft - 当前草稿外观。
+ * @param saved - 已保存的外观基线。
+ * @returns 是否存在差异。
+ */
+function appearanceDiffers(draft: TemplateAppearance | null, saved: TemplateAppearance | null): boolean {
+  if (draft === null || saved === null) return false
+  return draft.libraryId !== saved.libraryId
+    || draft.theme !== saved.theme
+    || draft.accent !== saved.accent
+}
+
 /** 目录还没返回时的空目录；保持子组件拿到的形状与旧本地状态一致。 */
 const EMPTY_MODEL_CATALOG: ChatModelCatalog = { options: [], failures: [] }
 
@@ -783,8 +821,16 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   const [templateMetaError, setTemplateMetaError] = useState<string | undefined>(undefined)
   /** 元信息单独标脏：保存栏据此提示，保存成功后复位。 */
   const [templateMetaDirty, setTemplateMetaDirty] = useState(false)
-  /** 元信息、增删页、主题/风格/主色任一改动都会置脏，保存入口不再只认页面正文。 */
+  /** 增删页会置脏；外观改动不写这里，改由已保存基线与当前草稿的差异算出。 */
   const [templateDirty, setTemplateDirty] = useState(false)
+  /**
+   * 已保存的外观基线：打开时取模板上下文，保存成功后刷新。
+   *
+   * 外观待保存状态永远由「当前草稿 vs 基线」比较得出，改回已保存值即自动取消。
+   */
+  const [savedAppearance, setSavedAppearance] = useState<TemplateAppearance | null>(
+    () => appearanceOfContext(loadedTemplateContext),
+  )
   /** 最近一次写给宿主的浮窗矩形；拖拽与折叠都以它为起点。 */
   const floatingRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
   /** 一次指针拖拽的起点与目标；rAF 合并同一帧内的多次移动。 */
@@ -1120,7 +1166,7 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     return () => { window.removeEventListener('message', onMessage) }
   }, [])
 
-  /** 把当前各页正文合并回一套可保存的模板草稿。 */
+  /** 把当前各页正文与外观合并回一套可保存的模板草稿。 */
   const templateDraftOfContext = (): PrototypeTemplateDraft | null => {
     if (templateContext === null) return null
     const currentById = new Map(currentTemplatePages.map(page => [page.pageId, page] as const))
@@ -1132,6 +1178,10 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
         : { customCategoryLabel: templateContext.customCategoryLabel }),
       portal: templateContext.portal,
       libraryId: templateContext.libraryId,
+      theme: templateContext.theme,
+      ...(templateContext.accentOverride === undefined
+        ? {}
+        : { accentOverride: templateContext.accentOverride }),
       summary: templateContext.summary,
       pages: templateContext.pages.map((page) => {
         const current = currentById.get(page.pageId)
@@ -1292,6 +1342,9 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
    *
    * 只改主题、素材库或主色；页集合与已精调正文沿用当前画布，
    * 因此切换时不会丢失激活页、暂存与跨页批注。
+   *
+   * 显式设置的主色跨素材库与主题保留：切素材或切亮暗只换默认主色，
+   * 用户选过的主色继续生效；只有「重置」（`accentOverride: null`）才清空覆盖。
    * @param patch - 主题、素材库 id 或主色（null 表示重置）。
    */
   const applyTemplateAppearance = (patch: {
@@ -1303,13 +1356,15 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     if (context === null) return
     const rest = { ...context }
     delete rest.accentOverride
+    // 重置（null）才清空覆盖；切素材或切主题时沿用用户显式设置的主色。
+    const accent = patch.accentOverride === undefined
+      ? context.accentOverride
+      : patch.accentOverride ?? undefined
     const nextContext: TemplateStudioContext = {
       ...rest,
       ...(patch.theme === undefined ? {} : { theme: patch.theme }),
       ...(patch.libraryId === undefined ? {} : { libraryId: patch.libraryId }),
-      ...(patch.accentOverride === undefined || patch.accentOverride === null
-        ? {}
-        : { accentOverride: patch.accentOverride }),
+      ...(accent === undefined ? {} : { accentOverride: accent }),
       updatedAt: new Date().toISOString(),
     }
     const library = resolvePrototypeLibrary(nextContext.libraryId, libraryState)
@@ -1402,6 +1457,8 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
         setEditedTemplateContext(nextContext)
         writeTemplateStudioContext(nextContext)
       }
+      // 保存成功才刷新外观基线；失败保留草稿，保存图标继续点亮。
+      setSavedAppearance(appearanceOfContext(context))
       setTemplateDirty(false)
       setTemplateMetaDirty(false)
       setNotice(t('studio.templateSavedLocal', { name: saved.name }))
@@ -1431,6 +1488,8 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
         summary: draft.summary,
         manifest: {
           libraryId: draft.libraryId,
+          ...(draft.theme === undefined ? {} : { theme: draft.theme }),
+          ...(draft.accentOverride === undefined ? {} : { accentOverride: draft.accentOverride }),
           pages: draft.pages.map(page => ({
             name: page.name,
             pattern: page.pattern,
@@ -1445,6 +1504,8 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
         setNotice(overrideFailureText(t, saved))
         return
       }
+      // 覆盖落盘成功才刷新外观基线；失败保留草稿，保存图标继续点亮。
+      setSavedAppearance(appearanceOfContext(context))
       setTemplateDirty(false)
       setTemplateMetaDirty(false)
       setNotice(t('studio.templateSavedCloudOverride', { name: draft.name }))
@@ -2275,10 +2336,13 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   const headSaveKind = templateContext === null
     ? 'official-pattern'
     : cloudManagedTemplate ? 'save-override' : officialTemplate ? 'save-as-mine' : 'save'
-  /** 有未保存改动才点亮保存图标：正文精调、增删页或元信息/主题改动都算。 */
+  /** 有未保存改动才点亮保存图标：正文精调、增删页、元信息或外观改动都算。 */
   const headSaveDirty = templateContext === null
     ? staged !== null || committedHtml !== null
-    : refinedCount > 0 || templateDirty || templateMetaDirty
+    : refinedCount > 0
+      || templateDirty
+      || templateMetaDirty
+      || appearanceDiffers(appearanceOfContext(templateContext), savedAppearance)
   const headSaveEnabled = (templateContext !== null || maintenance) && headSaveDirty && !saveBusy && !busy
   const headSaveCount = Math.max(1, refinedCount)
   const headSaveTip = headSaveDirty

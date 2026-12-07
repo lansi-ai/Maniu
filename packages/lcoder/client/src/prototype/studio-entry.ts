@@ -83,8 +83,8 @@ export interface OpenTemplateStudioInput {
   readonly activePageIndex?: number | undefined
   /** 预览使用的设计风格。 */
   readonly library: PrototypeLibrary
-  /** 预览主题；带入 Studio 后与预览保持一致。 */
-  readonly theme: 'light' | 'dark'
+  /** 预览主题；带入 Studio 后与预览保持一致。缺省时改用模板已保存的主题。 */
+  readonly theme?: 'light' | 'dark' | undefined
   /** 画布外壳（泳道、工具条、状态卡）的亮暗；缺省跟随页面主题。 */
   readonly stageTheme?: 'light' | 'dark' | undefined
   readonly t: Translate
@@ -104,7 +104,8 @@ export interface BuildTemplateStudioHtmlInput {
   readonly template: PrototypeTemplate
   readonly activePageIndex?: number | undefined
   readonly library: PrototypeLibrary
-  readonly theme: 'light' | 'dark'
+  /** 预览主题；缺省时改用模板已保存的主题，再缺省为亮色。 */
+  readonly theme?: 'light' | 'dark' | undefined
   /** 画布外壳（泳道、工具条、状态卡）的亮暗；缺省跟随页面主题。 */
   readonly stageTheme?: 'light' | 'dark' | undefined
   readonly t: Translate
@@ -230,12 +231,14 @@ function normalizePageHtml(html: string): string {
 /**
  * 取一页的正文：精调页优先，否则按当前母版即时生成。
  * @param page - 模板页映射。
- * @param input - 素材库、主题与母版清单。
+ * @param input - 素材库与母版清单。
+ * @param theme - 已解析的预览主题。
  * @returns 页面正文 HTML；自由排版页没有正文时为空串。
  */
 function pageHtmlOf(
   page: PrototypeTemplate['pages'][number],
   input: BuildTemplateStudioHtmlInput,
+  theme: 'light' | 'dark',
 ): string {
   const custom = page.customHtml?.trim() ?? ''
   if (custom !== '') return normalizePageHtml(custom)
@@ -243,7 +246,7 @@ function pageHtmlOf(
   return normalizePageHtml(previewBodyHtml(buildPatternPreviewHtml(
     input.library,
     page.pattern,
-    input.theme,
+    theme,
     input.t,
     input.patterns,
   )))
@@ -276,17 +279,21 @@ body[data-active-page] .lcoder-tpl-page { display: none; }
 
 /**
  * 把整套模板折成 Studio 上下文；写入本地存储前也走同一份归一化。
+ *
+ * 外观取模板已保存的值：调用方显式给的 `theme` 优先（临时预览切换），其次模板
+ * `theme`，最后亮色；主色覆盖只来自模板 `accentOverride`，缺省沿用素材库令牌。
  * @param input - 模板、当前页、素材库与作用域会话号。
  * @returns 可直接保存与渲染的多页上下文。
  */
 export function buildTemplateStudioContext(input: BuildTemplateStudioHtmlInput): TemplateStudioContext {
+  const theme = input.theme ?? input.template.theme ?? 'light'
   const pages: TemplateStudioPage[] = input.template.pages.map((page, index) => ({
     pageId: `tpl-page-${String(index + 1)}`,
     pageName: templatePageName(page, input.template, input.t),
     portal: pagePortalOf(input.template, page.pattern),
     portalKind: page.portal,
     pattern: page.pattern,
-    html: pageHtmlOf(page, input),
+    html: pageHtmlOf(page, input, theme),
   }))
   const requested = input.activePageIndex ?? 0
   const activeIndex = pages.length === 0 ? 0 : Math.min(Math.max(0, Math.trunc(requested)), pages.length - 1)
@@ -308,7 +315,8 @@ export function buildTemplateStudioContext(input: BuildTemplateStudioHtmlInput):
     ...(input.template.cloudId === undefined ? {} : { cloudId: input.template.cloudId }),
     ...(input.template.cloudRevision === undefined ? {} : { cloudRevision: input.template.cloudRevision }),
     activePageId,
-    theme: input.theme,
+    theme,
+    ...(input.template.accentOverride === undefined ? {} : { accentOverride: input.template.accentOverride }),
     pages,
     updatedAt: new Date().toISOString(),
   }

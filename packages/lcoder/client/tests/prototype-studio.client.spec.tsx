@@ -1549,6 +1549,155 @@ describe('多页模板联合精调', () => {
     expect(element('studio-layout')).not.toBeNull()
   })
 
+  it('只改素材即可保存，保存后外观基线刷新并能按已保存外观重开', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
+    await openStylePanel()
+    await clickSelector('[data-testid="studio-theme-library"][data-library-id="pixel-8bit"]')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
+
+    await click('studio-head-save')
+    const saved = loadPrototypeTemplates().userTemplates[0]
+    if (saved === undefined) throw new Error('缺少保存后的自建模板')
+    expect(saved.libraryId).toBe('pixel-8bit')
+    expect(saved.theme).toBe('light')
+    expect(saved.accentOverride).toBeUndefined()
+    // 保存成功后基线更新：外观不再待保存。
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
+
+    const reopened = buildTemplateStudioContext({
+      template: saved,
+      library: resolvePrototypeLibrary(saved.libraryId),
+      t,
+      scopeSessionId: 'scope-template',
+    })
+    expect(reopened.libraryId).toBe('pixel-8bit')
+    expect(reopened.theme).toBe('light')
+    expect(reopened.accentOverride).toBeUndefined()
+  })
+
+  it('只改主色即可保存，重开后仍带显式主色', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    await openStylePanel()
+    await clickSelector('[data-testid="studio-theme-accent"][data-accent="#059669"]')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
+    await click('studio-head-save')
+
+    const saved = loadPrototypeTemplates().userTemplates[0]
+    if (saved === undefined) throw new Error('缺少保存后的自建模板')
+    expect(saved.accentOverride).toBe('#059669')
+    expect(saved.libraryId).toBe('soft-card')
+    expect(saved.theme).toBe('light')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
+
+    const library = resolvePrototypeLibrary(saved.libraryId)
+    const reopened = buildTemplateStudioContext({
+      template: saved,
+      library,
+      t,
+      scopeSessionId: 'scope-template',
+    })
+    expect(reopened.accentOverride).toBe('#059669')
+    expect(renderTemplateSourceHtml(reopened, library)).toContain('--accent: #059669')
+  })
+
+  it('只改主题即可保存，重开后按已保存主题渲染', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    await openStylePanel()
+    await click('studio-theme-dark')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
+    await click('studio-head-save')
+
+    const saved = loadPrototypeTemplates().userTemplates[0]
+    if (saved === undefined) throw new Error('缺少保存后的自建模板')
+    expect(saved.theme).toBe('dark')
+    expect(saved.libraryId).toBe('soft-card')
+    expect(saved.accentOverride).toBeUndefined()
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
+
+    const library = resolvePrototypeLibrary(saved.libraryId)
+    const reopened = buildTemplateStudioContext({
+      template: saved,
+      library,
+      t,
+      scopeSessionId: 'scope-template',
+    })
+    expect(reopened.theme).toBe('dark')
+    expect(renderTemplateSourceHtml(reopened, library)).toContain('data-theme="dark"')
+  })
+
+  it('显式主色跨素材与主题保留，重置回到素材默认色，改回已保存值取消待保存', async () => {
+    const { html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = null
+    await renderMultiTemplate(makeBridge())
+
+    await openStylePanel()
+    await clickSelector('[data-testid="studio-theme-accent"][data-accent="#7C3AED"]')
+    // 切素材与切主题只换默认主色，用户显式选过的主色继续生效。
+    await clickSelector('[data-testid="studio-theme-library"][data-library-id="pixel-8bit"]')
+    expect(loadTemplateStudioContext('scope-template')?.accentOverride).toBe('#7C3AED')
+    await click('studio-theme-dark')
+    expect(loadTemplateStudioContext('scope-template')?.accentOverride).toBe('#7C3AED')
+    expect(loadCalls.at(-1)?.html ?? '').toContain('--accent: #7C3AED')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(false)
+
+    // 重置：清空覆盖，回到所选素材当前主题的默认主色。
+    await click('studio-theme-accent-reset')
+    expect(loadTemplateStudioContext('scope-template')?.accentOverride).toBeUndefined()
+    expect(loadCalls.at(-1)?.html ?? '').not.toContain('--accent: #7C3AED')
+
+    // 改回已保存的素材与主题：外观差异归零，保存图标回到灰态。
+    await click('studio-theme-light')
+    await clickSelector('[data-testid="studio-theme-library"][data-library-id="soft-card"]')
+    expect((element('studio-head-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('外观切换保留暂存正文、精调标记与跨页批注', async () => {
+    const { context, html } = multiPageFixture()
+    state.committedHtml = html
+    state.staged = {
+      ...VISUAL,
+      requirementId: '__template__',
+      html: html.replace('class="preview-mobile-body"', 'class="preview-mobile-body refined"'),
+    }
+    await renderMultiTemplate(makeBridge())
+
+    emitSelection('body > div.hero', '核心数值卡')
+    await openPagePicker()
+    expect(element('studio-page-refined')).not.toBeNull()
+    expect(elements('studio-anchor-chip')).toHaveLength(1)
+
+    await openStylePanel()
+    await click('studio-theme-dark')
+    await clickSelector('[data-testid="studio-theme-library"][data-library-id="pixel-8bit"]')
+    await clickSelector('[data-testid="studio-theme-accent"][data-accent="#7C3AED"]')
+
+    // 暂存正文没被清掉：暂存条仍在，画布仍带精调后的正文。
+    expect(element('studio-staged-bar')).not.toBeNull()
+    const appearanceHtml = loadCalls.at(-1)?.html ?? ''
+    expect(appearanceHtml).toContain('preview-mobile-body refined')
+    expect(appearanceHtml).toContain('data-theme="dark"')
+    expect(appearanceHtml).toContain('--accent: #7C3AED')
+    // 跨页批注与所属页仍在。
+    expect(elements('studio-anchor-chip')).toHaveLength(1)
+    expect(element('studio-anchor-page')?.textContent).toBe(context.pages[2]?.pageName)
+    await openPagePicker()
+    expect(element('studio-page-refined')).not.toBeNull()
+  })
+
   it('页面胶囊切换激活页并保留跨页批注计数与卡片', async () => {
     const { context, html } = multiPageFixture()
     state.committedHtml = html

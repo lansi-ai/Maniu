@@ -224,6 +224,8 @@ function prototypeTemplateResource(template: PrototypeTemplate): DesiredResource
     portal: template.portal,
     manifest: {
       libraryId: template.libraryId,
+      ...(template.theme === undefined ? {} : { theme: template.theme }),
+      ...(template.accentOverride === undefined ? {} : { accentOverride: template.accentOverride }),
       pages,
       designGuide: templateDesignGuide(template, zhText),
       requirementOutline: [...templateOutline(template, zhText)],
@@ -286,6 +288,8 @@ function assertRoundTrip(resource: DesiredResource): void {
   assertSame(`${resource.slug}.category`, read.category, resource.category)
   assertSame(`${resource.slug}.portal`, read.portal, resource.portal)
   assertSame(`${resource.slug}.libraryId`, read.libraryId, resource.manifest['libraryId'])
+  assertSame(`${resource.slug}.theme`, read.theme, resource.manifest['theme'])
+  assertSame(`${resource.slug}.accentOverride`, read.accentOverride, resource.manifest['accentOverride'])
   assertSame(`${resource.slug}.pages`, read.pages, resource.manifest['pages'])
   assertSame(`${resource.slug}.designGuide`, read.designGuide, resource.manifest['designGuide'])
   assertSame(

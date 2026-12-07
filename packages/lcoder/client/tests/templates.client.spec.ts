@@ -22,6 +22,7 @@ import {
   templateOutline,
   templatePageName,
   templateSummary,
+  updateUserTemplate,
   type PrototypeTemplateDraft,
 } from '../src/prototype/templates.ts'
 
@@ -260,6 +261,72 @@ describe('模板包导入导出', () => {
     expect(created.created.libraryId).toBe(DEFAULT_PROTOTYPE_LIBRARY_ID)
     const raw = JSON.parse(localStorage.getItem(PROTOTYPE_TEMPLATES_STORAGE_KEY) ?? '[]') as unknown[]
     expect(raw).toHaveLength(1)
+  })
+})
+
+describe('模板外观往返', () => {
+  it('新建与更新都保留主题与主色覆盖，并写进本机存储', () => {
+    const created = createUserTemplate(draft({ theme: 'dark', accentOverride: '#7C3AED' }))
+    expect(created.created.theme).toBe('dark')
+    expect(created.created.accentOverride).toBe('#7C3AED')
+    expect(loadPrototypeTemplates().userTemplates[0]).toMatchObject({
+      theme: 'dark',
+      accentOverride: '#7C3AED',
+    })
+
+    const updated = updateUserTemplate(created.created.id, draft({ theme: 'light', accentOverride: '#059669' }))
+    expect(updated.updated.theme).toBe('light')
+    expect(updated.updated.accentOverride).toBe('#059669')
+    expect(loadPrototypeTemplates().userTemplates).toHaveLength(1)
+    expect(loadPrototypeTemplates().userTemplates[0]).toMatchObject({
+      theme: 'light',
+      accentOverride: '#059669',
+    })
+  })
+
+  it('主题与主色随模板包导入导出往返', () => {
+    const created = createUserTemplate(draft({ theme: 'dark', accentOverride: '#E1251B' }))
+    const raw = serializeTemplatePack(created.created)
+    expect(raw).toContain('"theme": "dark"')
+    expect(raw).toContain('"accentOverride": "#E1251B"')
+    const parsed = parseTemplatePackJson(raw)
+    expect(parsed.theme).toBe('dark')
+    expect(parsed.accentOverride).toBe('#E1251B')
+    const again = createUserTemplate(parsed)
+    expect(again.created.theme).toBe('dark')
+    expect(again.created.accentOverride).toBe('#E1251B')
+  })
+
+  it('旧模板缺外观字段时读取后仍无外观数据，继续用原有默认值', () => {
+    const created = createUserTemplate(draft())
+    expect(created.created.theme).toBeUndefined()
+    expect(created.created.accentOverride).toBeUndefined()
+
+    const raw = JSON.parse(localStorage.getItem(PROTOTYPE_TEMPLATES_STORAGE_KEY) ?? '[]') as Record<string, unknown>[]
+    expect(raw[0]).not.toHaveProperty('theme')
+    expect(raw[0]).not.toHaveProperty('accentOverride')
+    const loaded = loadPrototypeTemplates().userTemplates[0]
+    expect(loaded?.theme).toBeUndefined()
+    expect(loaded?.accentOverride).toBeUndefined()
+
+    const parsed = parseTemplatePackJson(serializeTemplatePack(created.created))
+    expect(parsed.theme).toBeUndefined()
+    expect(parsed.accentOverride).toBeUndefined()
+    for (const template of BUILTIN_PROTOTYPE_TEMPLATES) {
+      expect(template.theme).toBeUndefined()
+      expect(template.accentOverride).toBeUndefined()
+    }
+  })
+
+  it('非法主题与主色被明确拒绝', () => {
+    expect(() => createUserTemplate(draft({ theme: 'dim' as 'light' }))).toThrow(/主题不合法/)
+    expect(() => createUserTemplate(draft({ accentOverride: 'red' }))).toThrow(/主色不合法/)
+    expect(() => createUserTemplate(draft({ accentOverride: '#7C3AE' }))).toThrow(/主色不合法/)
+    expect(() => parseTemplatePackJson(JSON.stringify({
+      format: 'lcoder.prototype-template-pack',
+      version: 1,
+      template: { ...draft(), theme: 'sepia' },
+    }))).toThrow(/主题不合法/)
   })
 })
 

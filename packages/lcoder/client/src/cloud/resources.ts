@@ -30,6 +30,7 @@ import {
 import {
   ALLOWED_TEMPLATE_PATTERNS,
   BUILTIN_PROTOTYPE_TEMPLATES,
+  TEMPLATE_ACCENT_PATTERN,
   TEMPLATE_INDUSTRY_CATEGORIES,
   type PrototypeTemplate,
   type TemplateIndustryCategory,
@@ -667,6 +668,9 @@ export function pagePatternOfCloudResource(
 
 /**
  * 把云端原型模板转成资源库模板。
+ *
+ * 清单里的 `theme` 与 `accentOverride` 是模板外观：缺失或取值不合法时按「没有外观
+ * 数据」处理，由资源库与 Studio 回落到当前主题和素材库默认主色，不抛错。
  * @param summary - 云端资源摘要。
  * @returns 模板模型；页面列表不合法时为空页面模板。
  */
@@ -674,6 +678,8 @@ export function templateOfCloudResource(summary: CloudResourceSummary): Prototyp
   const libraryId = summary.manifest['libraryId']
   const designGuide = summary.manifest['designGuide']
   const requirementOutline = stringArrayOf(summary.manifest['requirementOutline'])
+  const theme = summary.manifest['theme']
+  const accentOverride = summary.manifest['accentOverride']
   return {
     id: summary.slug === '' ? summary.id : summary.slug,
     name: summary.name,
@@ -681,6 +687,10 @@ export function templateOfCloudResource(summary: CloudResourceSummary): Prototyp
     builtin: true,
     portal: portalOfTemplate(summary.portal),
     libraryId: typeof libraryId === 'string' && libraryId !== '' ? libraryId : DEFAULT_PROTOTYPE_LIBRARY_ID,
+    ...(theme === 'light' || theme === 'dark' ? { theme } : {}),
+    ...(typeof accentOverride === 'string' && TEMPLATE_ACCENT_PATTERN.test(accentOverride)
+      ? { accentOverride }
+      : {}),
     summary: summary.summary,
     pages: pagesOf(summary),
     ...(requirementOutline.length === 0 ? {} : { requirementOutline }),

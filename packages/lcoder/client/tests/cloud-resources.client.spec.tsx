@@ -10,6 +10,8 @@ import {
   CLOUD_OVERRIDES_STORAGE_KEY,
   cloudSyncStatusOf,
   readCloudOverrides,
+  saveCloudOverride,
+  templateOfCloudResource,
   validateDesignLibraryForCloud,
   validatePrototypeTemplateForCloud,
   type CloudResourceDetail,
@@ -459,5 +461,93 @@ describe('发布前质检', () => {
       componentGuidelines: '',
       previewHtml: '',
     })?.key).toBe('cloudResources.qualityTokens')
+  })
+})
+
+describe('云端模板外观往返', () => {
+  /** 一条云端行业模板摘要；`manifest` 由各用例自行给出。 */
+  function templateSummary(manifest: CloudResourceSummary['manifest']): CloudResourceSummary {
+    return {
+      id: 'res_tpl',
+      slug: 'retail-dual',
+      kind: 'prototype-template',
+      scope: 'official',
+      status: 'published',
+      name: '云端零售模板',
+      category: 'retail',
+      summary: '云端模板',
+      portal: 'dual',
+      manifest,
+      revision: 1,
+      updatedAt: '2026-11-30T12:00:00.000Z',
+    }
+  }
+
+  const pages = [{ name: '商城首页', pattern: 'mobile.home', portal: 'user' }]
+
+  it('清单里的主题与主色读进模板；非法值按没有外观数据处理', () => {
+    const read = templateOfCloudResource(templateSummary({
+      libraryId: 'modern-glass',
+      theme: 'dark',
+      accentOverride: '#7C3AED',
+      pages,
+      designGuide: '规范',
+    }))
+    expect(read.libraryId).toBe('modern-glass')
+    expect(read.theme).toBe('dark')
+    expect(read.accentOverride).toBe('#7C3AED')
+
+    const invalid = templateOfCloudResource(templateSummary({
+      libraryId: 'modern-glass',
+      theme: 'sepia',
+      accentOverride: 'red',
+      pages,
+      designGuide: '规范',
+    }))
+    expect(invalid.theme).toBeUndefined()
+    expect(invalid.accentOverride).toBeUndefined()
+
+    const legacy = templateOfCloudResource(templateSummary({
+      libraryId: 'modern-glass',
+      pages,
+      designGuide: '规范',
+    }))
+    expect(legacy.theme).toBeUndefined()
+    expect(legacy.accentOverride).toBeUndefined()
+  })
+
+  it('Studio 落下的本机覆盖带上外观，重新打开资源库按已保存外观预览', async () => {
+    installCloud({
+      canManage: true,
+      items: [templateSummary({
+        libraryId: 'soft-card',
+        pages,
+        designGuide: '规范',
+      })],
+    })
+    const saved = saveCloudOverride({
+      id: 'res_tpl',
+      kind: 'prototype-template',
+      revision: 1,
+      name: '云端零售模板',
+      summary: '云端模板',
+      manifest: {
+        libraryId: 'soft-card',
+        theme: 'dark',
+        accentOverride: '#7C3AED',
+        pages,
+        designGuide: '规范',
+      },
+      payload: {},
+    })
+    expect(saved.ok).toBe(true)
+    expect(readCloudOverrides()[0]?.manifest['theme']).toBe('dark')
+
+    await act(async () => { root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />) })
+    await flush()
+
+    const iframe = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')
+    expect(iframe?.getAttribute('data-theme')).toBe('dark')
+    expect(iframe?.getAttribute('srcdoc') ?? '').toContain('--accent: #7C3AED')
   })
 })

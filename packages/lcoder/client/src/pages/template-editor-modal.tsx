@@ -44,6 +44,7 @@ import {
   type TemplateIndustryCategory,
   type TemplatePageMapping,
   type TemplatePortalKind,
+  type TemplateTheme,
 } from '../prototype/templates.ts'
 import { PatternEditorModal } from './pattern-editor-modal.tsx'
 
@@ -65,6 +66,10 @@ interface EditorForm {
   readonly category: TemplateIndustryCategory
   readonly customCategoryLabel: string
   readonly libraryId: string
+  /** 源模板已保存的预览主题；编辑器不改它，原样带回以免保存时丢失。 */
+  readonly theme?: TemplateTheme
+  /** 源模板已保存的主色覆盖；编辑器不改它，原样带回以免保存时丢失。 */
+  readonly accentOverride?: string
   readonly summary: string
   readonly designGuide: string
   readonly pages: readonly EditorPage[]
@@ -167,6 +172,8 @@ function templateOfForm(form: EditorForm): PrototypeTemplate {
     builtin: false,
     portal: portalOfPages(form.pages),
     libraryId: form.libraryId,
+    ...(form.theme === undefined ? {} : { theme: form.theme }),
+    ...(form.accentOverride === undefined ? {} : { accentOverride: form.accentOverride }),
     summary: form.summary.trim(),
     pages: mappingsOfPages(form.pages),
     designGuide: form.designGuide.trim(),
@@ -407,6 +414,8 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
       summary: candidate.summary,
       manifest: {
         libraryId: candidate.libraryId,
+        ...(candidate.theme === undefined ? {} : { theme: candidate.theme }),
+        ...(candidate.accentOverride === undefined ? {} : { accentOverride: candidate.accentOverride }),
         pages: candidate.pages.map(page => ({
           name: page.name,
           pattern: page.pattern,
@@ -480,6 +489,8 @@ export function TemplateEditorModal(props: TemplateEditorModalProps): JSX.Elemen
     }
     const manifest = {
       libraryId: candidate.libraryId,
+      ...(candidate.theme === undefined ? {} : { theme: candidate.theme }),
+      ...(candidate.accentOverride === undefined ? {} : { accentOverride: candidate.accentOverride }),
       pages: candidate.pages.map(page => ({
         name: page.name,
         pattern: page.pattern,
@@ -1020,6 +1031,8 @@ function editorFormOf(props: TemplateEditorModalProps, t: Translate, seed: numbe
     category: source.category,
     customCategoryLabel: source.customCategoryLabel ?? '',
     libraryId: source.libraryId,
+    ...(source.theme === undefined ? {} : { theme: source.theme }),
+    ...(source.accentOverride === undefined ? {} : { accentOverride: source.accentOverride }),
     summary: templateSummary(source, t),
     designGuide: templateDesignGuide(source, t),
     pages: source.pages.map((page, index) => ({
@@ -1044,6 +1057,8 @@ function draftOfForm(form: EditorForm) {
     ...(form.category === 'custom' ? { customCategoryLabel: form.customCategoryLabel.trim() } : {}),
     portal: portalOfPages(form.pages),
     libraryId: form.libraryId,
+    ...(form.theme === undefined ? {} : { theme: form.theme }),
+    ...(form.accentOverride === undefined ? {} : { accentOverride: form.accentOverride }),
     summary: form.summary.trim(),
     pages: mappingsOfPages(form.pages),
     designGuide: form.designGuide.trim(),

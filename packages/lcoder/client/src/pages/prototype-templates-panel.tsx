@@ -199,7 +199,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [previewLibraryId, setPreviewLibraryId] = useState<string | null>(null)
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark' | null>(null)
-  const effectivePreviewTheme = previewTheme ?? appTheme
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [phoneSize, setPhoneSize] = useState<PatternFrameSize>(DEFAULT_MOBILE_FRAME_SIZE)
   const [zoomOpen, setZoomOpen] = useState(false)
@@ -249,9 +248,16 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
   })
   const selected = visible.find(template => template.id === selectedId) ?? visible[0]
 
+  /**
+   * 画布与「在 Studio 中精调」共用的预览主题：临时切换优先，其次模板已保存的主题，
+   * 最后程序主题。临时切换只影响本次预览，不写回模板，也不跟随程序主题变化。
+   */
+  const effectivePreviewTheme = previewTheme ?? selected?.theme ?? appTheme
+
   const selectTemplate = (template: PrototypeTemplate): void => {
     setSelectedId(template.id)
     setPreviewLibraryId(null)
+    setPreviewTheme(null)
     setConfirmDeleteId(null)
     setZoomOpen(false)
     setMoreOpen(false)
@@ -581,6 +587,8 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
         portal: selected.portal,
         manifest: {
           libraryId: selected.libraryId,
+          ...(selected.theme === undefined ? {} : { theme: selected.theme }),
+          ...(selected.accentOverride === undefined ? {} : { accentOverride: selected.accentOverride }),
           pages: selected.pages.map(page => ({
             name: templatePageName(page, selected, t),
             pattern: page.pattern,

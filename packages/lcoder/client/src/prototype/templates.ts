@@ -5,6 +5,10 @@
  * 模板是生成原型时的布局起点，不是业务数据来源：它只记录端形态、设计系统、
  * 页面与母版映射、需求骨架和一份供 AI 参考的设计规范。所有内置文案走界面词典，
  * 业务字段与示例数据仍以需求正文为准。
+ *
+ * 外观数据（`theme`、`accentOverride`）与 `libraryId` 一起随模板往返：本机存储、
+ * 模板包与云端清单都保留它们；旧模板缺这两个字段时继续按调用方当前主题与
+ * 素材库默认主色预览。
  */
 
 import { useEffect, useState } from 'react'
@@ -24,6 +28,12 @@ import { PROTOTYPE_PAGE_PATTERNS } from './patterns.ts'
 
 /** 模板覆盖的端形态。 */
 export type TemplatePortalKind = 'dual' | 'mobile' | 'desktop'
+
+/** 模板预览与精调使用的亮暗主题。 */
+export type TemplateTheme = 'light' | 'dark'
+
+/** 主色覆盖只接受 `#rrggbb`；其他写法一律视为不合法。 */
+export const TEMPLATE_ACCENT_PATTERN = /^#[0-9a-fA-F]{6}$/u
 
 /** 模板的行业分类；`custom` 允许填自定义名称。 */
 export type TemplateIndustryCategory =
@@ -60,6 +70,15 @@ export interface PrototypeTemplate {
   readonly builtin: boolean
   readonly portal: TemplatePortalKind
   readonly libraryId: string
+  /**
+   * 已保存的预览主题；缺省表示模板没有外观数据，按调用方当前主题预览。
+   *
+   * 与 `libraryId` 一起构成模板外观：素材库决定默认主色，主题决定亮暗，
+   * `accentOverride` 才是用户显式设置的主色。
+   */
+  readonly theme?: TemplateTheme
+  /** 已保存的主色覆盖（`#rrggbb`）；缺省表示沿用素材库令牌。 */
+  readonly accentOverride?: string
   /** 简介；内置模板存词典键。 */
   readonly summary: string
   readonly pages: readonly TemplatePageMapping[]
@@ -83,6 +102,10 @@ export interface PrototypeTemplateDraft {
   readonly customCategoryLabel?: string
   readonly portal: TemplatePortalKind
   readonly libraryId: string
+  /** 预览主题；缺省表示沿用调用方当前主题。 */
+  readonly theme?: TemplateTheme
+  /** 主色覆盖（`#rrggbb`）；缺省表示沿用素材库令牌。 */
+  readonly accentOverride?: string
   readonly summary: string
   readonly pages: readonly TemplatePageMapping[]
   readonly requirementOutline?: readonly string[]
@@ -426,11 +449,39 @@ function validateTemplatePages(portal: TemplatePortalKind, pages: readonly Templ
 }
 
 /**
+ * 校验模板主题；缺省与 `null` 都表示模板不带外观数据。
+ * @param value - 来自创建表单、导入包、localStorage 或云端清单。
+ * @returns 合法主题；不带外观数据时为 undefined。
+ * @throws 主题既不是 `light` 也不是 `dark`。
+ */
+function normalizeTemplateTheme(value: unknown): TemplateTheme | undefined {
+  if (value === undefined || value === null) return undefined
+  if (value !== 'light' && value !== 'dark') {
+    throw new Error('模板主题不合法；只能是 light 或 dark')
+  }
+  return value
+}
+
+/**
+ * 校验模板主色覆盖；缺省与 `null` 都表示沿用素材库令牌。
+ * @param value - 来自创建表单、导入包、localStorage 或云端清单。
+ * @returns 合法主色；不带覆盖时为 undefined。
+ * @throws 主色不是六位十六进制 `#rrggbb`。
+ */
+function normalizeTemplateAccent(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string' || !TEMPLATE_ACCENT_PATTERN.test(value)) {
+    throw new Error('模板主色不合法；只能是 #rrggbb 六位十六进制')
+  }
+  return value
+}
+
+/**
  * 校验并归一化一份模板输入；不写入存储。
  * @param value - 来自创建表单、导入包或 localStorage。
  * @param storage - 可选的素材库存储实现。
  * @returns 归一化后的草稿。
- * @throws 名称、分类、端形态、页面或设计规范不合法。
+ * @throws 名称、分类、端形态、页面、设计规范或外观不合法。
  */
 function normalizeTemplateDraft(value: unknown, storage?: LibraryStorage): PrototypeTemplateDraft {
   if (!isRecord(value)) throw new Error('模板必须是 JSON 对象')
@@ -487,12 +538,16 @@ function normalizeTemplateDraft(value: unknown, storage?: LibraryStorage): Proto
   const libraryId = typeof value.libraryId === 'string' && value.libraryId.trim() !== ''
     ? value.libraryId.trim()
     : DEFAULT_PROTOTYPE_LIBRARY_ID
+  const theme = normalizeTemplateTheme(value.theme)
+  const accentOverride = normalizeTemplateAccent(value.accentOverride)
   return {
     name,
     category,
     ...(customCategoryLabel === '' ? {} : { customCategoryLabel }),
     portal,
     libraryId: resolveTemplateLibraryId(libraryId, storage),
+    ...(theme === undefined ? {} : { theme }),
+    ...(accentOverride === undefined ? {} : { accentOverride }),
     summary,
     pages,
     ...(outline.length === 0 ? {} : { requirementOutline: outline }),
@@ -517,6 +572,8 @@ function parseStoredTemplate(value: unknown, storage?: LibraryStorage): Prototyp
     builtin: false,
     portal: draft.portal,
     libraryId: draft.libraryId,
+    ...(draft.theme === undefined ? {} : { theme: draft.theme }),
+    ...(draft.accentOverride === undefined ? {} : { accentOverride: draft.accentOverride }),
     summary: draft.summary,
     pages: draft.pages,
     ...(draft.requirementOutline === undefined ? {} : { requirementOutline: draft.requirementOutline }),
@@ -647,6 +704,8 @@ export function createUserTemplate(
     builtin: false,
     portal: normalized.portal,
     libraryId: normalized.libraryId,
+    ...(normalized.theme === undefined ? {} : { theme: normalized.theme }),
+    ...(normalized.accentOverride === undefined ? {} : { accentOverride: normalized.accentOverride }),
     summary: normalized.summary,
     pages: normalized.pages,
     ...(normalized.requirementOutline === undefined ? {} : { requirementOutline: normalized.requirementOutline }),
@@ -686,6 +745,8 @@ export function updateUserTemplate(
     builtin: false,
     portal: normalized.portal,
     libraryId: normalized.libraryId,
+    ...(normalized.theme === undefined ? {} : { theme: normalized.theme }),
+    ...(normalized.accentOverride === undefined ? {} : { accentOverride: normalized.accentOverride }),
     summary: normalized.summary,
     pages: normalized.pages,
     ...(normalized.requirementOutline === undefined ? {} : { requirementOutline: normalized.requirementOutline }),
@@ -741,6 +802,8 @@ export function serializeTemplatePack(template: PrototypeTemplate, t?: Translate
       ...(template.customCategoryLabel === undefined ? {} : { customCategoryLabel: template.customCategoryLabel }),
       portal: template.portal,
       libraryId: template.libraryId,
+      ...(template.theme === undefined ? {} : { theme: template.theme }),
+      ...(template.accentOverride === undefined ? {} : { accentOverride: template.accentOverride }),
       summary,
       pages,
       ...(template.requirementOutline === undefined
