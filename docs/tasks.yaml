@@ -5265,6 +5265,18 @@ tracks:
       inferred: false
       note: "改了什么：lcoder/scripts/launch-entry.ps1 的 Start 分支由 start-all.ps1 -Fast -StartCloudApi 改为 -Fast -CloudApi http://59.110.28.245/v1，移除本地 5081 拉起，标题改慢牛云测试服；lcoder/启动LCoder.cmd 转发不变。用户 profile 的 llm-pi-ai baseURL 与 lcoder-cloud baseUrl 由 desktop/src/profile.ts 启动时按本次地址物化自愈，未手改 YAML；未新增 kernel /v1/previews 调用。实际命令与结果：lcoder/启动LCoder.cmd 启动日志显示探测 59.110.28.245/health 200 并注入 LCODER_CLOUD_BASE_URL=http://59.110.28.245/v1，profile 三处地址全部物化为远端；CDP 调 lcoderCloud/me 未登录得 needs_login，sendSms 与 loginSms（占位测试号 + 固定 123456）拿到 access/refresh 且 me 成功，models 返回 deepseek-v4.1-flash、hy4-flash-free、minimax-m4 三个别名（无未发布的 deepseek-flash-free），resources 带 {input:{kind}} 返回空 items 并静默回退内置；设置页显示慢牛云 3 个模型，默认模型选 deepseek-v4.1-flash，真窗口发短对话得到 assistant 回复，usage 记录两条 settled 请求且 model 为 deepseek-v4.1-flash；kernel cloud-api 与 cloud-model-sync 共 31 passed；rebuild client/desktop 产物已最新。未验项：pnpm run typecheck 仍为基线失败（缺失模块与 tsconfig 文件列表，3 gates 通过 2 failed），改动仅 ps1 与本单无关；未在日志里直接找到 CloudApi.base 字段（以注入日志、profile 物化与远端 API 实测为证）；官方资源发布权限白名单未申请。未 push。"
 
+    - id: T-464
+      title: 手机预览切模板后原地更新 HTML
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-463]
+      inferred: false
+      note: "改了什么：根因是 MobilePreviewButton 订阅挂载就调 ensureActive 把项目原型抢先上传，且 ensureActive 在已有 cloud/局域网运行时直接 return，加上模板面板未传 syncKey 导致切换模板后手机仍显示旧内容；store 新增 lastCloudHtml 与 lastLanHtml（stop、switchMode、reset 时清空），ensureActive 云端已有短链时按 HTML 变化复用 cloud.id 原地 upsert、局域网已运行且 HTML 变化时 updateMobilePreview，并维护 cloudFlight 防重入；syncHtml 成功推送后同步记录已发送 HTML；popover 订阅移除挂载时 ensureActive、只保留 bindBridge 与 syncHtml，点击按钮仍走 ensureActive；模板面板给 MobilePreviewButton 补 syncKey（模板 id、素材库、主题与当前页索引）。实际命令与结果：实现线 vitest popover 16 passed、templates-panel 与 template-editor 46 passed，棘轮 207/218 与 58/58 通过，i18n 0 违规，git diff check 干净，client tsc --noEmit exit 0；主检出核对 4 文件 diff 后 ff 合入并 rebuild client（产物直出，刷新窗口生效）。未验项：真机扫码与云端短链端到端未人工验收；根 typecheck 仍为基线失败未重复跑；未跑全量测试与 build:check。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
