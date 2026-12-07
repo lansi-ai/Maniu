@@ -66,7 +66,7 @@ const backdropStyle: CSSProperties = {
 }
 const modalStyle: CSSProperties = {
   width: 448, maxWidth: '100%', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column',
-  overflow: 'hidden', borderRadius: 16, border: '1px solid var(--border)', background: 'var(--bg-surface)',
+  overflow: 'hidden', borderRadius: 16, border: '1px solid var(--border)', background: 'var(--surface, #ffffff)',
   boxShadow: '0 24px 64px rgba(15, 23, 42, .2)',
 }
 const headStyle: CSSProperties = {
@@ -79,19 +79,19 @@ const bodyStyle: CSSProperties = {
 }
 const dropStyle: CSSProperties = {
   border: '1.5px dashed var(--border)', borderRadius: 12, padding: '22px 16px',
-  background: 'var(--bg-subtle)', textAlign: 'center', display: 'flex', flexDirection: 'column',
+  background: 'var(--surface-secondary, var(--default))', textAlign: 'center', display: 'flex', flexDirection: 'column',
   alignItems: 'center', gap: 12,
 }
 const dropTitleStyle: CSSProperties = { fontSize: 13, fontWeight: 600 }
 const actionsStyle: CSSProperties = { display: 'flex', gap: 8 }
 const ghostStyle: CSSProperties = {
   border: '1px solid var(--border)', borderRadius: 8, padding: '6px 12px', fontSize: 12.5,
-  background: 'var(--bg-surface)', color: 'inherit', cursor: 'pointer',
+  background: 'var(--surface, #ffffff)', color: 'inherit', cursor: 'pointer',
 }
 const chipListStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6 }
 const chipStyle: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: '100%', padding: '4px 8px',
-  borderRadius: 7, border: '1px solid var(--border)', background: 'var(--bg-subtle)',
+  borderRadius: 7, border: '1px solid var(--border)', background: 'var(--surface-secondary, var(--default))',
   fontSize: 12, color: 'var(--fg-secondary)',
 }
 const chipNameStyle: CSSProperties = { maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
@@ -100,12 +100,12 @@ const deleteStyle: CSSProperties = {
 }
 const noteStyle: CSSProperties = {
   width: '100%', boxSizing: 'border-box', borderRadius: 10, border: '1px solid var(--border)',
-  background: 'var(--bg-subtle)', color: 'inherit', fontSize: 13, padding: '10px 12px',
+  background: 'var(--surface-secondary, var(--default))', color: 'inherit', fontSize: 13, padding: '10px 12px',
   fontFamily: 'inherit', resize: 'none',
 }
 const errorStyle: CSSProperties = {
   margin: 0, borderRadius: 8, padding: '8px 10px', fontSize: 12,
-  background: 'var(--bg-subtle)', color: 'var(--danger, #dc2626)',
+  background: 'var(--surface-secondary, var(--default))', color: 'var(--danger, #dc2626)',
 }
 const footStyle: CSSProperties = {
   padding: '12px 20px 16px', borderTop: '1px solid var(--border)', display: 'flex',
@@ -114,7 +114,7 @@ const footStyle: CSSProperties = {
 const targetListStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 }
 const targetStyle: CSSProperties = {
   height: 32, padding: '0 10px', borderRadius: 8, border: '1px solid var(--border)',
-  background: 'var(--bg-subtle)', display: 'inline-flex', alignItems: 'center', gap: 6,
+  background: 'var(--surface-secondary, var(--default))', display: 'inline-flex', alignItems: 'center', gap: 6,
   fontSize: 12, cursor: 'pointer',
 }
 const activeTargetStyle: CSSProperties = {

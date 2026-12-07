@@ -45,20 +45,38 @@ async function openSse(url: string): Promise<{
 }
 
 describe('classifyLanAddresses', () => {
-  it('过滤回环与 IPv6，真实网卡排在虚拟网卡之前', () => {
+  it('过滤回环、IPv6 与虚拟网卡，只返回真实可访问的物理网卡', () => {
     const items: LanNetworkInterface[] = [
       { name: 'lo', address: '127.0.0.1', family: 'IPv4', internal: true },
+      { name: '以太网', address: '192.168.110.36', family: 'IPv4', internal: false },
+      { name: 'vEthernet (Default Switch)', address: '172.19.192.1', family: 'IPv4', internal: false },
+      { name: 'VMware VMnet8', address: '192.168.137.1', family: 'IPv4', internal: false },
+      { name: 'Meta (198.18.0.1)', address: '198.18.0.1', family: 'IPv4', internal: false },
+    ]
+    const result = classifyLanAddresses(items)
+    expect(result.map(item => `${item.name} · ${item.address}`)).toEqual(['以太网 · 192.168.110.36'])
+    expect(result[0]?.recommended).toBe(true)
+  })
+
+  it('多块物理网卡按 Wi-Fi 在前排序，只推荐第一块', () => {
+    const items: LanNetworkInterface[] = [
       { name: '以太网', address: '10.0.0.24', family: 'IPv4', internal: false },
-      { name: 'vEthernet (WSL)', address: '172.24.16.1', family: 'IPv4', internal: false },
       { name: 'WLAN', address: '192.168.31.108', family: 'IPv4', internal: false },
       { name: 'WLAN', address: 'fe80::1', family: 'IPv6', internal: false },
     ]
     const result = classifyLanAddresses(items)
-    expect(result.map(item => item.address)).toEqual(['192.168.31.108', '10.0.0.24', '172.24.16.1'])
-    expect(result[0]?.recommended).toBe(true)
-    expect(result[1]?.recommended).toBe(false)
-    expect(result[2]?.virtual).toBe(true)
-    expect(result.map(item => item.name)).toEqual(['WLAN', '以太网', 'vEthernet (WSL)'])
+    expect(result.map(item => `${item.name} · ${item.address}`)).toEqual(['WLAN · 192.168.31.108', '以太网 · 10.0.0.24'])
+    expect(result.map(item => item.recommended)).toEqual([true, false])
+  })
+
+  it('全是虚拟网卡时才兜底返回虚拟网卡，且不标推荐', () => {
+    const items: LanNetworkInterface[] = [
+      { name: 'vEthernet (WSL)', address: '172.24.16.1', family: 'IPv4', internal: false },
+      { name: 'Tailscale', address: '100.96.1.2', family: 'IPv4', internal: false },
+    ]
+    const result = classifyLanAddresses(items)
+    expect(result).toHaveLength(2)
+    expect(result.every(item => item.virtual && !item.recommended)).toBe(true)
   })
 })
 

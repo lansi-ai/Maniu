@@ -135,7 +135,7 @@ const popoverStyle: CSSProperties = {
   maxHeight: 'calc(100vh - 24px)',
   padding: 16,
   borderRadius: 14,
-  background: 'var(--bg-surface, #ffffff)',
+  background: 'var(--surface, #ffffff)',
   border: '1px solid var(--border)',
   boxShadow: '0 18px 44px rgba(15, 23, 42, 0.18)',
   display: 'flex',
@@ -155,7 +155,7 @@ const qrPlaceholderStyle: CSSProperties = {
   placeItems: 'center',
   padding: 10,
   borderRadius: 8,
-  background: 'var(--bg-subtle, #eef0f4)',
+  background: 'var(--surface-secondary, var(--default))',
   color: 'var(--muted)',
   fontSize: 12,
   textAlign: 'center',
@@ -242,7 +242,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
             aria-hidden="true"
             style={{
               position: 'absolute', top: 3, right: 3, width: 6, height: 6, borderRadius: 6,
-              background: '#16a34a', boxShadow: '0 0 0 2px var(--bg-surface, #ffffff)',
+              background: '#16a34a', boxShadow: '0 0 0 2px var(--surface, #ffffff)',
             }}
           />
         )}
@@ -271,7 +271,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
                   style={{
                     display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px',
                     borderRadius: 999, fontSize: 11, fontWeight: 600,
-                    background: status.running ? 'rgba(22, 163, 74, 0.12)' : 'var(--bg-subtle, #eef0f4)',
+                    background: status.running ? 'rgba(22, 163, 74, 0.12)' : 'var(--surface-secondary, var(--default))',
                     color: status.running ? '#16a34a' : 'var(--muted)',
                   }}
                 >
@@ -292,7 +292,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
             </div>
 
             {currentPageId !== null && currentPageId !== undefined && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, background: 'var(--bg-subtle)', padding: 3, borderRadius: 8 }} role="group" aria-label={t('mobilePreview.scopeLabel')}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, background: 'var(--surface-secondary, var(--default))', padding: 3, borderRadius: 8 }} role="group" aria-label={t('mobilePreview.scopeLabel')}>
                 {(['all', 'current'] as const).map(item => (
                   <button
                     key={item}
@@ -302,7 +302,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
                     onClick={() => { setScope(item) }}
                     style={{
                       border: 0, borderRadius: 6, padding: '5px 8px', fontSize: 12, cursor: 'pointer',
-                      background: scope === item ? 'var(--bg-surface, #ffffff)' : 'transparent',
+                      background: scope === item ? 'var(--surface, #ffffff)' : 'transparent',
                       color: scope === item ? 'inherit' : 'var(--muted)',
                       fontWeight: scope === item ? 600 : 500,
                     }}
@@ -342,7 +342,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
                   data-testid="mobile-preview-nic"
                   value={address}
                   onChange={(event) => { setSelectedIp(event.target.value) }}
-                  style={{ width: '100%', height: 32, borderRadius: 8, padding: '0 8px', border: '1px solid var(--border)', background: 'var(--bg-subtle)', color: 'inherit', fontSize: 12, cursor: 'pointer' }}
+                  style={{ width: '100%', height: 32, borderRadius: 8, padding: '0 8px', border: '1px solid var(--border)', background: 'var(--surface-secondary, var(--default))', color: 'inherit', fontSize: 12, cursor: 'pointer' }}
                 >
                   {addresses.map((item: PreviewAddress) => (
                     <option key={item.address} value={item.address}>
@@ -353,7 +353,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
               </label>
             )}
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 4px 4px 10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--surface-secondary, var(--default))', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 4px 4px 10px' }}>
               <span data-testid="mobile-preview-url" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11.5 }}>
                 {url}
               </span>
@@ -361,13 +361,13 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
                 type="button"
                 data-testid="mobile-preview-copy"
                 onClick={copyUrl}
-                style={{ border: '1px solid var(--border)', borderRadius: 6, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, background: 'var(--bg-surface, #ffffff)', color: 'inherit', cursor: 'pointer' }}
+                style={{ border: '1px solid var(--border)', borderRadius: 6, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, background: 'var(--surface, #ffffff)', color: 'inherit', cursor: 'pointer' }}
               >
                 {copied ? t('mobilePreview.copied') : t('mobilePreview.copy')}
               </button>
             </div>
 
-            <p style={{ ...mutedStyle, lineHeight: 1.5, background: 'var(--bg-subtle)', borderRadius: 8, padding: '8px 10px', margin: 0 }}>
+            <p style={{ ...mutedStyle, lineHeight: 1.5, background: 'var(--surface-secondary, var(--default))', borderRadius: 8, padding: '8px 10px', margin: 0 }}>
               {t('mobilePreview.hint')}
             </p>
 

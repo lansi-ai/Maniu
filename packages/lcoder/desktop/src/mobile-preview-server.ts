@@ -20,8 +20,14 @@ export interface LanNetworkInterface {
   readonly friendlyName?: string
 }
 
-/** 虚拟网卡识别：WSL、Docker、VPN、loopback 等通常连不上真机。 */
-const VIRTUAL_NIC = /vethernet|wsl|hyper-v|vmware|virtualbox|vbox|docker|tailscale|zerotier|utun|loopback/iu
+/** 虚拟网卡识别：WSL、Docker、VPN 与 loopback 等通常连不上真机。 */
+const VIRTUAL_NIC = /vethernet|wsl|hyper-v|vmware|vmnet|virtualbox|vbox|docker|tailscale|zerotier|loopback/iu
+
+/** 隧道与代理虚拟网卡识别：Clash、WireGuard、TUN/TAP 等。 */
+const TUNNEL_NIC = /meta|clash|mihomo|sing-box|tun|tap|utun|wg\d*|wireguard/iu
+
+/** RFC 2544 基准测试保留段，手机不会路由到这些地址。 */
+const BENCHMARK_ADDRESS = /^198\.(?:18|19)\./u
 
 /** 四档排序权重；同档内按名称与地址排序，结果稳定。 */
 const WIFI_NIC = /wi-?fi|wlan|wireless|802\.11/iu
@@ -43,7 +49,8 @@ function rankOf(name: string, virtual: boolean): number {
 /**
  * 过滤并排序可用于局域网预览的 IPv4 地址。
  *
- * 第一块非虚拟网卡标为推荐，避免用户误选 WSL/VPN 地址导致手机扫码打不开。
+ * 存在物理网卡时只返回物理网卡，避免用户误选 WSL/VPN 地址导致手机扫码打不开；
+ * 第一块物理网卡标为推荐，全部为虚拟网卡时才返回虚拟网卡且不标推荐。
  * @param interfaces - `os.networkInterfaces()` 摊平后的网卡条目。
  * @returns 排序后的可选项；全部虚拟时没有推荐项。
  */
@@ -56,7 +63,7 @@ export function classifyLanAddresses(
     if (item.family !== 'IPv4' && item.family !== 4) continue
     if (!/^\d{1,3}(?:\.\d{1,3}){3}$/u.test(item.address)) continue
     const name = (item.name ?? item.friendlyName ?? '').trim()
-    const virtual = VIRTUAL_NIC.test(name)
+    const virtual = VIRTUAL_NIC.test(name) || TUNNEL_NIC.test(name) || BENCHMARK_ADDRESS.test(item.address)
     const kind = name === '' ? 'LAN' : name
     candidates.push({
       option: { address: item.address, name: kind, recommended: false, virtual },
@@ -68,18 +75,20 @@ export function classifyLanAddresses(
     || left.option.name.localeCompare(right.option.name)
     || left.option.address.localeCompare(right.option.address)
   ))
-  const recommended = candidates.find(candidate => !candidate.option.virtual)
+  const physical = candidates.filter(candidate => !candidate.option.virtual)
+  const visible = physical.length > 0 ? physical : candidates
+  const recommended = visible.find(candidate => !candidate.option.virtual)
   if (recommended !== undefined) {
-    const index = candidates.indexOf(recommended)
-    candidates[index] = { ...recommended, option: { ...recommended.option, recommended: true } }
+    const index = visible.indexOf(recommended)
+    visible[index] = { ...recommended, option: { ...recommended.option, recommended: true } }
   }
-  return candidates.map(candidate => candidate.option)
+  return visible.map(candidate => candidate.option)
 }
 
-/** 把全部网卡摊平成分类函数需要的形状。 */
+/** 把全部网卡摊平成分类函数需要的形状，保留系统报告的网卡名称。 */
 function hostLanAddresses(): readonly LanAddressOption[] {
   const byName = networkInterfaces()
-  return classifyLanAddresses(Object.values(byName).flatMap(items => items ?? []))
+  return classifyLanAddresses(Object.entries(byName).flatMap(([name, items]) => (items ?? []).map(item => ({ ...item, name }))))
 }
 
 /**
