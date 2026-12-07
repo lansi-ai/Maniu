@@ -5229,6 +5229,18 @@ tracks:
       inferred: false
       note: "改了什么：resource-distill-modal 把主窗不存在的 var(--bg-surface)/var(--bg-subtle) 全部换成 var(--surface, #ffffff) 与 var(--surface-secondary, var(--default))，覆盖弹窗主体、次按钮、上传区、芯片、输入框与错误条；mobile-preview-popover 核查后对齐 10 处同类错用与无兜底变量；mobile-preview-server 的 hostLanAddresses 改 Object.entries(...).flatMap 保留真实网卡名，虚拟识别拆为 VIRTUAL_NIC、TUNNEL_NIC 两段正则并加 198.18/198.19 保留段判定，classifyLanAddresses 只要存在物理网卡就只返回非虚拟列表、全虚拟时才兜底且无推荐项；测试断言 vEthernet/VMnet8/Meta 与真实以太网混排时只返回以太网一条且 recommended。实际命令与结果：vitest desktop server 7/7、resource-distill 7/7、popover 10/10 全绿，i18n 0 违规，棘轮 207/218 与 58/58 未涨，git diff check 干净；主检出核对 4 文件 diff 后 ff 合入；按新流程包内改动未跑 build:artifacts。未验项：真实 Windows 网卡枚举、扫码后手机可达性、弹窗背景视觉未人工验收；首次提交因正则行超长被 lint 拦下拆分后成功。未 push。"
 
+    - id: T-461
+      title: 手机扫码预览接入云端链接与免重扫热同步
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-460]
+      inferred: false
+      note: "改了什么：kernel cloud 的 types/api/controller 与 Remote 新增 upsertMobilePreview（POST /v1/previews）和 deleteMobilePreview（DELETE /v1/previews/:id），复用 Bearer 与 401 刷新；真机全屏壳抽成纯函数，desktop 与 kernel 因跨包导入约束各放一份同形模块（desktop 注入 SSE，kernel 注入 3s 轮询脚本，隐藏页暂停、404 停表、?page 预选页）；client 的 Zustand store 托管 cloud/lan 双模式与云端 id/url/version/expiresAt，弹窗顶部双段切换，已登录默认云端并即时上传，未登录切云端提示登录，syncKey 变化带同一 id 原地覆盖（二维码不变、手机 3 秒刷新、免重扫），停止调 deleteMobilePreview 立即失效短链，保留 ?page、纯白 168×168 二维码、复制与有效期提示；desktop/src/link.ts 白名单补两条 lcoderCloud 一元方法。实际命令与结果：vitest popover 14/14、kernel cloud 相关 38 条、i18n 0 违规，棘轮 207/218 与 58/58 未涨，git diff check 干净；主检出 tsc -b 三包无错误，build:artifacts 7/7 gates（26.69s）。未验项：真机公网短链与 3 秒刷新未验证（依赖慢牛云 /v1/previews 与 /p/{id}/version 契约）；云端短链退出进程时未主动销毁，靠显式停止或 TTL 到期兜底；未跑 build:check、真机截图与跨网段实测。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
