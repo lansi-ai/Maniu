@@ -5253,6 +5253,18 @@ tracks:
       inferred: false
       note: "改了什么：desktop 扫描预算改 40 文件与 160KB、跳过 tests/scripts/delivery/e2e 等目录与 spec/test/dts/构建配置，按样式主题、页面视图、组件路由演示线索、其余 ts/js 四档无损排序；resource-distill 提示词限定只提炼视觉与表层交互，改为单次 maniu-prototype 工具会话内两轮（素材轮产出 library 立即落盘、模板轮复用上下文只发短指令产出 template 并绑定），支持同会话断点重试、流式字数、AbortSignal 取消与 session.abort；新增 Zustand store 管 1s 计时、步骤流转、重试快照与未读失败，组件零新增 useEffect/useRef；弹窗选目录折叠为单胶囊、保存原地切进度任务卡（顶栏 done/total 与进入会话、2.5px 进度条、32×32 状态图标与状态胶囊、三种底栏），归口活动会话中心做 sessionId 去重、运行中/最近动态与未读红点，资源库按钮显示沉淀中或异常实时态。实际命令与结果：实现线 vitest scan 5、resource-distill 13、titlebar-active-sessions 6 全绿，棘轮 207/218 与 58/58 通过，i18n 0 违规，git diff check 干净；主检出首次 tsc -b 抓到 3 个类型错误（缺 DistillStepRunArgs 导出、signal 显式 undefined 违反 exactOptionalPropertyTypes、lastStart 可能 undefined），实现线补第二个 commit 修复后 tsc -b exit 0；按新流程未跑全仓 typecheck/lint/build:artifacts，改为 rebuild client 产出运行时产物。未验项：真机完整闭环（目录胶囊→原地进度→放到后台→活动会话→进入会话看实时流）未人工验收；i18n 门禁当前扫描 0 个 client 源文件，文案合规靠人工按词典约束；未跑 build:check。未 push。"
 
+    - id: T-463
+      title: 桌面端接入慢牛云测试服
+      status: done
+      face: 工程
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-462]
+      inferred: false
+      note: "改了什么：lcoder/scripts/launch-entry.ps1 的 Start 分支由 start-all.ps1 -Fast -StartCloudApi 改为 -Fast -CloudApi http://59.110.28.245/v1，移除本地 5081 拉起，标题改慢牛云测试服；lcoder\启动LCoder.cmd 转发不变。用户 profile 的 llm-pi-ai baseURL 与 lcoder-cloud baseUrl 由 desktop/src/profile.ts 启动时按本次地址物化自愈，未手改 YAML；未新增 kernel /v1/previews 调用。实际命令与结果：lcoder\启动LCoder.cmd 启动日志显示探测 59.110.28.245/health 200 并注入 LCODER_CLOUD_BASE_URL=http://59.110.28.245/v1，profile 三处地址全部物化为远端；CDP 调 lcoderCloud/me 未登录得 needs_login，sendSms 与 loginSms（占位测试号 + 固定 123456）拿到 access/refresh 且 me 成功，models 返回 deepseek-v4.1-flash、hy4-flash-free、minimax-m4 三个别名（无未发布的 deepseek-flash-free），resources 带 {input:{kind}} 返回空 items 并静默回退内置；设置页显示慢牛云 3 个模型，默认模型选 deepseek-v4.1-flash，真窗口发短对话得到 assistant 回复，usage 记录两条 settled 请求且 model 为 deepseek-v4.1-flash；kernel cloud-api 与 cloud-model-sync 共 31 passed；rebuild client/desktop 产物已最新。未验项：pnpm run typecheck 仍为基线失败（缺失模块与 tsconfig 文件列表，3 gates 通过 2 failed），改动仅 ps1 与本单无关；未在日志里直接找到 CloudApi.base 字段（以注入日志、profile 物化与远端 API 实测为证）；官方资源发布权限白名单未申请。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
