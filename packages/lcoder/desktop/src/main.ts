@@ -10,6 +10,7 @@ import { releasedUserDataPath, resolveDesktopHome } from './home.ts'
 import { HostSupervisor, type HostLaunch } from './host-supervisor.ts'
 import { createStatePublisher, createWindowStatePublisher, registerIpc, STUDIO_BROADCAST_CHANNELS, type StudioUiReader } from './ipc.ts'
 import { HostLink } from './link.ts'
+import { mobilePreviewServer } from './mobile-preview-server.ts'
 import { createModelDebugLog } from './model-debug.ts'
 import { installMenu } from './menu.ts'
 import { REPO_ROOT, releaseProfileSourceDir } from './profile.ts'
@@ -276,6 +277,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (event) => {
     if (shutdownStarted) return
     event.preventDefault()
+    // 局域网端口必须在进程退出前释放；否则真机页面会一直连着已关闭的服务。
+    mobilePreviewServer.stop()
     console.log('lcoder desktop: 开始关停')
     const guard = setTimeout(() => {
       console.error(`lcoder desktop: 关停超过 ${String(QUIT_GUARD_MS)} 毫秒，强制退出`)

@@ -95,6 +95,16 @@ export const IPC_CHANNELS = {
   pendingClearSession: 'lcoder:pending-clear-session',
   /** 会话目录被任一窗口改写后，主进程通知主窗刷新侧栏。 */
   sessionsChanged: 'lcoder:sessions-changed',
+  /** 渲染端请求开启局域网手机预览服务。 */
+  startMobilePreview: 'lcoder:mobile-preview-start',
+  /** 渲染端请求替换手机预览的 HTML 并通知在线设备刷新。 */
+  updateMobilePreview: 'lcoder:mobile-preview-update',
+  /** 渲染端请求停止手机预览并释放端口。 */
+  stopMobilePreview: 'lcoder:mobile-preview-stop',
+  /** 新窗口补读当前手机预览状态。 */
+  mobilePreviewStateNow: 'lcoder:mobile-preview-state-now',
+  /** 主进程向全部窗口广播手机预览状态。 */
+  mobilePreviewState: 'lcoder:mobile-preview-state',
 } as const
 
 /** 宿主子进程生命周期状态。 */
@@ -420,6 +430,41 @@ export interface PrototypeStudioPageInfo {
   readonly pageId: string
 }
 
+/** 手机扫码预览下拉框里的一条局域网地址。 */
+export interface LanAddressOption {
+  /** 形如 `192.168.31.108` 的 IPv4 地址。 */
+  readonly address: string
+  readonly name: string
+  /** 首块真实网卡；虚拟网卡永不推荐。 */
+  readonly recommended: boolean
+  /** WSL、Docker、VPN 等通常无法从真机访问。 */
+  readonly virtual: boolean
+}
+
+/** 手机扫码预览服务的当前状态；主进程是唯一权威源。 */
+export interface MobilePreviewState {
+  readonly running: boolean
+  /** 随机端口；停止后为 null。 */
+  readonly port: number | null
+  /** 12 字符访问令牌；停止后为 null。 */
+  readonly token: string | null
+  readonly addresses: readonly LanAddressOption[]
+  /** 当前在线的 SSE 设备数。 */
+  readonly connectedCount: number
+  /** HTML 更新次数；每次推送自增。 */
+  readonly version: number
+}
+
+/** 开启手机预览的请求；HTML 必须是非空原型文档。 */
+export interface StartMobilePreviewRequest {
+  readonly html: string
+}
+
+/** 替换手机预览 HTML 的请求。 */
+export interface UpdateMobilePreviewRequest {
+  readonly html: string
+}
+
 /** 受控项目启动器状态。 */
 export type ProjectRunnerStatus = 'idle' | 'starting' | 'running' | 'stopped' | 'error'
 
@@ -576,4 +621,21 @@ export interface LcoderApi {
   clearSessionPending(sessionId: string): Promise<void>
   /** 订阅会话目录变化（其它窗口 create/rename/delete/prompt 等写操作后）。 */
   onSessionsChanged(listener: () => void): () => void
+  /**
+   * 开启局域网手机预览，端口与令牌由主进程生成。
+   * @param request - 当前要展示的原型 HTML。
+   * @returns 开启后的权威状态。
+   */
+  startMobilePreview(request: StartMobilePreviewRequest): Promise<MobilePreviewState>
+  /**
+   * 替换预览 HTML 并让在线手机刷新。
+   * @param request - 新的原型 HTML。
+   */
+  updateMobilePreview(request: UpdateMobilePreviewRequest): Promise<void>
+  /** 停止预览、断开设备并释放端口。 */
+  stopMobilePreview(): Promise<void>
+  /** 拉取当前预览状态；新窗口挂载时补读。 */
+  getMobilePreviewState(): Promise<MobilePreviewState>
+  /** 订阅预览状态变化；返回取消订阅函数。 */
+  onMobilePreviewState(listener: (state: MobilePreviewState) => void): () => void
 }

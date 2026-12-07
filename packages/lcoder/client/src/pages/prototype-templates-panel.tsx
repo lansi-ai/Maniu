@@ -30,6 +30,7 @@ import { DEFAULT_MOBILE_FRAME_SIZE, ScaledPatternFrame, type PatternFrameSize } 
 import { PatternEditorModal, type PatternEditorMode } from './pattern-editor-modal.tsx'
 import { TemplateEditorModal, type TemplateEditorMode } from './template-editor-modal.tsx'
 import { PROTOTYPE_PAGE_PATTERNS, type PrototypePagePattern } from '../prototype/patterns.ts'
+import { MobilePreviewButton } from '../prototype/mobile-preview-popover.tsx'
 import { DEFAULT_CANVAS_MOBILE_SIZE } from '../prototype/infinite-canvas.ts'
 import { buildTemplateStudioDocument, loadTemplateStudioContext, openTemplateInStudio } from '../prototype/studio-entry.ts'
 import { studioDockApi } from '../prototype-studio/dock-api.ts'
@@ -871,6 +872,12 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                       </span>
                     </div>
                     <div className="proto-tpl-preview-actions">
+                      <MobilePreviewButton
+                        t={t}
+                        getHtml={() => { return canvas?.html ?? null }}
+                        currentPageId={`tpl-page-${String(pageIndex + 1)}`}
+                        currentPageName={activePageName}
+                      />
                       {activeDevice === 'mobile' && (
                         <PhoneSizeControls
                           t={t}

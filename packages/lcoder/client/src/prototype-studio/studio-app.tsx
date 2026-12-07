@@ -81,6 +81,7 @@ import {
   commitStagedPrototype, discardStagedPrototype, getStagedPrototype, seedTemplateStage, TEMPLATE_SCOPE_ID,
 } from '../prototype/remote.ts'
 import { AnchorComposer, pageIdOfDomPath, pendingImageOfSnapshot, type StudioAnchorDraft } from './anchor-composer.tsx'
+import { MobilePreviewButton } from '../prototype/mobile-preview-popover.tsx'
 import { ChangeCard } from './change-card.tsx'
 import { CoDesignThread, type StudioTurnEcho } from './co-design-thread.tsx'
 import { studioBridge, type StudioBridge, type StudioViewMode } from './bridge.ts'
@@ -936,9 +937,6 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   }, [])
 
 
-  /** 模板精调是否有多页上下文；只按引用读取，避免载入回调随上下文变化重建。 */
-  const templateModeRef = useRef(false)
-  templateModeRef.current = templateContext !== null
   /** 画布切页订阅里读最新的多页上下文；订阅本身不随上下文重建。 */
   const templateContextRef = useRef<TemplateStudioContext | null>(templateContext)
   templateContextRef.current = templateContext
@@ -952,11 +950,11 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   const loadHtml = useCallback((html: string | null, beforeHtml: string | null): void => {
     if (html === null) return
     // 多页模板：无论载入暂存还是正式版，都保持当前激活页，不因重载跳回第一页。
-    const pageId = templateModeRef.current ? activePageIdRef.current : null
+    const pageId = templateContextRef.current !== null ? activePageIdRef.current : null
     const applyShape = (source: string): string => {
       const context = templateContextRef.current
       // 模板基线现在是纯模板源码；进画布前抽出各页正文合并进上下文，再现场套画布壳。
-      const framed = templateModeRef.current && context !== null
+      const framed = context !== null
         ? (() => {
           const extracted = extractTemplateStudioPages(source)
           const pages = extracted.length === 0
@@ -984,7 +982,7 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
         : source
       const activated = pageId === null ? framed : switchTemplateStudioActivePage(framed, pageId)
       // 普通原型文档没有画布壳：布局只写进模板文档，避免改动非模板载荷。
-      return templateModeRef.current ? setTemplateStudioLayout(activated, canvasLayoutRef.current) : activated
+      return context !== null ? setTemplateStudioLayout(activated, canvasLayoutRef.current) : activated
     }
     const next = applyShape(html)
     const previous = beforeHtml === null ? null : applyShape(beforeHtml)
@@ -2593,6 +2591,13 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
             )}
           </div>
           <div className="studio-head-actions" data-testid="studio-head-actions">
+            <MobilePreviewButton
+              t={t}
+              getHtml={() => { return showingBefore ? committedHtml : staged?.html ?? committedHtml }}
+              currentPageId={activePage?.pageId ?? null}
+              currentPageName={activePage?.pageName ?? null}
+              syncKey={staged?.html ?? committedHtml ?? ''}
+            />
             {templateContext === null && maintenance && !isTemplateMode && (
               <Button
                 size="sm"

@@ -83,6 +83,49 @@ export interface StudioSelectedAnchor {
   readonly index: number
 }
 
+/** 手机预览下拉项；按桌面契约源码结构声明，不依赖构建产物类型。 */
+export interface MobilePreviewAddress {
+  readonly address: string
+  readonly name: string
+  readonly recommended: boolean
+  readonly virtual: boolean
+}
+
+/** 手机预览状态；主进程是唯一权威源。 */
+export interface MobilePreviewState {
+  readonly running: boolean
+  readonly port: number | null
+  readonly token: string | null
+  readonly addresses: readonly MobilePreviewAddress[]
+  readonly connectedCount: number
+  readonly version: number
+}
+
+/** 手机扫码预览的宿主桥；三个入口共用同一份窄接口。 */
+export interface MobilePreviewBridge {
+  /**
+   * 开启局域网服务。
+   * @param request - 当前原型 HTML。
+   * @returns 开启后的权威状态。
+   */
+  startMobilePreview(request: { readonly html: string }): Promise<MobilePreviewState>
+  /**
+   * 替换预览 HTML 并让在线手机刷新。
+   * @param request - 新的原型 HTML。
+   */
+  updateMobilePreview(request: { readonly html: string }): Promise<void>
+  /** 停止服务并释放端口。 */
+  stopMobilePreview(): Promise<void>
+  /** 补读当前状态。 */
+  getMobilePreviewState(): Promise<MobilePreviewState>
+  /**
+   * 订阅状态变化。
+   * @param listener - 收到新状态的回调。
+   * @returns 取消订阅函数。
+   */
+  onMobilePreviewState(listener: (state: MobilePreviewState) => void): () => void
+}
+
 /** 宿主实际暴露的工作室方法；用结构类型描述，与桌面契约源码一致。 */
 export interface StudioHostApi {
   openPrototypeStudio(request: StudioOpenRequest): Promise<void>
@@ -106,6 +149,16 @@ export interface StudioHostApi {
   onPrototypeStudioPageChanged(listener: (info: StudioPageChangeInfo) => void): () => void
   /** 请求主窗恢复并切到指定会话。 */
   focusSessionInMainWindow(sessionId: string): Promise<void>
+  /** 开启手机预览。 */
+  startMobilePreview(request: { readonly html: string }): Promise<MobilePreviewState>
+  /** 推送最新 HTML 到手机。 */
+  updateMobilePreview(request: { readonly html: string }): Promise<void>
+  /** 停止手机预览。 */
+  stopMobilePreview(): Promise<void>
+  /** 补读手机预览状态。 */
+  getMobilePreviewState(): Promise<MobilePreviewState>
+  /** 订阅手机预览状态。 */
+  onMobilePreviewState(listener: (state: MobilePreviewState) => void): () => void
 }
 
 /** 工作室需要的宿主方法；全部可选，宿主缺项时界面按不可用降级。 */
@@ -142,6 +195,34 @@ export interface StudioBridge {
   readonly runVisualAudit?: StudioHostApi['runPrototypeStudioVisualAudit']
   readonly markAuditPaths?: StudioHostApi['markPrototypeStudioAuditPaths']
   readonly focusSessionInMainWindow?: StudioHostApi['focusSessionInMainWindow']
+  readonly startMobilePreview?: MobilePreviewBridge['startMobilePreview']
+  readonly updateMobilePreview?: MobilePreviewBridge['updateMobilePreview']
+  readonly stopMobilePreview?: MobilePreviewBridge['stopMobilePreview']
+  readonly getMobilePreviewState?: MobilePreviewBridge['getMobilePreviewState']
+  readonly onMobilePreviewState?: MobilePreviewBridge['onMobilePreviewState']
+}
+
+/**
+ * 取手机预览宿主桥；缺少任一能力时按不可用降级，不让旧宿主在订阅时抛错。
+ * @returns 手机预览桥或 undefined。
+ */
+export function mobilePreviewBridge(): MobilePreviewBridge | undefined {
+  if (!('lcoder' in window)) return undefined
+  const host = window.lcoder as LcoderApi & Partial<MobilePreviewBridge>
+  const start = host.startMobilePreview
+  const update = host.updateMobilePreview
+  const stop = host.stopMobilePreview
+  const current = host.getMobilePreviewState
+  const subscribe = host.onMobilePreviewState
+  if (typeof start !== 'function' || typeof update !== 'function' || typeof stop !== 'function'
+    || typeof current !== 'function' || typeof subscribe !== 'function') return undefined
+  return {
+    startMobilePreview: request => start(request),
+    updateMobilePreview: request => update(request),
+    stopMobilePreview: () => stop(),
+    getMobilePreviewState: () => current(),
+    onMobilePreviewState: listener => subscribe(listener),
+  }
 }
 
 /**
@@ -185,5 +266,10 @@ export function studioBridge(): StudioBridge | undefined {
     runVisualAudit: scopePaths => host.runPrototypeStudioVisualAudit(scopePaths),
     markAuditPaths: paths => host.markPrototypeStudioAuditPaths(paths),
     focusSessionInMainWindow: sessionId => host.focusSessionInMainWindow(sessionId),
+    startMobilePreview: request => host.startMobilePreview(request),
+    updateMobilePreview: request => host.updateMobilePreview(request),
+    stopMobilePreview: () => host.stopMobilePreview(),
+    getMobilePreviewState: () => host.getMobilePreviewState(),
+    onMobilePreviewState: listener => host.onMobilePreviewState(listener),
   }
 }

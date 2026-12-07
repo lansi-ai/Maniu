@@ -1,0 +1,327 @@
+/**
+ * 三入口共用的手机扫码预览轻弹窗：入口只传 HTML 与当前页，状态和订阅都收在 store。
+ *
+ * 组件不引入 useEffect/useRef：桥绑定、AI 热同步与二维码生成都通过
+ * useSyncExternalStore 的订阅回调驱动，跨窗状态只有一份权威源。
+ */
+
+import { useCallback, useMemo, useState, useSyncExternalStore, type CSSProperties, type JSX } from 'react'
+import { Smartphone } from 'lucide-react'
+import { toString } from 'qrcode'
+import type { Translate } from '../locale.ts'
+import { mobilePreviewBridge, type MobilePreviewBridge, type MobilePreviewState } from '../prototype-studio/bridge.ts'
+import { defaultMobilePreviewStore } from '../state/mobile-preview-store.ts'
+
+/** 网卡下拉项的服务端展示字段。 */
+type PreviewAddress = {
+  readonly address: string
+  readonly name: string
+  readonly recommended: boolean
+  readonly virtual: boolean
+}
+
+/** 紧凑入口按钮的属性。 */
+export interface MobilePreviewButtonProps {
+  readonly t: Translate
+  /** 当前展示的原型 HTML；未加载时返回 null。 */
+  readonly getHtml: () => string | null
+  /** 仅当前页模式要预选的页面标识；有值时才显示范围切换。 */
+  readonly currentPageId?: string | null
+  /** 当前页的可读名称，只用于无障碍标签。 */
+  readonly currentPageName?: string | null
+  /** AI 每轮改完原型后变化的标识；变化时自动推送最新 HTML。 */
+  readonly syncKey?: string | number
+  /** 宿主桥；缺省从 `window.lcoder` 读取。 */
+  readonly bridge?: MobilePreviewBridge
+}
+
+/**
+ * 订阅权威状态，并在订阅建立时绑定桥、推送一次当前 HTML。
+ * 订阅回调在 React 的提交阶段执行，不在渲染期写外部状态。
+ */
+function useBridgeStatus(
+  bridge: MobilePreviewBridge | undefined,
+  getHtml: () => string | null,
+  syncKey: string | number | undefined,
+): MobilePreviewState {
+  const subscribe = useCallback((notify: () => void): (() => void) => {
+    const store = defaultMobilePreviewStore
+    const offStore = store.subscribe(notify)
+    const offBridge = bridge === undefined ? undefined : store.getState().bindBridge(bridge)
+    store.getState().syncHtml(getHtml(), syncKey)
+    return () => {
+      offBridge?.()
+      offStore()
+    }
+  }, [bridge, getHtml, syncKey])
+  const snapshot = useCallback(() => defaultMobilePreviewStore.getState().state, [])
+  return useSyncExternalStore(subscribe, snapshot, snapshot)
+}
+
+/** 二维码 SVG 缓存；同一 URL 只编码一次，订阅者在新 SVG 到达时收到通知。 */
+const qrCache = new Map<string, string>()
+const qrPending = new Set<string>()
+const qrListeners = new Set<() => void>()
+
+/** 异步生成一张二维码并通知所有订阅者。 */
+function requestQr(url: string): void {
+  qrPending.add(url)
+  void toString(url, { type: 'svg', margin: 1 })
+    .then((svg) => {
+      qrCache.set(url, svg)
+      qrPending.delete(url)
+      for (const listener of qrListeners) listener()
+    })
+    .catch(() => { qrPending.delete(url) })
+}
+
+/** 订阅指定 URL 的二维码 SVG；URL 变化时重新订阅。 */
+function useQrSvg(url: string): string {
+  const subscribe = useCallback((notify: () => void): (() => void) => {
+    qrListeners.add(notify)
+    if (url !== '' && !qrCache.has(url) && !qrPending.has(url)) requestQr(url)
+    return () => { qrListeners.delete(notify) }
+  }, [url])
+  const snapshot = useCallback(() => qrCache.get(url) ?? '', [url])
+  return useSyncExternalStore(subscribe, snapshot, snapshot)
+}
+
+const entryStyle: CSSProperties = {
+  position: 'relative',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  overflow: 'visible',
+}
+const buttonStyle: CSSProperties = {
+  width: 28,
+  height: 28,
+  padding: 0,
+  borderRadius: 8,
+  border: '1px solid transparent',
+  background: 'transparent',
+  color: 'var(--muted)',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  cursor: 'pointer',
+  overflow: 'visible',
+}
+const popoverStyle: CSSProperties = {
+  position: 'absolute',
+  top: 34,
+  right: 0,
+  zIndex: 50,
+  width: 328,
+  padding: 16,
+  borderRadius: 14,
+  background: 'var(--bg-surface, #ffffff)',
+  border: '1px solid var(--border)',
+  boxShadow: '0 18px 44px rgba(15, 23, 42, 0.18)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 12,
+  overflow: 'visible',
+}
+const mutedStyle: CSSProperties = { color: 'var(--muted)', fontSize: 11.5 }
+
+/**
+ * 顶栏紧凑 Smartphone 按钮与手机扫码预览轻弹窗。
+ * @param props - 词典、HTML 读取器、当前页与可选宿主桥。
+ */
+export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Element {
+  const { t, getHtml, currentPageId, currentPageName, syncKey } = props
+  const [open, setOpen] = useState(false)
+  const [scope, setScope] = useState<'all' | 'current'>('all')
+  const [selectedIp, setSelectedIp] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const bridge = useMemo(() => props.bridge ?? mobilePreviewBridge(), [props.bridge])
+  const status = useBridgeStatus(bridge, getHtml, syncKey)
+  const addresses = status.addresses
+
+  const address = selectedIp !== null && addresses.some((item: PreviewAddress) => item.address === selectedIp)
+    ? selectedIp
+    : addresses.find((item: PreviewAddress) => item.recommended)?.address ?? addresses[0]?.address ?? ''
+  const pageQuery = scope === 'current' && currentPageId !== null && currentPageId !== undefined
+    ? `?page=${encodeURIComponent(currentPageId)}`
+    : ''
+  const url = status.running && status.token !== null && status.port !== null && address !== ''
+    ? `http://${address}:${String(status.port)}/p/${status.token}${pageQuery}`
+    : ''
+  const qrSvg = useQrSvg(url)
+
+  /** 开启服务：未运行时才发请求，避免重复占用端口。 */
+  const startPreview = (): void => {
+    if (bridge === undefined || status.running) return
+    const html = getHtml()
+    if (html === null || html === '') return
+    void bridge.startMobilePreview({ html })
+  }
+
+  /** 顶栏按钮：首次点开弹窗时顺带开启服务。 */
+  const togglePopover = (): void => {
+    const next = !open
+    setOpen(next)
+    if (next) startPreview()
+  }
+
+  /** 复制局域网链接；剪贴板不可用时只保留按钮反馈。 */
+  const copyUrl = (): void => {
+    if (url === '') return
+    void navigator.clipboard?.writeText(url).catch(() => undefined)
+    setCopied(true)
+    setTimeout(() => { setCopied(false) }, 1200)
+  }
+
+  const statusLabel = status.running ? t('mobilePreview.running') : t('mobilePreview.stopped')
+  const title = currentPageName === null || currentPageName === undefined
+    ? t('mobilePreview.title')
+    : `${t('mobilePreview.title')} · ${currentPageName}`
+
+  return (
+    <span className="lcoder-mobile-preview" style={entryStyle}>
+      <button
+        type="button"
+        className="lcoder-mobile-preview-button"
+        data-testid="mobile-preview-button"
+        aria-label={title}
+        data-tip={title}
+        title={title}
+        style={buttonStyle}
+        onClick={togglePopover}
+      >
+        <Smartphone size={16} aria-hidden="true" />
+        {status.running && (
+          <span
+            data-testid="mobile-preview-live-dot"
+            aria-hidden="true"
+            style={{
+              position: 'absolute', top: 3, right: 3, width: 6, height: 6, borderRadius: 6,
+              background: '#16a34a', boxShadow: '0 0 0 2px var(--bg-surface, #ffffff)',
+            }}
+          />
+        )}
+      </button>
+      {open && (
+        <div className="lcoder-mobile-preview-popover" data-testid="mobile-preview-popover" style={popoverStyle}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <strong style={{ fontSize: 14 }}>{t('mobilePreview.title')}</strong>
+              <span
+                data-testid="mobile-preview-status"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px',
+                  borderRadius: 999, fontSize: 11, fontWeight: 600,
+                  background: status.running ? 'rgba(22, 163, 74, 0.12)' : 'var(--bg-subtle, #eef0f4)',
+                  color: status.running ? '#16a34a' : 'var(--muted)',
+                }}
+              >
+                <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 6, background: 'currentColor' }} />
+                {statusLabel}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="mobile-preview-close"
+              aria-label={t('mobilePreview.close')}
+              title={t('mobilePreview.close')}
+              onClick={() => { setOpen(false) }}
+              style={{ border: 0, background: 'transparent', color: 'var(--muted)', cursor: 'pointer', fontSize: 16, padding: 2 }}
+            >
+              ×
+            </button>
+          </div>
+
+          {currentPageId !== null && currentPageId !== undefined && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, background: 'var(--bg-subtle)', padding: 3, borderRadius: 8 }} role="group" aria-label={t('mobilePreview.scopeLabel')}>
+              {(['all', 'current'] as const).map(item => (
+                <button
+                  key={item}
+                  type="button"
+                  data-testid={`mobile-preview-scope-${item}`}
+                  aria-pressed={scope === item}
+                  onClick={() => { setScope(item) }}
+                  style={{
+                    border: 0, borderRadius: 6, padding: '5px 8px', fontSize: 12, cursor: 'pointer',
+                    background: scope === item ? 'var(--bg-surface, #ffffff)' : 'transparent',
+                    color: scope === item ? 'inherit' : 'var(--muted)',
+                    fontWeight: scope === item ? 600 : 500,
+                  }}
+                >
+                  {item === 'all' ? t('mobilePreview.scopeAll') : t('mobilePreview.scopeCurrent')}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div style={{ background: '#ffffff', border: '1px solid rgba(15, 23, 42, 0.10)', borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+            <div data-testid="mobile-preview-qr" style={{ width: 172, height: 172, display: 'grid', placeItems: 'center' }}>
+              {qrSvg !== '' && <div dangerouslySetInnerHTML={{ __html: qrSvg }} />}
+            </div>
+            <span style={{ fontSize: 11.5, color: '#52525b', textAlign: 'center' }}>{t('mobilePreview.qrCaption')}</span>
+          </div>
+
+          {addresses.length > 1 && (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ ...mutedStyle, display: 'flex', justifyContent: 'space-between' }}>
+                <span>{t('mobilePreview.nicLabel')}</span>
+                <span data-testid="mobile-preview-port">{t('mobilePreview.port', { port: status.port ?? 0 })}</span>
+              </span>
+              <select
+                data-testid="mobile-preview-nic"
+                value={address}
+                onChange={(event) => { setSelectedIp(event.target.value) }}
+                style={{ width: '100%', height: 32, borderRadius: 8, padding: '0 8px', border: '1px solid var(--border)', background: 'var(--bg-subtle)', color: 'inherit', fontSize: 12, cursor: 'pointer' }}
+              >
+                {addresses.map((item: PreviewAddress) => (
+                  <option key={item.address} value={item.address}>
+                    {`${item.name}${item.virtual ? ` · ${t('mobilePreview.virtual')}` : ''} · ${item.address}${item.recommended ? ` · ${t('mobilePreview.recommended')}` : ''}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 4px 4px 10px' }}>
+            <span data-testid="mobile-preview-url" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11.5 }}>
+              {url}
+            </span>
+            <button
+              type="button"
+              data-testid="mobile-preview-copy"
+              onClick={copyUrl}
+              style={{ border: '1px solid var(--border)', borderRadius: 6, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, background: 'var(--bg-surface, #ffffff)', color: 'inherit', cursor: 'pointer' }}
+            >
+              {copied ? t('mobilePreview.copied') : t('mobilePreview.copy')}
+            </button>
+          </div>
+
+          <p style={{ ...mutedStyle, lineHeight: 1.5, background: 'var(--bg-subtle)', borderRadius: 8, padding: '8px 10px', margin: 0 }}>
+            {t('mobilePreview.hint')}
+          </p>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span data-testid="mobile-preview-devices" style={mutedStyle}>
+              {status.running
+                ? t('mobilePreview.devices', { count: status.connectedCount })
+                : t('mobilePreview.released')}
+            </span>
+            <button
+              type="button"
+              data-testid="mobile-preview-toggle"
+              onClick={status.running ? () => { void bridge?.stopMobilePreview() } : startPreview}
+              style={{
+                border: '1px solid transparent', borderRadius: 7, padding: '5px 12px', fontSize: 12, fontWeight: 600,
+                cursor: 'pointer',
+                background: status.running ? 'rgba(220, 38, 38, 0.10)' : 'var(--accent, #3b82f6)',
+                color: status.running ? '#dc2626' : '#ffffff',
+              }}
+            >
+              {status.running ? t('mobilePreview.stop') : t('mobilePreview.restart')}
+            </button>
+          </div>
+        </div>
+      )}
+    </span>
+  )
+}

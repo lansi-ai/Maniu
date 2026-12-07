@@ -17,6 +17,7 @@ import type {
   WindowStateInfo,
 } from './contract.ts'
 import { createSharedState } from './shared-state.ts'
+import { mobilePreviewServer } from './mobile-preview-server.ts'
 import { parseVisualAuditResult } from './prototype-visual-audit.ts'
 import { DESKTOP_MESSAGES, fillDesktop, readDesktopPreferences, writeDesktopPreferences } from './desktop-locale.ts'
 import { isDesktopLocale, preferencePatchOf } from './preferences.ts'
@@ -76,6 +77,7 @@ export const STUDIO_BROADCAST_CHANNELS: ReadonlySet<string> = new Set([
   IPC_CHANNELS.waterfallCancel,
   IPC_CHANNELS.streamFrame,
   IPC_CHANNELS.hostState,
+  IPC_CHANNELS.mobilePreviewState,
 ])
 
 function callRequest(value: unknown): CallRequest | undefined {
@@ -409,6 +411,8 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
   const parentCloseWired = new WeakSet<BrowserWindow>()
   /** 主进程唯一的 pending 快照；每次变化广播给主窗与全部 Studio 存活窗口。 */
   const shared = createSharedState((pending) => { broadcast(IPC_CHANNELS.pendingSnapshot, pending) })
+  /** 手机预览服务启停与设备连入都广播给所有窗口，状态只由主进程维护。 */
+  mobilePreviewServer.onState((state) => { broadcast(IPC_CHANNELS.mobilePreviewState, state) })
 
   /**
    * 广播给主窗与所有 Studio 存活窗口；任一目标已销毁时跳过。
@@ -782,6 +786,16 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     if (deps.runner === undefined) throw new Error('lcoder: 运行器尚未初始化')
     return deps.runner.status(workspacePath)
   })
+  ipcMain.handle(IPC_CHANNELS.startMobilePreview, async (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (!isRecord(value) || !validStudioHtml(value.html)) throw new Error('lcoder: 手机预览 HTML 不合法')
+    return mobilePreviewServer.start(value.html)
+  })
+  ipcMain.handle(IPC_CHANNELS.updateMobilePreview, (_event: IpcMainInvokeEvent, value: unknown) => {
+    if (!isRecord(value) || !validStudioHtml(value.html)) throw new Error('lcoder: 手机预览 HTML 不合法')
+    mobilePreviewServer.updateHtml(value.html)
+  })
+  ipcMain.handle(IPC_CHANNELS.stopMobilePreview, () => { mobilePreviewServer.stop() })
+  ipcMain.handle(IPC_CHANNELS.mobilePreviewStateNow, () => mobilePreviewServer.getState())
   ipcMain.handle(IPC_CHANNELS.openExternalUrl, async (_event: IpcMainInvokeEvent, rawUrl: unknown) => {
     if (typeof rawUrl !== 'string' || rawUrl.trim() === '') {
       throw new Error('lcoder: 预览地址不合法')

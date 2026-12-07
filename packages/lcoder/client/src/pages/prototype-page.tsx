@@ -15,6 +15,7 @@ import {
 } from '@heroui/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Bookmark, ChevronDown, Loader2, Monitor, RotateCcw, Smartphone, Tablet } from 'lucide-react'
+import { MobilePreviewButton } from '../prototype/mobile-preview-popover.tsx'
 
 import type { SessionSummary } from '../store.ts'
 import { EnsureQueryClientProvider } from '../state/query-client.tsx'
@@ -2882,6 +2883,7 @@ function PrototypePageBody(props: PrototypePageProps): JSX.Element {
       {hasPrototype && (
         <header className="page-head page-toolbar prototype-page-head">
           <div className="page-actions">
+            <MobilePreviewButton t={t} getHtml={() => { return interactiveHtml }} />
             <Button
               size="sm"
               variant="secondary"

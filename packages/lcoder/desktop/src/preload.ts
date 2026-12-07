@@ -4,7 +4,7 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { IPC_CHANNELS } from './contract.ts'
 import type {
   CloseRequest, DesktopLocaleId, DesktopPreferences, DirectoryPickResult, EventOutcome, HostEvent, HostState,
-  HostWaterfall, HostWaterfallCancel, LcoderApi, PendingInteractionSnapshot, ProjectRunnerSnapshot,
+  HostWaterfall, HostWaterfallCancel, LcoderApi, MobilePreviewState, PendingInteractionSnapshot, ProjectRunnerSnapshot,
   PrototypeSelectionInfo, PrototypeSelectionSnapshot, PrototypeStudioDockAction, PrototypeStudioDockState,
   PrototypeStudioFloatingRect, PrototypeStudioPageInfo, PrototypeStudioSelectedAnchor, PrototypeVisualAuditResult,
   RemoteResult, StreamFrame, UpdateCheck, WindowStateInfo,
@@ -96,6 +96,12 @@ function onSessionsChanged(listener: () => void): () => void {
   const handler = (): void => { listener() }
   ipcRenderer.on(IPC_CHANNELS.sessionsChanged, handler)
   return () => { ipcRenderer.removeListener(IPC_CHANNELS.sessionsChanged, handler) }
+}
+
+function onMobilePreviewState(listener: (state: MobilePreviewState) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, state: MobilePreviewState): void => { listener(state) }
+  ipcRenderer.on(IPC_CHANNELS.mobilePreviewState, handler)
+  return () => { ipcRenderer.removeListener(IPC_CHANNELS.mobilePreviewState, handler) }
 }
 
 /** 界面字号换算出的页面缩放下限；更小的值会让自绘标题栏命中区过窄。 */
@@ -195,6 +201,11 @@ const api: LcoderApi = {
   clearSessionPending: (sessionId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.pendingClearSession, sessionId) as Promise<void>,
   onSessionsChanged,
+  startMobilePreview: request => ipcRenderer.invoke(IPC_CHANNELS.startMobilePreview, request) as Promise<MobilePreviewState>,
+  updateMobilePreview: request => ipcRenderer.invoke(IPC_CHANNELS.updateMobilePreview, request) as Promise<void>,
+  stopMobilePreview: () => ipcRenderer.invoke(IPC_CHANNELS.stopMobilePreview) as Promise<void>,
+  getMobilePreviewState: () => ipcRenderer.invoke(IPC_CHANNELS.mobilePreviewStateNow) as Promise<MobilePreviewState>,
+  onMobilePreviewState,
 }
 
 contextBridge.exposeInMainWorld('lcoder', api)
