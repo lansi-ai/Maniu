@@ -12,7 +12,7 @@ Set-Location -LiteralPath (Join-Path $PSScriptRoot '..\..')
 
 switch ($Action) {
   'Start' {
-    $Host.UI.RawUI.WindowTitle = 'LCoder 快速重启（Fast + 自动拉起云端 API）'
+    $Host.UI.RawUI.WindowTitle = 'LCoder 快速重启（Fast + 慢牛云测试服）'
     $failure = '启动失败，请查看上方日志。'
     $success = 'LCoder 已启动，窗口将在 3 秒后自动关闭...'
     $delay = 3
@@ -36,7 +36,7 @@ switch ($Action) {
 try {
   $global:LASTEXITCODE = 0
   switch ($Action) {
-    'Start' { & "$PSScriptRoot\start-all.ps1" -Fast -StartCloudApi }
+    'Start' { & "$PSScriptRoot\start-all.ps1" -Fast -CloudApi 'http://59.110.28.245/v1' }
     'Stop' { & "$PSScriptRoot\start-all.ps1" -Stop }
     'ResetSeed' { & node "$PSScriptRoot\seed-sandbox.mjs" --reset }
   }
