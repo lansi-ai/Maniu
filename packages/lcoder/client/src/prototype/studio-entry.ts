@@ -359,6 +359,9 @@ ${sections}
  *
  * 单页与画布只差 body 上的 data-canvas-layout：同一份文档既能居中精调一页，
  * 也能把所有页面铺进泳道；页集合、切页脚本与浮层运行时完全不重复。
+ *
+ * 只有「有框 + 单页」这一种组合（工作室精调现场套的画布壳）显式启用手机预览的
+ * 等比缩放；资源库嵌入预览、无限画布与 PC 页都不缩放。
  * @param context - 模板页与激活页。
  * @param library - 提供令牌与基础层的设计系统。
  * @param t - 取词函数；画布浮层与工具条文案走词典。
@@ -388,6 +391,7 @@ export function renderTemplateStudioHtml(
     layout,
     mobileSize,
     framed,
+    mobileFit: framed && layout === 'single',
     ...(context.accentOverride === undefined ? {} : { accentOverride: context.accentOverride }),
   })
 }

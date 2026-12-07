@@ -449,3 +449,212 @@ describe('画布运行时', () => {
     expect(body.getAttribute('data-active-page')).toBe(targetId)
   })
 })
+
+describe('工作室单页手机预览等比缩放', () => {
+  /** 既定契约：四周各 24px 留白、逻辑画板恒为 390×844、上限 1.5 倍。 */
+  const GUTTER = 48
+  const ARTBOARD_WIDTH = 390
+  const ARTBOARD_HEIGHT = 844
+  const MAX_FIT = 1.5
+  /** 手机画框的 8px 描边随画板一起缩放。 */
+  const FRAME_BORDER = 8
+  /** 缩放比按 4 位小数落进 CSS，留白断言留 0.05px 的取整余量。 */
+  const ROUNDING = 0.05
+
+  /** 按画布口径挂载工作室有框单页文档，并执行同一份内联脚本。 */
+  function mountStudio(): string {
+    const html = buildTemplateStudioHtml({ ...retailInput(), framed: true, layout: 'single' })
+    const parsed = new DOMParser().parseFromString(html, 'text/html')
+    for (const attribute of [...parsed.body.attributes]) {
+      document.body.setAttribute(attribute.name, attribute.value)
+    }
+    document.body.innerHTML = parsed.body.innerHTML
+    for (const script of document.querySelectorAll<HTMLScriptElement>('script:not([type])')) {
+      const runner = document.createElement('script')
+      runner.textContent = script.textContent
+      document.body.appendChild(runner)
+    }
+    return html
+  }
+
+  /** 当前激活页的真实画布容器。 */
+  function activeContainer(): HTMLElement {
+    const found = document.querySelector<HTMLElement>(
+      `.lcoder-tpl-page[data-tpl-page-id="${document.body.getAttribute('data-active-page') ?? ''}"] .lcoder-canvas-mobile`,
+    )
+    if (found === null) throw new Error('缺少当前页画布容器')
+    return found
+  }
+
+  /** jsdom 不排版：给容器一份真实客户区尺寸，再触发一次测量。 */
+  function resizeCanvasTo(width: number, height: number): void {
+    const container = activeContainer()
+    Object.defineProperty(container, 'clientWidth', { configurable: true, get: () => width })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, get: () => height })
+    window.dispatchEvent(new Event('resize'))
+  }
+
+  function fitOf(): number {
+    return Number.parseFloat(document.documentElement.style.getPropertyValue('--lcoder-mobile-fit'))
+  }
+
+  /** 屏幕上的呈现尺寸：画板与带描边的画框按同一个 fit 等比缩放，画板顶边落在 24px 留白。 */
+  function presented(fit: number): {
+    readonly artboardWidth: number
+    readonly artboardHeight: number
+    readonly frameWidth: number
+    readonly frameHeight: number
+    readonly frameTop: number
+    readonly artboardTop: number
+  } {
+    return {
+      artboardWidth: ARTBOARD_WIDTH * fit,
+      artboardHeight: ARTBOARD_HEIGHT * fit,
+      frameWidth: (ARTBOARD_WIDTH + 2 * FRAME_BORDER) * fit,
+      frameHeight: (ARTBOARD_HEIGHT + 2 * FRAME_BORDER) * fit,
+      frameTop: GUTTER / 2 - FRAME_BORDER * fit,
+      artboardTop: GUTTER / 2,
+    }
+  }
+
+  /** 等 MutationObserver 的微任务落地。 */
+  async function flush(): Promise<void> {
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    for (const attribute of [...document.body.attributes]) document.body.removeAttribute(attribute.name)
+    document.documentElement.style.removeProperty('--lcoder-mobile-fit')
+    document.querySelector('[data-testid="prototype-compare-badge"]')?.remove()
+  })
+
+  it('按真实画布容器等比缩放：1450×932 与 2560×1392 同右栏宽度', () => {
+    mountStudio()
+    // 右栏都取 640px：1450×932 → 画布 810×932；2560×1392 → 画布 1920×1392。
+    resizeCanvasTo(810, 932)
+    const small = fitOf()
+    expect(small).toBeCloseTo(Math.min(MAX_FIT, (810 - GUTTER) / ARTBOARD_WIDTH, (932 - GUTTER) / ARTBOARD_HEIGHT), 4)
+
+    resizeCanvasTo(1920, 1392)
+    const maximized = fitOf()
+    expect(maximized).toBeCloseTo(MAX_FIT, 4)
+    // 最大化后手机明显变大，纵横比不变。
+    const smallBox = presented(small)
+    const maximizedBox = presented(maximized)
+    expect(maximized).toBeGreaterThan(small)
+    expect(maximizedBox.artboardHeight).toBeGreaterThan(smallBox.artboardHeight + 200)
+    for (const box of [smallBox, maximizedBox]) {
+      expect(box.artboardWidth / box.artboardHeight).toBeCloseTo(ARTBOARD_WIDTH / ARTBOARD_HEIGHT, 6)
+    }
+
+    // 画框（含 8px 描边）与底栏完整可见：画板四周留白不小于 24px，画框底边不出容器。
+    expect(maximizedBox.artboardTop).toBe(GUTTER / 2)
+    expect(maximizedBox.frameTop + maximizedBox.frameHeight).toBeLessThanOrEqual(1392)
+    expect(1392 - (maximizedBox.artboardTop + maximizedBox.artboardHeight)).toBeGreaterThanOrEqual(GUTTER / 2 - ROUNDING)
+    expect(maximizedBox.frameWidth).toBeLessThanOrEqual(1920 - GUTTER)
+    expect(smallBox.frameTop + smallBox.frameHeight).toBeLessThanOrEqual(932)
+    expect(932 - (smallBox.artboardTop + smallBox.artboardHeight)).toBeGreaterThanOrEqual(GUTTER / 2 - ROUNDING)
+    expect(smallBox.frameWidth).toBeLessThanOrEqual(810 - GUTTER)
+
+    // 缩回紧凑视口 1100×660（右栏保底 340px → 画布 760×660）仍完整可见。
+    resizeCanvasTo(760, 660)
+    const compact = fitOf()
+    expect(compact).toBeCloseTo(Math.min(MAX_FIT, (760 - GUTTER) / ARTBOARD_WIDTH, (660 - GUTTER) / ARTBOARD_HEIGHT), 4)
+    const compactBox = presented(compact)
+    expect(compactBox.frameTop + compactBox.frameHeight).toBeLessThanOrEqual(660)
+    expect(660 - (compactBox.artboardTop + compactBox.artboardHeight)).toBeGreaterThanOrEqual(GUTTER / 2 - ROUNDING)
+    expect(compactBox.frameWidth).toBeLessThanOrEqual(760 - GUTTER)
+  })
+
+  it('只作用于工作室有框单页：嵌入预览、无限画布与 PC 页都不缩放', () => {
+    for (const input of [
+      { ...retailInput(), framed: false, layout: 'single' as const },
+      { ...retailInput(), framed: false, layout: 'canvas' as const },
+      { ...retailInput(), framed: true, layout: 'canvas' as const },
+    ]) {
+      const html = buildTemplateStudioHtml(input)
+      expect(html).not.toContain('data-mobile-fit')
+      expect(html).not.toContain('--lcoder-mobile-fit')
+    }
+    const studio = buildTemplateStudioHtml({ ...retailInput(), framed: true, layout: 'single' })
+    expect(studio).toContain('data-mobile-fit="true"')
+    // 缩放交给 transform：屏幕矩形含缩放、offsetWidth 仍是布局宽度，标尺换算才拿得到缩放比。
+    expect(studio).toContain('transform: scale(var(--lcoder-mobile-fit, 1))')
+    // 画框按同一比例上移，390×844 画板顶边正好落在 24px 留白上。
+    expect(studio).toContain('margin-top: calc(-8px * var(--lcoder-mobile-fit, 1))')
+    // 零污染：画板结构不变，正文容器里仍然只有页面正文。
+    const parsed = new DOMParser().parseFromString(studio, 'text/html')
+    const section = parsed.querySelector('section[data-tpl-page-id]')
+    expect(section?.querySelector('.lcoder-canvas-mobile > .lcoder-phone > .lcoder-phone-body')).not.toBeNull()
+    const pageBody = section?.querySelector('.lcoder-phone-body')
+    expect(pageBody?.querySelector('[data-lcoder-canvas-chrome], [data-lcoder-overlay-node]')).toBeNull()
+    expect(pageBody?.querySelector('.lcoder-inf-board-head, .lcoder-inf-frame, .lcoder-inf-scaler')).toBeNull()
+  })
+
+  it('切到画布布局或宿主进入并排对比时回到 1 倍', async () => {
+    mountStudio()
+    resizeCanvasTo(1920, 1392)
+    expect(fitOf()).toBeCloseTo(MAX_FIT, 4)
+
+    document.body.setAttribute('data-canvas-layout', 'canvas')
+    await flush()
+    expect(fitOf()).toBe(1)
+
+    document.body.setAttribute('data-canvas-layout', 'single')
+    await flush()
+    expect(fitOf()).toBeCloseTo(MAX_FIT, 4)
+
+    // 并排对比由宿主按视口整体缩放，画布展示层不再叠加等比缩放。
+    const badge = document.createElement('div')
+    badge.setAttribute('data-testid', 'prototype-compare-badge')
+    document.documentElement.append(badge)
+    await flush()
+    expect(fitOf()).toBe(1)
+
+    badge.remove()
+    await flush()
+    expect(fitOf()).toBeCloseTo(MAX_FIT, 4)
+  })
+
+  it('切页、整页重载与 HTML 热更新后缩放仍然生效', async () => {
+    mountStudio()
+    resizeCanvasTo(810, 932)
+    const fit = fitOf()
+    expect(fit).toBeCloseTo(Math.min(MAX_FIT, (810 - GUTTER) / ARTBOARD_WIDTH, (932 - GUTTER) / ARTBOARD_HEIGHT), 4)
+
+    // 切页：激活另一张手机页后按新容器重新测量，缩放比不变。
+    const mobileIds = [...document.querySelectorAll<HTMLElement>('.lcoder-tpl-page[data-tpl-portal="mobile"]')]
+      .map(section => section.getAttribute('data-tpl-page-id') ?? '')
+    const nextId = mobileIds[1] ?? ''
+    expect(nextId).not.toBe('')
+    document.body.setAttribute('data-active-page', nextId)
+    await flush()
+    resizeCanvasTo(810, 932)
+    expect(fitOf()).toBeCloseTo(fit, 4)
+
+    // 热更新：宿主整块换掉画板缩放层，缩放变量挂在根节点上不会丢。
+    const scaler = document.querySelector<HTMLElement>(
+      `.lcoder-tpl-page[data-tpl-page-id="${nextId}"] > .lcoder-inf-frame > .lcoder-inf-scaler`,
+    )
+    const next = new DOMParser().parseFromString(
+      buildTemplateStudioHtml({ ...retailInput(), framed: true, layout: 'single' }),
+      'text/html',
+    )
+    const nextScaler = next.querySelector<HTMLElement>(
+      `.lcoder-tpl-page[data-tpl-page-id="${nextId}"] > .lcoder-inf-frame > .lcoder-inf-scaler`,
+    )
+    if (scaler === null || nextScaler === null) throw new Error('缺少画板缩放层')
+    scaler.innerHTML = nextScaler.innerHTML
+    expect(fitOf()).toBeCloseTo(fit, 4)
+    resizeCanvasTo(810, 932)
+    expect(fitOf()).toBeCloseTo(fit, 4)
+
+    // 整页重载：新文档自己的运行时重新测量，不沿用上一份文档留下的缩放。
+    document.documentElement.style.removeProperty('--lcoder-mobile-fit')
+    mountStudio()
+    expect(document.documentElement.style.getPropertyValue('--lcoder-mobile-fit')).toBe('')
+    resizeCanvasTo(1920, 1392)
+    expect(fitOf()).toBeCloseTo(MAX_FIT, 4)
+  })
+})

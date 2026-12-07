@@ -80,6 +80,11 @@ export interface RenderTemplateCanvasInput {
   /** 写入 body 的初始预览态；运行时会自动演练一次。 */
   readonly previewState?: TemplatePreviewState | undefined
   readonly framed?: boolean | undefined
+  /**
+   * 是否让有框手机单页预览按画布容器等比缩放；缺省不缩放。
+   * 只有工作室的有框单页预览显式开启，嵌入预览与无限画布保持既有行为。
+   */
+  readonly mobileFit?: boolean | undefined
   readonly accentOverride?: string | undefined
 }
 
@@ -182,6 +187,30 @@ const TEMPLATE_UNFRAMED_CSS = `body { background: #ffffff; }
   max-width: none; border: 0; border-radius: 0; box-shadow: none; background: transparent;
 }
 .lcoder-desktop-body { min-height: 100vh; }`
+
+/**
+ * 工作室有框单页手机预览的等比缩放样式。
+ *
+ * 逻辑画板恒为 390×844，四周各 24px 留白，缩放比由运行时写进 `--lcoder-mobile-fit`
+ * （挂在 documentElement 上，热更新整块换掉画板节点也不会丢）。
+ *
+ * 用 `transform` 而不是 CSS `zoom`：标尺、编辑覆盖层、体检红框与点选截图全部按
+ * `getBoundingClientRect()` 的屏幕矩形工作，`transform` 下矩形含缩放而 `offsetWidth`
+ * 仍是布局宽度，既有换算（`rect.width / offsetWidth`）正好得到缩放比；`zoom` 的
+ * 矩形与 offset 语义随 Chromium 版本变化，会把标尺与覆盖层带偏。
+ */
+const MOBILE_FIT_CSS = `
+/* ── 工作室有框单页手机预览：按真实画布容器等比缩放 ── */
+body[data-mobile-fit="true"][data-canvas-layout="single"] .lcoder-canvas-mobile {
+  height: 100vh; min-height: 100vh; overflow: hidden;
+}
+body[data-mobile-fit="true"][data-canvas-layout="single"] .lcoder-phone {
+  width: 390px; height: 844px; min-height: 844px; max-height: none;
+  /* 画框 8px 描边随画板一起缩放：按同一比例上移，390×844 画板正好落在 24px 留白里。 */
+  margin-top: calc(-8px * var(--lcoder-mobile-fit, 1));
+  transform: scale(var(--lcoder-mobile-fit, 1));
+  transform-origin: top center;
+}`
 
 /** 无限画布样式：画布工具条、泳道、画板与状态规范卡。 */
 const CANVAS_LAYOUT_CSS = `
@@ -1237,6 +1266,58 @@ function canvasRuntimeScript(t: Translate): string {
 }
 
 /**
+ * 工作室有框单页手机预览的等比缩放运行时。
+ *
+ * 只按真实画布容器 `.lcoder-canvas-mobile` 的 `clientWidth` / `clientHeight` 测量可用
+ * 宽高（四周各 24px 留白、逻辑画板 390×844、上限 1.5 倍），不猜窗口尺寸。触发点覆盖
+ * 最大化、还原、拖动窗口与拖动右栏分隔线：容器尺寸变化（ResizeObserver 挂在热更新
+ * 不会换掉的舞台上）、切页（body 的激活页属性）与宿主注入并排对比角标（documentElement
+ * 子节点）。并排对比由宿主按视口整体缩放，画布展示层不再叠加等比缩放。
+ * @returns 可内联进画布文档的脚本源码。
+ */
+function mobileFitScript(): string {
+  return `(function () {
+  var ARTBOARD_WIDTH = ${String(DEFAULT_CANVAS_MOBILE_SIZE.width)};
+  var ARTBOARD_HEIGHT = ${String(DEFAULT_CANVAS_MOBILE_SIZE.height)};
+  var GUTTER = 48;
+  var MAX_FIT = 1.5;
+  var body = document.body;
+  var root = document.documentElement;
+  var stage = document.querySelector('.lcoder-inf-stage');
+  if (stage === null) return;
+  function setFit(value) {
+    root.style.setProperty('--lcoder-mobile-fit', String(Math.round(value * 10000) / 10000));
+  }
+  function container() {
+    var active = body.getAttribute('data-active-page') || '';
+    if (active === '') return null;
+    var section = document.querySelector('.lcoder-tpl-page[data-tpl-page-id="' + active + '"]');
+    var found = section === null ? null : section.querySelector('.lcoder-canvas-mobile');
+    if (found === null || found.clientWidth <= 0 || found.clientHeight <= 0) return null;
+    return found;
+  }
+  function apply() {
+    var enabled = body.getAttribute('data-mobile-fit') === 'true'
+      && body.getAttribute('data-canvas-layout') === 'single'
+      && document.querySelector('[data-testid="prototype-compare-badge"]') === null;
+    if (!enabled) { setFit(1); return; }
+    // 量不到真实容器时保持上一帧的缩放：切页与热更新换掉节点的那一帧不会把画板弹回 1 倍。
+    var box = container();
+    if (box === null) return;
+    var fit = Math.min(MAX_FIT, (box.clientWidth - GUTTER) / ARTBOARD_WIDTH, (box.clientHeight - GUTTER) / ARTBOARD_HEIGHT);
+    setFit(fit > 0 ? fit : 1);
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(apply).observe(stage);
+  window.addEventListener('resize', apply);
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(apply).observe(body, { attributes: true, attributeFilter: ['data-active-page', 'data-canvas-layout'] });
+    new MutationObserver(apply).observe(root, { childList: true });
+  }
+  apply();
+})()`
+}
+
+/**
  * 渲染一份可嵌入 iframe 的模板画布文档。
  * @param input - 页面、主题、设计系统、布局与初始预览态。
  * @returns 单文件 HTML；`body` 上的 `data-canvas-layout` 决定单页或画布。
@@ -1245,6 +1326,7 @@ export function renderTemplateCanvasHtml(input: RenderTemplateCanvasInput): stri
   const layout: TemplateCanvasLayout = input.layout === 'canvas' ? 'canvas' : 'single'
   const stageTheme: 'light' | 'dark' = input.stageTheme ?? input.theme
   const mobileSize = input.mobileSize ?? DEFAULT_CANVAS_MOBILE_SIZE
+  const mobileFit = input.mobileFit === true
   const activeRules = input.pages
     .map(page => `body[data-active-page="${page.pageId}"] .lcoder-tpl-page[data-tpl-page-id="${page.pageId}"] { display: block; }`)
     .join('\n')
@@ -1266,10 +1348,11 @@ ${canvasAccentOverrideCss(input.accentOverride)}
 ${PATTERN_PREVIEW_CSS}
 ${TEMPLATE_CANVAS_CSS}
 ${input.framed === false ? TEMPLATE_UNFRAMED_CSS : ''}
+${mobileFit ? MOBILE_FIT_CSS : ''}
 ${activeRules}
 </style>
 </head>
-<body data-active-page="${escapeCanvasAttribute(input.activePageId)}" data-template-name="${escapeCanvasAttribute(input.templateName)}" data-canvas-layout="${layout}" data-framed="${input.framed === false ? 'false' : 'true'}" data-stage-theme="${stageTheme}" data-mobile-width="${String(mobileSize.width)}" data-mobile-height="${String(mobileSize.height)}"${previewState}>
+<body data-active-page="${escapeCanvasAttribute(input.activePageId)}" data-template-name="${escapeCanvasAttribute(input.templateName)}" data-canvas-layout="${layout}" data-framed="${input.framed === false ? 'false' : 'true'}" data-stage-theme="${stageTheme}" data-mobile-width="${String(mobileSize.width)}" data-mobile-height="${String(mobileSize.height)}"${previewState}${mobileFit ? ' data-mobile-fit="true"' : ''}>
 <div class="lcoder-inf-stage">
   <div class="lcoder-inf-grid" aria-hidden="true"></div>
   <div class="lcoder-inf-world">
@@ -1295,6 +1378,9 @@ ${templatePageScript(input.t)}
 <script>
 ${canvasRuntimeScript(input.t)}
 </script>
+${mobileFit ? `<script>
+${mobileFitScript()}
+</script>` : ''}
 </body>
 </html>`
 }
