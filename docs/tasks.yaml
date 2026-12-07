@@ -5157,6 +5157,18 @@ tracks:
       inferred: false
       note: "改了什么：infinite-canvas 的 templatePageScript handleClick 收紧通用占位浮层触发条件——必须 !event.defaultPrevented 且 data-open-sheet/data-open-modal 属性 trim 后为空或 true，带 spec/coupon/ship 等业务标识的入口直接 return 交还页面自身抽屉，消除宿主「新建记录」占位浮层劫持与边缘重影；prototype-preview-preload 新增 selectionTrail 与 steppedByKeyboard，Alt+ArrowUp 在最内层 section[data-tpl-page-id]、.lcoder-phone-body、.lcoder-desktop-body 或 body 边界内逐级扩选父容器（不得进入画布 chrome 或 html），ArrowDown 弹栈退回，两者 preventDefault 并同步像素标尺；步进只换描边不调 clearHighlight 以保住回退栈，mouseover 换元素、Alt 松开、失焦与 clearHighlight 都清栈；Alt+Click 在 highlighted.contains(target) 时上报外层容器而非叶子节点；层级标签 div.tpl-dt-sheet 挂独立覆盖层、pointer-events none、随标尺定位、退出扩选即移除，不进锚点路径或页面序列化。实际命令与结果：实现线 vitest hot-patch 13、prototype-studio 123、新增 step-select 4、preview-preload host 34 全绿，client/desktop tsc --noEmit exit 0，git diff check 干净；主检出复跑三份 spec 共 140 passed，build:artifacts 7/7 gates（33.65s）。未验项：真机/Electron 与浏览器交互未跑，宿主 Alt 下行转发的端到端路径只做本地键盘事件与模块状态验证；未做截图验收。未 push。"
 
+    - id: T-455
+      title: 归一化页面正文时保留开头 style 与 script
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-454]
+      inferred: false
+      note: "改了什么：根因是 normalizePageHtml 用 DOMParser 直接解析片段并只取 body.innerHTML，以 <style>/<script> 开头的精调页会被 HTML5 解析器把这两类节点提升进 head，正文里静默丢失整页样式或前置脚本，资源库模板预览因此裸奔；改为完整文档（含 doctype/html/body）仍走 body 提取，普通片段包进 <template> 解析后从 template 容器序列化，并补 JSDoc 说明这条非显然分支。templates.client.spec.ts 新增一条用例：customHtml 以 @scope 的 <style> 开头，经 buildTemplateStudioDocument 生成文档后断言 <style>、.demo { color: red; } 与正文均保留；既有断言零改动。实际命令与结果：实现线 vitest templates 与 templates-panel 共 2 文件 49 全绿、git diff check 干净、staged lint 与 whitespace 全过；主检出复跑 templates 16 passed，build:artifacts 7/7 gates（32.9s）。未验项：未单独验证旧实现下新用例必然失败（依据解析器行为推定）；未跑 fast-check、全仓 suite、build:check 与真机截图验收；未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
