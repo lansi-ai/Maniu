@@ -1,6 +1,7 @@
 /** 手机扫码预览服务：网卡排序、白名单 HTTP、SSE 热同步与端口释放。 */
 import { get as httpGet, type IncomingMessage } from 'node:http'
 import { describe, expect, it } from 'vitest'
+import { applyMobileDeviceShell } from '../src/mobile-preview-html.ts'
 import {
   buildMobileDeviceHtml,
   classifyLanAddresses,
@@ -9,6 +10,17 @@ import {
 } from '../src/mobile-preview-server.ts'
 
 const HTML = '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p>hi</p></body></html>'
+
+/** 标签被截断到字面量后残留的多余 `>`：它们会作为正文文本出现在手机页面顶部。 */
+const RESIDUE = ['<head>>', '</head>>', '<body>>', '</body>>']
+
+/**
+ * 断言改写结果没有把原标签的 `>` 留成正文。
+ * @param html - 改写后的 HTML。
+ */
+function expectNoTagResidue(html: string): void {
+  for (const fragment of RESIDUE) expect(html).not.toContain(fragment)
+}
 
 /**
  * 读取一次 HTTP 响应正文。
@@ -86,6 +98,7 @@ describe('buildMobileDeviceHtml', () => {
     expect(html).toContain('width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover')
     expect(html).toContain("new EventSource('/p/abc123/events')")
     expect(html).toContain('data-active-page="tpl-page-3"')
+    expectNoTagResidue(html)
   })
 
   it('多页画布文档切成单页全屏', () => {
@@ -93,6 +106,28 @@ describe('buildMobileDeviceHtml', () => {
     const html = buildMobileDeviceHtml(canvas, 'abc123')
     expect(html).toContain('data-canvas-layout="single"')
     expect(html).toContain('.lcoder-inf-grid')
+    expectNoTagResidue(html)
+  })
+})
+
+describe('applyMobileDeviceShell', () => {
+  it('head/body 带属性时不吞属性，也不残留多余的 >', () => {
+    const raw = '<!doctype html><html><head lang="zh"><title>t</title></head><body class="page"><p>hi</p></body></html>'
+    const html = applyMobileDeviceShell(raw, { syncScript: '<script>/* sync */</script>' })
+    expect(html).toContain('<head lang="zh">\n<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">')
+    expect(html).toContain('<body class="page">')
+    expect(html).toContain('<script>/* sync */</script></body>')
+    expectNoTagResidue(html)
+  })
+
+  it('画布文档补 data 属性时保留 body 原有属性', () => {
+    const raw = '<html><head lang="zh"></head><body class="page"><div class="lcoder-inf-stage"></div></body></html>'
+    const html = applyMobileDeviceShell(raw, { syncScript: '<script>/* sync */</script>', pageId: 'tpl-page-2' })
+    expect(html).toContain('data-canvas-layout="single"')
+    expect(html).toContain('data-active-page="tpl-page-2"')
+    expect(html).toContain('class="page"')
+    expect(html).toContain('<style>')
+    expectNoTagResidue(html)
   })
 })
 

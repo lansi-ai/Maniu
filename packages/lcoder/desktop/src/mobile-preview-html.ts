@@ -28,8 +28,9 @@ function withViewport(html: string): string {
   if (meta.test(html)) {
     return html.replace(meta, `<meta name="viewport" content="${DEVICE_VIEWPORT}">`)
   }
-  if (/<head\b/iu.test(html)) {
-    return html.replace(/<head\b/iu, () => `<head>\n<meta name="viewport" content="${DEVICE_VIEWPORT}">`)
+  const head = /<head\b[^>]*>/iu
+  if (head.test(html)) {
+    return html.replace(head, tag => `${tag}\n<meta name="viewport" content="${DEVICE_VIEWPORT}">`)
   }
   return `<!doctype html><html><head><meta name="viewport" content="${DEVICE_VIEWPORT}"></head><body>${html}</body></html>`
 }
@@ -56,9 +57,9 @@ export function applyMobileDeviceShell(rawHtml: string, options: DeviceHtmlOptio
     if (/\bdata-canvas-layout=["'][^"']*["']/iu.test(html)) {
       html = html.replace(/(data-canvas-layout=["'])[^"']*(["'])/iu, (_m, before: string, after: string) => `${before}single${after}`)
     } else if (/<body\b/iu.test(html)) {
-      html = html.replace(/<body\b/iu, () => '<body data-canvas-layout="single"')
+      html = html.replace(/<body\b([^>]*)>/iu, (_m, attrs: string) => `<body data-canvas-layout="single"${attrs}>`)
     }
-    html = html.replace(/<\/head\b/iu, () => `<style>${DEVICE_OVERRIDE_CSS}</style></head>`)
+    html = html.replace(/<\/head\s*>/iu, () => `<style>${DEVICE_OVERRIDE_CSS}</style></head>`)
   }
   if (options.pageId !== undefined && options.pageId !== '') {
     const page = options.pageId.replaceAll('"', '&quot;')
@@ -68,10 +69,10 @@ export function applyMobileDeviceShell(rawHtml: string, options: DeviceHtmlOptio
         (_m, before: string, after: string) => `${before}${page}${after}`,
       )
     } else if (/<body\b/iu.test(html)) {
-      html = html.replace(/<body\b/iu, () => `<body data-active-page="${page}"`)
+      html = html.replace(/<body\b([^>]*)>/iu, (_m, attrs: string) => `<body data-active-page="${page}"${attrs}>`)
     }
   }
-  if (/<\/body\b/iu.test(html)) return html.replace(/<\/body\b/iu, () => `${options.syncScript}</body>`)
+  if (/<\/body\s*>/iu.test(html)) return html.replace(/<\/body\s*>/iu, () => `${options.syncScript}</body>`)
   return `${html}${options.syncScript}`
 }
 

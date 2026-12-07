@@ -29,8 +29,9 @@ function withViewport(html: string): string {
   if (meta.test(html)) {
     return html.replace(meta, `<meta name="viewport" content="${DEVICE_VIEWPORT}">`)
   }
-  if (/<head\b/iu.test(html)) {
-    return html.replace(/<head\b/iu, () => `<head>\n<meta name="viewport" content="${DEVICE_VIEWPORT}">`)
+  const head = /<head\b[^>]*>/iu
+  if (head.test(html)) {
+    return html.replace(head, tag => `${tag}\n<meta name="viewport" content="${DEVICE_VIEWPORT}">`)
   }
   return `<!doctype html><html><head><meta name="viewport" content="${DEVICE_VIEWPORT}"></head><body>${html}</body></html>`
 }
@@ -42,7 +43,7 @@ function withViewport(html: string): string {
  * @returns 注入脚本后的 HTML。
  */
 function appendScript(html: string, script: string): string {
-  if (/<\/body\b/iu.test(html)) return html.replace(/<\/body\b/iu, () => `${script}</body>`)
+  if (/<\/body\s*>/iu.test(html)) return html.replace(/<\/body\s*>/iu, () => `${script}</body>`)
   return `${html}${script}`
 }
 
@@ -71,9 +72,9 @@ export function applyMobileDeviceShell(rawHtml: string, options: MobileDeviceShe
     if (/\bdata-canvas-layout=["'][^"']*["']/iu.test(html)) {
       html = html.replace(/(data-canvas-layout=["'])[^"']*(["'])/iu, (_m, before: string, after: string) => `${before}single${after}`)
     } else if (/<body\b/iu.test(html)) {
-      html = html.replace(/<body\b/iu, () => '<body data-canvas-layout="single"')
+      html = html.replace(/<body\b([^>]*)>/iu, (_m, attrs: string) => `<body data-canvas-layout="single"${attrs}>`)
     }
-    html = html.replace(/<\/head\b/iu, () => `<style>${DEVICE_OVERRIDE_CSS}</style></head>`)
+    html = html.replace(/<\/head\s*>/iu, () => `<style>${DEVICE_OVERRIDE_CSS}</style></head>`)
   }
   if (options.pageId !== undefined && options.pageId !== '') {
     const page = options.pageId.replaceAll('"', '&quot;')
@@ -83,7 +84,7 @@ export function applyMobileDeviceShell(rawHtml: string, options: MobileDeviceShe
         (_m, before: string, after: string) => `${before}${page}${after}`,
       )
     } else if (/<body\b/iu.test(html)) {
-      html = html.replace(/<body\b/iu, () => `<body data-active-page="${page}"`)
+      html = html.replace(/<body\b([^>]*)>/iu, (_m, attrs: string) => `<body data-active-page="${page}"${attrs}>`)
     }
   }
   return appendScript(html, options.syncScript)
@@ -104,14 +105,17 @@ export function cloudSyncScript(): string {
     if (active) active.setAttribute('data-active-page', page);
   }
   var id = location.pathname.split('/')[2];
-  var version = 0;
+  var version = null;
   var timer = setInterval(function () {
     if (document.hidden) return;
     fetch('/p/' + id + '/version', { cache: 'no-store' }).then(function (res) {
       if (res.status === 404) { clearInterval(timer); return null; }
       return res.ok ? res.json() : null;
     }).then(function (data) {
-      if (data && typeof data.version === 'number' && data.version > version) {
+      if (!data || typeof data.version !== 'number') return;
+      // 首次回包只记录基线：页面本来就是该版本渲染的，重载会形成 3 秒死循环。
+      if (version === null) { version = data.version; return; }
+      if (data.version > version) {
         version = data.version;
         location.reload();
       }
