@@ -3,8 +3,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { translate, type Translate } from '../src/locale.ts'
-import { DEFAULT_PROTOTYPE_LIBRARY_ID } from '../src/prototype/libraries.ts'
+import { DEFAULT_PROTOTYPE_LIBRARY_ID, resolvePrototypeLibrary } from '../src/prototype/libraries.ts'
 import type { BlueprintMustHave, PrototypeBlueprint } from '../src/prototype/blueprint.ts'
+import { buildTemplateStudioDocument } from '../src/prototype/studio-entry.ts'
 import {
   ALLOWED_TEMPLATE_PATTERNS,
   BUILTIN_PROTOTYPE_TEMPLATES,
@@ -374,5 +375,28 @@ describe('蓝图页面抽取', () => {
     const dualDefaults = buildDefaultTemplatePages('dual', zh)
     expect(dualDefaults.some(page => page.portal === 'user')).toBe(true)
     expect(dualDefaults.some(page => page.portal === 'admin')).toBe(true)
+  })
+})
+
+describe('模板 Studio 文档', () => {
+  it('精调页以 <style> 开头时，页面样式仍完整保留在文档里', () => {
+    const customHtml = '<style>@scope (section[data-tpl-page-id="tpl-page-2"]) { .demo { color: red; } }</style><div class="demo">内容</div>'
+    const created = createUserTemplate(draft({
+      pages: [
+        { name: '库存总览', pattern: 'desktop.dashboard', portal: 'single' },
+        { name: '设备台账', pattern: 'desktop.crud-table', portal: 'single', customHtml },
+      ],
+    }))
+    const document = buildTemplateStudioDocument({
+      template: created.created,
+      activePageIndex: 1,
+      library: resolvePrototypeLibrary(DEFAULT_PROTOTYPE_LIBRARY_ID),
+      theme: 'light',
+      t: zh,
+    })
+
+    expect(document.html).toContain('@scope (section[data-tpl-page-id="tpl-page-2"])')
+    expect(document.html).toContain('.demo { color: red; }')
+    expect(document.html).toContain('<div class="demo">内容</div>')
   })
 })

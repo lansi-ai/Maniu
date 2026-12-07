@@ -219,13 +219,23 @@ function previewBodyHtml(html: string): string {
 
 /**
  * 统一页面正文的序列化口径：上下文与抽取都过一遍 DOM，避免换行/属性顺序差异被误判成修改。
+ *
+ * 完整文档走 body 提取；片段走 `<template>` 容器，避免开头的 `<style>` / `<script>`
+ * 被 HTML5 解析器提升进 head 后从 body.innerHTML 中静默丢失。
  * @param html - 页面正文或完整文档。
  * @returns 归一化后的页面正文。
  */
 function normalizePageHtml(html: string): string {
-  if (html.trim() === '' || typeof DOMParser === 'undefined') return html.trim()
-  const document = new DOMParser().parseFromString(html, 'text/html')
-  return document.body.innerHTML.trim()
+  const trimmed = html.trim()
+  if (trimmed === '' || typeof DOMParser === 'undefined') return trimmed
+  if (/<(?:!doctype|html|body)\b/iu.test(trimmed)) {
+    const document = new DOMParser().parseFromString(trimmed, 'text/html')
+    return document.body.innerHTML.trim()
+  }
+  // 片段经 <template> 容器序列化，避免开头的 <style>/<script> 被 HTML5 解析器提升进 head 后丢失。
+  const document = new DOMParser().parseFromString(`<template>${trimmed}</template>`, 'text/html')
+  const container = document.head.querySelector('template') ?? document.body.querySelector('template')
+  return container === null ? document.body.innerHTML.trim() : container.innerHTML.trim()
 }
 
 /**
