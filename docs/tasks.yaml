@@ -5181,6 +5181,42 @@ tracks:
       inferred: false
       note: "改了什么：新增 desktop mobile-preview-server 纯函数 classifyLanAddresses（过滤回环、虚拟网卡正则、真实 WLAN/以太网优先）与 createMobilePreviewServer（0.0.0.0:0 随机端口、12 字符 base64url token、只放行 /p/<token> 与 /p/<token>/events、SSE 25s ping 与连接计数广播、updateHtml 广播 update、stop 释放端口），buildMobileDeviceHtml 注入 viewport-fit=cover 与真机全屏覆盖样式及 SSE 自动刷新脚本；contract/ipc/preload/bridge 暴露 start/update/stop/get/onState 五个接口，ipc 单例向所有窗口广播状态；新增 Zustand vanilla store 托管跨窗状态（主进程为权威源，syncHtml 按 syncKey 去重），新增零 useEffect/useRef 的 MobilePreviewButton（useSyncExternalStore、qrcode SVG、328px 弹窗、多网卡下拉、纯白二维码卡片、?page 范围切换、复制与排障提示、设备数与停止按钮），文案全走 locale；模板面板/项目原型页/工作室三入口共用该组件，工作室按 syncKey 自动推送热刷新。依赖 qrcode 1.5.4 与 @types/qrcode 1.5.6 由 pnpm add 自然写入 package.json 与锁文件。实际命令与结果：实现线 vitest server 5、client 四份 210 全绿，verify-client-ui-i18n 0 违规，棘轮 207/218 与 58/58 通过、git diff check 干净；主检出 pnpm install --no-frozen-lockfile 26.4s 链接依赖且锁文件无额外改动，tsc -b 产出新 lib/types（仅剩基线 chat-transcript.tsx:851 Timeout/number 错误），复跑两份新 spec 10 passed、棘轮与 i18n 同结果，host/desktop/client 三档 bundle gate 单独执行成功。未验项：build:artifacts 的 host compiler 因上述基线 Timeout/number 错误失败（该文件本单零改动，实现线在 worktree 同样报出），已用三档 bundle gate 取得运行时产物；未跑 build:check（基线失败）；真机扫码、Windows 防火墙、SSE 跨网络刷新与三入口弹窗视觉均未人工验收。未 push。"
 
+    - id: T-457
+      title: 资源库 AI 沉淀素材与模板及会话四分类
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-456]
+      inferred: false
+      note: "改了什么：新增 desktop resource-distill-scan 只读递归扫描（跳过 node_modules/.git/dist/build/.spec 等，白名单文本后缀与四个主题 JSON，优先级 tailwind.config/tokens/variables/theme/globals.css/index.css，24 文件、单文件 24KB、总 80KB 硬预算）与 pickAndScanResourceCodeDir IPC（取消返回 null）；新增 client resource-distill 构造结构化 JSON 提示词（library 要求 12 个慢牛变量在 :root 与 dark 下完整定义，template 要求离线 HTML 与中文脱敏）、严格解析校验（无 as unknown、失败带可读 reason）、runResourceDistill 复用会话 create/prompt 跟随流拿全文后直接 createCustomLibrary/createUserTemplate（双选时模板绑定新 libraryId）；新增 448px 单栏 ResourceDistillModal（拖图/粘贴/选代码/材料芯片/补充要求/素材与模板双图标开关默认全选且至少留一项/沉淀并保存），资源库素材与模板分区的 + 新建统一打开，成功后刷新选中并轻提示；新增 SessionCategory 与 UTILITY_SESSION_TITLE_PREFIX，sessionCategoryOf 按 utility→asset→task→project 判定，visibleSessionsOf 默认隐藏 utility（active 例外），AI 沉淀固定 maniu-prototype 岗位与工具任务标题、不写 .spec/tasks/。实际命令与结果：实现线 vitest scan 3、resource-distill 与 library 15、session-groups 15 全绿，i18n 0 违规，棘轮 207/218 与 58/58 通过，git diff check 干净；主检出 rebase 到含 T-458/T-459 的 main 后 ff 合入无冲突，tsc -b 无错误，build:artifacts 7/7 gates。未验项：真机 Electron 目录对话框、真实 API e2e、扫码式素材沉淀的视觉与多模态图片链路未人工验收；模板沉淀成功后只切分区刷新，未深度联动选中具体模板行；未跑 build:check。未 push。"
+
+    - id: T-458
+      title: 修复扫码弹窗二维码与窄屏裁切及右栏体验
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-456]
+      inferred: false
+      note: "改了什么：mobile-preview-popover 的二维码改 toString(url,{type:'svg',margin:1,width:168}) 并给外层固定 168×168 与 svg 100% 尺寸，失败或空 URL 显示占位；弹窗改 createPortal 到 document.body + position fixed，按触发按钮 getBoundingClientRect 计算 left/top 并夹紧视口、限高可滚动，透明遮罩点击与 portal 根节点 onKeyDown 处理 Escape 关闭，全程零新增 useEffect/useRef；触发按钮删原生 title 只留 aria-label/data-tip，支持 className 与右侧图标按钮同款；右栏 PhoneSizeControls 删除并迁到左侧胶囊的 390×844 点击展开（PC 纯文本）；workbench.css 的 proto-tpl-rail-resizer 热区加宽到 14px/left:-14px、::after 细线在 left:6px，拖拽时 iframe pointerEvents:none。未改词典（复用既有词条）。实际命令与结果：实现线 vitest popover 10、templates-panel 34 全绿，棘轮通过，i18n 0 违规，git diff check 干净；主检出仅核对提交范围后 ff 合入（按新规未重复跑已通过的 spec），build:artifacts 7/7 gates。未验项：窄屏/真机目视、二维码在窄右栏下的完整显示、拖拽 iframe 手感均未人工验收；二维码失败占位复用现有文案，建议后续补专用词条。未 push。"
+
+    - id: T-459
+      title: 修复基线 Timeout 类型错误
+      status: done
+      face: 工程
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-458]
+      inferred: false
+      note: "改了什么：chat-transcript.tsx 的 scrollTimer 从 useRef<ReturnType<typeof setTimeout> | null> 改为 useRef<number | null>，与 window.setTimeout / window.clearTimeout 在浏览器里的真实返回值一致；ReturnType<typeof window.setTimeout> 实测仍被 @types/node 重载解析成 NodeJS.Timeout，故不采用。零运行时改动、useRef 数量不变。实际命令与结果：实现线 tsc -p client/tsconfig.json --noEmit 不再出现 chat-transcript(851) TS2322（其余为缺 desktop/lib 的基线错误），git diff check 干净；主检出 ff 合入后 tsc -b 无错误，build:artifacts 7/7 gates（26.18s）。未验项：未跑 build:check 与真机验证；此修复是用户批准的基线清理，不属于任何业务工单。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
