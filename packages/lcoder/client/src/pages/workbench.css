@@ -5730,14 +5730,14 @@ button.task-assignee-pill:disabled {
   min-height: 0;
   overflow: hidden;
 }
-/* 右栏左边缘拖拽热区：5px 透明，悬停/拖拽显 2px 主色竖线。 */
+/* 右栏左边缘拖拽热区：覆盖 14px 间隙，悬停/拖拽在热区中央显 2px 主色竖线。 */
 .proto-tpl-rail-resizer {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -3px;
+  left: -14px;
   z-index: 16;
-  width: 5px;
+  width: 14px;
   cursor: col-resize;
   touch-action: none;
 }
@@ -5746,7 +5746,7 @@ button.task-assignee-pill:disabled {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 1px;
+  left: 6px;
   width: 2px;
   border-radius: 999px;
   background: transparent;
@@ -6199,6 +6199,49 @@ button.task-assignee-pill:disabled {
   white-space: nowrap;
 }
 .proto-canvas-float-sep { opacity: 0.6; }
+/* 模板画布胶囊：名称与页码仍可点开页面列表，手机尺寸在胶囊内单独展开。 */
+.proto-tpl-canvas-bar { cursor: default; }
+.proto-tpl-canvas-bar-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.proto-tpl-canvas-resolution { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.proto-tpl-canvas-size {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.proto-tpl-canvas-size:hover { background: var(--surface-secondary); color: var(--foreground); }
+.proto-tpl-canvas-size .proto-tpl-icon-wrap { position: absolute; inset: 0; z-index: 1; }
+.proto-tpl-canvas-size .proto-tpl-icon-btn {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+}
+.proto-tpl-canvas-size .proto-tpl-icon-btn svg { display: none; }
+.proto-tpl-canvas-size .proto-tpl-icon-btn[data-tip]:hover::after,
+.proto-tpl-canvas-size .proto-tpl-icon-btn[data-tip]:focus-visible::after {
+  right: auto;
+  left: 0;
+}
+.proto-tpl-canvas-size-text { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* ── 素材展板双端切换：嵌进悬浮标识的两枚 20px 图标，Tooltip 向下右对齐不越界 ── */
 .proto-lib-canvas-bar { padding-block: 2px; }
 .proto-lib-canvas-note {
@@ -7891,3 +7934,36 @@ button.task-assignee-pill:disabled {
   .template-editor-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .template-editor-page { grid-template-columns: 64px minmax(0, 1fr) 120px auto; }
 }
+
+/* 手机扫码预览：触发按钮与右栏图标键同款圆角、悬停高亮和 data-tip 提示。 */
+.lcoder-mobile-preview-button {
+  position: relative;
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.lcoder-mobile-preview-button:hover { background: var(--surface-secondary); color: var(--foreground); }
+.lcoder-mobile-preview-button[data-tip]:hover::after,
+.lcoder-mobile-preview-button[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  padding: 3px 8px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.lcoder-mobile-preview-qr svg { width: 100%; height: 100%; display: block; }

@@ -373,15 +373,19 @@ describe('行业与我的模板面板', () => {
     expect(workspace?.children[0]?.className).toContain('proto-tpl-stage')
     expect(workspace?.children[1]?.getAttribute('data-testid')).toBe('proto-tpl-detail')
     expect(container.querySelector('[data-testid="proto-tpl-rail-resizer"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="proto-tpl-phone-size"]')).not.toBeNull()
+    expect(container.querySelector('.proto-tpl-stage [data-testid="proto-tpl-phone-size"]')).not.toBeNull()
+    expect(container.querySelector('.proto-tpl-preview-actions [data-testid="proto-tpl-phone-size"]')).toBeNull()
 
     const css = readFileSync('packages/lcoder/client/src/pages/workbench.css', 'utf8')
     expect(css).toContain('grid-template-columns: minmax(0, 1fr) var(--proto-tpl-rail-w, 272px);')
     expect(css).toContain('.proto-tpl-workspace.rail-collapsed { grid-template-columns: minmax(0, 1fr); }')
     expect(css).not.toContain('.proto-tpl-body { grid-template-columns: 1fr; }')
+    expect(css).toContain('width: 14px;')
+    expect(css).toContain('left: -14px;')
+    expect(css).toContain('left: 6px;')
   })
 
-  it('机型图标点开弹层后预设与宽度滑块即时热更新手机画板，不重载画布', async () => {
+  it('画布胶囊里的手机尺寸点开弹层后预设与滑块即时热更新，不重载画布', async () => {
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
     })
@@ -389,6 +393,7 @@ describe('行业与我的模板面板', () => {
 
     expect(container.querySelector('[data-testid="proto-tpl-phone-size-readout"]')).toBeNull()
     const trigger = container.querySelector('[data-testid="proto-tpl-phone-size"]')
+    expect(trigger?.closest('.proto-tpl-canvas-bar')).not.toBeNull()
     expect(trigger?.getAttribute('aria-label')).toBe('机型尺寸')
     const srcBefore = container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc') ?? ''
     expect(srcBefore).toContain('data-canvas-layout="canvas"')
@@ -417,6 +422,31 @@ describe('行业与我的模板面板', () => {
     expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('360×932')
     expect(postMessage).toHaveBeenCalledWith({ type: 'lcoder-set-mobile-size', width: 360, height: 932 }, '*')
     expect(container.querySelector('[data-testid="proto-tpl-preview-iframe"]')?.getAttribute('srcdoc')).toBe(srcBefore)
+  })
+
+  it('胶囊里的 390×844 可展开尺寸浮层，右栏不再放尺寸键，桌面页保留纯文本', async () => {
+    await act(async () => {
+      root.render(<PrototypeLibraryPage t={zh} initialSection="templates" />)
+    })
+    await flush()
+    await press(container.querySelector('[data-testid="proto-tpl-card-booking-dual"]'))
+
+    const stage = container.querySelector('[data-testid="proto-tpl-stage"]')
+    const bar = stage?.querySelector('.proto-tpl-canvas-bar')
+    expect(bar?.textContent).toContain('390×844')
+    expect(stage?.querySelector('[data-testid="proto-tpl-phone-size"]')?.getAttribute('data-tip')).toBe('机型尺寸')
+    expect(container.querySelector('[data-testid="proto-tpl-detail"] [data-testid="proto-tpl-phone-size"]')).toBeNull()
+    expect(container.querySelector('[data-testid="proto-tpl-detail"] .proto-tpl-preview-actions [data-testid="proto-tpl-preview-theme"]')).not.toBeNull()
+
+    const postMessage = stubFramePost('proto-tpl-preview-iframe')
+    await press(stage?.querySelector('[data-testid="proto-tpl-phone-size"]'))
+    expect(document.body.querySelector('[data-testid="proto-tpl-phone-size-readout"]')?.textContent).toBe('390×844')
+    await press(document.body.querySelector('[data-testid="proto-tpl-phone-preset-430x932"]'))
+    expect(postMessage).toHaveBeenCalledWith({ type: 'lcoder-set-mobile-size', width: 430, height: 932 }, '*')
+
+    await postFramePageChanged('tpl-page-5')
+    expect(container.querySelector('.proto-tpl-canvas-resolution')?.textContent).toContain('1280×800')
+    expect(container.querySelector('[data-testid="proto-tpl-phone-size"]')).toBeNull()
   })
 
   it('漏斗筛选后列表过滤、已选条件胶囊出现，点胶囊清除', async () => {
@@ -1092,6 +1122,8 @@ describe('行业与我的模板面板', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(workspace?.getAttribute('data-resizing')).toBe('true')
+    expect(container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe"]')?.style.pointerEvents)
+      .toBe('none')
     await act(async () => {
       window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 0 }))
       await new Promise(resolve => setTimeout(resolve, 0))
@@ -1103,6 +1135,8 @@ describe('行业与我的模板面板', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(workspace?.getAttribute('data-resizing')).toBe('false')
+    expect(container.querySelector<HTMLElement>('[data-testid="proto-tpl-preview-iframe"]')?.style.pointerEvents)
+      .toBe('')
     expect(localStorage.getItem('lcoder.ui.tplRightRailWidth')).toBe('480')
 
     await act(async () => {

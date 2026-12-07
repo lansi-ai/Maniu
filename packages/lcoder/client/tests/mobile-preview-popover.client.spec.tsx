@@ -82,7 +82,7 @@ async function open(bridge: MobilePreviewBridge, pageId: string = 'tpl-page-3'):
       />,
     )
   })
-  const button = container.querySelector('[data-testid="mobile-preview-button"]')
+  const button = document.body.querySelector('[data-testid="mobile-preview-button"]')
   expect(button).not.toBeNull()
   await act(async () => { button?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   await act(async () => { await Promise.resolve() })
@@ -93,14 +93,19 @@ async function settleQr(): Promise<void> {
   await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 20) }) })
 }
 
+/** 弹窗经 portal 挂到 body，不在渲染容器内。 */
+function popover(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>('[data-testid="mobile-preview-popover"]')
+}
+
 describe('MobilePreviewButton', () => {
   it('点击开启后渲染 SVG 二维码与局域网 URL', async () => {
     const { bridge } = makeBridge()
     await open(bridge)
     await settleQr()
     expect(bridge.startMobilePreview).toHaveBeenCalledWith({ html: HTML })
-    expect(container.querySelector('[data-testid="mobile-preview-qr"] svg')).not.toBeNull()
-    expect(container.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
+    expect(document.body.querySelector('[data-testid="mobile-preview-qr"] svg')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
       .toContain('http://192.168.31.108:54321/p/k9x2m4abcdef')
   })
 
@@ -108,27 +113,27 @@ describe('MobilePreviewButton', () => {
     const { bridge } = makeBridge()
     await open(bridge)
     await settleQr()
-    const before = container.querySelector('[data-testid="mobile-preview-qr"]')?.innerHTML
-    const select = container.querySelector('[data-testid="mobile-preview-nic"]') as HTMLSelectElement
+    const before = document.body.querySelector('[data-testid="mobile-preview-qr"]')?.innerHTML
+    const select = document.body.querySelector('[data-testid="mobile-preview-nic"]') as HTMLSelectElement
     expect(select).not.toBeNull()
     await act(async () => {
       select.value = '172.24.16.1'
       select.dispatchEvent(new Event('change', { bubbles: true }))
     })
     await settleQr()
-    expect(container.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
+    expect(document.body.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
       .toContain('http://172.24.16.1:54321/p/k9x2m4abcdef')
-    expect(container.querySelector('[data-testid="mobile-preview-qr"]')?.innerHTML).not.toBe(before)
+    expect(document.body.querySelector('[data-testid="mobile-preview-qr"]')?.innerHTML).not.toBe(before)
   })
 
   it('切到仅当前页时 URL 拼上 page 查询参数', async () => {
     const { bridge } = makeBridge()
     await open(bridge)
     await act(async () => {
-      container.querySelector('[data-testid="mobile-preview-scope-current"]')
+      document.body.querySelector('[data-testid="mobile-preview-scope-current"]')
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(container.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
+    expect(document.body.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
       .toContain('?page=tpl-page-3')
   })
 
@@ -156,10 +161,89 @@ describe('MobilePreviewButton', () => {
     const { bridge } = makeBridge()
     await open(bridge)
     await act(async () => {
-      container.querySelector('[data-testid="mobile-preview-toggle"]')
+      document.body.querySelector('[data-testid="mobile-preview-toggle"]')
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(bridge.stopMobilePreview).toHaveBeenCalled()
     expect(defaultMobilePreviewStore.getState().state.running).toBe(false)
+  })
+
+  it('触发按钮不用原生 title，aria-label 与 data-tip 保留且支持追加类名', async () => {
+    await act(async () => {
+      root.render(
+        <MobilePreviewButton
+          t={t}
+          getHtml={() => { return HTML }}
+          bridge={makeBridge().bridge}
+          className="proto-tpl-icon-btn"
+        />,
+      )
+    })
+    const button = container.querySelector('[data-testid="mobile-preview-button"]')
+    expect(button?.getAttribute('title')).toBeNull()
+    expect(button?.getAttribute('aria-label')).toBe('手机扫码预览')
+    expect(button?.getAttribute('data-tip')).toBe('手机扫码预览')
+    expect(button?.classList.contains('proto-tpl-icon-btn')).toBe(true)
+    expect(button?.getAttribute('style')).toContain('overflow: visible')
+  })
+
+  it('二维码 SVG 固定 168 像素并撑满外层容器', async () => {
+    const { bridge } = makeBridge()
+    await open(bridge)
+    await settleQr()
+    const box = document.body.querySelector<HTMLElement>('[data-testid="mobile-preview-qr"]')
+    const svg = box?.querySelector('svg')
+    expect(box?.classList.contains('lcoder-mobile-preview-qr')).toBe(true)
+    expect(box?.style.width).toBe('168px')
+    expect(box?.style.height).toBe('168px')
+    expect(box?.style.display).toBe('block')
+    expect(svg?.getAttribute('width')).toBe('168')
+    expect(svg?.getAttribute('height')).toBe('168')
+  })
+
+  it('弹窗 portal 到 body，按触发按钮定位并夹紧在视口内', async () => {
+    const { bridge } = makeBridge()
+    await open(bridge)
+    const node = popover()
+    expect(node).not.toBeNull()
+    expect(node?.parentElement).toBe(document.body)
+    expect(container.querySelector('[data-testid="mobile-preview-popover"]')).toBeNull()
+    expect(node?.style.position).toBe('fixed')
+    expect(node?.style.left).toBe('12px')
+    expect(node?.style.top).toBe('6px')
+    expect(node?.style.maxHeight).toBe('calc(100vh - 24px)')
+    expect(node?.style.overflowY).toBe('auto')
+    expect(document.body.querySelector('[data-testid="mobile-preview-scrim"]')).not.toBeNull()
+  })
+
+  it('点透明遮罩与按 Escape 都能关闭弹窗', async () => {
+    const { bridge } = makeBridge()
+    await open(bridge)
+    expect(popover()).not.toBeNull()
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-scrim"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(popover()).toBeNull()
+    expect(document.body.querySelector('[data-testid="mobile-preview-scrim"]')).toBeNull()
+
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-button"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(popover()).not.toBeNull()
+    await act(async () => {
+      popover()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(popover()).toBeNull()
+  })
+
+  it('没有可用地址时二维码区域显示占位提示而不是空白', async () => {
+    const { bridge, emit } = makeBridge()
+    await open(bridge)
+    await act(async () => { emit(IDLE) })
+    const placeholder = document.body.querySelector('[data-testid="mobile-preview-qr-placeholder"]')
+    expect(placeholder?.textContent).toContain('局域网端口已释放')
+    expect(document.body.querySelector('[data-testid="mobile-preview-qr"] svg')).toBeNull()
   })
 })

@@ -2,8 +2,8 @@
  * 素材库「行业与我的模板」：左纯预览画布 + 右综合控制与目录栏。
  *
  * 模板是生成原型的布局起点：这里只负责浏览、导入导出、删除自建模板与维护官方草稿，
- * 不编辑页面母版本身。左栏只放真实逐页画布与一枚轻量悬浮标识；模板名、亮暗、动作、
- * 手机尺寸与「行业 / 页面」双 Tab 全部收进右栏，窄窗口也始终是左大画布 + 右窄栏。
+ * 不编辑页面母版本身。左栏放真实逐页画布与一枚轻量悬浮标识，手机尺寸在标识内调整；
+ * 模板名、亮暗、动作与「行业 / 页面」双 Tab 收进右栏，窄窗口始终左大画布 + 右窄栏。
  *
  * 画布用一份多页文档 + `postMessage` 切页：点画布内导航或右侧页面列表都只改激活页，
  * 不重载 `srcDoc`，避免闪烁与滚动位置丢失。
@@ -311,7 +311,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
     }
   }, [railWidth])
 
-  // 拖拽调宽：只改宽度，松手移除监听；拖拽中画布 iframe 由 CSS 停掉指针命中。
+  // 拖拽调宽：只改宽度，松手移除监听；拖拽中画布 iframe 关掉指针命中。
   useEffect(() => {
     if (!railResizing) return
     const onMove = (event: PointerEvent): void => {
@@ -812,18 +812,32 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
           style={railStyle}
         >
           <section className="proto-tpl-stage" data-testid="proto-tpl-stage">
-            <button
-              type="button"
-              className="proto-canvas-float-bar"
-              data-testid="proto-tpl-canvas-bar"
-              title={t('protoTpl.canvasBarHint')}
-              onClick={() => { setRailTab('pages') }}
-            >
-              <strong>{activePageName}</strong>
-              <span>{t('protoTpl.canvasPagePosition', { index: pageIndex + 1, count: pageCount })}</span>
+            <div className="proto-canvas-float-bar proto-tpl-canvas-bar">
+              <button
+                type="button"
+                className="proto-tpl-canvas-bar-main"
+                data-testid="proto-tpl-canvas-bar"
+                title={t('protoTpl.canvasBarHint')}
+                onClick={() => { setRailTab('pages') }}
+              >
+                <strong>{activePageName}</strong>
+                <span>{t('protoTpl.canvasPagePosition', { index: pageIndex + 1, count: pageCount })}</span>
+              </button>
               <span className="proto-canvas-float-sep" aria-hidden="true">·</span>
-              <span>{canvasResolution}</span>
-            </button>
+              {activeDevice === 'desktop' ? (
+                <span className="proto-tpl-canvas-resolution">{canvasResolution}</span>
+              ) : (
+                <span className="proto-tpl-canvas-size">
+                  <PhoneSizeControls
+                    t={t}
+                    size={phoneSize}
+                    onSizeChange={setPhoneSize}
+                    testIdPrefix="proto-tpl-phone"
+                  />
+                  <span className="proto-tpl-canvas-size-text" aria-hidden="true">{canvasResolution}</span>
+                </span>
+              )}
+            </div>
             {canvas === null ? (
               <p className="empty">{t('protoTpl.empty')}</p>
             ) : (
@@ -835,6 +849,7 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                 data-theme={effectivePreviewTheme}
                 sandbox="allow-scripts"
                 srcDoc={canvas.html}
+                style={{ pointerEvents: railResizing ? 'none' : undefined }}
                 onLoad={() => {
                   const page = pages[pageIndex]
                   if (page !== undefined) postActivePage(page.pageId)
@@ -878,14 +893,6 @@ export function PrototypeTemplatesPanel(props: PrototypeTemplatesPanelProps): JS
                         currentPageId={`tpl-page-${String(pageIndex + 1)}`}
                         currentPageName={activePageName}
                       />
-                      {activeDevice === 'mobile' && (
-                        <PhoneSizeControls
-                          t={t}
-                          size={phoneSize}
-                          onSizeChange={setPhoneSize}
-                          testIdPrefix="proto-tpl-phone"
-                        />
-                      )}
                       <button
                         type="button"
                         className="proto-tpl-icon-btn"
