@@ -5085,6 +5085,30 @@ tracks:
       inferred: false
       note: "改了什么：contract 的 PrototypeStudioInspectControl 增 altPressed 载荷；window.ts 每个工作室窗口闭包持一份 Alt 状态，after/ui/before 三视图各挂 before-input-event（只认 keyDown/keyUp 的 Alt/AltLeft/AltRight），去重后 sendToCanvases 广播，窗口 blur/minimize 复位，did-finish-load 在 interactionMode 之后补发当前状态，dispose 逐个解绑，不做全局快捷键也不调 focus；preload 记录 pointerTarget 并按宿主 altPressed 立即补准星/高亮/标尺，松键只撤临时效果保留已选锚点，altActive 以宿主状态优先于画布本地键盘；anchor-composer 输入框接入 onKeyDown——无修饰 Enter 走 send()，Shift/Alt/Ctrl/Meta 放行，isComposing 或 keyCode 229 放行，repeat/busy/不可发送一律 preventDefault 且不发送不换行不清草稿；新增 studio.instructionKeyboardHint 中英文案与 studio-instruction-keyboard-hint 标识、aria-describedby、--muted 次级色。实际命令与结果：实现线 window spec 31、preload spec 34、studio spec 116 全绿，棘轮 207/218 与 58/58 未增，i18n 0 违规，fast-check desktop×2 与 client×1 全绿，git diff check 0；主检出复跑三份 spec 同计数，build:artifacts 7/7 gates。未验项：build:check 仍被用户 prune 的文件阻断（apps/web/product-isolation.ts 等，非本单）；真机 Alt 点选、Alt+Tab、实机 IME 回车与紧凑尺寸视觉未人工验收；keyCode 读取按 oxlint no-deprecated 加单行抑制注释；原 did-finish-load 断言改为精确断言两条下发，强度不降。未 push。"
 
+    - id: T-449
+      title: 工作室手机单页预览随画布等比缩放
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-448]
+      inferred: false
+      note: "改了什么：infinite-canvas 新增 RenderTemplateCanvasInput.mobileFit、MOBILE_FIT_CSS 与 mobileFitScript，renderTemplateCanvasHtml 按开关输出 data-mobile-fit 与缩放样式/脚本；fit=min(1.5,(clientWidth-48)/390,(clientHeight-48)/844) 按真实画布容器 .lcoder-canvas-mobile 测量，逻辑画板恒 390×844，--lcoder-mobile-fit 写在 documentElement，ResizeObserver 挂 .lcoder-inf-stage 并监听 window resize、激活页与布局属性、并排对比角标；缩放用 transform scale 而非 CSS zoom（标尺、覆盖层、点选截图按 getBoundingClientRect 工作，rect.width/offsetWidth 正好得到缩放比），并排对比、无限画布、PC 页与资源库嵌入预览不缩放，未用 setZoomFactor，window.ts 未改；studio-entry 的 renderTemplateStudioHtml 只在 framed+single 时显式开启。实际命令与结果：实现线 fast-check client（resource-library-framed 22 passed）与 desktop（prototype-studio-window 31 passed）全绿、rebuild auto 退出 0、git diff check 0；主检出复跑 resource-library-framed 22 passed，与 T-450 合并后复跑 4 份 spec 173 passed，rebuild -Scope client 完成。未验项：jsdom 无排版，断言的是运行时写入的缩放比与据此推导的呈现尺寸、纵横比与留白，真实浏览器像素未验；标尺、Alt 点选与截图在缩放下的端到端行为只做几何推演，未加 preload 用例；1450×932、2560×1392、1100×660 视觉未人工验收；未跑 build 与 build:check。未 push。"
+
+    - id: T-450
+      title: 模板外观可预览可保存并随模板往返
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-449]
+      inferred: false
+      note: "改了什么：templates.ts 新增可选 theme 与 accentOverride，normalizeTemplateDraft 校验亮暗枚举与六位十六进制主色，本机存储、模板包 JSON、云端 manifest、Studio 本机覆盖、资源库上传与模板编辑器编辑保存六条链路全部往返；studio-app 的外观待保存状态改由 appearanceDiffers(当前草稿, 已保存基线) 算出，只改素材、主题或主色即点亮保存，改回已保存值取消，保存成功刷新基线，失败保留草稿并显示原因；applyTemplateAppearance 保留显式主色，只有重置清空覆盖；studio-entry 的 buildTemplateStudioContext 按显式 theme、模板 theme、亮色顺序解析并透传 accentOverride；prototype-templates-panel 预览与发布、template-editor-modal 编辑保存、cloud/resources 读取（非法值丢弃不抛错）、sync-builtin manifest 同步；prototype-page.tsx 只服务新建模板故未改，locale 与 studio.css 无新增文案故未改。实际命令与结果：实现线 vitest prototype-studio 121、templates 15、cloud-resources 15、templates-panel 与 resource-library-framed 与 studio-tooltip 55 全绿，client 全量 1438 passed、4 failed（app-launch-route 基线既有，stash 对照一致），verify-client-ui-i18n 0 违规，git diff check 0；主检出 rebase 到 T-449 后合并无冲突，复跑 4 份 spec 173 passed，rebuild -Scope client 完成。未验项：fast-check 的 typecheck 与 oxlint 在 worktree 因 packages/lcoder/desktop/lib 缺失无法转绿（60 个错误与干净树 stash 对照一致，改动零新增），合入后未补跑；真机外观切换、跨页锚点与暂存正文保留未人工验收；未跑 build 与 build:check。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
