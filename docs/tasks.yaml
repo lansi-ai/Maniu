@@ -5241,6 +5241,18 @@ tracks:
       inferred: false
       note: "改了什么：kernel cloud 的 types/api/controller 与 Remote 新增 upsertMobilePreview（POST /v1/previews）和 deleteMobilePreview（DELETE /v1/previews/:id），复用 Bearer 与 401 刷新；真机全屏壳抽成纯函数，desktop 与 kernel 因跨包导入约束各放一份同形模块（desktop 注入 SSE，kernel 注入 3s 轮询脚本，隐藏页暂停、404 停表、?page 预选页）；client 的 Zustand store 托管 cloud/lan 双模式与云端 id/url/version/expiresAt，弹窗顶部双段切换，已登录默认云端并即时上传，未登录切云端提示登录，syncKey 变化带同一 id 原地覆盖（二维码不变、手机 3 秒刷新、免重扫），停止调 deleteMobilePreview 立即失效短链，保留 ?page、纯白 168×168 二维码、复制与有效期提示；desktop/src/link.ts 白名单补两条 lcoderCloud 一元方法。实际命令与结果：vitest popover 14/14、kernel cloud 相关 38 条、i18n 0 违规，棘轮 207/218 与 58/58 未涨，git diff check 干净；主检出 tsc -b 三包无错误，build:artifacts 7/7 gates（26.69s）。未验项：真机公网短链与 3 秒刷新未验证（依赖慢牛云 /v1/previews 与 /p/{id}/version 契约）；云端短链退出进程时未主动销毁，靠显式停止或 TTL 到期兜底；未跑 build:check、真机截图与跨网段实测。未 push。"
 
+    - id: T-462
+      title: AI 沉淀升级四档扫描与原地任务卡
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-461]
+      inferred: false
+      note: "改了什么：desktop 扫描预算改 40 文件与 160KB、跳过 tests/scripts/delivery/e2e 等目录与 spec/test/dts/构建配置，按样式主题、页面视图、组件路由演示线索、其余 ts/js 四档无损排序；resource-distill 提示词限定只提炼视觉与表层交互，改为单次 maniu-prototype 工具会话内两轮（素材轮产出 library 立即落盘、模板轮复用上下文只发短指令产出 template 并绑定），支持同会话断点重试、流式字数、AbortSignal 取消与 session.abort；新增 Zustand store 管 1s 计时、步骤流转、重试快照与未读失败，组件零新增 useEffect/useRef；弹窗选目录折叠为单胶囊、保存原地切进度任务卡（顶栏 done/total 与进入会话、2.5px 进度条、32×32 状态图标与状态胶囊、三种底栏），归口活动会话中心做 sessionId 去重、运行中/最近动态与未读红点，资源库按钮显示沉淀中或异常实时态。实际命令与结果：实现线 vitest scan 5、resource-distill 13、titlebar-active-sessions 6 全绿，棘轮 207/218 与 58/58 通过，i18n 0 违规，git diff check 干净；主检出首次 tsc -b 抓到 3 个类型错误（缺 DistillStepRunArgs 导出、signal 显式 undefined 违反 exactOptionalPropertyTypes、lastStart 可能 undefined），实现线补第二个 commit 修复后 tsc -b exit 0；按新流程未跑全仓 typecheck/lint/build:artifacts，改为 rebuild client 产出运行时产物。未验项：真机完整闭环（目录胶囊→原地进度→放到后台→活动会话→进入会话看实时流）未人工验收；i18n 门禁当前扫描 0 个 client 源文件，文案合规靠人工按词典约束；未跑 build:check。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
