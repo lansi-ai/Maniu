@@ -35,10 +35,12 @@ import {
   createUserTemplate, parseTemplatePackJson,
 } from '../prototype/templates.ts'
 import { PrototypeTemplatesPanel } from './prototype-templates-panel.tsx'
-import { ResourceDistillModal } from './resource-distill-modal.tsx'
 import type { ResourceDistillResult } from '../prototype/resource-distill.ts'
 import { ResourceProjectsPanel } from './resource-projects-panel.tsx'
 import { EnsureQueryClientProvider } from '../state/query-client.tsx'
+import {
+  defaultResourceDistillStore, useResourceDistillJob,
+} from '../state/resource-distill-store.ts'
 import type { TemplateCreatedProject, TemplateCreatedResult } from './project-template-picker.tsx'
 import {
   CloudAdminActions,
@@ -246,8 +248,8 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
   const [projectRefresh, setProjectRefresh] = useState(0)
   const [templateGroup, setTemplateGroup] = useState<'industry' | 'patterns'>('industry')
   const [templateCreateOpen, setTemplateCreateOpen] = useState(false)
-  /** 顶栏「新建」打开的 AI 沉淀弹窗；素材与模板分区共用同一入口。 */
-  const [distillOpen, setDistillOpen] = useState(false)
+  /** 顶栏「新建」共用的沉淀任务；运行中或失败时按钮显示实时态。 */
+  const distillJob = useResourceDistillJob()
   /** 模板右栏收起态由顶栏开关持有并持久化；面板只负责渲染。 */
   const [templateRailCollapsed, setTemplateRailCollapsed] = useState(storedRightRailCollapsed)
   /** 当前选中模板是否有未发布本地修改；收起右栏时用它决定顶栏提醒点。 */
@@ -331,6 +333,20 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
     setNotice({ kind: 'success', text: t('resourceDistill.success', { parts: names.join(t('resourceDistill.join')) }) })
     setProjectRefresh(value => value + 1)
   }
+
+  /** 有后台任务时按钮显示实时进度，点击原路弹回任务卡；否则打开输入态。 */
+  const openDistill = (): void => {
+    if (distillJob.active && (distillJob.running || distillJob.failed)) {
+      defaultResourceDistillStore.getState().openProgress()
+      return
+    }
+    defaultResourceDistillStore.getState().openForm(handleDistillSaved)
+  }
+  const distillLabel = distillJob.active && distillJob.running
+    ? t('resourceDistill.runningInLibrary', { done: distillJob.doneCount, total: distillJob.total })
+    : distillJob.active && distillJob.failed
+      ? t('resourceDistill.failedInLibrary', { done: distillJob.doneCount, total: distillJob.total })
+      : t('resourceDistill.create')
 
   const overlayState = useOverlayState({
     isOpen: modal.kind !== 'closed',
@@ -957,10 +973,10 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
                 variant="primary"
                 size="sm"
                 data-testid="proto-lib-distill-open"
-                onPress={() => { setDistillOpen(true) }}
+                onPress={openDistill}
               >
                 <Plus size={14} aria-hidden="true" />
-                {t('resourceDistill.create')}
+                {distillLabel}
               </Button>
               <Button
                 variant="secondary"
@@ -988,10 +1004,10 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
                 variant="primary"
                 size="sm"
                 data-testid="proto-lib-distill-open"
-                onPress={() => { setDistillOpen(true) }}
+                onPress={openDistill}
               >
                 <Plus size={14} aria-hidden="true" />
-                {t('resourceDistill.create')}
+                {distillLabel}
               </Button>
               <Button
                 isIconOnly
@@ -1686,13 +1702,6 @@ function PrototypeLibraryPageBody(props: PrototypeLibraryPageProps): JSX.Element
             </Modal.Backdrop>
           </Modal.Root>
         </>
-      )}
-
-      {distillOpen && (
-        <ResourceDistillModal
-          onClose={() => { setDistillOpen(false) }}
-          onSaved={handleDistillSaved}
-        />
       )}
     </section>
   )

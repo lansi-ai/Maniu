@@ -19,6 +19,9 @@ import { queryKeys } from './state/query-keys.ts'
 import { createPendingStore, usePendingItems } from './state/pending-store.ts'
 import { createSessionsStore, sortSessions, useFinishedSessionIds, useSessions } from './state/sessions-store.ts'
 import { createUiStore, useUiStore } from './state/ui-store.ts'
+import {
+  defaultResourceDistillStore, useResourceDistillJob,
+} from './state/resource-distill-store.ts'
 import { translate, type MessageKey, type Translate } from './locale.ts'
 import { browserStorage, markWelcomeSeen, usePreferences, welcomeSeen } from './prefs.ts'
 import { useCloudSession } from './account/use-cloud.ts'
@@ -33,6 +36,7 @@ import { TasksPage } from './pages/tasks.tsx'
 import { OfficePage } from './pages/office.tsx'
 import { TalentsPage } from './pages/talents.tsx'
 import { PrototypeLibraryPage } from './pages/prototype-library.tsx'
+import { ResourceDistillModal } from './pages/resource-distill-modal.tsx'
 import { artifactSettledThisRun, PrototypePage } from './pages/prototype-page.tsx'
 import { EasyWorkbench, useExperienceMode } from './pages/easy-workbench.tsx'
 import { SaveProjectTemplateModal } from './pages/save-project-template-modal.tsx'
@@ -215,6 +219,8 @@ function AppInner(): JSX.Element {
   const t = useCallback<Translate>((key, params) => translate(prefs.locale, key, params), [prefs.locale])
   const [host, setHost] = useState<HostState>({ kind: 'starting' })
   const queryClient = useQueryClient()
+  /** 资源库沉淀任务在活动会话中心与资源库按钮之间共用同一份视图。 */
+  const distillJob = useResourceDistillJob()
   /** 主窗口模型目录：与工作室目录形状不同，单独占一份查询缓存。 */
   const catalogQuery = useQuery({
     queryKey: queryKeys.appModelCatalog(),
@@ -1718,6 +1724,9 @@ function AppInner(): JSX.Element {
                   titles={titles}
                   runs={taskRuns}
                   finishedSessionIds={finishedSessionIds}
+                  distillJob={distillJob}
+                  onOpenDistillTask={() => { defaultResourceDistillStore.getState().openProgress() }}
+                  onMarkDistillRead={() => { defaultResourceDistillStore.getState().markFailureRead() }}
                   onSelectSession={(sessionId) => {
                     setPage('chat')
                     selectSession(sessionId)
@@ -1730,6 +1739,16 @@ function AppInner(): JSX.Element {
                   }}
                 />
               )}
+            />
+
+            <ResourceDistillModal
+              store={defaultResourceDistillStore}
+              t={t}
+              onOpenSession={(sessionId) => { void focusSessionInMainWindow(sessionId) }}
+              onSaved={() => {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.cloudResourceList('all', false) })
+                void queryClient.invalidateQueries({ queryKey: queryKeys.cloudResources('all', false) })
+              }}
             />
 
             <div className="shell-body">

@@ -8,10 +8,11 @@
 import { useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { Button, Popover } from '@heroui/react'
-import { AlertTriangle, Bell, CheckCircle2, Frame, MessageSquare } from 'lucide-react'
+import { AlertTriangle, Bell, CheckCircle2, Frame, MessageSquare, Sparkles } from 'lucide-react'
 import type { PrototypeStudioDockState } from '@maniu/desktop/contract'
 import type { Translate } from '../locale.ts'
 import type { SessionSummary } from '../store.ts'
+import type { ResourceDistillJobView } from '../state/resource-distill-store.ts'
 import { summarizeTaskRun, type TaskRunRecord } from './task-runs.ts'
 import { TEMPLATE_SCOPE_ID } from '../prototype/remote.ts'
 
@@ -28,16 +29,22 @@ export interface ActiveSessionsPopoverProps {
   readonly runs: readonly TaskRunRecord[]
   /** 刚结束的会话号（新的在前）；用于补足「最近动态」里的普通会话。 */
   readonly finishedSessionIds?: readonly string[] | undefined
+  /** 资源库沉淀任务；有值时接管同会话的普通会话行。 */
+  readonly distillJob?: ResourceDistillJobView | undefined
   readonly onSelectSession: (sessionId: string) => void
   readonly onOpenHistory: (runId: string | null) => void
   readonly onRestoreStudio: () => void
   readonly onCloseStudio: () => void
+  /** 点沉淀任务行时弹回任务卡。 */
+  readonly onOpenDistillTask?: (() => void) | undefined
+  /** 点失败行或清除提醒时标记沉淀失败已读。 */
+  readonly onMarkDistillRead?: (() => void) | undefined
 }
 
 /** 动态行。 */
 interface ActivityRow {
   readonly key: string
-  readonly kind: 'studio' | 'chat' | 'run'
+  readonly kind: 'studio' | 'chat' | 'run' | 'distill'
   readonly title: string
   readonly detail: string
   readonly status: 'running' | 'done' | 'failed'
@@ -55,7 +62,9 @@ const RECENT_LIMIT = 5
  * @returns 标题栏入口按钮与活动会话弹层。
  */
 export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.Element {
-  const { t, studio, sessions, titles, runs, finishedSessionIds } = props
+  const { t, studio, sessions, titles, runs, finishedSessionIds, distillJob } = props
+  const distillActive = distillJob !== undefined && distillJob.active
+  const distillSessionId = distillActive ? distillJob.sessionId : null
   /** 用户已经清掉的失败提醒；新失败键不在集合里，红点会自己回来。 */
   const [readKeys, setReadKeys] = useState<ReadonlySet<string>>(() => new Set())
 
@@ -76,8 +85,23 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
         unread: false,
       })
     }
+    if (distillJob !== undefined && distillActive && distillJob.running && distillSessionId !== null) {
+      rows.push({
+        key: 'distill',
+        kind: 'distill',
+        title: t('resourceDistill.activityTitle', {
+          label: distillJob.sourceLabel,
+          done: distillJob.doneCount,
+          total: distillJob.total,
+        }),
+        detail: distillJob.detail,
+        status: 'running',
+        unread: false,
+        sessionId: distillSessionId,
+      })
+    }
     for (const session of sessions) {
-      if (!session.running) continue
+      if (!session.running || (distillSessionId !== null && session.sessionId === distillSessionId)) continue
       rows.push({
         key: `session:${session.sessionId}`,
         kind: 'chat',
@@ -89,7 +113,7 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
       })
     }
     return rows
-  }, [sessions, studio, t, titles])
+  }, [distillActive, distillJob, distillSessionId, sessions, studio, t, titles])
 
   const recentRows = useMemo<readonly ActivityRow[]>(() => {
     const terminal = runs
@@ -115,7 +139,8 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
       })
     const finished = (finishedSessionIds ?? []).flatMap((sessionId): ActivityRow[] => {
       const session = sessions.find(item => item.sessionId === sessionId)
-      if (session === undefined || session.running) return []
+      if (session === undefined || session.running
+        || (distillSessionId !== null && sessionId === distillSessionId)) return []
       return [{
         key: `session:${sessionId}`,
         kind: 'chat',
@@ -126,15 +151,32 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
         sessionId,
       }]
     })
+    const distillRows: ActivityRow[] = distillJob !== undefined && distillActive && !distillJob.running
+      ? [{
+        key: 'distill',
+        kind: 'distill',
+        title: t('resourceDistill.activityTitle', {
+          label: distillJob.sourceLabel,
+          done: distillJob.doneCount,
+          total: distillJob.total,
+        }),
+        detail: distillJob.failed
+          ? (distillJob.detail === '' ? t('resourceDistill.recentFailed') : distillJob.detail)
+          : t('resourceDistill.recentDone'),
+        status: distillJob.failed ? 'failed' : 'done',
+        unread: distillJob.failed && distillJob.unreadFailure,
+        ...(distillSessionId === null ? {} : { sessionId: distillSessionId }),
+      }]
+      : []
     const seen = new Set<string>()
-    return [...terminal, ...finished]
+    return [...distillRows, ...terminal, ...finished]
       .filter((row) => {
         if (seen.has(row.key)) return false
         seen.add(row.key)
         return true
       })
       .slice(0, RECENT_LIMIT)
-  }, [finishedSessionIds, readKeys, runs, sessions, t, titles])
+  }, [distillActive, distillJob, distillSessionId, finishedSessionIds, readKeys, runs, sessions, t, titles])
 
   const runningCount = runningRows.length
   const unreadCount = recentRows.filter(row => row.status === 'failed' && row.unread).length
@@ -164,6 +206,9 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
       for (const row of recentRows) if (row.status === 'failed') next.add(row.key)
       return next.size === current.size ? current : next
     })
+    if (distillJob !== undefined && distillActive && distillJob.failed && distillJob.unreadFailure) {
+      props.onMarkDistillRead?.()
+    }
   }
 
   /**
@@ -172,6 +217,11 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
    */
   const openRow = (row: ActivityRow): void => {
     if (row.status === 'failed') markRead(row.key)
+    if (row.kind === 'distill') {
+      if (row.status === 'failed') props.onMarkDistillRead?.()
+      props.onOpenDistillTask?.()
+      return
+    }
     if (row.runId !== undefined) {
       props.onOpenHistory(row.runId)
       return
@@ -231,7 +281,8 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
                         <button
                           type="button"
                           className="titlebar-sessions-item-main"
-                          data-testid={row.kind === 'studio' ? 'titlebar-active-studio' : 'titlebar-active-session'}
+                          data-testid={row.kind === 'studio' ? 'titlebar-active-studio'
+                            : row.kind === 'distill' ? 'titlebar-active-distill' : 'titlebar-active-session'}
                           onClick={() => {
                             if (row.kind === 'studio') props.onRestoreStudio()
                             else openRow(row)
@@ -240,7 +291,9 @@ export function ActiveSessionsPopover(props: ActiveSessionsPopoverProps): JSX.El
                           <span className={`titlebar-sessions-icon titlebar-sessions-icon-${row.kind}`} aria-hidden="true">
                             {row.kind === 'studio'
                               ? <Frame size={13} />
-                              : <MessageSquare size={13} />}
+                              : row.kind === 'distill'
+                                ? <Sparkles size={13} />
+                                : <MessageSquare size={13} />}
                           </span>
                           <span className="titlebar-sessions-main">
                             <span className="titlebar-sessions-row">

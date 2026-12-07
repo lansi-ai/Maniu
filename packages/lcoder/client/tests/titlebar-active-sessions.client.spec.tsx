@@ -97,6 +97,9 @@ async function render(props: Partial<ActiveSessionsPopoverProps> = {}): Promise<
         runs={props.runs ?? []}
         titles={props.titles}
         finishedSessionIds={props.finishedSessionIds}
+        distillJob={props.distillJob}
+        onOpenDistillTask={props.onOpenDistillTask ?? vi.fn()}
+        onMarkDistillRead={props.onMarkDistillRead ?? vi.fn()}
         onSelectSession={props.onSelectSession ?? vi.fn()}
         onOpenHistory={props.onOpenHistory ?? vi.fn()}
         onRestoreStudio={props.onRestoreStudio ?? vi.fn()}
@@ -179,6 +182,50 @@ describe('Titlebar 活动会话中心', () => {
     await flush()
     expect(trigger().getAttribute('data-state')).toBe('idle')
     expect(inBody('titlebar-recent-activity')?.querySelector('.titlebar-sessions-unread')).toBeNull()
+  })
+
+  it('沉淀任务接管同会话行，失败未读进最近动态并能弹回任务卡', async () => {
+    const onOpenDistillTask = vi.fn()
+    const onMarkDistillRead = vi.fn()
+    const job = {
+      active: true,
+      sourceLabel: '直销系统-V1.0.20',
+      sessionId: 's-distill',
+      running: true,
+      failed: false,
+      doneCount: 2,
+      total: 4,
+      detail: '正在同会话生成页面模板…',
+      unreadFailure: false,
+    }
+    await render({
+      sessions: [session('s-distill', true, '工具任务 · 沉淀 · 直销系统-V1.0.20')],
+      distillJob: job,
+      onOpenDistillTask,
+      onMarkDistillRead,
+    })
+    expect(trigger().getAttribute('data-state')).toBe('running')
+    await openPopover()
+    const row = inBody('titlebar-active-distill')
+    expect(row?.textContent).toContain('沉淀 · 直销系统-V1.0.20')
+    expect(row?.textContent).toContain('2/4')
+    expect(document.body.querySelector('[data-testid="titlebar-active-session"]')).toBeNull()
+    await act(async () => { row?.click() })
+    expect(onOpenDistillTask).toHaveBeenCalledTimes(1)
+
+    await render({
+      distillJob: { ...job, running: false, failed: true, unreadFailure: true, detail: '上游响应超时' },
+      onOpenDistillTask,
+      onMarkDistillRead,
+    })
+    expect(trigger().getAttribute('data-state')).toBe('error')
+    if (inBody('titlebar-active-sessions-popover') === null) await openPopover()
+    const recent = inBody('titlebar-recent-activity')
+    expect(recent?.textContent).toContain('沉淀 · 直销系统-V1.0.20')
+    expect(recent?.querySelector('.titlebar-sessions-unread')).not.toBeNull()
+    await act(async () => { recent?.click() })
+    expect(onOpenDistillTask).toHaveBeenCalledTimes(2)
+    expect(onMarkDistillRead).toHaveBeenCalledTimes(1)
   })
 
   it('刚结束的会话进入最近动态并能切回该对话', async () => {

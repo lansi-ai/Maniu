@@ -3,9 +3,14 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RemoteResult, StreamFrame } from '@maniu/desktop/contract'
 import { PROTOTYPE_TEMPLATES_STORAGE_KEY } from '../src/prototype/templates.ts'
-import { parseResourceDistillOutput, saveDistilledResources, buildResourceDistillPrompt } from '../src/prototype/resource-distill.ts'
+import {
+  parseResourceDistillOutput, saveDistilledResources, buildResourceDistillPrompt,
+  runResourceDistillSteps, type DistillBridge, type ResourceDistillEvent, type ResourceDistillResume,
+} from '../src/prototype/resource-distill.ts'
 import { ResourceDistillModal } from '../src/pages/resource-distill-modal.tsx'
+import { createResourceDistillStore, type DistillStepRunner } from '../src/state/resource-distill-store.ts'
 
 const TOKENS = `:root {
   --bg-canvas: #f3f4f6;
@@ -76,6 +81,20 @@ describe('buildResourceDistillPrompt', () => {
     expect(prompt).toContain('离线可运行')
     expect(prompt).toContain('tailwind.config.ts')
     expect(prompt).toContain('希望更紧凑')
+    expect(prompt).toContain('不要照搬后端接口')
+    expect(prompt).toContain('脱敏演示数据')
+  })
+
+  it('单轮限定只要求 library 或 template 对象', () => {
+    const style = buildResourceDistillPrompt(
+      { style: true, template: true }, [], false, undefined, 'style',
+    )
+    expect(style).toContain('本轮只输出 library 对象')
+    expect(style).not.toContain('本轮只输出 template 对象')
+    const template = buildResourceDistillPrompt(
+      { style: true, template: true }, [], false, undefined, 'template',
+    )
+    expect(template).toContain('本轮只输出 template 对象')
   })
 })
 
@@ -152,6 +171,7 @@ afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
   localStorage.clear()
+  vi.useRealTimers()
 })
 
 async function press(node: Element | null): Promise<void> {
@@ -208,7 +228,9 @@ describe('ResourceDistillModal', () => {
     })
     expect(modal()?.querySelector('[data-testid="resource-distill-save"]')?.hasAttribute('disabled')).toBe(true)
     await press(modal()?.querySelector('[data-testid="resource-distill-pick-code"]') ?? null)
-    expect(modal()?.querySelector('[data-testid="resource-distill-chip"]')?.textContent).toContain('src/Home.tsx')
+    const dirChip = modal()?.querySelector('[data-testid="resource-distill-dir-chip"]')
+    expect(dirChip?.textContent).toContain('demo')
+    expect(dirChip?.textContent).toContain('1 个文件')
     await press(modal()?.querySelector('[data-testid="resource-distill-save"]') ?? null)
 
     expect(distill).toHaveBeenCalledTimes(1)
@@ -216,6 +238,188 @@ describe('ResourceDistillModal', () => {
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({
       libraryId: expect.any(String), templateId: expect.any(String),
     }))
+    // 保存后弹窗不关，原地切到进度卡；完成并查看才收尾关窗。
+    expect(modal()?.querySelector('[data-testid="resource-distill-progress"]')).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    await press(modal()?.querySelector('[data-testid="resource-distill-finish"]') ?? null)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+/** 记录提示词与调用的宿主桥替身；每轮提示后喂一段流并结束。 */
+function fakeHost(replies: readonly string[], afterPrompt?: () => void): {
+  readonly bridge: DistillBridge
+  readonly prompts: readonly { readonly sessionId: string; readonly content: string }[]
+  readonly calls: readonly { readonly method: string; readonly args: object }[]
+} {
+  const prompts: { readonly sessionId: string; readonly content: string }[] = []
+  const calls: { readonly method: string; readonly args: object }[] = []
+  const listeners: ((streamId: string, frame: StreamFrame) => void)[] = []
+  let promptIndex = 0
+  const bridge: DistillBridge = {
+    call: async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+      calls.push({ method, args })
+      if (namespace === 'session' && method === 'create') {
+        return { ok: true, value: { sessionId: 'session-distill-test' } }
+      }
+      if (namespace === 'session' && method === 'events') {
+        return {
+          ok: true,
+          value: {
+            records: [{
+              type: 'event',
+              event: { type: 'assistant/message', data: { message: { content: replies[promptIndex - 1] ?? '' } } },
+            }],
+          },
+        }
+      }
+      if (namespace === 'session' && method === 'prompt') {
+        const request = (args as { request: { sessionId: string; content: string } }).request
+        prompts.push({ sessionId: request.sessionId, content: JSON.stringify(request.content) })
+        promptIndex += 1
+        const chunk = replies[promptIndex - 1] ?? ''
+        queueMicrotask(() => {
+          afterPrompt?.()
+          for (const listener of [...listeners]) {
+            listener('stream-1', {
+              kind: 'item',
+              value: { type: 'assistant-stream', frame: { type: 'chunk', chunk } },
+            })
+            listener('stream-1', {
+              kind: 'item',
+              value: { type: 'assistant-stream', frame: { type: 'end', outcome: { kind: 'committed' } } },
+            })
+          }
+        })
+      }
+      return { ok: true, value: {} }
+    },
+    openStream: async () => 'stream-1',
+    onStreamFrame: (listener) => {
+      listeners.push(listener)
+      return () => { /* 测试替身不维护订阅表 */ }
+    },
+    cancelStream: async () => {},
+  }
+  return { bridge, prompts, calls }
+}
+
+describe('runResourceDistillSteps', () => {
+  const codeFiles = [{ relativePath: 'tailwind.config.ts', content: 'export default {}' }]
+
+  it('只建一次会话，两轮复用上下文，逐轮落盘并上报字数', async () => {
+    localStorage.clear()
+    const host = fakeHost([output(true, false), output(false, true)])
+    const events: ResourceDistillEvent[] = []
+    const created: string[] = []
+    const result = await runResourceDistillSteps(
+      { targets: { style: true, template: true }, codeFiles, images: [] },
+      {
+        bridge: host.bridge,
+        sourceLabel: '直销系统-V1.0.20',
+        onSessionCreated: (id) => { created.push(id) },
+        onEvent: (event) => { events.push(event) },
+      },
+    )
+
+    expect(created).toEqual(['session-distill-test'])
+    expect(host.calls.filter(call => call.method === 'create')).toHaveLength(1)
+    expect(host.prompts).toHaveLength(2)
+    expect(host.prompts[0]?.content).toContain('tailwind.config.ts')
+    expect(host.prompts[1]?.content).not.toContain('tailwind.config.ts')
+    expect(host.prompts[1]?.content).toContain('本轮只输出 template 对象')
+    const rename = host.calls.find(call => call.method === 'rename')?.args as { request: { title: string } }
+    expect(rename.request.title).toBe('工具任务 · 沉淀 · 直销系统-V1.0.20')
+    expect(result.libraryId).not.toBeNull()
+    expect(result.templateId).not.toBeNull()
+    const templates = JSON.parse(localStorage.getItem(PROTOTYPE_TEMPLATES_STORAGE_KEY) ?? '[]') as { libraryId: string }[]
+    expect(templates.at(-1)?.libraryId).toBe(result.libraryId)
+    expect(events.filter(event => event.type === 'stream')).toHaveLength(2)
+    expect(events.filter(event => event.type === 'step' && event.status === 'done').map(event => event.step))
+      .toContain('style')
+  })
+
+  it('只选模板时第一轮直接带材料', async () => {
+    localStorage.clear()
+    const host = fakeHost([output(false, true)])
+    const result = await runResourceDistillSteps(
+      { targets: { style: false, template: true }, codeFiles, images: [] },
+      { bridge: host.bridge, sourceLabel: 'demo' },
+    )
+    expect(host.prompts).toHaveLength(1)
+    expect(host.prompts[0]?.content).toContain('tailwind.config.ts')
+    expect(result.libraryId).toBeNull()
+    expect(result.templateId).not.toBeNull()
+  })
+
+  it('断点重试复用会话与已保存素材，只续跑模板轮', async () => {
+    localStorage.clear()
+    const host = fakeHost([output(false, true)])
+    const resume: ResourceDistillResume = { sessionId: 'session-existing', libraryId: 'lib-existing' }
+    await runResourceDistillSteps(
+      { targets: { style: true, template: true }, codeFiles, images: [] },
+      { bridge: host.bridge, resume },
+    )
+    expect(host.calls.filter(call => call.method === 'create')).toHaveLength(0)
+    expect(host.prompts).toHaveLength(1)
+    expect(host.prompts[0]?.sessionId).toBe('session-existing')
+  })
+
+  it('取消时跟随流停掉并通知会话 abort', async () => {
+    const controller = new AbortController()
+    const host = fakeHost([output(true, false)], () => { controller.abort() })
+    await expect(runResourceDistillSteps(
+      { targets: { style: true, template: false }, codeFiles, images: [] },
+      { bridge: host.bridge, signal: controller.signal },
+    )).rejects.toThrow()
+    expect(controller.signal.aborted).toBe(true)
+    expect(host.calls.some(call => call.method === 'abort')).toBe(true)
+  })
+})
+
+describe('resource distill store', () => {
+  it('计时、失败快照与断点重试都由 store 内维护', async () => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    const store = createResourceDistillStore()
+    let attempt = 0
+    let seenResume: ResourceDistillResume | undefined
+    const run: DistillStepRunner = async (args) => {
+      attempt += 1
+      seenResume = args.resume
+      args.onEvent({ type: 'session', sessionId: 'session-store' })
+      args.onEvent({ type: 'saved', libraryId: 'lib-1', templateId: null })
+      if (attempt === 1) {
+        args.onEvent({ type: 'step', step: 'scan', status: 'done' })
+        args.onEvent({ type: 'step', step: 'style', status: 'done' })
+        args.onEvent({ type: 'failure', step: 'template', message: 'timeout' })
+        throw new Error('timeout')
+      }
+      args.onEvent({ type: 'step', step: 'template', status: 'done' })
+      return { sessionId: 'session-store', libraryId: 'lib-1', templateId: 'tpl-1' }
+    }
+
+    await store.getState().start({
+      sourceLabel: 'demo',
+      request: { targets: { style: true, template: true }, codeFiles: [], images: [] },
+      run,
+      describe: event => event.type,
+    })
+    vi.advanceTimersByTime(1000)
+    expect(store.getState().elapsedSeconds).toBe(1)
+    expect(store.getState().steps.find(step => step.id === 'template')?.status).toBe('error')
+    expect(store.getState().sessionId).toBe('session-store')
+    expect(store.getState().savedResult?.libraryId).toBe('lib-1')
+
+    await store.getState().retryFailed()
+    expect(seenResume?.sessionId).toBe('session-store')
+    expect(seenResume?.libraryId).toBe('lib-1')
+    expect(seenResume?.completed).toEqual(['scan', 'style'])
+    expect(store.getState().unreadFailure).toBe(false)
+    await Promise.resolve()
+    expect(store.getState().steps.find(step => step.id === 'template')?.status).toBe('done')
+    expect(store.getState().savedResult?.templateId).toBe('tpl-1')
+    store.getState().finishAndReset()
+    expect(store.getState().steps).toHaveLength(0)
   })
 })

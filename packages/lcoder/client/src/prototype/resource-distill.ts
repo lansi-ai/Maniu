@@ -131,6 +131,7 @@ function textField(value: unknown, field: string): string | undefined {
  * @param codeFiles - 已扫描的代码文件，按优先级排列。
  * @param hasImages - 是否随请求附带了截图。
  * @param note - 用户的补充要求。
+ * @param only - 单轮限定输出对象；缺省按 targets 输出。
  * @returns 发给若汐岗位的完整提示词。
  */
 export function buildResourceDistillPrompt(
@@ -138,9 +139,12 @@ export function buildResourceDistillPrompt(
   codeFiles: readonly ResourceDistillCodeFile[],
   hasImages: boolean,
   note?: string,
+  only?: 'style' | 'template',
 ): string {
   const parts: string[] = [
     '你是慢牛资源库的素材沉淀助手。请分析用户提供的截图与前端代码，提炼可复用的设计素材与页面模板。',
+    '只提炼视觉结构、布局、配色与表层演示交互（Tab、弹窗、筛选与脱敏演示数据）。',
+    '不要照搬后端接口、鉴权守卫与真实业务状态逻辑；源码只作为视觉线索阅读。',
     '只输出一个以 ```json 开头、以 ``` 结尾的代码块，块内是严格 JSON；不要输出任何解释、前言或块外文字。',
     'JSON 顶层只能包含下面被要求的对象，不能增加其它键。',
   ]
@@ -165,6 +169,8 @@ export function buildResourceDistillPrompt(
       '不引用外链脚本字体图片、内容必须中文且对真实姓名手机号等敏感信息脱敏。',
     )
   }
+  if (only === 'style') parts.push('本轮只输出 library 对象，不要输出 template 对象。')
+  if (only === 'template') parts.push('本轮只输出 template 对象，不要输出 library 对象。')
   if (hasImages) parts.push('已附带截图，请结合截图判断配色、密度与页面结构。')
   if (codeFiles.length > 0) {
     parts.push('以下是代码目录的只读正文，路径统一用 /：')
@@ -312,11 +318,13 @@ function pagesOf(template: DistilledTemplate): readonly TemplatePageMapping[] {
  * 把校验后的输出直接写入本机素材库与模板库。
  * @param parsed - 校验后的沉淀结果。
  * @param targets - 本次要求的沉淀目标。
+ * @param libraryIdOverride - 第二轮模板绑定的已有素材库；缺省用本轮新建库或默认库。
  * @returns 新建的资源 id；未要求的类型为 null。
  */
 export function saveDistilledResources(
   parsed: ParsedResourceDistill,
   targets: ResourceDistillTargets,
+  libraryIdOverride?: string | null,
 ): ResourceDistillResult {
   let libraryId: string | null = null
   let templateId: string | null = null
@@ -342,7 +350,7 @@ export function saveDistilledResources(
       category: categoryOf(template.category),
       ...(categoryOf(template.category) === 'custom' ? { customCategoryLabel: template.category } : {}),
       portal: template.portal,
-      libraryId: libraryId ?? DEFAULT_PROTOTYPE_LIBRARY_ID,
+      libraryId: libraryIdOverride ?? libraryId ?? DEFAULT_PROTOTYPE_LIBRARY_ID,
       summary: template.summary,
       pages: pagesOf(template),
       designGuide: template.summary,
@@ -379,27 +387,46 @@ function assistantFrameOf(value: unknown): { readonly chunk: string; readonly en
   return undefined
 }
 
+/** 取消时由引擎抛出的内部错误；界面只看 AbortSignal 的 aborted 标记。 */
+const DISTILL_ABORTED = 'resource-distill-aborted'
+
+/** 等待跟随流的选项。 */
+interface WaitAssistantOptions {
+  /** 流式字数回调；每收到一段正文就报累计字数。 */
+  readonly onChars?: (chars: number) => void
+  /** 取消信号；取消时收掉流并按取消错误结束等待。 */
+  readonly signal?: AbortSignal
+}
+
 /** 等待跟随流里本轮助手回复结束；超时或非提交结束都按空正文返回。 */
 function waitForAssistant(
   bridge: DistillBridge,
   streamId: string,
   chunks: { index: number; text: string }[],
+  options: WaitAssistantOptions = {},
 ): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const state: {
       done: boolean
       off: () => void
+      offAbort: () => void
       timer?: ReturnType<typeof setTimeout>
-    } = { done: false, off: () => {} }
-    const finish = (): void => {
+    } = { done: false, off: () => {}, offAbort: () => {} }
+    const finish = (aborted = false): void => {
       if (state.done) return
       state.done = true
       if (state.timer !== undefined) clearTimeout(state.timer)
       state.off()
-      resolve()
+      state.offAbort()
+      if (aborted) reject(new Error(DISTILL_ABORTED))
+      else resolve()
+    }
+    const onAbort = (): void => {
+      void bridge.cancelStream?.(streamId)
+      finish(true)
     }
     state.off = bridge.onStreamFrame((id: string, frame: StreamFrame) => {
-      if (id !== streamId) return
+      if (state.done || id !== streamId) return
       if (frame.kind === 'end' || frame.kind === 'error') {
         finish()
         return
@@ -407,10 +434,21 @@ function waitForAssistant(
       if (frame.kind !== 'item') return
       const delta = assistantFrameOf(frame.value)
       if (delta === undefined) return
-      if (delta.chunk !== '') chunks.push({ index: chunks.length, text: delta.chunk })
+      if (delta.chunk !== '') {
+        chunks.push({ index: chunks.length, text: delta.chunk })
+        options.onChars?.(chunks.reduce((count, chunk) => count + chunk.text.length, 0))
+      }
       if (delta.ended) finish()
     })
-    state.timer = setTimeout(finish, 5 * 60_000)
+    if (options.signal !== undefined) {
+      if (options.signal.aborted) {
+        onAbort()
+        return
+      }
+      options.signal.addEventListener('abort', onAbort, { once: true })
+      state.offAbort = () => { options.signal?.removeEventListener('abort', onAbort) }
+    }
+    state.timer = setTimeout(() => finish(), 5 * 60_000)
   })
 }
 
@@ -458,10 +496,227 @@ async function readFinalReply(call: DistillBridge['call'], sessionId: string): P
   return last?.text ?? ''
 }
 
+/** 细粒度步骤标识；清单顺序为扫描、素材、模板、入库。 */
+export type ResourceDistillStepId = 'scan' | 'style' | 'template' | 'save'
+
+/** 细粒度进度事件；`detail` 文案由界面按事件本地化。 */
+export type ResourceDistillEvent =
+  | { readonly type: 'session'; readonly sessionId: string }
+  | { readonly type: 'step'; readonly step: ResourceDistillStepId; readonly status: 'running' | 'done' }
+  | { readonly type: 'stream'; readonly step: 'style' | 'template'; readonly chars: number }
+  | { readonly type: 'saved'; readonly libraryId: string | null; readonly templateId: string | null }
+  | { readonly type: 'failure'; readonly step: ResourceDistillStepId; readonly message: string }
+
+/** 断点续跑信息：复用同一会话，已完成步骤由会话号与已保存 id 推断。 */
+export interface ResourceDistillResume {
+  readonly sessionId: string
+  readonly libraryId?: string | null
+  readonly templateId?: string | null
+  readonly completed?: readonly ResourceDistillStepId[]
+}
+
+/** 两轮执行的回调；会话创建后立刻拿到 id，流式字数与步骤变化都向外报。 */
+export interface ResourceDistillRunOptions {
+  /** 宿主桥替身；缺省用渲染端窄 IPC。 */
+  readonly bridge?: DistillBridge
+  /** 会话标题里的来源名。 */
+  readonly sourceLabel?: string
+  /** 断点续跑的会话与已保存结果。 */
+  readonly resume?: ResourceDistillResume
+  /** 取消信号。 */
+  readonly signal?: AbortSignal
+  /** 会话创建成功后的即时回调。 */
+  readonly onSessionCreated?: (sessionId: string) => void
+  /** 步骤与流式事件。 */
+  readonly onEvent?: (event: ResourceDistillEvent) => void
+}
+
+/** 细粒度执行的回执，带复用的会话号。 */
+export interface ResourceDistillStepResult extends ResourceDistillResult {
+  readonly sessionId: string
+}
+
+/** 取消前抛出，交给调用方按 AbortSignal 判定。 */
+function assertNotAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw new Error(DISTILL_ABORTED)
+}
+
+/** 单轮请求的内部参数。 */
+interface DistillRoundArgs {
+  readonly bridge: DistillBridge
+  readonly sessionId: string
+  readonly targets: ResourceDistillTargets
+  readonly codeFiles: readonly ResourceDistillCodeFile[]
+  readonly images: readonly ResourceDistillImage[]
+  readonly note: string | undefined
+  readonly only: 'style' | 'template'
+  readonly carryMaterials: boolean
+  readonly signal: AbortSignal | undefined
+  readonly onChars: (chars: number) => void
+}
+
 /**
- * 建工具任务会话、跟随流拿完整回复、解析并直接入库。
+ * 在既有会话里跑一轮：第一轮带全量材料，第二轮只带短指令复用上下文。
+ * @param args - 会话、目标、材料与进度回调。
+ * @returns 校验通过的本轮输出。
+ */
+async function runDistillRound(args: DistillRoundArgs): Promise<ParsedResourceDistill> {
+  assertNotAborted(args.signal)
+  const prompt = buildResourceDistillPrompt(
+    args.targets,
+    args.carryMaterials ? args.codeFiles : [],
+    args.carryMaterials && args.images.length > 0,
+    args.carryMaterials ? args.note : undefined,
+    args.only,
+  )
+  const chunks: { index: number; text: string }[] = []
+  const streamId = await args.bridge.openStream('session', 'follow', {
+    request: { address: { kind: 'session', sessionId: args.sessionId }, activate: true, assistantStream: true, maxMessages: 20 },
+  })
+  const waiting = waitForAssistant(args.bridge, streamId, chunks, {
+    onChars: args.onChars,
+    signal: args.signal,
+  })
+  const content = args.carryMaterials ? buildPromptContent(prompt, imagesOf(args.images)) : prompt
+  const accepted = await args.bridge.call('session', 'prompt', {
+    request: {
+      requestId: `distill-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      sessionId: args.sessionId,
+      mode: 'queue',
+      content,
+    },
+  })
+  if (!accepted.ok) {
+    await args.bridge.cancelStream?.(streamId)
+    throw new Error(`${accepted.error.code}: ${accepted.error.message}`)
+  }
+  await waiting
+  await args.bridge.cancelStream?.(streamId)
+  assertNotAborted(args.signal)
+
+  const streamed = chunks.sort((left, right) => left.index - right.index).map(chunk => chunk.text).join('')
+  const final = await readFinalReply(args.bridge.call, args.sessionId)
+  const output = final.trim() === '' ? streamed : final
+  const parsed = parseResourceDistillOutput(output, args.targets)
+  if (!parsed.ok) throw new Error(parsed.reason)
+  return parsed.value
+}
+
+/**
+ * 两轮沉淀：样式轮带全量源码与截图、只输出 library；模板轮在同一会话续跑、只输出 template。
  *
- * 会话固定 `maniu-prototype` 岗位，标题以工具任务前缀开头；不触碰项目任务系统。
+ * 只建一次工具任务会话；传入已有 sessionId 与已保存 id 时跳过成功步骤，只续跑未完成轮次。
+ * @param request - 材料、目标与补充要求。
+ * @param options - 桥、来源名、断点信息、取消信号与进度回调。
+ * @returns 素材库与模板 id，以及本次使用的会话号。
+ * @throws 建会话、发消息、解析或入库失败时抛出带原因的错误。
+ */
+export async function runResourceDistillSteps(
+  request: ResourceDistillRequest,
+  options: ResourceDistillRunOptions = {},
+): Promise<ResourceDistillStepResult> {
+  const bridge = options.bridge ?? defaultBridge()
+  const signal = options.signal
+  const emit = (event: ResourceDistillEvent): void => { options.onEvent?.(event) }
+  const mark = (step: ResourceDistillStepId, status: 'running' | 'done'): void => {
+    emit({ type: 'step', step, status })
+  }
+  const sourceLabel = options.sourceLabel ?? '素材与模板'
+  let sessionId = options.resume?.sessionId ?? ''
+
+  try {
+    assertNotAborted(signal)
+    mark('scan', 'running')
+    if (sessionId === '') {
+      const created = await bridge.call('session', 'create', {
+        request: { agentPreset: DISTILL_AGENT_PRESET },
+      })
+      if (!created.ok) throw new Error(`${created.error.code}: ${created.error.message}`)
+      if (!isRecord(created.value) || typeof created.value.sessionId !== 'string') {
+        throw new Error('沉淀会话创建失败：没有拿到会话号')
+      }
+      sessionId = created.value.sessionId
+      emit({ type: 'session', sessionId })
+      options.onSessionCreated?.(sessionId)
+      await bridge.call('session', 'rename', {
+        request: { sessionId, title: `${UTILITY_SESSION_TITLE_PREFIX}沉淀 · ${sourceLabel}` },
+      }).catch(() => undefined)
+
+      const binding = resolveRoleModel(DISTILL_AGENT_PRESET)
+      if (binding !== null && binding.provider !== '' && binding.model !== '') {
+        await bridge.call('session', 'selectModel', {
+          request: {
+            sessionId,
+            provider: binding.provider,
+            model: binding.model,
+            ...(binding.reasoningEffort === undefined ? {} : { reasoningEffort: binding.reasoningEffort }),
+          },
+        }).catch(() => undefined)
+      } else {
+        await selectCatalogModel(bridge, sessionId)
+      }
+    }
+    mark('scan', 'done')
+
+    const completed = new Set(options.resume?.completed ?? [])
+    let libraryId = options.resume?.libraryId ?? null
+    let templateId = options.resume?.templateId ?? null
+
+    if (request.targets.style && libraryId === null && !completed.has('style')) {
+      mark('style', 'running')
+      try {
+        const parsed = await runDistillRound({
+          bridge, sessionId, signal,
+          targets: { style: true, template: false },
+          codeFiles: request.codeFiles, images: request.images, note: request.note,
+          only: 'style', carryMaterials: true,
+          onChars: (chars) => { emit({ type: 'stream', step: 'style', chars }) },
+        })
+        mark('save', 'running')
+        libraryId = saveDistilledResources(parsed, { style: true, template: false }).libraryId
+        mark('style', 'done')
+        mark('save', 'done')
+        emit({ type: 'saved', libraryId, templateId })
+      } catch (cause: unknown) {
+        emit({ type: 'failure', step: 'style', message: cause instanceof Error ? cause.message : String(cause) })
+        throw cause
+      }
+    }
+
+    if (request.targets.template && templateId === null && !completed.has('template')) {
+      mark('template', 'running')
+      try {
+        const parsed = await runDistillRound({
+          bridge, sessionId, signal,
+          targets: { style: false, template: true },
+          codeFiles: request.codeFiles, images: request.images, note: request.note,
+          only: 'template',
+          carryMaterials: libraryId === null && !completed.has('style'),
+          onChars: (chars) => { emit({ type: 'stream', step: 'template', chars }) },
+        })
+        mark('save', 'running')
+        templateId = saveDistilledResources(parsed, { style: false, template: true }, libraryId).templateId
+        mark('template', 'done')
+        mark('save', 'done')
+        emit({ type: 'saved', libraryId, templateId })
+      } catch (cause: unknown) {
+        emit({ type: 'failure', step: 'template', message: cause instanceof Error ? cause.message : String(cause) })
+        throw cause
+      }
+    }
+
+    if (libraryId === null && templateId === null) mark('save', 'done')
+    return { sessionId, libraryId, templateId }
+  } catch (cause: unknown) {
+    if (signal?.aborted === true) {
+      await bridge.call('session', 'abort', { request: { sessionId } }).catch(() => undefined)
+    }
+    throw cause
+  }
+}
+
+/**
+ * 兼容旧调用：一次沉淀素材与模板，不关心步骤事件。
  * @param request - 材料、目标与补充要求。
  * @param bridge - 可选的宿主桥替身。
  * @returns 新建的素材库与模板 id。
@@ -471,57 +726,6 @@ export async function runResourceDistill(
   request: ResourceDistillRequest,
   bridge: DistillBridge = defaultBridge(),
 ): Promise<ResourceDistillResult> {
-  const created = await bridge.call('session', 'create', {
-    request: { agentPreset: DISTILL_AGENT_PRESET },
-  })
-  if (!created.ok) throw new Error(`${created.error.code}: ${created.error.message}`)
-  if (!isRecord(created.value) || typeof created.value.sessionId !== 'string') {
-    throw new Error('沉淀会话创建失败：没有拿到会话号')
-  }
-  const sessionId = created.value.sessionId
-  await bridge.call('session', 'rename', {
-    request: { sessionId, title: `${UTILITY_SESSION_TITLE_PREFIX}沉淀素材与模板` },
-  }).catch(() => undefined)
-
-  const binding = resolveRoleModel(DISTILL_AGENT_PRESET)
-  if (binding !== null && binding.provider !== '' && binding.model !== '') {
-    await bridge.call('session', 'selectModel', {
-      request: {
-        sessionId,
-        provider: binding.provider,
-        model: binding.model,
-        ...(binding.reasoningEffort === undefined ? {} : { reasoningEffort: binding.reasoningEffort }),
-      },
-    }).catch(() => undefined)
-  } else {
-    await selectCatalogModel(bridge, sessionId)
-  }
-
-  const chunks: { index: number; text: string }[] = []
-  const streamId = await bridge.openStream('session', 'follow', {
-    request: { address: { kind: 'session', sessionId }, activate: true, assistantStream: true, maxMessages: 20 },
-  })
-  const waiting = waitForAssistant(bridge, streamId, chunks)
-  const prompt = buildResourceDistillPrompt(request.targets, request.codeFiles, request.images.length > 0, request.note)
-  const accepted = await bridge.call('session', 'prompt', {
-    request: {
-      requestId: `distill-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      sessionId,
-      mode: 'queue',
-      content: buildPromptContent(prompt, imagesOf(request.images)),
-    },
-  })
-  if (!accepted.ok) {
-    await bridge.cancelStream?.(streamId)
-    throw new Error(`${accepted.error.code}: ${accepted.error.message}`)
-  }
-  await waiting
-  await bridge.cancelStream?.(streamId)
-
-  const streamed = chunks.sort((left, right) => left.index - right.index).map(chunk => chunk.text).join('')
-  const final = await readFinalReply(bridge.call, sessionId)
-  const output = final.trim() === '' ? streamed : final
-  const parsed = parseResourceDistillOutput(output, request.targets)
-  if (!parsed.ok) throw new Error(parsed.reason)
-  return saveDistilledResources(parsed.value, request.targets)
+  const result = await runResourceDistillSteps(request, { bridge, sourceLabel: '素材与模板' })
+  return { libraryId: result.libraryId, templateId: result.templateId }
 }
