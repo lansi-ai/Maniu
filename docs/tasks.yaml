@@ -5169,6 +5169,18 @@ tracks:
       inferred: false
       note: "改了什么：根因是 normalizePageHtml 用 DOMParser 直接解析片段并只取 body.innerHTML，以 <style>/<script> 开头的精调页会被 HTML5 解析器把这两类节点提升进 head，正文里静默丢失整页样式或前置脚本，资源库模板预览因此裸奔；改为完整文档（含 doctype/html/body）仍走 body 提取，普通片段包进 <template> 解析后从 template 容器序列化，并补 JSDoc 说明这条非显然分支。templates.client.spec.ts 新增一条用例：customHtml 以 @scope 的 <style> 开头，经 buildTemplateStudioDocument 生成文档后断言 <style>、.demo { color: red; } 与正文均保留；既有断言零改动。实际命令与结果：实现线 vitest templates 与 templates-panel 共 2 文件 49 全绿、git diff check 干净、staged lint 与 whitespace 全过；主检出复跑 templates 16 passed，build:artifacts 7/7 gates（32.9s）。未验项：未单独验证旧实现下新用例必然失败（依据解析器行为推定）；未跑 fast-check、全仓 suite、build:check 与真机截图验收；未 push。"
 
+    - id: T-456
+      title: 手机扫码真机预览局域网服务与三入口弹窗
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-455]
+      inferred: false
+      note: "改了什么：新增 desktop mobile-preview-server 纯函数 classifyLanAddresses（过滤回环、虚拟网卡正则、真实 WLAN/以太网优先）与 createMobilePreviewServer（0.0.0.0:0 随机端口、12 字符 base64url token、只放行 /p/<token> 与 /p/<token>/events、SSE 25s ping 与连接计数广播、updateHtml 广播 update、stop 释放端口），buildMobileDeviceHtml 注入 viewport-fit=cover 与真机全屏覆盖样式及 SSE 自动刷新脚本；contract/ipc/preload/bridge 暴露 start/update/stop/get/onState 五个接口，ipc 单例向所有窗口广播状态；新增 Zustand vanilla store 托管跨窗状态（主进程为权威源，syncHtml 按 syncKey 去重），新增零 useEffect/useRef 的 MobilePreviewButton（useSyncExternalStore、qrcode SVG、328px 弹窗、多网卡下拉、纯白二维码卡片、?page 范围切换、复制与排障提示、设备数与停止按钮），文案全走 locale；模板面板/项目原型页/工作室三入口共用该组件，工作室按 syncKey 自动推送热刷新。依赖 qrcode 1.5.4 与 @types/qrcode 1.5.6 由 pnpm add 自然写入 package.json 与锁文件。实际命令与结果：实现线 vitest server 5、client 四份 210 全绿，verify-client-ui-i18n 0 违规，棘轮 207/218 与 58/58 通过、git diff check 干净；主检出 pnpm install --no-frozen-lockfile 26.4s 链接依赖且锁文件无额外改动，tsc -b 产出新 lib/types（仅剩基线 chat-transcript.tsx:851 Timeout/number 错误），复跑两份新 spec 10 passed、棘轮与 i18n 同结果，host/desktop/client 三档 bundle gate 单独执行成功。未验项：build:artifacts 的 host compiler 因上述基线 Timeout/number 错误失败（该文件本单零改动，实现线在 worktree 同样报出），已用三档 bundle gate 取得运行时产物；未跑 build:check（基线失败）；真机扫码、Windows 防火墙、SSE 跨网络刷新与三入口弹窗视觉均未人工验收。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
