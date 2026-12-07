@@ -63,6 +63,8 @@ const PICKER_CURSOR_STYLE = [
 const OVERLAY_LAYER_ATTR = 'data-lcoder-overlay-node'
 /** 单个覆盖块的标记；移除时先标记 leaving 淡出再删。 */
 const OVERLAY_BLOCK_ATTR = 'data-lcoder-overlay-block'
+/** 覆盖块的裁剪变量：内层填色与描边按它裁剪，块本身不裁剪（父层裁剪会让背影模糊失效）。 */
+const OVERLAY_CLIP_VAR = '--lcoder-overlay-clip'
 /** 覆盖层样式表标记；注入到 documentElement，原型重写 body/head 也不会丢。 */
 const OVERLAY_STYLE_ATTR = 'data-lcoder-overlay-style'
 /** 测距层标记：同为覆盖节点，但独立一层，清空标尺不影响编辑覆盖块。 */
@@ -82,17 +84,35 @@ const OVERLAY_FADE_IN_MS = 180
 const OVERLAY_FADE_OUT_MS = 200
 const OVERLAY_FLASH_MS = 650
 const OVERLAY_MAX_PATHS = 200
+/** 呼吸周期：原型关键帧 0/12/90/100% 清晰、46%–60% 峰值，整段 3.2s 一轮。 */
+const OVERLAY_BREATH_MS = 3200
+/** 峰值背影模糊半径；正文与按钮文字在这一段读不清。 */
+const OVERLAY_BREATH_BLUR_PX = 8
 
+/**
+ * 覆盖层样式：填色与背影模糊在内层，描边单独一层，只有「修改中」的块循环呼吸。
+ *
+ * 裁剪由块的 `--lcoder-overlay-clip` 变量下发到内层，而不是裁块本身：带 clip-path 或
+ * opacity 的祖先会成为背影根，让内层的 `backdrop-filter` 只看到自己而失去模糊。
+ */
 const OVERLAY_STYLE_CSS = [
   `[${OVERLAY_LAYER_ATTR}="true"]{position:fixed;inset:0;z-index:2147483600;pointer-events:none;overflow:hidden;contain:layout style;}`,
-  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}]{position:absolute;box-sizing:border-box;pointer-events:none;opacity:0;transition:opacity ${String(OVERLAY_FADE_IN_MS)}ms ease-out;}`,
-  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-ready="true"]{opacity:1;}`,
-  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-leaving="true"]{opacity:0 !important;transition:opacity ${String(OVERLAY_FADE_OUT_MS)}ms ease-in !important;}`,
-  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-surface]{position:absolute;inset:0;box-sizing:border-box;border-radius:inherit;background:rgba(79,140,255,.09);border:1px solid rgba(79,140,255,.42);box-shadow:inset 0 0 0 1px rgba(79,140,255,.08);animation:lcoder-overlay-breathe 2.2s ease-in-out infinite;overflow:hidden;}`,
-  `[${OVERLAY_LAYER_ATTR}="true"][data-lcoder-overlay-theme="light"] [data-lcoder-overlay-surface]{background:rgba(59,130,246,.10);border-color:rgba(59,130,246,.45);}`,
-  '[data-lcoder-overlay-surface]::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 25%,rgba(79,140,255,.24) 50%,transparent 75%);transform:translateX(-120%);will-change:transform;animation:lcoder-overlay-shimmer 2.2s ease-in-out infinite;pointer-events:none;}',
-  `[${OVERLAY_LAYER_ATTR}="true"][data-lcoder-overlay-theme="light"] [data-lcoder-overlay-surface]::after{background-image:linear-gradient(110deg,transparent 25%,rgba(59,130,246,.26) 50%,transparent 75%);}`,
-  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-flash]{position:absolute;box-sizing:border-box;pointer-events:none;border:1.5px solid rgba(34,197,94,.65);background:rgba(34,197,94,.10);border-radius:inherit;}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}]{position:absolute;box-sizing:border-box;pointer-events:none;}`,
+  // 淡入淡出挂在内层：块本身保持不透明，内层的背影模糊一直在同一棵合成树上。
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-surface],`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-outline],`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-flash]{position:absolute;inset:0;box-sizing:border-box;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity ${String(OVERLAY_FADE_IN_MS)}ms ease-out;clip-path:var(${OVERLAY_CLIP_VAR}, none);}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-ready="true"] > *{opacity:1;}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-leaving="true"] > *{opacity:0 !important;transition:opacity ${String(OVERLAY_FADE_OUT_MS)}ms ease-in !important;}`,
+  // 内层半透明填色 + 背影模糊；只有修改中的块开循环，静态反馈块不动。
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-surface]{background-color:rgba(79,140,255,.12);backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px);}`,
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-kind="editing"] [data-lcoder-overlay-surface]{animation:lcoder-overlay-breathe ${String(OVERLAY_BREATH_MS)}ms ease-in-out infinite;}`,
+  // 描边独立绘制，不参与呼吸：覆盖范围与轮廓始终清晰。
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-outline]{border:1.5px solid rgba(79,140,255,.92);box-shadow:inset 0 0 0 1px rgba(79,140,255,.18);}`,
+  `[${OVERLAY_LAYER_ATTR}="true"][data-lcoder-overlay-theme="light"] [data-lcoder-overlay-surface]{background-color:rgba(59,130,246,.10);}`,
+  `[${OVERLAY_LAYER_ATTR}="true"][data-lcoder-overlay-theme="light"] [data-lcoder-overlay-outline]{border-color:rgba(59,130,246,.92);box-shadow:inset 0 0 0 1px rgba(59,130,246,.16);}`,
+  // 热更新微闪：静态绿色反馈，同一套裁剪规则，不参与呼吸。
+  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-flash]{border:1.5px solid rgba(34,197,94,.65);background-color:rgba(34,197,94,.10);}`,
   // 测距层：独立固定层，永远在编辑覆盖层之上，但同样不拦截指针。
   `[${OVERLAY_LAYER_ATTR}="true"][${RULER_LAYER_ATTR}="true"]{z-index:2147483601;overflow:visible;}`,
   `[${RULER_LAYER_ATTR}="true"] [${RULER_LINE_ATTR}]{position:absolute;margin:0;padding:0;background:${RULER_COLOR};pointer-events:none;}`,
@@ -105,11 +125,10 @@ const OVERLAY_STYLE_CSS = [
   `[${RULER_LAYER_ATTR}="true"] [${RULER_PILL_ATTR}]{position:absolute;box-sizing:border-box;font:700 10px/16px system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;height:${String(RULER_PILL_HEIGHT)}px;padding:0 5px;border-radius:4px;background:${RULER_COLOR};color:#fff;white-space:nowrap;pointer-events:none;}`,
   `[${RULER_LAYER_ATTR}="true"] [${RULER_FRAME_ATTR}]{position:absolute;box-sizing:border-box;border:1px dashed rgba(244,63,94,0.42);pointer-events:none;}`,
   `html[${EDITING_ROOT_ATTR}="true"] [data-lcoder-selected-index],html[${EDITING_ROOT_ATTR}="true"] [data-lcoder-selected-badge]{opacity:.35 !important;}`,
-  '@keyframes lcoder-overlay-breathe{0%,100%{opacity:.78;}50%{opacity:1;}}',
-  '@keyframes lcoder-overlay-shimmer{0%{transform:translateX(-120%);}100%{transform:translateX(120%);}}',
+  `@keyframes lcoder-overlay-breathe{0%,12%,90%,100%{background-color:rgba(79,140,255,.12);backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px);}46%,60%{background-color:rgba(79,140,255,.36);backdrop-filter:blur(${String(OVERLAY_BREATH_BLUR_PX)}px);-webkit-backdrop-filter:blur(${String(OVERLAY_BREATH_BLUR_PX)}px);}}`,
+  // 减少动态效果：静态蓝色填充 + 描边，正文保持清晰。
   '@media (prefers-reduced-motion: reduce){',
-  `[${OVERLAY_LAYER_ATTR}="true"] [data-lcoder-overlay-surface]{animation:none !important;opacity:1 !important;}`,
-  '[data-lcoder-overlay-surface]::after{animation:none !important;content:none !important;}',
+  `[${OVERLAY_LAYER_ATTR}="true"] [${OVERLAY_BLOCK_ATTR}][data-lcoder-overlay-kind="editing"] [data-lcoder-overlay-surface]{animation:none !important;background-color:rgba(79,140,255,.20) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}`,
   '}',
 ].join('\n')
 
@@ -909,6 +928,10 @@ let overlayLayer: HTMLElement | undefined
 let overlayRaf: number | null = null
 let overlayPaths: readonly string[] = []
 let overlayBlocks = new Map<string, HTMLElement>()
+/** 编辑覆盖块当前定位到的元素；滚动只改矩形，不必每帧重新按路径找元素。 */
+let overlayTargets = new Map<string, Element>()
+/** 热更新微闪块与它的路径：只活 650ms，但同样按滚动可视区裁剪。 */
+const flashBlocks = new Map<HTMLElement, string>()
 /** 最近一次非空的编辑路径：热更新收尾微闪在没有 highlightDomPaths 时兜底。 */
 let recentEditingDomPaths: readonly string[] = []
 /** 最近一次高亮路径：本轮暂存改动区域，热更新生效后用它做绿色微闪。 */
@@ -948,6 +971,8 @@ function ensureOverlayLayer(doc: Document): HTMLElement {
   overlayLayer = layer
   overlayDoc = doc
   overlayBlocks = new Map()
+  overlayTargets = new Map()
+  overlayFactsCache.clear()
   return layer
 }
 
@@ -996,14 +1021,23 @@ function nextOverlayFrame(doc: Document, callback: () => void): void {
   setTimeout(callback, 0)
 }
 
-/** 建一个覆盖块；外层只负责定位与淡入淡出，内层负责呼吸与斜向流光。 */
+/** 建一个覆盖块；外层只负责定位，内层分开画填色/模糊与描边，淡入淡出也挂在内层。 */
 function createOverlayBlock(doc: Document, layer: HTMLElement, kind: 'editing' | 'flash'): HTMLElement {
   const block = doc.createElement('div')
   block.setAttribute(OVERLAY_BLOCK_ATTR, 'true')
   block.setAttribute('data-lcoder-overlay-kind', kind)
-  const surface = doc.createElement('div')
-  surface.setAttribute(kind === 'flash' ? 'data-lcoder-overlay-flash' : 'data-lcoder-overlay-surface', 'true')
-  block.append(surface)
+  if (kind === 'flash') {
+    const flash = doc.createElement('div')
+    flash.setAttribute('data-lcoder-overlay-flash', 'true')
+    block.append(flash)
+  } else {
+    const surface = doc.createElement('div')
+    surface.setAttribute('data-lcoder-overlay-surface', 'true')
+    block.append(surface)
+    const outline = doc.createElement('div')
+    outline.setAttribute('data-lcoder-overlay-outline', 'true')
+    block.append(outline)
+  }
   layer.append(block)
   nextOverlayFrame(doc, () => {
     if (block.isConnected) block.setAttribute('data-lcoder-overlay-ready', 'true')
@@ -1011,19 +1045,189 @@ function createOverlayBlock(doc: Document, layer: HTMLElement, kind: 'editing' |
   return block
 }
 
-/** 让覆盖块贴合目标矩形；目标不存在时隐藏，绝不读取或改写目标样式。 */
+/** 屏幕坐标矩形；覆盖层只按它定位和裁剪，不写回目标元素。 */
+interface OverlayRect {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+/** 覆盖块可绘制的屏幕窗口；`radius` 是设备/画板画框的内圆角，屏幕像素。 */
+interface OverlayWindow {
+  readonly rect: OverlayRect
+  readonly radius: number
+}
+
+/** 元素或画框的屏幕/布局宽度比；拿不到可用比例时按 1 处理（未缩放的文档）。 */
+function overlayLayoutScaleOf(element: Element): number {
+  if (!(element instanceof HTMLElement)) return 1
+  const layoutWidth = element.offsetWidth
+  if (layoutWidth <= 0) return 1
+  const scale = element.getBoundingClientRect().width / layoutWidth
+  return Number.isFinite(scale) && scale > 0 ? scale : 1
+}
+
+/** 目标的屏幕矩形；隐藏、零尺寸或不在文档里时返回 undefined。 */
+function overlayScreenRectOf(element: Element): OverlayRect | undefined {
+  if (!element.isConnected) return undefined
+  const rect = element.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return undefined
+  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+}
+
+/** 元素扣掉边框与滚动条后的可视内容盒；量不到布局时退回整块矩形。 */
+function overlayClientRectOf(element: Element): OverlayRect | undefined {
+  const rect = element.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return undefined
+  if (!(element instanceof HTMLElement) || element.clientWidth <= 0 || element.clientHeight <= 0) {
+    return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+  }
+  const scale = overlayLayoutScaleOf(element)
+  const left = rect.left + element.clientLeft * scale
+  const top = rect.top + element.clientTop * scale
+  return {
+    left,
+    top,
+    right: left + element.clientWidth * scale,
+    bottom: top + element.clientHeight * scale,
+  }
+}
+
+function intersectOverlayRect(current: OverlayRect, next: OverlayRect): OverlayRect | undefined {
+  const left = Math.max(current.left, next.left)
+  const top = Math.max(current.top, next.top)
+  const right = Math.min(current.right, next.right)
+  const bottom = Math.min(current.bottom, next.bottom)
+  if (right <= left || bottom <= top) return undefined
+  return { left, top, right, bottom }
+}
+
+/** 设备画框与画板画框：它们裁掉画框之外的内容，圆角也要由覆盖层继承。 */
+const OVERLAY_FRAME_SELECTOR = '.lcoder-inf-frame,.lcoder-phone,.lcoder-desktop'
+
+/** 裁剪祖先的样式事实：是否裁剪内容、画框内圆角（布局像素）。 */
+interface OverlayElementFacts {
+  readonly clips: boolean
+  readonly radius: number
+}
+
+/** 样式事实按元素缓存：滚动与缩放只改矩形，不改裁剪与圆角；换文档或热更新时清空。 */
+const overlayFactsCache = new Map<Element, OverlayElementFacts>()
+
+function overlayFactsOf(element: Element, view: Window): OverlayElementFacts {
+  const cached = overlayFactsCache.get(element)
+  if (cached !== undefined) return cached
+  const style = view.getComputedStyle(element)
+  const clips = style.overflowX !== 'visible' || style.overflowY !== 'visible'
+  const radius = Number.parseFloat(style.borderTopLeftRadius)
+  const border = Number.parseFloat(style.borderLeftWidth)
+  const inner = Number.isFinite(radius) && radius > 0
+    ? Math.max(0, radius - (Number.isFinite(border) ? border : 0))
+    : 0
+  const facts: OverlayElementFacts = { clips, radius: inner }
+  overlayFactsCache.set(element, facts)
+  return facts
+}
+
+/**
+ * 目标当前可见的屏幕窗口：视口、设备/画板画框的内盒与各级滚动容器的可视内容盒之交。
+ *
+ * 覆盖层挂在文档根上，矩形就是屏幕坐标，因此手机画框的 `transform: scale()` 不需要
+ * 反向换算；滚动出的部分靠这个窗口裁掉，整块滚出可视区时返回 undefined。
+ * @param target - 正在修改的元素。
+ * @returns 可见窗口与画框内圆角；完全不可见或量不到视口时为空。
+ */
+function overlayWindowOf(target: Element): OverlayWindow | undefined {
+  const view = target.ownerDocument.defaultView
+  if (view === null) return undefined
+  let window: OverlayRect = {
+    left: 0,
+    top: 0,
+    right: view.innerWidth,
+    bottom: view.innerHeight,
+  }
+  let radius = 0
+  let current: Element | null = target.parentElement
+  while (current !== null && current !== target.ownerDocument.documentElement) {
+    const facts = overlayFactsOf(current, view)
+    if (facts.radius > 0 && current.matches(OVERLAY_FRAME_SELECTOR)) {
+      radius = Math.max(radius, facts.radius * overlayLayoutScaleOf(current))
+    }
+    if (facts.clips) {
+      const box = overlayClientRectOf(current)
+      if (box === undefined) break
+      const clipped = intersectOverlayRect(window, box)
+      if (clipped === undefined) return undefined
+      window = clipped
+    }
+    current = current.parentElement
+  }
+  return { rect: window, radius }
+}
+
+/**
+ * 覆盖块的裁剪值：块保持目标整块矩形，只把可见窗口之外的部分裁掉；
+ * 与画框边重合的角继承画框圆角，画框内的角保持直角。
+ * @param rect - 目标的屏幕矩形。
+ * @param window - 可见窗口与画框内圆角。
+ * @returns `inset()` 裁剪值；既不需要裁边也不需要圆角时为空串。
+ */
+function overlayClipPathOf(rect: OverlayRect, window: OverlayWindow): string {
+  const top = Math.max(0, window.rect.top - rect.top)
+  const right = Math.max(0, rect.right - window.rect.right)
+  const bottom = Math.max(0, rect.bottom - window.rect.bottom)
+  const left = Math.max(0, window.rect.left - rect.left)
+  const radius = window.radius
+  const atLeft = rect.left <= window.rect.left
+  const atTop = rect.top <= window.rect.top
+  const atRight = rect.right >= window.rect.right
+  const atBottom = rect.bottom >= window.rect.bottom
+  const topLeft = atLeft && atTop ? radius : 0
+  const topRight = atRight && atTop ? radius : 0
+  const bottomRight = atRight && atBottom ? radius : 0
+  const bottomLeft = atLeft && atBottom ? radius : 0
+  const clipped = top > 0 || right > 0 || bottom > 0 || left > 0
+  if (!clipped && topLeft === 0 && topRight === 0 && bottomRight === 0 && bottomLeft === 0) return ''
+  return `inset(${rulerPx(top)} ${rulerPx(right)} ${rulerPx(bottom)} ${rulerPx(left)} round ${rulerPx(topLeft)} ${rulerPx(topRight)} ${rulerPx(bottomRight)} ${rulerPx(bottomLeft)})`
+}
+
+/**
+ * 让覆盖块贴合目标矩形，并按画框与滚动可视区裁剪。
+ * 目标不存在、不可见或完全滚出可视区时隐藏块但保留它，滚回来就地恢复。
+ * @param block - 覆盖块。
+ * @param target - 正在修改的目标元素。
+ */
 function positionOverlayBlock(block: HTMLElement, target: Element | undefined): void {
-  if (target === undefined) {
+  const rect = target === undefined ? undefined : overlayScreenRectOf(target)
+  if (target === undefined || rect === undefined) {
     block.hidden = true
     return
   }
-  const rect = target.getBoundingClientRect()
+  const window = overlayWindowOf(target)
+  if (window === undefined || intersectOverlayRect(rect, window.rect) === undefined) {
+    block.hidden = true
+    return
+  }
   block.hidden = false
-  block.style.left = `${String(Math.round(rect.left))}px`
-  block.style.top = `${String(Math.round(rect.top))}px`
-  block.style.width = `${String(Math.max(0, Math.round(rect.width)))}px`
-  block.style.height = `${String(Math.max(0, Math.round(rect.height)))}px`
+  block.style.left = rulerPx(rect.left)
+  block.style.top = rulerPx(rect.top)
+  block.style.width = rulerPx(rect.right - rect.left)
+  block.style.height = rulerPx(rect.bottom - rect.top)
   block.style.borderRadius = borderRadiusOf(target)
+  const clip = overlayClipPathOf(rect, window)
+  if (clip === '') block.style.removeProperty(OVERLAY_CLIP_VAR)
+  else block.style.setProperty(OVERLAY_CLIP_VAR, clip)
+}
+
+/** 按路径取覆盖目标；节点还在就复用，热更新换掉节点树后重新解析。 */
+function overlayTargetOf(path: string): Element | undefined {
+  const cached = overlayTargets.get(path)
+  if (cached !== undefined && cached.isConnected) return cached
+  const found = elementByDomPath(path)
+  if (found === undefined) overlayTargets.delete(path)
+  else overlayTargets.set(path, found)
+  return found
 }
 
 /** 重排全部编辑覆盖块；平移/缩放/滚动/热更新后都可以安全重跑。 */
@@ -1031,7 +1235,7 @@ function syncEditingOverlays(doc: Document): void {
   if (overlayDoc !== doc || overlayLayer === undefined) return
   overlayLayer.setAttribute('data-lcoder-overlay-theme', overlayThemeOf(doc))
   for (const [path, block] of overlayBlocks) {
-    positionOverlayBlock(block, elementByDomPath(path))
+    positionOverlayBlock(block, overlayTargetOf(path))
   }
 }
 
@@ -1062,8 +1266,8 @@ function retireOverlayBlock(block: HTMLElement): void {
 }
 
 /**
- * 应用本轮编辑路径：按 DOM 路径画固定定位的冷蓝流光框。
- * 覆盖块只读取 `getBoundingClientRect()` 与计算圆角，不改目标元素任何样式。
+ * 应用本轮编辑路径：按 DOM 路径给每个目标铺一层半透明蓝 + 与背景同步呼吸的模糊。
+ * 覆盖块只读取 `getBoundingClientRect()`、计算圆角与祖先滚动盒，不改目标元素任何样式。
  * @param doc - 目标文档。
  * @param paths - 本轮正在修改的 DOM 路径；空数组淡出并清除全部覆盖块。
  */
@@ -1079,6 +1283,7 @@ export function applyEditingOverlays(doc: Document, paths: readonly unknown[]): 
   for (const [path, block] of overlayBlocks) {
     if (wanted.has(path)) continue
     overlayBlocks.delete(path)
+    overlayTargets.delete(path)
     retireOverlayBlock(block)
   }
   for (const path of nextPaths) {
@@ -1088,7 +1293,7 @@ export function applyEditingOverlays(doc: Document, paths: readonly unknown[]): 
       block.setAttribute('data-dom-path', path)
       overlayBlocks.set(path, block)
     }
-    positionOverlayBlock(block, elementByDomPath(path))
+    positionOverlayBlock(block, overlayTargetOf(path))
   }
   layer.toggleAttribute('data-lcoder-overlay-idle', nextPaths.length === 0)
   if (nextPaths.length === 0) {
@@ -1099,13 +1304,15 @@ export function applyEditingOverlays(doc: Document, paths: readonly unknown[]): 
       layer.remove()
       overlayLayer = undefined
       overlayDoc = undefined
+      overlayTargets = new Map()
+      overlayFactsCache.clear()
     }, OVERLAY_FADE_OUT_MS)
     return
   }
   startOverlaySync(doc)
 }
 
-/** 热更新收尾微闪：给本次改动路径加 650ms 柔和绿框，到时自动移除。 */
+/** 热更新收尾微闪：给本次改动路径加 650ms 柔和绿框，到时自动移除；裁剪规则与编辑块一致。 */
 function flashUpdatedOverlays(doc: Document, paths: readonly string[]): void {
   const nextPaths = normalizeOverlayPaths(paths)
   if (nextPaths.length === 0) return
@@ -1113,8 +1320,10 @@ function flashUpdatedOverlays(doc: Document, paths: readonly string[]): void {
   for (const path of nextPaths) {
     const block = createOverlayBlock(doc, layer, 'flash')
     block.setAttribute('data-dom-path', path)
-    positionOverlayBlock(block, elementByDomPath(path))
+    flashBlocks.set(block, path)
+    positionOverlayBlock(block, overlayTargetOf(path))
     setTimeout(() => {
+      flashBlocks.delete(block)
       block.remove()
       // 闪光块是最后一批视觉节点且当前不在编辑时，把空层也一起摘掉。
       if (overlayPaths.length > 0 || overlayLayer !== layer) return
@@ -1122,14 +1331,17 @@ function flashUpdatedOverlays(doc: Document, paths: readonly string[]): void {
       layer.remove()
       overlayLayer = undefined
       overlayDoc = undefined
+      overlayTargets = new Map()
+      overlayFactsCache.clear()
     }, OVERLAY_FLASH_MS)
   }
 }
 
-/** 覆盖层活动期间的滚动/resize 兜底同步（逐帧循环之外的低频路径）。 */
+/** 覆盖层活动期间的滚动/resize 兜底同步（逐帧循环之外的低频路径）；微闪块同样跟随。 */
 function syncActiveOverlays(): void {
-  if (overlayDoc === undefined || overlayPaths.length === 0) return
-  syncEditingOverlays(overlayDoc)
+  if (overlayDoc === undefined) return
+  if (overlayPaths.length > 0) syncEditingOverlays(overlayDoc)
+  for (const [block, path] of flashBlocks) positionOverlayBlock(block, overlayTargetOf(path))
 }
 
 /** 父容器模式的参照选择顺序：先认移动端壳与画板框，再退到最近的可见父元素。 */
@@ -1669,6 +1881,9 @@ export function applyHotPatchHtml(doc: Document, nextHtml: string): { applied: b
       patchedPages += 1
     }
 
+    // 热更新可能换掉整段节点树：元素与样式事实缓存全部作废，按新 DOM 重新解析。
+    overlayTargets = new Map()
+    overlayFactsCache.clear()
     if (overlayDoc === doc) syncEditingOverlays(doc)
     syncRulerAfterHotPatch(doc)
     const flashPaths = lastHighlightDomPaths.length > 0

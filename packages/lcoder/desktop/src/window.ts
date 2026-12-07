@@ -343,7 +343,7 @@ export interface PrototypeStudioController {
   setInteraction(mode: PrototypeInteractionMode): void
   loadHtml(payload: PrototypeStudioHtmlPayload): void
   highlightPaths(paths: readonly string[]): void
-  /** 把本轮正在修改的 DOM 路径同步到 after/before 画布；空数组清除流光覆盖层。 */
+  /** 把本轮正在修改的 DOM 路径同步到 after/before 画布；空数组清除修改中覆盖层。 */
   setEditingPaths(paths: readonly string[]): void
   /** 把已选锚点编号同步到 after/before 画布。 */
   syncSelectedAnchors(anchors: readonly PrototypeStudioSelectedAnchor[]): void
@@ -512,7 +512,7 @@ export function createPrototypeStudioWindow(request: PrototypeStudioOpenRequest)
   let interaction: PrototypeInteractionMode = 'interact'
   /** 画布重载后要补发的锚点编号；不补发会让右侧胶囊还在、画布标号消失。 */
   let selectedAnchors: readonly PrototypeStudioSelectedAnchor[] = []
-  /** 本轮正在修改的 DOM 路径；画布重载后补发，让流光覆盖层跟着恢复。 */
+  /** 本轮正在修改的 DOM 路径；画布重载后补发，让修改中覆盖层跟着恢复。 */
   let editingDomPaths: readonly string[] = []
   /** after 画布是否已有可热更新的页面；首轮或回退整页加载期间为 false。 */
   let afterLoaded = false

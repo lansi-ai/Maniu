@@ -80,7 +80,7 @@ import type {
 import {
   commitStagedPrototype, discardStagedPrototype, getStagedPrototype, seedTemplateStage, TEMPLATE_SCOPE_ID,
 } from '../prototype/remote.ts'
-import { AnchorComposer, pendingImageOfSnapshot, type StudioAnchorDraft } from './anchor-composer.tsx'
+import { AnchorComposer, pageIdOfDomPath, pendingImageOfSnapshot, type StudioAnchorDraft } from './anchor-composer.tsx'
 import { ChangeCard } from './change-card.tsx'
 import { CoDesignThread, type StudioTurnEcho } from './co-design-thread.tsx'
 import { studioBridge, type StudioBridge, type StudioViewMode } from './bridge.ts'
@@ -168,18 +168,47 @@ function finiteNumberOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-/** 本轮锚点去重后的非空 DOM 路径；画布用它绘制修改中的流光覆盖层。 */
+/** 覆盖路径的去重键：带上页面归属，不同页的同名组件各占一份，不互相吞掉。 */
+function editingPathKey(path: string, pageId?: string): string {
+  const page = (pageId ?? '').trim() || pageIdOfDomPath(path)
+  return `${page}\u0000${path}`
+}
+
+/** 本轮锚点去重后的非空 DOM 路径；画布用它绘制修改中的呼吸覆盖层。 */
 function editingPathsOfAnchors(anchors: readonly StudioAnchorDraft[] | undefined): string[] {
   if (anchors === undefined) return []
   const seen = new Set<string>()
   const paths: string[] = []
   for (const anchor of anchors) {
     const path = anchor.domPath.trim()
-    if (path === '' || seen.has(path)) continue
-    seen.add(path)
+    if (path === '') continue
+    const key = editingPathKey(path, anchor.pageId)
+    if (seen.has(key)) continue
+    seen.add(key)
     paths.push(path)
   }
   return paths
+}
+
+/**
+ * 合并两批覆盖路径：同一页的同一路径只留一份，已有顺序不变。
+ * 页面归属从锚点或路径前缀取，跨页同名组件因此不会被合并。
+ * @param current - 本轮已知路径。
+ * @param incoming - 本轮新增路径。
+ * @returns 去重后的路径；没有新增时不新建数组。
+ */
+function mergeEditingPaths(current: readonly string[], incoming: readonly string[]): readonly string[] {
+  const seen = new Set(current.map(path => editingPathKey(path)))
+  const merged: string[] = [...current]
+  for (const raw of incoming) {
+    const path = raw.trim()
+    if (path === '') continue
+    const key = editingPathKey(path)
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(path)
+  }
+  return merged.length === current.length ? current : merged
 }
 
 /** 合并上下文用量：新帧只覆盖它确实报了的字段，另一半沿用上一帧。 */
@@ -758,6 +787,10 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   const [syncStatus, setSyncStatus] = useState<RequirementSyncStatus | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [turnRunning, setTurnRunning] = useState(false)
+  /** 回合运行态的同步镜像：静默刷新回来时按它判定路径是否属于本轮。 */
+  const turnRunningRef = useRef(false)
+  /** 本轮已知的覆盖路径（锚点 + 本轮暂存成功后可归属的改动区域）；回合结束清空。 */
+  const editingTurnPathsRef = useRef<readonly string[]>([])
   /** 官方维护者才显示「存为官方单页」；缺省按云端账号状态探测。 */
   const [maintenance, setMaintenance] = useState(props.canManageOfficialResources === true)
   /** 预填好骨架的单页模板编辑器；null 表示未打开。 */
@@ -878,14 +911,24 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
     pendingAutoHealRef.current = null
     visualAuditActorRef.send({ type: 'RESET' })
     void bridge?.markAuditPaths?.([])
-    // 手动改稿、切页或新会话都会中断当前修改：立刻撤掉画布上的流光覆盖层。
+    // 手动改稿、切页或新会话都会中断当前修改：立刻撤掉画布上的覆盖层。
+    editingTurnPathsRef.current = []
     void bridge?.setEditingPaths?.([])
   }, [bridge, visualAuditActorRef])
 
-  /** 协作流运行态：本轮有锚点才点亮流光覆盖层，回合结束立即撤掉。 */
+  /** 回合运行态：本轮有锚点才点亮覆盖层，回合结束立即撤掉。 */
   const handleRunningChange = (running: boolean): void => {
     setTurnRunning(running)
-    void bridge?.setEditingPaths?.(running ? editingPathsOfAnchors(turn?.anchors) : [])
+    turnRunningRef.current = running
+    if (!running) {
+      editingTurnPathsRef.current = []
+      void bridge?.setEditingPaths?.([])
+      return
+    }
+    // 每轮从本轮锚点重新起算：上一轮暂存与历史回合的路径不会混进来。
+    const paths = editingPathsOfAnchors(turn?.anchors)
+    editingTurnPathsRef.current = paths
+    void bridge?.setEditingPaths?.(paths)
   }
 
   useEffect(() => () => {
@@ -1957,12 +2000,22 @@ function PrototypeStudioAppBody(props: PrototypeStudioAppProps): JSX.Element {
   /**
    * 运行期静默刷新预览：本回合 `prototype_stage` 成功后重读暂存并重画画布。
    * 只刷新画面，不收束回合、不放开发送入口，也不弹提示。
+   *
+   * 暂存里能明确归属到本轮时，把改动区域并进本轮覆盖路径：没有点选锚点也有范围可看。
+   * 只在本轮运行中生效，上一轮暂存、历史回合与其它会话的路径因此进不来。
    */
   const previewStagedChange = useCallback((): void => {
     void refreshStaged().then((view) => {
       showStagedView(view)
+      if (!turnRunningRef.current) return
+      const changed = view.staged?.changedDomPaths ?? []
+      if (changed.length === 0) return
+      const merged = mergeEditingPaths(editingTurnPathsRef.current, changed)
+      if (merged === editingTurnPathsRef.current) return
+      editingTurnPathsRef.current = merged
+      void bridge?.setEditingPaths?.([...merged])
     }).catch(() => undefined)
-  }, [refreshStaged, showStagedView])
+  }, [bridge, refreshStaged, showStagedView])
 
   const sendCoDesign = async (
     instruction: string,

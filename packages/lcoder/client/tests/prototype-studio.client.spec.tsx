@@ -3018,6 +3018,64 @@ describe('修改中流光路径', () => {
 
     expect(editingPathCalls.at(-1)).toEqual([])
   })
+
+  it('跨页同名组件各占一份，本轮暂存的可归属改动并进覆盖，回合结束清空', async () => {
+    state.staged = null
+    const bridge = makeStreamBridge()
+    await renderApp(bridge)
+
+    const homeCta = 'section[data-tpl-page-id="home"] > button.cta:nth-child(2)'
+    const cartCta = 'section[data-tpl-page-id="cart"] > button.cta:nth-child(2)'
+    // 两页各有一个同名「立即购买」按钮：点选去重不得把两页合成一个目标。
+    emitSelection(homeCta, '立即购买')
+    emitSelection(cartCta, '立即购买')
+    emitSelection(homeCta, '重复点选')
+    await typeInstruction('把两个立即购买按钮改成主色')
+    await click('studio-send-instruction')
+
+    expect(editingPathCalls.at(-1)).toEqual([homeCta, cartCta])
+    expect(element('studio-turn-running')).not.toBeNull()
+
+    emitLiveTurnStart()
+    emitEvent('api-session/status', 'chat-1', true)
+    await flush()
+
+    // 本回合 prototype_stage 成功：暂存里可明确归属的改动区域并入本轮覆盖，锚点目标仍在。
+    const price = 'section[data-tpl-page-id="cart"] > div.price:nth-child(3)'
+    state.staged = { ...VISUAL, changedDomPaths: [homeCta, price] }
+    emitFrame({
+      type: 'event',
+      event: {
+        type: 'tool/call',
+        seq: 2,
+        time: Date.now() + 1,
+        data: { callId: 'stage-1', name: 'prototype_stage', arguments: '{"requirement":"REQ-01"}' },
+      },
+    })
+    emitFrame({
+      type: 'event',
+      event: {
+        type: 'tool/result',
+        seq: 3,
+        time: Date.now() + 1,
+        data: {
+          message: {
+            toolCallId: 'stage-1',
+            isError: false,
+            content: [{ type: 'text', text: '{"ok":true,"staged_path":".spec/prototypes/REQ-01/staged.json"}' }],
+          },
+        },
+      },
+    })
+    await flush()
+
+    expect(editingPathCalls.at(-1)).toEqual([homeCta, cartCta, price])
+
+    emitEvent('api-session/status', 'chat-1', false)
+    await flush()
+
+    expect(editingPathCalls.at(-1)).toEqual([])
+  })
 })
 
 describe('全屏浮窗拖拽', () => {

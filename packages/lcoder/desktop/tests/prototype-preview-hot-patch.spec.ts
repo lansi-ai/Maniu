@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** 原型画布：原地热更新只扰动改动页，编辑流光覆盖层不碰目标元素样式。 */
+/** 原型画布：原地热更新只扰动改动页；编辑覆盖层按画框与滚动区裁剪，不碰目标元素样式。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { prototypeDomPathOf } from '../src/prototype-visual-audit.ts'
 
@@ -61,6 +61,74 @@ function sectionOf(doc: Document, pageId: string): Element {
   const section = doc.querySelector(`section[data-tpl-page-id="${pageId}"]`)
   if (section === null) throw new Error(`缺少模板页 ${pageId}`)
   return section
+}
+
+/** jsdom 没有布局：给元素装一个固定屏幕矩形，覆盖层只读矩形。 */
+function stubRect(element: Element, left: number, top: number, width: number, height: number): void {
+  const right = left + width
+  const bottom = top + height
+  const rect = { left, top, width, height, right, bottom, x: left, y: top }
+  element.getBoundingClientRect = () => ({ ...rect, toJSON: () => rect })
+}
+
+/** 手机画框 + 可滚动的正文：覆盖层必须按画框内盒与滚动可视区裁剪。 */
+function mountPhone(content: string): void {
+  document.body.innerHTML = [
+    '<div class="lcoder-canvas-mobile">',
+    `<div class="lcoder-phone" style="${PHONE_FRAME_STYLE}">`,
+    `<div class="lcoder-phone-body" style="overflow-y:auto">${content}</div>`,
+    '</div></div>',
+  ].join('')
+  const phone = document.querySelector('.lcoder-phone')
+  const body = document.querySelector('.lcoder-phone-body')
+  if (phone === null || body === null) throw new Error('缺少手机画框')
+  // 画框 390×640，正文可视区只有 390×400：下方内容要按滚动区裁掉。
+  stubRect(phone, 10, 20, 390, 640)
+  stubRect(body, 10, 20, 390, 400)
+}
+
+/** 画框的裁剪与圆角按长写属性给出：jsdom 不展开 `overflow` / `border-radius` 简写。 */
+const PHONE_FRAME_STYLE = [
+  'overflow-x:hidden',
+  'overflow-y:hidden',
+  'border-top-left-radius:36px',
+  'border-top-right-radius:36px',
+  'border-bottom-right-radius:36px',
+  'border-bottom-left-radius:36px',
+].join(';')
+
+/** 按 DOM 路径取覆盖块；同一路径同时只应有一块修改中的覆盖。 */
+function blockOf(path: string): HTMLElement {
+  const blocks = [...document.querySelectorAll<HTMLElement>(
+    '[data-lcoder-overlay-block][data-lcoder-overlay-kind="editing"]',
+  )].filter(block => block.getAttribute('data-dom-path') === path)
+  expect(blocks).toHaveLength(1)
+  const block = blocks[0]
+  if (block === undefined) throw new Error(`缺少覆盖块 ${path}`)
+  return block
+}
+
+/** 单页手机原型的一整份 HTML：热更新只换正文，画框外壳与运行时状态保持不动。 */
+function singlePagePhoneHtml(text: string): string {
+  return [
+    '<!doctype html><html><head><style>.copy{color:#111}</style></head><body>',
+    '<div class="lcoder-canvas-mobile">',
+    `<div class="lcoder-phone" style="${PHONE_FRAME_STYLE}">`,
+    `<div class="lcoder-phone-body" style="overflow-y:auto"><p id="copy">${text}</p></div>`,
+    '</div></div></body></html>',
+  ].join('')
+}
+
+/** 覆盖块下发的裁剪值；空串表示整块可见、没有额外裁剪。 */
+function clipOf(block: HTMLElement): string {
+  return block.style.getPropertyValue('--lcoder-overlay-clip')
+}
+
+/** 取按 id 定位的元素。 */
+function byId(id: string): HTMLElement {
+  const element = document.getElementById(id)
+  if (!(element instanceof HTMLElement)) throw new Error(`缺少元素 ${id}`)
+  return element
 }
 
 beforeEach(() => {
@@ -184,5 +252,126 @@ describe('applyEditingOverlays', () => {
     expect(document.querySelectorAll('[data-lcoder-overlay-block]')).toHaveLength(0)
     expect(document.querySelector('[data-lcoder-overlay-node="true"]')).toBeNull()
     expect(target.getAttribute('style')).toBe(styleBefore)
+  })
+
+  it('同一轮多个目标同时覆盖：填色与描边各一层，目标样式零改动', () => {
+    mountPhone('<p id="title">标题</p><button id="buy">立即购买</button>')
+    const title = byId('title')
+    const buy = byId('buy')
+    stubRect(title, 24, 40, 200, 48)
+    stubRect(buy, 24, 100, 88, 32)
+    const titleStyle = title.getAttribute('style')
+    const buyStyle = buy.getAttribute('style')
+
+    applyEditingOverlays(document, [prototypeDomPathOf(title), prototypeDomPathOf(buy)])
+
+    const titleBlock = blockOf(prototypeDomPathOf(title))
+    const buyBlock = blockOf(prototypeDomPathOf(buy))
+    expect(titleBlock.style.left).toBe('24px')
+    expect(titleBlock.style.top).toBe('40px')
+    expect(titleBlock.style.width).toBe('200px')
+    expect(titleBlock.style.height).toBe('48px')
+    // 小按钮同样铺满填色并带清晰描边。
+    expect(buyBlock.style.top).toBe('100px')
+    expect(buyBlock.style.width).toBe('88px')
+    expect(buyBlock.style.height).toBe('32px')
+    for (const block of [titleBlock, buyBlock]) {
+      expect(block.hidden).toBe(false)
+      // 内层填色与背影模糊、描边各一层；整块都在可视区内时不需要额外裁剪。
+      expect(block.querySelector('[data-lcoder-overlay-surface]')).not.toBeNull()
+      expect(block.querySelector('[data-lcoder-overlay-outline]')).not.toBeNull()
+      expect(clipOf(block)).toBe('')
+    }
+    // 覆盖层只读矩形，目标元素一行内联样式都不多。
+    expect(title.getAttribute('style')).toBe(titleStyle)
+    expect(buy.getAttribute('style')).toBe(buyStyle)
+  })
+
+  it('滚动只覆盖可见部分，整块滚出可视区后隐藏，滚回就地恢复', () => {
+    mountPhone('<div id="panel" style="height:600px">正文</div>')
+    const panel = byId('panel')
+    const path = prototypeDomPathOf(panel)
+    // 面板从滚动可视区上方伸进来、下方伸出滚动区：只保留 200–420 这一段。
+    stubRect(panel, 20, 200, 200, 600)
+
+    applyEditingOverlays(document, [path])
+
+    const block = blockOf(path)
+    expect(block.hidden).toBe(false)
+    expect(clipOf(block)).toBe('inset(0px 0px 380px 0px round 0px 0px 0px 0px)')
+    // 覆盖块保留目标完整矩形，裁剪只发生在内层。
+    expect(block.style.height).toBe('600px')
+
+    // 滚到底部：面板完全离开滚动可视区，块隐藏但保留，滚回来立即恢复。
+    stubRect(panel, 20, 460, 200, 600)
+    window.dispatchEvent(new Event('scroll'))
+    expect(blockOf(path).hidden).toBe(true)
+
+    stubRect(panel, 20, 220, 200, 200)
+    window.dispatchEvent(new Event('scroll'))
+    expect(blockOf(path).hidden).toBe(false)
+    expect(clipOf(blockOf(path))).toBe('')
+  })
+
+  it('整页目标贴着画框边时继承画框圆角，覆盖不伸到手机壳外', () => {
+    mountPhone('<main id="page">整页正文</main>')
+    const page = byId('page')
+    // 目标与正文可视区完全重合：只继承画框圆角，不额外裁边。
+    stubRect(page, 10, 20, 390, 400)
+
+    applyEditingOverlays(document, [prototypeDomPathOf(page)])
+
+    const block = blockOf(prototypeDomPathOf(page))
+    expect(block.hidden).toBe(false)
+    expect(clipOf(block)).toBe('inset(0px 0px 0px 0px round 36px 36px 36px 36px)')
+  })
+
+  it('热更新重建 DOM 后覆盖块按新节点重挂，覆盖层与块节点都不重建', async () => {
+    mountPhone('<p id="copy">修改前</p>')
+    const before = byId('copy')
+    stubRect(before, 24, 40, 160, 24)
+    const path = prototypeDomPathOf(before)
+    applyEditingOverlays(document, [path])
+    const layer = document.querySelector('[data-lcoder-overlay-node="true"]')
+    const block = blockOf(path)
+
+    const result = applyHotPatchHtml(document, singlePagePhoneHtml('修改后'))
+
+    expect(result).toEqual({ applied: true, patchedPages: 1 })
+    // 覆盖层挂在文档根上，正文整段重建也不重建它；块按同一路径继续贴着新节点。
+    expect(document.querySelector('[data-lcoder-overlay-node="true"]')).toBe(layer)
+    expect(blockOf(path)).toBe(block)
+    expect(byId('copy')).not.toBe(before)
+
+    // 新节点拿到矩形后，下一帧同步就地贴合，目标依旧零内联样式。
+    const after = byId('copy')
+    stubRect(after, 24, 48, 160, 24)
+    window.dispatchEvent(new Event('scroll'))
+    expect(blockOf(path).style.top).toBe('48px')
+    expect(after.getAttribute('style')).toBeNull()
+    await vi.advanceTimersByTimeAsync(700)
+    expect(document.querySelectorAll('[data-lcoder-overlay-block]')).toHaveLength(1)
+  })
+
+  it('呼吸样式只给修改中的块，减少动态效果时改为静态填色且不模糊', () => {
+    mountPhone('<button id="buy">立即购买</button>')
+    stubRect(byId('buy'), 24, 100, 88, 32)
+
+    applyEditingOverlays(document, [prototypeDomPathOf(byId('buy'))])
+
+    const css = document.querySelector('style[data-lcoder-overlay-style]')?.textContent ?? ''
+    // 关键帧沿用原型口径：0/12/90/100% 清晰，46%–60% 峰值模糊。
+    expect(css).toContain('@keyframes lcoder-overlay-breathe{0%,12%,90%,100%')
+    expect(css).toContain('46%,60%')
+    expect(css).toContain('backdrop-filter:blur(8px)')
+    expect(css).toContain('3200ms')
+    // 旧斜向扫光已移除；循环只挂在修改中的覆盖块上。
+    expect(css).not.toContain('lcoder-overlay-shimmer')
+    expect(css).toContain('[data-lcoder-overlay-kind="editing"] [data-lcoder-overlay-surface]{animation:lcoder-overlay-breathe')
+    // 减少动态效果：静态填色 + 描边，正文保持清晰。
+    expect(css).toContain('prefers-reduced-motion: reduce')
+    expect(css).toContain('backdrop-filter:none')
+    // 覆盖层与覆盖块都不拦截指针。
+    expect(css).toContain('pointer-events:none')
   })
 })
