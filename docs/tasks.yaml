@@ -5145,6 +5145,18 @@ tracks:
       inferred: false
       note: "改了什么：根因是 PATTERN_PREVIEW_CSS 的 .preview-mobile-body 用纵向 Flex 且直接子项默认 flex-shrink:1，带 overflow:hidden 且靠 aspect-ratio 撑高、没有固定 min-height 的轮播与头图卡在超过一屏时被压扁到 height:0；紧跟该规则补 .preview-mobile-body > * { flex-shrink: 0; }，并在 prototype-patterns.client.spec.ts 的移动端滚动容器用例补一条 toContain 断言，既有断言零改动。实际命令与结果：实现线 vitest prototype-patterns 6/6 passed、git diff check 干净、pre-commit 全绿；主检出复跑同 spec 6/6 passed，build:artifacts 7/7 gates（41.6s）。未验项：未跑 fast-check、全仓 typecheck/oxlint、build:check（基线失败）与真机截图验证；aspect-ratio 子块在真实移动端页面不再归零未人工验收。未 push。"
 
+    - id: T-454
+      title: 放行页面业务抽屉并支持 Alt 方向键逐级扩选
+      status: done
+      face: 用户端
+      type: 新增
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-453]
+      inferred: false
+      note: "改了什么：infinite-canvas 的 templatePageScript handleClick 收紧通用占位浮层触发条件——必须 !event.defaultPrevented 且 data-open-sheet/data-open-modal 属性 trim 后为空或 true，带 spec/coupon/ship 等业务标识的入口直接 return 交还页面自身抽屉，消除宿主「新建记录」占位浮层劫持与边缘重影；prototype-preview-preload 新增 selectionTrail 与 steppedByKeyboard，Alt+ArrowUp 在最内层 section[data-tpl-page-id]、.lcoder-phone-body、.lcoder-desktop-body 或 body 边界内逐级扩选父容器（不得进入画布 chrome 或 html），ArrowDown 弹栈退回，两者 preventDefault 并同步像素标尺；步进只换描边不调 clearHighlight 以保住回退栈，mouseover 换元素、Alt 松开、失焦与 clearHighlight 都清栈；Alt+Click 在 highlighted.contains(target) 时上报外层容器而非叶子节点；层级标签 div.tpl-dt-sheet 挂独立覆盖层、pointer-events none、随标尺定位、退出扩选即移除，不进锚点路径或页面序列化。实际命令与结果：实现线 vitest hot-patch 13、prototype-studio 123、新增 step-select 4、preview-preload host 34 全绿，client/desktop tsc --noEmit exit 0，git diff check 干净；主检出复跑三份 spec 共 140 passed，build:artifacts 7/7 gates（33.65s）。未验项：真机/Electron 与浏览器交互未跑，宿主 Alt 下行转发的端到端路径只做本地键盘事件与模块状态验证；未做截图验收。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
