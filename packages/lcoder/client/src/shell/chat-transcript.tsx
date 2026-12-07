@@ -759,7 +759,7 @@ export function ChatTranscript({
   t, sessionId, chat, seedHidden, pending, pendingCount = 0,
 }: ChatTranscriptProps): JSX.Element {
   const list = useRef<HTMLDivElement>(null)
-  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scrollTimer = useRef<number | null>(null)
   const [scrolling, setScrolling] = useState(false)
   // 只有用户停在底部附近时才跟着长高；主动上滚后暂停，回到底部自动恢复。
   const follow = useRef(true)
