@@ -5277,6 +5277,18 @@ tracks:
       inferred: false
       note: "改了什么：根因是 MobilePreviewButton 订阅挂载就调 ensureActive 把项目原型抢先上传，且 ensureActive 在已有 cloud/局域网运行时直接 return，加上模板面板未传 syncKey 导致切换模板后手机仍显示旧内容；store 新增 lastCloudHtml 与 lastLanHtml（stop、switchMode、reset 时清空），ensureActive 云端已有短链时按 HTML 变化复用 cloud.id 原地 upsert、局域网已运行且 HTML 变化时 updateMobilePreview，并维护 cloudFlight 防重入；syncHtml 成功推送后同步记录已发送 HTML；popover 订阅移除挂载时 ensureActive、只保留 bindBridge 与 syncHtml，点击按钮仍走 ensureActive；模板面板给 MobilePreviewButton 补 syncKey（模板 id、素材库、主题与当前页索引）。实际命令与结果：实现线 vitest popover 16 passed、templates-panel 与 template-editor 46 passed，棘轮 207/218 与 58/58 通过，i18n 0 违规，git diff check 干净，client tsc --noEmit exit 0；主检出核对 4 文件 diff 后 ff 合入并 rebuild client（产物直出，刷新窗口生效）。未验项：真机扫码与云端短链端到端未人工验收；根 typecheck 仍为基线失败未重复跑；未跑全量测试与 build:check。未 push。"
 
+    - id: T-465
+      title: 修复手机预览标签残留与云端轮询死循环
+      status: done
+      face: 用户端
+      type: 修复
+      owner: lance
+      created: '2026-12-07'
+      date: '2026-12-07'
+      dep: [T-464]
+      inferred: false
+      note: "改了什么：kernel 与 desktop 两份 mobile-preview-html 的标签替换只匹配到 head/body 字面、没吃掉右尖括号，导致页面顶部出现多余 > 与 </head>>、</body>> 残留；改为 head 用 /<head\\b[^>]*>/ 保留原属性后再插 viewport，</head> 与 </body> 用 \\s*> 形式整体替换，并顺带修了同样缺陷的两处 <body> 补 data-canvas-layout 与 data-active-page 分支（保留 class 等原属性）；kernel cloudSyncScript 的 version 由 0 改为 null，首次合法版本包只记基线不 reload，仅版本递增才刷新。实际命令与结果：实现线 desktop server spec 9 passed（含新增标签残留断言）、新增 kernel mobile-preview-html spec 4 passed、git diff check 干净、pre-commit 全绿；主检出核对 4 文件 diff 后 ff 合入并 rebuild desktop，产物提示桌面主进程/preload 改动需重启。未验项：真机扫码查看顶部是否仍有 > 与云端 3 秒轮询是否不再死循环未人工验收；未起服务做真实版本回包测试，只断言脚本结构与标签输出；根 typecheck 基线失败未重复跑。未 push。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder
