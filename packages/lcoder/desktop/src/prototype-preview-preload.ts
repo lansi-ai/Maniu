@@ -74,6 +74,11 @@ const RULER_LINE_ATTR = 'data-lcoder-ruler-line'
 const RULER_CAP_ATTR = 'data-lcoder-ruler-cap'
 const RULER_PILL_ATTR = 'data-lcoder-ruler-pill'
 const RULER_FRAME_ATTR = 'data-lcoder-ruler-frame'
+/** Alt+方向键扩选时允许停下的页面内容容器，越过它们就进到画布壳或 html。 */
+const STEP_BOUNDARY_SELECTOR = 'section[data-tpl-page-id],.lcoder-phone-body,.lcoder-desktop-body'
+/** 扩选层级标签与专用覆盖层标记；不进锚点路径，也不进页面序列化。 */
+const STEP_BADGE_ATTR = 'data-lcoder-step-badge'
+const STEP_BADGE_LAYER_ATTR = 'data-lcoder-step-badge-layer'
 /** 珊瑚红主色；线与胶囊共用，虚线框用 42% 透明度。 */
 const RULER_COLOR = '#f43f5e'
 /** 胶囊定高；W × H 胶囊贴右下角时按它上翻。 */
@@ -428,6 +433,11 @@ function reportSimilar(elements: readonly Element[]): void {
 let highlighted: HTMLElement | undefined
 let previousOutline = ''
 let previousPriority = ''
+/** Alt+方向键逐级扩选的回退栈；鼠标换元素、松开 Alt 或失焦都清空。 */
+let selectionTrail: HTMLElement[] = []
+let steppedByKeyboard = false
+let stepBadgeLayer: HTMLElement | undefined
+let stepBadge: HTMLElement | undefined
 let altHeld = false
 /**
  * 工作室（宿主）下发的 Alt 状态：画布被托管后以它为准，本地键盘只服务独立预览。
@@ -582,21 +592,135 @@ function applyCompareOverlay(badgeText: string, resizeEdge?: 'left' | 'right'): 
   paintHandleActive(draggingResize)
 }
 
-function clearHighlight(): void {
-  clearRuler()
+/** 把高亮描边恢复到高亮前的内联值。 */
+function restoreHighlightOutline(): void {
   if (highlighted === undefined) return
   if (previousOutline === '') highlighted.style.removeProperty('outline')
   else highlighted.style.setProperty('outline', previousOutline, previousPriority)
+}
+
+/** 给新目标描边并记录原值；调用方负责先撤销旧描边。 */
+function paintHighlight(target: HTMLElement): void {
+  highlighted = target
+  previousOutline = target.style.getPropertyValue('outline')
+  previousPriority = target.style.getPropertyPriority('outline')
+  target.style.setProperty('outline', HIGHLIGHT_OUTLINE, 'important')
+}
+
+/** 清掉扩选回退栈与层级标签，保留当前高亮不动。 */
+function resetStepSelection(): void {
+  selectionTrail = []
+  steppedByKeyboard = false
+  clearStepBadge()
+}
+
+/** 移除扩选标签并撤掉它的专用覆盖层。 */
+function clearStepBadge(): void {
+  stepBadge?.remove()
+  stepBadge = undefined
+  stepBadgeLayer?.remove()
+  stepBadgeLayer = undefined
+}
+
+/** 取或建扩选标签的独立覆盖层，不与编辑覆盖层和标尺层共用节点。 */
+function ensureStepBadgeLayer(doc: Document): HTMLElement {
+  ensureOverlayStyle(doc)
+  if (stepBadgeLayer !== undefined && stepBadgeLayer.ownerDocument === doc && doc.documentElement.contains(stepBadgeLayer)) {
+    return stepBadgeLayer
+  }
+  stepBadgeLayer?.remove()
+  const layer = doc.createElement('div')
+  layer.setAttribute(OVERLAY_LAYER_ATTR, 'true')
+  layer.setAttribute(STEP_BADGE_LAYER_ATTR, 'true')
+  layer.setAttribute('aria-hidden', 'true')
+  layer.style.zIndex = '2147483602'
+  layer.style.overflow = 'visible'
+  doc.documentElement.append(layer)
+  stepBadgeLayer = layer
+  return layer
+}
+
+/** 仅在键盘扩选期间于目标框左上角画深色小标签；覆盖节点不进入页面 DOM 上报。 */
+function syncStepBadge(): void {
+  const target = highlighted
+  if (!steppedByKeyboard || target === undefined || !target.isConnected || (!altActive() && !selectionMode)) {
+    clearStepBadge()
+    return
+  }
+  const doc = target.ownerDocument
+  const layer = ensureStepBadgeLayer(doc)
+  if (stepBadge === undefined || stepBadge.ownerDocument !== doc || !layer.contains(stepBadge)) {
+    const badge = doc.createElement('div')
+    badge.className = 'tpl-dt-sheet'
+    badge.setAttribute(OVERLAY_LAYER_ATTR, 'true')
+    badge.setAttribute(STEP_BADGE_ATTR, 'true')
+    badge.setAttribute('aria-hidden', 'true')
+    // 覆盖层基础样式给所有覆盖节点设了 fixed/inset，这里覆盖回绝对定位的小标签。
+    badge.style.cssText = 'position:absolute;top:auto;right:auto;bottom:auto;left:auto;box-sizing:border-box;pointer-events:none;user-select:none;white-space:nowrap;padding:0 4px;border-radius:0 0 4px 0;background:#1f2430;color:#fff;font:10px/14px system-ui,sans-serif'
+    layer.append(badge)
+    stepBadge = badge
+  }
+  // 标签写当前框住元素的标签名与首个类名，例如 div.tpl-dt-sheet，便于确认层级。
+  const firstClass = target.classList.item(0)
+  stepBadge.textContent = (target.tagName.toLowerCase() + (firstClass === null ? '' : `.${firstClass}`)).slice(0, 40)
+  const rect = target.getBoundingClientRect()
+  stepBadge.style.left = rulerPx(rect.left)
+  stepBadge.style.top = rulerPx(rect.top)
+}
+
+function clearHighlight(): void {
+  resetStepSelection()
+  clearRuler()
+  restoreHighlightOutline()
   highlighted = undefined
 }
 
 function setHighlight(target: HTMLElement): void {
   if (target === highlighted) return
   clearHighlight()
-  highlighted = target
-  previousOutline = target.style.getPropertyValue('outline')
-  previousPriority = target.style.getPropertyPriority('outline')
-  target.style.setProperty('outline', HIGHLIGHT_OUTLINE, 'important')
+  paintHighlight(target)
+}
+
+/** 键盘逐级扩选只换描边，不调用 clearHighlight，否则会丢掉回退栈。 */
+function stepHighlight(target: HTMLElement): void {
+  if (target === highlighted) return
+  restoreHighlightOutline()
+  paintHighlight(target)
+}
+
+/** 当前元素所在的最内层页面内容容器；页面外（含 html）返回 undefined。 */
+function stepBoundaryOf(target: HTMLElement): HTMLElement | undefined {
+  const found = target.closest(STEP_BOUNDARY_SELECTOR)
+  if (found instanceof HTMLElement) return found
+  return target.ownerDocument.body.contains(target) ? target.ownerDocument.body : undefined
+}
+
+/** Alt+ArrowUp：框住父容器；已到内容容器边界或父级属于画布 chrome 时不动。 */
+function stepUp(): void {
+  const current = highlighted
+  if (current === undefined) return
+  const parent = current.parentElement
+  if (parent === null || parent === current || parent === document.documentElement) return
+  const boundary = stepBoundaryOf(current)
+  if (boundary === undefined || current === boundary || !boundary.contains(parent)) return
+  if (parent.closest(lcoderChromeSelector()) !== null) return
+  selectionTrail.push(current)
+  stepHighlight(parent)
+  steppedByKeyboard = true
+  syncRuler()
+}
+
+/** Alt+ArrowDown：退回栈里的子元素；栈空时退出扩选并撤掉层级标签。 */
+function stepDown(): void {
+  const child = selectionTrail.pop()
+  if (child === undefined || !child.isConnected) {
+    resetStepSelection()
+    syncRuler()
+    return
+  }
+  stepHighlight(child)
+  if (selectionTrail.length === 0) resetStepSelection()
+  syncRuler()
 }
 
 interface ChangedMark {
@@ -1561,6 +1685,7 @@ function syncRuler(): void {
   const target = highlighted
   if (target === undefined || !target.isConnected || (!altActive() && !selectionMode)) {
     clearRuler()
+    clearStepBadge()
     return
   }
   const layer = ensureRulerLayer(document)
@@ -1578,6 +1703,7 @@ function syncRuler(): void {
   appendRulerFrame(document, layer, referenceRect)
   for (const guide of measurement.guides) appendRulerGuide(document, layer, guide)
   appendRulerSizePill(document, layer, targetRect, measurement)
+  syncStepBadge()
 }
 
 /** 热更新可能换掉节点树：先清旧标尺，仍满足条件时按新矩形重绘。 */
@@ -1907,6 +2033,7 @@ function altActive(): boolean {
  */
 function applyHostAlt(pressed: boolean): void {
   hostAltPressed = pressed
+  if (!pressed) resetStepSelection()
   syncPickerCursor()
   if (pressed) highlightPointerTarget()
   else if (!selectionMode) clearHighlight()
@@ -1924,7 +2051,9 @@ function onOver(event: MouseEvent): void {
   const target = event.target
   if (!(target instanceof HTMLElement)) return
   // 指针指向一直记着：Alt 由宿主转发按下时，鼠标通常完全静止。
+  const movedToNewElement = target !== pointerTarget
   pointerTarget = target
+  if (movedToNewElement) resetStepSelection()
   if (target === highlighted) return
   if (!altActive() && !selectionMode) return
   setHighlight(target)
@@ -1965,6 +2094,18 @@ function syncPickerCursor(): void {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
+  if (highlighted !== undefined && (altActive() || selectionMode)) {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      stepUp()
+      return
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      stepDown()
+      return
+    }
+  }
   if (event.key !== 'Alt') return
   altHeld = true
   syncPickerCursor()
@@ -1979,6 +2120,7 @@ function onKeyUp(event: KeyboardEvent): void {
   if (event.key !== 'Alt') return
   event.preventDefault()
   altHeld = false
+  resetStepSelection()
   syncPickerCursor()
   if (!selectionMode) clearHighlight()
   syncRuler()
@@ -1987,6 +2129,7 @@ function onKeyUp(event: KeyboardEvent): void {
 /** Alt+Tab 等切换窗口可能收不到 keyup，失焦时重置按键态与高亮。 */
 function onBlur(): void {
   altHeld = false
+  resetStepSelection()
   syncPickerCursor()
   if (!selectionMode) clearHighlight()
   syncRuler()
@@ -2006,16 +2149,22 @@ function onClick(event: MouseEvent): void {
   suppressSubmit = true
   // 短生命周期：未被 submit 消费时也要复位，不抑制之后的普通提交。
   setTimeout(() => { suppressSubmit = false }, 0)
+  // 键盘扩选出的外层容器才是点击目标，不把原始叶子节点报上去。
+  const reported = steppedByKeyboard && highlighted !== undefined && highlighted.contains(target)
+    ? highlighted
+    : target
   // Shift+点击一步全选同类；普通 Alt 点击只报当前元素并附同类数量。
   if (event.shiftKey) {
-    const similar = findSimilarElements(target)
+    const similar = findSimilarElements(reported)
     if (similar.length > 1) {
       reportSimilar(similar)
+      resetStepSelection()
       return
     }
   }
   // report 内部先撤蓝色描边再上报，截图回来后才恢复高亮。
-  report(target)
+  report(reported)
+  resetStepSelection()
 }
 
 function onSubmit(event: Event): void {

@@ -732,6 +732,12 @@ ${buildPatternOverlayScript()};
     var sheet = target.closest('[data-open-sheet]')
     var modal = target.closest('[data-open-modal]')
     if (sheet !== null || modal !== null) {
+      // 带业务标识（如 spec/coupon/ship）的入口由页面自己的抽屉处理，宿主不弹通用占位浮层。
+      var entry = sheet !== null ? sheet : modal
+      var attr = sheet !== null ? 'data-open-sheet' : 'data-open-modal'
+      var value = (entry.getAttribute(attr) || '').trim()
+      if (value !== '' && value !== 'true') return
+      if (event.defaultPrevented) return
       event.preventDefault()
       var opener = sheet !== null ? window.__lcoderOpenSheet : window.__lcoderOpenModal
       if (typeof opener === 'function') opener(OVERLAY_OPTIONS)

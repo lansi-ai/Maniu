@@ -2307,6 +2307,34 @@ describe('画布内点击跳页', () => {
     expect(backdrop?.querySelector('.lcoder-overlay-panel')).not.toBeNull()
   })
 
+  it('带业务标识的抽屉入口交给页面脚本；无值入口仍弹通用演示浮层', () => {
+    const { context, canvas } = mountCanvas()
+    const first = context.pages[0]
+    if (first === undefined) throw new Error('缺少首页')
+    document.body.setAttribute('data-active-page', first.pageId)
+    const section = pageSection(canvas, first.pageId)
+    const body = section.querySelector('.lcoder-phone-body')
+    if (body === null) throw new Error('缺少手机正文')
+
+    const spec = document.createElement('button')
+    spec.type = 'button'
+    spec.setAttribute('data-open-sheet', 'spec')
+    body.append(spec)
+    const specClick = new MouseEvent('click', { bubbles: true, cancelable: true })
+    spec.dispatchEvent(specClick)
+    expect(specClick.defaultPrevented).toBe(false)
+    expect(canvas.querySelector('.lcoder-overlay-backdrop')).toBeNull()
+
+    const demo = document.createElement('button')
+    demo.type = 'button'
+    demo.setAttribute('data-open-sheet', '')
+    body.append(demo)
+    const demoClick = new MouseEvent('click', { bubbles: true, cancelable: true })
+    demo.dispatchEvent(demoClick)
+    expect(demoClick.defaultPrevented).toBe(true)
+    expect(canvas.querySelector('.lcoder-overlay-backdrop[data-kind="sheet"]')).not.toBeNull()
+  })
+
   it('Alt+点击与选择模式下的点击都不跳页，留给元素选择', () => {
     const { context, canvas } = mountCanvas()
     const before = activePage()
