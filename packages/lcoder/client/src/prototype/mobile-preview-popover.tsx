@@ -1,7 +1,7 @@
 /**
  * 三入口共用的手机扫码预览轻弹窗：入口只传 HTML 与当前页，状态和订阅都收在 store。
  *
- * 组件不引入 useEffect/useRef：桥绑定、AI 热同步与二维码生成都通过
+ * 组件不引入 useEffect/useRef：桥绑定、登录态探测、云端上传与 AI 热同步都通过
  * useSyncExternalStore 的订阅回调驱动，跨窗状态只有一份权威源。
  */
 
@@ -13,8 +13,8 @@ import {
 import { Smartphone } from 'lucide-react'
 import { toString } from 'qrcode'
 import type { Translate } from '../locale.ts'
-import { mobilePreviewBridge, type MobilePreviewBridge, type MobilePreviewState } from '../prototype-studio/bridge.ts'
-import { defaultMobilePreviewStore } from '../state/mobile-preview-store.ts'
+import { mobilePreviewBridge, type MobilePreviewBridge } from '../prototype-studio/bridge.ts'
+import { defaultMobilePreviewStore, type MobilePreviewStoreState } from '../state/mobile-preview-store.ts'
 
 /** 网卡下拉项的服务端展示字段。 */
 type PreviewAddress = {
@@ -42,25 +42,27 @@ export interface MobilePreviewButtonProps {
 }
 
 /**
- * 订阅权威状态，并在订阅建立时绑定桥、推送一次当前 HTML。
+ * 订阅权威状态，并在订阅建立时绑定桥、开启当前模式、推送一次当前 HTML。
  * 订阅回调在 React 的提交阶段执行，不在渲染期写外部状态。
  */
 function useBridgeStatus(
   bridge: MobilePreviewBridge | undefined,
   getHtml: () => string | null,
   syncKey: string | number | undefined,
-): MobilePreviewState {
+): MobilePreviewStoreState {
   const subscribe = useCallback((notify: () => void): (() => void) => {
     const store = defaultMobilePreviewStore
     const offStore = store.subscribe(notify)
     const offBridge = bridge === undefined ? undefined : store.getState().bindBridge(bridge)
-    store.getState().syncHtml(getHtml(), syncKey)
+    const html = getHtml()
+    void store.getState().ensureActive(html ?? '', syncKey)
+    store.getState().syncHtml(html, syncKey)
     return () => {
       offBridge?.()
       offStore()
     }
   }, [bridge, getHtml, syncKey])
-  const snapshot = useCallback(() => defaultMobilePreviewStore.getState().state, [])
+  const snapshot = useCallback(() => defaultMobilePreviewStore.getState(), [])
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 
@@ -143,6 +145,21 @@ const popoverStyle: CSSProperties = {
   gap: 12,
   overflowY: 'auto',
 }
+const segmentGroupStyle: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  gap: 4,
+  background: 'var(--surface-secondary, var(--default))',
+  padding: 3,
+  borderRadius: 8,
+}
+const segmentButtonStyle: CSSProperties = {
+  border: 0,
+  borderRadius: 6,
+  padding: '5px 8px',
+  fontSize: 12,
+  cursor: 'pointer',
+}
 const qrBoxStyle: CSSProperties = {
   width: 168,
   height: 168,
@@ -162,6 +179,15 @@ const qrPlaceholderStyle: CSSProperties = {
   lineHeight: 1.5,
 }
 const mutedStyle: CSSProperties = { color: 'var(--muted)', fontSize: 11.5 }
+const noticeStyle: CSSProperties = {
+  color: 'var(--muted)',
+  fontSize: 11.5,
+  lineHeight: 1.5,
+  background: 'var(--surface-secondary, var(--default))',
+  borderRadius: 8,
+  padding: '8px 10px',
+  margin: 0,
+}
 
 /**
  * 顶栏紧凑 Smartphone 按钮与手机扫码预览轻弹窗。
@@ -176,7 +202,9 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
   const [popoverPosition, setPopoverPosition] = useState({ left: 12, top: 34 })
   const bridge = useMemo(() => props.bridge ?? mobilePreviewBridge(), [props.bridge])
   const status = useBridgeStatus(bridge, getHtml, syncKey)
-  const addresses = status.addresses
+  const addresses = status.state.addresses
+  const inCloud = status.mode === 'cloud'
+  const running = inCloud ? status.cloud !== null : status.state.running
 
   const address = selectedIp !== null && addresses.some((item: PreviewAddress) => item.address === selectedIp)
     ? selectedIp
@@ -184,17 +212,20 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
   const pageQuery = scope === 'current' && currentPageId !== null && currentPageId !== undefined
     ? `?page=${encodeURIComponent(currentPageId)}`
     : ''
-  const url = status.running && status.token !== null && status.port !== null && address !== ''
-    ? `http://${address}:${String(status.port)}/p/${status.token}${pageQuery}`
+  const lanUrl = !inCloud && status.state.running && status.state.token !== null
+    && status.state.port !== null && address !== ''
+    ? `http://${address}:${String(status.state.port)}/p/${status.state.token}${pageQuery}`
     : ''
+  const url = inCloud
+    ? (status.cloud === null ? '' : `${status.cloud.url}${pageQuery}`)
+    : lanUrl
   const qrSvg = useQrSvg(url)
 
-  /** 开启服务：未运行时才发请求，避免重复占用端口。 */
+  /** 按当前模式开启；未运行时才发请求，避免重复占用端口或重复建链。 */
   const startPreview = (): void => {
-    if (bridge === undefined || status.running) return
     const html = getHtml()
     if (html === null || html === '') return
-    void bridge.startMobilePreview({ html })
+    void defaultMobilePreviewStore.getState().ensureActive(html, syncKey)
   }
 
   /** 顶栏按钮：按触发按钮位置定位弹窗，首次点开时顺带开启服务。 */
@@ -211,7 +242,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
     setOpen(next)
   }
 
-  /** 复制局域网链接；剪贴板不可用时只保留按钮反馈。 */
+  /** 复制当前短链；剪贴板不可用时只保留按钮反馈。 */
   const copyUrl = (): void => {
     if (url === '') return
     void navigator.clipboard?.writeText(url).catch(() => undefined)
@@ -219,7 +250,12 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
     setTimeout(() => { setCopied(false) }, 1200)
   }
 
-  const statusLabel = status.running ? t('mobilePreview.running') : t('mobilePreview.stopped')
+  /** 有效期按云端回执换算；回执缺失时按默认 24 小时展示。 */
+  const expiryHours = status.cloud === null ? 24 : (() => {
+    const parsed = Date.parse(status.cloud.expiresAt)
+    return Number.isFinite(parsed) ? Math.max(1, Math.ceil((parsed - Date.now()) / 3_600_000)) : 24
+  })()
+  const statusLabel = running ? t('mobilePreview.running') : t('mobilePreview.stopped')
   const title = currentPageName === null || currentPageName === undefined
     ? t('mobilePreview.title')
     : `${t('mobilePreview.title')} · ${currentPageName}`
@@ -236,7 +272,7 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
         onClick={togglePopover}
       >
         <Smartphone size={16} aria-hidden="true" />
-        {status.running && (
+        {running && (
           <span
             data-testid="mobile-preview-live-dot"
             aria-hidden="true"
@@ -271,8 +307,8 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
                   style={{
                     display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px',
                     borderRadius: 999, fontSize: 11, fontWeight: 600,
-                    background: status.running ? 'rgba(22, 163, 74, 0.12)' : 'var(--surface-secondary, var(--default))',
-                    color: status.running ? '#16a34a' : 'var(--muted)',
+                    background: running ? 'rgba(22, 163, 74, 0.12)' : 'var(--surface-secondary, var(--default))',
+                    color: running ? '#16a34a' : 'var(--muted)',
                   }}
                 >
                   <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 6, background: 'currentColor' }} />
@@ -291,8 +327,32 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
               </button>
             </div>
 
+            <div style={segmentGroupStyle} role="group" aria-label={t('mobilePreview.modeLabel')}>
+              {(['cloud', 'lan'] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  data-testid={`mobile-preview-mode-${mode}`}
+                  aria-pressed={status.mode === mode}
+                  onClick={() => {
+                    const html = getHtml()
+                    if (html === null || html === '') return
+                    void defaultMobilePreviewStore.getState().switchMode(mode, html)
+                  }}
+                  style={{
+                    ...segmentButtonStyle,
+                    background: status.mode === mode ? 'var(--surface)' : 'transparent',
+                    color: status.mode === mode ? 'inherit' : 'var(--muted)',
+                    fontWeight: status.mode === mode ? 600 : 500,
+                  }}
+                >
+                  {mode === 'cloud' ? t('mobilePreview.modeCloud') : t('mobilePreview.modeLan')}
+                </button>
+              ))}
+            </div>
+
             {currentPageId !== null && currentPageId !== undefined && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, background: 'var(--surface-secondary, var(--default))', padding: 3, borderRadius: 8 }} role="group" aria-label={t('mobilePreview.scopeLabel')}>
+              <div style={segmentGroupStyle} role="group" aria-label={t('mobilePreview.scopeLabel')}>
                 {(['all', 'current'] as const).map(item => (
                   <button
                     key={item}
@@ -301,8 +361,8 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
                     aria-pressed={scope === item}
                     onClick={() => { setScope(item) }}
                     style={{
-                      border: 0, borderRadius: 6, padding: '5px 8px', fontSize: 12, cursor: 'pointer',
-                      background: scope === item ? 'var(--surface, #ffffff)' : 'transparent',
+                      ...segmentButtonStyle,
+                      background: scope === item ? 'var(--surface)' : 'transparent',
                       color: scope === item ? 'inherit' : 'var(--muted)',
                       fontWeight: scope === item ? 600 : 500,
                     }}
@@ -332,11 +392,11 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
               <span style={{ fontSize: 11.5, color: '#52525b', textAlign: 'center' }}>{t('mobilePreview.qrCaption')}</span>
             </div>
 
-            {addresses.length > 1 && (
+            {!inCloud && addresses.length > 1 && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <span style={{ ...mutedStyle, display: 'flex', justifyContent: 'space-between' }}>
                   <span>{t('mobilePreview.nicLabel')}</span>
-                  <span data-testid="mobile-preview-port">{t('mobilePreview.port', { port: status.port ?? 0 })}</span>
+                  <span data-testid="mobile-preview-port">{t('mobilePreview.port', { port: status.state.port ?? 0 })}</span>
                 </span>
                 <select
                   data-testid="mobile-preview-nic"
@@ -367,28 +427,45 @@ export function MobilePreviewButton(props: MobilePreviewButtonProps): JSX.Elemen
               </button>
             </div>
 
-            <p style={{ ...mutedStyle, lineHeight: 1.5, background: 'var(--surface-secondary, var(--default))', borderRadius: 8, padding: '8px 10px', margin: 0 }}>
-              {t('mobilePreview.hint')}
-            </p>
+            {status.cloudError === 'login' && (
+              <p style={noticeStyle}>{t('mobilePreview.cloudLoginRequired')}</p>
+            )}
+            {status.cloudError === 'failed' && (
+              <p style={noticeStyle}>{t('mobilePreview.cloudFailed')}</p>
+            )}
+            {inCloud && status.cloudError === null && (
+              <>
+                <p style={noticeStyle}>{t('mobilePreview.cloudExpiry', { hours: expiryHours })}</p>
+                <p style={noticeStyle}>{t('mobilePreview.cloudHotSync')}</p>
+              </>
+            )}
+            {!inCloud && (
+              <p style={noticeStyle}>{t('mobilePreview.hint')}</p>
+            )}
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span data-testid="mobile-preview-devices" style={mutedStyle}>
-                {status.running
-                  ? t('mobilePreview.devices', { count: status.connectedCount })
-                  : t('mobilePreview.released')}
+                {inCloud
+                  ? (running ? t('mobilePreview.cloudSynced') : t('mobilePreview.released'))
+                  : (status.state.running
+                    ? t('mobilePreview.devices', { count: status.state.connectedCount })
+                    : t('mobilePreview.released'))}
               </span>
               <button
                 type="button"
                 data-testid="mobile-preview-toggle"
-                onClick={status.running ? () => { void bridge?.stopMobilePreview() } : startPreview}
+                onClick={() => {
+                  if (running) void defaultMobilePreviewStore.getState().stop()
+                  else startPreview()
+                }}
                 style={{
                   border: '1px solid transparent', borderRadius: 7, padding: '5px 12px', fontSize: 12, fontWeight: 600,
                   cursor: 'pointer',
-                  background: status.running ? 'rgba(220, 38, 38, 0.10)' : 'var(--accent, #3b82f6)',
-                  color: status.running ? '#dc2626' : '#ffffff',
+                  background: running ? 'rgba(220, 38, 38, 0.10)' : 'var(--accent, #3b82f6)',
+                  color: running ? '#dc2626' : '#ffffff',
                 }}
               >
-                {status.running ? t('mobilePreview.stop') : t('mobilePreview.restart')}
+                {running ? t('mobilePreview.stop') : t('mobilePreview.restart')}
               </button>
             </div>
           </div>

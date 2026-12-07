@@ -535,3 +535,24 @@ export interface CloudUpdateTalentInput {
 export interface CloudDeleteTalentInput {
   readonly id: string
 }
+
+/** 创建或原地覆盖一个临时手机预览的入参；`id` 缺省时云端生成。 */
+export interface CloudMobilePreviewInput {
+  readonly id?: string
+  readonly html: string
+  readonly title?: string
+  readonly ttlHours?: number
+}
+
+/** 临时手机预览的公网地址与当前版本；版本随每次覆盖递增。 */
+export interface CloudMobilePreviewValue {
+  readonly id: string
+  readonly url: string
+  readonly version: number
+  readonly expiresAt: string
+}
+
+/** 删除临时手机预览的入参；短链随即失效。 */
+export interface CloudDeleteMobilePreviewInput {
+  readonly id: string
+}

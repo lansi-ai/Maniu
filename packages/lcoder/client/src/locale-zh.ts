@@ -2967,6 +2967,14 @@ export const ZH = {
   'mobilePreview.released': '局域网端口已释放',
   'mobilePreview.stop': '停止预览',
   'mobilePreview.restart': '重新开启',
+  'mobilePreview.modeLabel': '传输方式',
+  'mobilePreview.modeCloud': '云端链接',
+  'mobilePreview.modeLan': '局域网',
+  'mobilePreview.cloudLoginRequired': '云端预览需要先登录慢牛云',
+  'mobilePreview.cloudFailed': '云端预览创建失败，请稍后重试',
+  'mobilePreview.cloudExpiry': '临时链接 {hours} 小时内有效',
+  'mobilePreview.cloudHotSync': '原型更新后手机会在 3 秒内自动刷新，无需重新扫码',
+  'mobilePreview.cloudSynced': '云端已同步 · 手机自动刷新',
 } as const
 
 /** 全部可用消息键。 */

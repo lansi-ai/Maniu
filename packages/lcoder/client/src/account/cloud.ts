@@ -81,6 +81,27 @@ export interface CloudUsagePage {
   readonly nextCursor: string | null
 }
 
+/** 创建或原地覆盖临时手机预览的入参；`id` 缺省时云端生成。 */
+export interface CloudMobilePreviewInput {
+  readonly id?: string
+  readonly html: string
+  readonly title?: string
+  readonly ttlHours?: number
+}
+
+/** 临时手机预览的公网短链与版本。 */
+export interface CloudMobilePreviewValue {
+  readonly id: string
+  readonly url: string
+  readonly version: number
+  readonly expiresAt: string
+}
+
+/** 删除临时手机预览的入参。 */
+export interface CloudDeleteMobilePreviewInput {
+  readonly id: string
+}
+
 /** 云端一条已发布模型；展示名只用于界面。 */
 export interface CloudModel {
   readonly id: string
@@ -349,6 +370,20 @@ export const cloudFace = {
    */
   usage: (query: { limit?: number; cursor?: string }): Promise<CloudResult<CloudUsagePage>> =>
     call<CloudUsagePage>('usage', { query }),
+  /**
+   * 创建或原地覆盖临时手机预览；带同一 id 覆盖时短链不变。
+   * @param input - HTML、可选 id、标题与有效期小时数。
+   * @returns 公网短链与当前版本。
+   */
+  upsertMobilePreview: (input: CloudMobilePreviewInput): Promise<CloudResult<CloudMobilePreviewValue>> =>
+    call<CloudMobilePreviewValue>('upsertMobilePreview', { input }),
+  /**
+   * 删除临时手机预览，让短链立即失效。
+   * @param input - 预览 id。
+   * @returns 删除回执。
+   */
+  deleteMobilePreview: (input: CloudDeleteMobilePreviewInput): Promise<CloudResult<unknown>> =>
+    call('deleteMobilePreview', { input }),
 }
 
 /**

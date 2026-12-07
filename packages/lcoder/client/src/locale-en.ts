@@ -2969,4 +2969,12 @@ export const EN: Readonly<Record<MessageKey, string>> = {
   'mobilePreview.released': 'LAN port released',
   'mobilePreview.stop': 'Stop preview',
   'mobilePreview.restart': 'Restart',
+  'mobilePreview.modeLabel': 'Transport',
+  'mobilePreview.modeCloud': 'Cloud link',
+  'mobilePreview.modeLan': 'LAN',
+  'mobilePreview.cloudLoginRequired': 'Sign in to Maniu Cloud to start a cloud preview',
+  'mobilePreview.cloudFailed': 'Could not create the cloud preview. Try again later.',
+  'mobilePreview.cloudExpiry': 'Temporary link expires in {hours} hours',
+  'mobilePreview.cloudHotSync': 'Phones refresh within 3 seconds after the prototype changes, with no rescan',
+  'mobilePreview.cloudSynced': 'Synced to cloud · phones refresh automatically',
 }

@@ -7,8 +7,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CloudApiError } from './api.ts'
-import type { CloudAuthApi, CloudAuthSession, CloudModelApi, CloudResourceApi, CloudTalentApi } from './api.ts'
+import type { CloudAuthApi, CloudAuthSession, CloudModelApi, CloudPreviewApi, CloudResourceApi, CloudTalentApi } from './api.ts'
 import type { CloudGuestManager } from './guest.ts'
+import { applyMobileDeviceShell, cloudSyncScript } from './mobile-preview-html.ts'
 import type { CloudModelRouteSync } from './model-sync.ts'
 import { cloudErrorInfo, type CloudTokenManager } from './tokens.ts'
 import { cloudCatalogScopeKey, packWorkspaceForCloudStarter } from './resources-cache.ts'
@@ -16,8 +17,9 @@ import type { CloudResourceCache } from './resources-cache.ts'
 import { releaseCloudProjectStarter } from '../project-templates/store.ts'
 import type { CreateProjectFromTemplateValue } from '../project-templates/types.ts'
 import type {
-  CloudAuthValue, CloudCreateTalentInput, CloudDeleteTalentInput, CloudErrorInfo, CloudGuestClaimInput,
-  CloudGuestView, CloudLoginPasswordInput, CloudLoginSmsInput, CloudModels, CloudOkValue,
+  CloudAuthValue, CloudCreateTalentInput, CloudDeleteMobilePreviewInput, CloudDeleteTalentInput, CloudErrorInfo,
+  CloudGuestClaimInput, CloudGuestView, CloudLoginPasswordInput, CloudLoginSmsInput, CloudMobilePreviewInput,
+  CloudMobilePreviewValue, CloudModels, CloudOkValue,
   CloudPublishProjectStarterInput, CloudPublishProjectStarterValue, CloudQuota, CloudRegisterInput,
   CloudResourceCreateInput, CloudResourceDeleteInput, CloudResourceDeleteValue, CloudResourceDetail,
   CloudResourceDetailInput, CloudResourceDetailValue, CloudResourceListInput, CloudResourceListValue,
@@ -57,7 +59,7 @@ async function putObject(url: string, body: Buffer, contentType: string): Promis
 
 /** 控制器依赖；由插件入口装配。 */
 export interface CloudControllerDeps {
-  readonly api: CloudAuthApi & CloudTalentApi & CloudModelApi & CloudResourceApi
+  readonly api: CloudAuthApi & CloudTalentApi & CloudModelApi & CloudResourceApi & CloudPreviewApi
   readonly tokens: CloudTokenManager
   readonly guest: CloudGuestManager
   readonly fingerprint: () => string | Promise<string>
@@ -240,6 +242,38 @@ export class CloudController extends TypertRemoteService {
   async usage(query: CloudUsageQuery): Promise<CloudResult<CloudUsagePage>> {
     try {
       return { ok: true, value: await this.deps.tokens.usage(query) }
+    } catch (error: unknown) {
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 上传手机预览：先套真机外壳并注入轮询脚本，再按同一 id 原地覆盖。
+   * @param input - HTML、可选预览 id、标题与有效期。
+   * @returns 公网短链与递增后的版本。
+   */
+  @Remote
+  async upsertMobilePreview(input: CloudMobilePreviewInput): Promise<CloudResult<CloudMobilePreviewValue>> {
+    try {
+      const html = applyMobileDeviceShell(input.html, { syncScript: cloudSyncScript() })
+      const value = await this.deps.tokens.authenticated(token =>
+        this.deps.api.upsertMobilePreview(token, { ...input, html }))
+      return { ok: true, value }
+    } catch (error: unknown) {
+      return failureOf(error)
+    }
+  }
+
+  /**
+   * 删除临时预览，短链立即失效。
+   * @param input - 预览 id。
+   * @returns 删除回执。
+   */
+  @Remote
+  async deleteMobilePreview(input: CloudDeleteMobilePreviewInput): Promise<CloudResult<CloudOkValue>> {
+    try {
+      await this.deps.tokens.authenticated(token => this.deps.api.deleteMobilePreview(token, input))
+      return { ok: true, value: { ok: true } }
     } catch (error: unknown) {
       return failureOf(error)
     }

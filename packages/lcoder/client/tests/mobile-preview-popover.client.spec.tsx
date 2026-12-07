@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate, type Translate } from '../src/locale.ts'
+import { cloudFace, type CloudMobilePreviewValue, type CloudState } from '../src/account/cloud.ts'
 import { MobilePreviewButton } from '../src/prototype/mobile-preview-popover.tsx'
 import { defaultMobilePreviewStore } from '../src/state/mobile-preview-store.ts'
 import type { MobilePreviewBridge, MobilePreviewState } from '../src/prototype-studio/bridge.ts'
@@ -23,6 +24,27 @@ const RUNNING: MobilePreviewState = {
   ],
   connectedCount: 1,
   version: 1,
+}
+const SIGNED_IN: CloudState = {
+  signedIn: true,
+  needsLogin: false,
+  user: { id: 'u1', displayName: null, phoneMasked: null, status: 'active' },
+  quota: null,
+  estimate: null,
+  lastError: null,
+}
+const CLOUD_PREVIEW: CloudMobilePreviewValue = {
+  id: 'pv_abc123',
+  url: 'https://preview.maniu.cn/p/pv_abc123',
+  version: 1,
+  expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+}
+
+/** 让云端读到已登录状态，并返回固定的公网短链。 */
+function mockCloud(): void {
+  vi.spyOn(cloudFace, 'state').mockResolvedValue({ ok: true, value: SIGNED_IN })
+  vi.spyOn(cloudFace, 'upsertMobilePreview').mockResolvedValue({ ok: true, value: CLOUD_PREVIEW })
+  vi.spyOn(cloudFace, 'deleteMobilePreview').mockResolvedValue({ ok: true, value: { ok: true } })
 }
 
 /**
@@ -58,12 +80,13 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  defaultMobilePreviewStore.getState().setStatus(IDLE)
+  defaultMobilePreviewStore.getState().reset()
 })
 
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  vi.restoreAllMocks()
 })
 
 /**
@@ -245,5 +268,77 @@ describe('MobilePreviewButton', () => {
     const placeholder = document.body.querySelector('[data-testid="mobile-preview-qr-placeholder"]')
     expect(placeholder?.textContent).toContain('局域网端口已释放')
     expect(document.body.querySelector('[data-testid="mobile-preview-qr"] svg')).toBeNull()
+  })
+
+  it('云端模式点开弹窗调用 upsertMobilePreview，展示公网链接与二维码', async () => {
+    mockCloud()
+    const upsert = vi.mocked(cloudFace.upsertMobilePreview)
+    const { bridge } = makeBridge()
+    await open(bridge)
+    await settleQr()
+    expect(upsert).toHaveBeenCalledWith({ html: HTML })
+    expect(defaultMobilePreviewStore.getState().mode).toBe('cloud')
+    expect(document.body.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
+      .toContain('https://preview.maniu.cn/p/pv_abc123')
+    expect(document.body.querySelector('[data-testid="mobile-preview-qr"] svg')).not.toBeNull()
+    expect(bridge.startMobilePreview).not.toHaveBeenCalled()
+  })
+
+  it('syncKey 变化携带同一 id 更新云端预览', async () => {
+    mockCloud()
+    const upsert = vi.mocked(cloudFace.upsertMobilePreview)
+    const { bridge } = makeBridge()
+    await open(bridge)
+    await settleQr()
+    expect(upsert).toHaveBeenCalledTimes(1)
+    const nextHtml = '<!doctype html><html><body><p>updated</p></body></html>'
+    await act(async () => {
+      root.render(
+        <MobilePreviewButton
+          t={t}
+          getHtml={() => { return nextHtml }}
+          currentPageId="tpl-page-3"
+          bridge={bridge}
+          syncKey="round-2"
+        />,
+      )
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(upsert).toHaveBeenLastCalledWith({ id: CLOUD_PREVIEW.id, html: nextHtml })
+  })
+
+  it('点停止预览调用 deleteMobilePreview 并切回已停止态', async () => {
+    mockCloud()
+    const del = vi.mocked(cloudFace.deleteMobilePreview)
+    const { bridge } = makeBridge()
+    await open(bridge)
+    await settleQr()
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-toggle"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(del).toHaveBeenCalledWith({ id: CLOUD_PREVIEW.id })
+    expect(defaultMobilePreviewStore.getState().cloud).toBeNull()
+    expect(document.body.querySelector('[data-testid="mobile-preview-status"]')?.textContent)
+      .toContain('已停止')
+    expect(bridge.stopMobilePreview).not.toHaveBeenCalled()
+  })
+
+  it('切回局域网模式仍正常工作', async () => {
+    mockCloud()
+    const { bridge } = makeBridge()
+    await open(bridge)
+    await settleQr()
+    await act(async () => {
+      document.body.querySelector('[data-testid="mobile-preview-mode-lan"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(defaultMobilePreviewStore.getState().mode).toBe('lan')
+    expect(bridge.startMobilePreview).toHaveBeenCalledWith({ html: HTML })
+    expect(document.body.querySelector('[data-testid="mobile-preview-url"]')?.textContent)
+      .toContain('http://192.168.31.108:54321/p/k9x2m4abcdef')
+    expect(document.body.querySelector('[data-testid="mobile-preview-qr"] svg')).not.toBeNull()
   })
 })

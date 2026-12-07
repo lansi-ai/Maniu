@@ -7,7 +7,8 @@
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
   CloudCreateTalentInput, CloudEstimateReason, CloudGuestClaimInput, CloudGuestLimits, CloudGuestView,
-  CloudLoginPasswordInput, CloudLoginSmsInput, CloudModel, CloudModels, CloudQuota, CloudReasoningEfforts,
+  CloudDeleteMobilePreviewInput, CloudLoginPasswordInput, CloudLoginSmsInput, CloudMobilePreviewInput,
+  CloudMobilePreviewValue, CloudModel, CloudModels, CloudQuota, CloudReasoningEfforts,
   CloudReasoningLevel, CloudRegisterInput,
   CloudResourceCreateInput, CloudResourceDetail, CloudResourceKind, CloudResourceListInput, CloudResourceScope,
   CloudResourceStatus, CloudResourceSummary, CloudResourceUpdateInput, CloudResourceUploadUrlInput,
@@ -308,6 +309,22 @@ function modelsOf(value: unknown): CloudModels {
   return { models }
 }
 
+/**
+ * 读一次临时预览的返回；缺字段按坏响应处理，不让界面拿到半截短链。
+ * @param value - `POST /v1/previews` 的响应体。
+ * @returns 公网地址与版本。
+ * @throws {CloudApiError} 响应缺少 id、url、version 或 expiresAt。
+ */
+function mobilePreviewValueOf(value: unknown): CloudMobilePreviewValue {
+  const version = isRecord(value) ? numberOf(value.version) : undefined
+  if (!isRecord(value) || typeof value.id !== 'string' || value.id === ''
+    || typeof value.url !== 'string' || value.url === ''
+    || version === undefined || typeof value.expiresAt !== 'string') {
+    throw new CloudApiError({ code: 'internal_error', message: '云端预览结果不完整。' })
+  }
+  return { id: value.id, url: value.url, version, expiresAt: value.expiresAt }
+}
+
 /** 云端只认对象；数组与标量都是坏响应。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -583,6 +600,12 @@ export interface CloudModelApi {
   models(accessToken: string): Promise<CloudModels>
 }
 
+/** 临时手机预览的 HTTP 面；令牌由调用方刷新后传入。 */
+export interface CloudPreviewApi {
+  upsertMobilePreview(accessToken: string, input: CloudMobilePreviewInput): Promise<CloudMobilePreviewValue>
+  deleteMobilePreview(accessToken: string, input: CloudDeleteMobilePreviewInput): Promise<void>
+}
+
 /** 人才库的 HTTP 面；令牌由调用方按需刷新后传入。 */
 export interface CloudTalentApi {
   talents(accessToken: string, query: CloudTalentsQuery): Promise<CloudTalents>
@@ -592,7 +615,7 @@ export interface CloudTalentApi {
 }
 
 /** 云端 HTTP 客户端。 */
-export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi, CloudResourceApi {
+export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi, CloudResourceApi, CloudPreviewApi {
   private readonly baseUrl: string
   private readonly fetchImpl: typeof fetch
   private readonly defaultTimeoutMs: number
@@ -814,6 +837,37 @@ export class CloudApi implements CloudAuthApi, CloudTalentApi, CloudModelApi, Cl
    */
   async models(accessToken: string): Promise<CloudModels> {
     return modelsOf(await this.request<unknown>('/models', { token: accessToken }))
+  }
+
+  /**
+   * 创建或原地覆盖一个临时手机预览；同一 id 覆盖时云端递增版本。
+   * @param accessToken - 访问令牌。
+   * @param input - HTML、可选 id、标题与有效期小时数。
+   * @returns 公网短链与当前版本。
+   */
+  async upsertMobilePreview(accessToken: string, input: CloudMobilePreviewInput): Promise<CloudMobilePreviewValue> {
+    return mobilePreviewValueOf(await this.request<unknown>('/previews', {
+      method: 'POST',
+      token: accessToken,
+      body: {
+        ...input.id === undefined ? {} : { id: input.id },
+        html: input.html,
+        ...input.title === undefined ? {} : { title: input.title },
+        ...input.ttlHours === undefined ? {} : { ttlHours: input.ttlHours },
+      },
+    }))
+  }
+
+  /**
+   * 删除临时手机预览，让短链立即失效。
+   * @param accessToken - 访问令牌。
+   * @param input - 预览 id。
+   */
+  async deleteMobilePreview(accessToken: string, input: CloudDeleteMobilePreviewInput): Promise<void> {
+    await this.request<undefined>(`/previews/${encodeURIComponent(input.id)}`, {
+      method: 'DELETE',
+      token: accessToken,
+    })
   }
 
   /**
