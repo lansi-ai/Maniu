@@ -140,7 +140,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   localStorage.clear()
 })
 
@@ -337,7 +337,7 @@ describe('总览项目详情弹窗', () => {
 describe('总览活原型卡', () => {
   it('有需求时主按钮显示修改原型，去掉独立窗口试玩按钮；有暂存时显示确认修改', async () => {
     const studio = vi.fn(async (_request: unknown): Promise<void> => {})
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { openPrototypeStudio: studio } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { openPrototypeStudio: studio } })
     await renderDashboard({
       projection: projectionOf([requirement('REQ-01', 'confirmed')]),
       requirementIds: ['REQ-01'],
@@ -382,7 +382,7 @@ function installAppApi(options: {
   readonly requirements: readonly { readonly id: string; readonly state: string }[]
   readonly tasks: readonly { readonly id: string; readonly state: string }[]
 }): void {
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {

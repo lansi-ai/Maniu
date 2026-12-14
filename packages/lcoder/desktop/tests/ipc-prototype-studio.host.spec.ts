@@ -148,7 +148,7 @@ beforeEach(() => {
   studio.reset()
 })
 
-describe('lcoder:prototype-studio-open', () => {
+describe('maniu:prototype-studio-open', () => {
   it('合法请求创建工作台，并用主窗关闭联动代替父子窗', () => {
     const open = install()(IPC_CHANNELS.prototypeStudioOpen)
     open({}, VALID)
@@ -376,7 +376,7 @@ describe('整页预览截图', () => {
     studio.preview.executeJavaScript.mockResolvedValue({ issues: [] })
     const clean = await get(IPC_CHANNELS.prototypeStudioRunVisualAudit)({}, ['body > div'])
     expect(studio.preview.executeJavaScript).toHaveBeenCalledWith(
-      'window.lcoderAudit && window.lcoderAudit.run(["body > div"])',
+      'window.maniuAudit && window.maniuAudit.run(["body > div"])',
       true,
     )
     expect(clean).toEqual({ issues: [] })

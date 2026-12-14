@@ -36,7 +36,7 @@ beforeEach(() => {
   delete document.documentElement.dataset.font
   delete document.documentElement.dataset.fontWeight
   document.documentElement.style.zoom = ''
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async () => ({ ok: true, value: { rows: [], status: 'ready', error: null, credentialError: null, writable: false } })),
@@ -54,7 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   localStorage.clear()
   document.documentElement.className = ''
   delete document.documentElement.dataset.skin

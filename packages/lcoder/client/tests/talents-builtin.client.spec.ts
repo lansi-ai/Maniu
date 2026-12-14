@@ -112,12 +112,12 @@ describe('组合行的包名', () => {
 
 describe('agentPresets 调用面', () => {
   afterEach(() => {
-    Reflect.deleteProperty(window, 'lcoder')
+    Reflect.deleteProperty(window, 'maniu')
   })
 
   function stub(answer: unknown): ReturnType<typeof vi.fn> {
     const call = vi.fn(async () => answer)
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call } })
     return call
   }
 

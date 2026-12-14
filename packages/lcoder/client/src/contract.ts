@@ -6,6 +6,6 @@ export type * from './index.ts'
 
 declare global {
   interface Window {
-    readonly lcoder: LcoderApi
+    readonly maniu: LcoderApi
   }
 }

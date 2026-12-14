@@ -55,7 +55,7 @@ function dialogOptions(call = 0): Record<string, unknown> {
   return electron.showOpenDialog.mock.calls[call]![1] as Record<string, unknown>
 }
 
-describe('lcoder:pick-directory', () => {
+describe('maniu:pick-directory', () => {
   it('把当前项目路径作为起始目录，并把选中的目录回给渲染端', async () => {
     const project = join(userData, 'repo')
     mkdirSync(project)

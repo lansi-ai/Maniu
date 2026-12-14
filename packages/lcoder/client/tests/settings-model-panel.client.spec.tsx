@@ -53,7 +53,7 @@ beforeEach(() => {
   cloudAnswer = CLOUD_MODELS
   eventHandlers = []
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async (namespace: string, method: string) => {
@@ -80,7 +80,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 function App(): JSX.Element {
@@ -161,10 +161,10 @@ describe('模型服务卡刷新', () => {
 
   it('刷新未完成时按钮禁用并旋转，focus 只排队一次补读而不并发读取', async () => {
     await render()
-    const base = window.lcoder.call.bind(window.lcoder)
+    const base = window.maniu.call.bind(window.maniu)
     const releases: Array<() => void> = []
     let catalogRequests = 0
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object) => {
+    window.maniu.call = vi.fn(async (namespace: string, method: string, args: object) => {
       if (namespace === 'session' && method === 'modelCatalog') {
         catalogRequests += 1
         await new Promise<void>((resolve) => { releases.push(resolve) })
@@ -240,8 +240,8 @@ describe('模型服务卡刷新', () => {
     await act(async () => { query('settings-models-toggle')?.click() })
     expect(rows()).toHaveLength(2)
 
-    const base = window.lcoder.call.bind(window.lcoder)
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+    const base = window.maniu.call.bind(window.maniu)
+    window.maniu.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       if (namespace === 'settings' && method === 'describe') {
         return { ok: false, error: { code: 'host/down', message: '主机未响应' } }
       }
@@ -266,10 +266,10 @@ describe('切换默认模型', () => {
       default: { provider: 'deepseek-official', model: 'deepseek-chat' },
     }
     await render()
-    const base = window.lcoder.call.bind(window.lcoder)
+    const base = window.maniu.call.bind(window.maniu)
     let created = 0
     let selected: unknown
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+    window.maniu.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       if (namespace === 'session' && method === 'create') {
         created += 1
         return { ok: true, value: { sessionId: 'session-1' } }
@@ -313,8 +313,8 @@ describe('切换默认模型', () => {
     }
     await render()
     await expandProviderRow('deepseek-official')
-    const base = window.lcoder.call.bind(window.lcoder)
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+    const base = window.maniu.call.bind(window.maniu)
+    window.maniu.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       if (namespace === 'session' && (method === 'create' || method === 'selectModel')) {
         return { ok: false, error: { code: 'session/denied', message: '没有权限' } }
       }
@@ -342,12 +342,12 @@ describe('切换默认模型', () => {
     const opened = await expandProviderRow('deepseek-official')
     expect(opened.querySelector('[data-testid="settings-model-deepseek-official-deepseek-reasoner"]')).not.toBeNull()
 
-    const base = window.lcoder.call.bind(window.lcoder)
+    const base = window.maniu.call.bind(window.maniu)
     let revision = 0
     let reloads = 0
     let releaseOldSnapshot: (() => void) | undefined
     let releaseNewSnapshot: (() => void) | undefined
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+    window.maniu.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       if (namespace === 'settings' && method === 'describe') {
         return { ok: true, value: { writable: false, namespaces: [{ ns: 'llm.deepseek', value: {}, revision }] } }
       }
@@ -420,10 +420,10 @@ describe('云端模型列表', () => {
       { id: 'hy4-flash-pro', displayName: 'HY4-Flash-Pro' },
     ] } } }
     await render()
-    const base = window.lcoder.call.bind(window.lcoder)
+    const base = window.maniu.call.bind(window.maniu)
     const calls: string[] = []
     let selects = 0
-    window.lcoder.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
+    window.maniu.call = vi.fn(async (namespace: string, method: string, args: object): Promise<RemoteResult> => {
       calls.push(`${namespace}.${method}`)
       if (namespace === 'session' && method === 'create') return { ok: true, value: { sessionId: 'session-1' } }
       if (namespace === 'session' && method === 'selectModel') {

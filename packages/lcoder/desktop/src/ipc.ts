@@ -232,7 +232,7 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | unde
 }
 /**
  * 校验预览窗口的元素上报：只收 domPath/html/css 三个受限长度的字符串，以及可选矩形。
- * @param value - `lcoder:prototype-selection-report` 的载荷。
+ * @param value - `maniu:prototype-selection-report` 的载荷。
  * @returns 规格化后的元素信息；非法载荷返回 undefined。
  */
 function selectionInfoOf(value: unknown): PrototypeSelectionInfo | undefined {
@@ -379,7 +379,7 @@ function nearestExistingDirectory(path: string): string | undefined {
 
 /**
  * 折出对话框的起始目录：先取渲染端期望路径的最近已存在目录，再退到上次成功选择的目录。
- * @param value - `lcoder:pick-directory` 的载荷；非字符串或空白视为未指定。
+ * @param value - `maniu:pick-directory` 的载荷；非字符串或空白视为未指定。
  * @returns 已存在目录；没有可用起点时为 undefined。
  */
 function pickerDefaultPath(value: unknown): string | undefined {
@@ -474,29 +474,29 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
   })
   ipcMain.handle(IPC_CHANNELS.streamOpen, (_event: IpcMainInvokeEvent, value: unknown) => {
     const request = callRequest(value)
-    if (request === undefined) throw new Error('lcoder: 流参数不合法')
+    if (request === undefined) throw new Error('maniu: 流参数不合法')
     const link = deps.link()
-    if (link === undefined) throw new Error('lcoder: 宿主尚未就绪')
+    if (link === undefined) throw new Error('maniu: 宿主尚未就绪')
     return link.openStream(request.namespace, request.method, request.args)
   })
   ipcMain.handle(IPC_CHANNELS.streamCancel, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (typeof value !== 'string') throw new Error('lcoder: 流标识不合法')
+    if (typeof value !== 'string') throw new Error('maniu: 流标识不合法')
     deps.link()?.cancelStream(value)
   })
   ipcMain.handle(IPC_CHANNELS.eventResult, async (_event: IpcMainInvokeEvent, value: unknown) => {
     if (!isRecord(value) || typeof value.clientId !== 'string' || typeof value.eventId !== 'string') {
-      throw new Error('lcoder: 回执参数不合法')
+      throw new Error('maniu: 回执参数不合法')
     }
     const outcome = outcomeOf(value.outcome)
-    if (outcome === undefined) throw new Error('lcoder: 回执结果不合法')
+    if (outcome === undefined) throw new Error('maniu: 回执结果不合法')
     const answer = await deps.link()?.eventResult(value.clientId, value.eventId, outcome)
-    if (answer !== undefined && !answer.ok) throw new Error(`lcoder: 回执失败 ${answer.error.code}`)
+    if (answer !== undefined && !answer.ok) throw new Error(`maniu: 回执失败 ${answer.error.code}`)
     // 回执成功：任意窗口提交后，权威快照都移除该条并统一广播。
     shared.resolvePending(value.eventId)
   })
   ipcMain.handle(IPC_CHANNELS.pendingNow, () => shared.snapshot())
   ipcMain.handle(IPC_CHANNELS.pendingClearSession, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 会话标识不合法')
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('maniu: 会话标识不合法')
     shared.clearSessionPending(value)
   })
   ipcMain.handle(IPC_CHANNELS.window, (_event: IpcMainInvokeEvent, value: unknown) => {
@@ -558,7 +558,7 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     }
   })
   ipcMain.handle(IPC_CHANNELS.locale, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!isDesktopLocale(value)) throw new Error('lcoder: 界面语言不合法')
+    if (!isDesktopLocale(value)) throw new Error('maniu: 界面语言不合法')
     const next = writeDesktopPreferences({ locale: value })
     deps.applyLocale(next.locale)
   })
@@ -570,9 +570,9 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     return next
   })
   ipcMain.handle(IPC_CHANNELS.prototypePreviewOpen, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 预览 HTML 不合法')
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('maniu: 预览 HTML 不合法')
     if (Buffer.byteLength(value, 'utf8') > MAX_PROTOTYPE_PREVIEW_BYTES) {
-      throw new Error('lcoder: 预览 HTML 超过上限')
+      throw new Error('maniu: 预览 HTML 超过上限')
     }
     const parent = deps.window()
     if (prototypePreview !== undefined && !prototypePreview.isDestroyed()) {
@@ -588,7 +588,7 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
   })
   ipcMain.handle(IPC_CHANNELS.prototypeSelectionReport, async (event: IpcMainInvokeEvent, value: unknown) => {
     const info = selectionInfoOf(value)
-    if (info === undefined) throw new Error('lcoder: 选中元素信息不合法')
+    if (info === undefined) throw new Error('maniu: 选中元素信息不合法')
     // 有矩形时顺手截一张局部渲染图；失败只丢图，不丢文本锚点。
     let forwarded: PrototypeSelectionInfo = info
     if (info.rect !== undefined && isCaptureSource(event.sender)) {
@@ -628,7 +628,7 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
         scope.push(path.slice(0, 2000))
       }
     }
-    const script = `window.lcoderAudit && window.lcoderAudit.run(${JSON.stringify(scope)})`
+    const script = `window.maniuAudit && window.maniuAudit.run(${JSON.stringify(scope)})`
     let raw: unknown
     try {
       raw = await withTimeout(source.executeJavaScript(script, true), VISUAL_AUDIT_TIMEOUT_MS)
@@ -647,17 +647,17 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     return snapshot === undefined ? parsed : { ...parsed, snapshot }
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioAuditMarks, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!Array.isArray(value)) throw new Error('lcoder: 体检标注路径不合法')
+    if (!Array.isArray(value)) throw new Error('maniu: 体检标注路径不合法')
     const paths: string[] = []
     for (const path of value) {
-      if (typeof path !== 'string') throw new Error('lcoder: 体检标注路径不合法')
+      if (typeof path !== 'string') throw new Error('maniu: 体检标注路径不合法')
       paths.push(path.slice(0, 2000))
     }
     prototypeStudio?.markAuditPaths(paths)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioOpen, (_event: IpcMainInvokeEvent, value: unknown) => {
     const request = studioOpenRequestOf(value)
-    if (request === undefined) throw new Error('lcoder: 工作台参数不合法')
+    if (request === undefined) throw new Error('maniu: 工作台参数不合法')
     if (prototypeStudio !== undefined && !prototypeStudio.window.isDestroyed()) {
       prototypeStudio.loadHtml(request)
       prototypeStudio.setMode(request.mode ?? 'split')
@@ -691,57 +691,57 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     publishDockState({ open: true, minimized: false, requirementId: request.requirementId })
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSetMode, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!isStudioMode(value)) throw new Error('lcoder: 工作台模式不合法')
+    if (!isStudioMode(value)) throw new Error('maniu: 工作台模式不合法')
     prototypeStudio?.setMode(value)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSetInteraction, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!isInteractionMode(value)) throw new Error('lcoder: 交互模式不合法')
+    if (!isInteractionMode(value)) throw new Error('maniu: 交互模式不合法')
     prototypeStudio?.setInteraction(value)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioLoadHtml, (_event: IpcMainInvokeEvent, value: unknown) => {
     const payload = studioHtmlPayloadOf(value)
-    if (payload === undefined) throw new Error('lcoder: 工作台 HTML 不合法')
+    if (payload === undefined) throw new Error('maniu: 工作台 HTML 不合法')
     prototypeStudio?.loadHtml(payload)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioHighlightPaths, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!Array.isArray(value)) throw new Error('lcoder: 高亮路径不合法')
+    if (!Array.isArray(value)) throw new Error('maniu: 高亮路径不合法')
     const paths: string[] = []
     for (const path of value) {
-      if (typeof path !== 'string') throw new Error('lcoder: 高亮路径不合法')
+      if (typeof path !== 'string') throw new Error('maniu: 高亮路径不合法')
       paths.push(path.slice(0, 2000))
     }
     prototypeStudio?.highlightPaths(paths)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSyncAnchors, (_event: IpcMainInvokeEvent, value: unknown) => {
     const anchors = selectedAnchorsOf(value)
-    if (anchors === undefined) throw new Error('lcoder: 锚点编号不合法')
+    if (anchors === undefined) throw new Error('maniu: 锚点编号不合法')
     prototypeStudio?.syncSelectedAnchors(anchors)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSetEditingPaths, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!Array.isArray(value)) throw new Error('lcoder: 编辑路径不合法')
+    if (!Array.isArray(value)) throw new Error('maniu: 编辑路径不合法')
     const paths: string[] = []
     for (const path of value) {
-      if (typeof path !== 'string') throw new Error('lcoder: 编辑路径不合法')
+      if (typeof path !== 'string') throw new Error('maniu: 编辑路径不合法')
       const trimmed = path.trim()
       if (trimmed !== '') paths.push(trimmed.slice(0, 2000))
     }
     prototypeStudio?.setEditingPaths(paths)
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioHoverAnchor, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (value !== null && typeof value !== 'string') throw new Error('lcoder: 锚点悬停路径不合法')
+    if (value !== null && typeof value !== 'string') throw new Error('maniu: 锚点悬停路径不合法')
     prototypeStudio?.setHoveredAnchor(value === null ? null : value.slice(0, 2000))
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSelectSimilar, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 同类选择路径不合法')
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('maniu: 同类选择路径不合法')
     prototypeStudio?.selectSimilarAnchors(value.slice(0, 2000))
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioFocusAnchor, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 锚点定位路径不合法')
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('maniu: 锚点定位路径不合法')
     prototypeStudio?.focusAnchor(value.slice(0, 2000))
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioSetFloatingBounds, (_event: IpcMainInvokeEvent, value: unknown) => {
     const bounds = floatingBoundsOf(value)
-    if (bounds === undefined) throw new Error('lcoder: 浮窗位置不合法')
+    if (bounds === undefined) throw new Error('maniu: 浮窗位置不合法')
     prototypeStudio?.setFloatingBounds(bounds)
     return prototypeStudio?.floatingRect()
   })
@@ -755,7 +755,7 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
   })
   ipcMain.handle(IPC_CHANNELS.prototypeStudioRestore, (_event: IpcMainInvokeEvent, value: unknown) => {
     const action = isDockAction(value) ? value : undefined
-    if (action === undefined) throw new Error('lcoder: 停靠动作不合法')
+    if (action === undefined) throw new Error('maniu: 停靠动作不合法')
     const studio = prototypeStudio
     if (studio === undefined || studio.window.isDestroyed()) {
       publishDockState({ open: false, minimized: false })
@@ -774,7 +774,7 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
     })
   })
   ipcMain.handle(IPC_CHANNELS.focusSessionInMainWindow, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (typeof value !== 'string' || value.trim() === '') throw new Error('lcoder: 会话标识不合法')
+    if (typeof value !== 'string' || value.trim() === '') throw new Error('maniu: 会话标识不合法')
     // 工作台可能盖住主窗：先恢复并前置主窗，再让渲染端切换会话。
     const target = deps.window()
     if (target === undefined || target.isDestroyed()) return
@@ -785,51 +785,51 @@ export function registerIpc(deps: IpcDependencies): StudioUiReader {
   })
   ipcMain.handle(IPC_CHANNELS.projectRunnerStart, (_event: IpcMainInvokeEvent, workspacePath: unknown, commandId?: unknown) => {
     if (typeof workspacePath !== 'string' || workspacePath.trim() === '') {
-      throw new Error('lcoder: 项目目录不合法')
+      throw new Error('maniu: 项目目录不合法')
     }
     if (commandId !== undefined && typeof commandId !== 'string') {
-      throw new Error('lcoder: 启动命令标识不合法')
+      throw new Error('maniu: 启动命令标识不合法')
     }
-    if (deps.runner === undefined) throw new Error('lcoder: 运行器尚未初始化')
+    if (deps.runner === undefined) throw new Error('maniu: 运行器尚未初始化')
     return deps.runner.start(workspacePath, commandId)
   })
   ipcMain.handle(IPC_CHANNELS.projectRunnerStop, (_event: IpcMainInvokeEvent, workspacePath: unknown) => {
     if (typeof workspacePath !== 'string' || workspacePath.trim() === '') {
-      throw new Error('lcoder: 项目目录不合法')
+      throw new Error('maniu: 项目目录不合法')
     }
-    if (deps.runner === undefined) throw new Error('lcoder: 运行器尚未初始化')
+    if (deps.runner === undefined) throw new Error('maniu: 运行器尚未初始化')
     return deps.runner.stop(workspacePath)
   })
   ipcMain.handle(IPC_CHANNELS.projectRunnerStatus, (_event: IpcMainInvokeEvent, workspacePath: unknown) => {
     if (typeof workspacePath !== 'string' || workspacePath.trim() === '') {
-      throw new Error('lcoder: 项目目录不合法')
+      throw new Error('maniu: 项目目录不合法')
     }
-    if (deps.runner === undefined) throw new Error('lcoder: 运行器尚未初始化')
+    if (deps.runner === undefined) throw new Error('maniu: 运行器尚未初始化')
     return deps.runner.status(workspacePath)
   })
   ipcMain.handle(IPC_CHANNELS.startMobilePreview, async (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!isRecord(value) || !validStudioHtml(value.html)) throw new Error('lcoder: 手机预览 HTML 不合法')
+    if (!isRecord(value) || !validStudioHtml(value.html)) throw new Error('maniu: 手机预览 HTML 不合法')
     return mobilePreviewServer.start(value.html)
   })
   ipcMain.handle(IPC_CHANNELS.updateMobilePreview, (_event: IpcMainInvokeEvent, value: unknown) => {
-    if (!isRecord(value) || !validStudioHtml(value.html)) throw new Error('lcoder: 手机预览 HTML 不合法')
+    if (!isRecord(value) || !validStudioHtml(value.html)) throw new Error('maniu: 手机预览 HTML 不合法')
     mobilePreviewServer.updateHtml(value.html)
   })
   ipcMain.handle(IPC_CHANNELS.stopMobilePreview, () => { mobilePreviewServer.stop() })
   ipcMain.handle(IPC_CHANNELS.mobilePreviewStateNow, () => mobilePreviewServer.getState())
   ipcMain.handle(IPC_CHANNELS.openExternalUrl, async (_event: IpcMainInvokeEvent, rawUrl: unknown) => {
     if (typeof rawUrl !== 'string' || rawUrl.trim() === '') {
-      throw new Error('lcoder: 预览地址不合法')
+      throw new Error('maniu: 预览地址不合法')
     }
     let parsed: URL
     try {
       parsed = new URL(rawUrl)
     } catch {
-      throw new Error('lcoder: 预览地址格式错误')
+      throw new Error('maniu: 预览地址格式错误')
     }
     if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
       || (parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1')) {
-      throw new Error('lcoder: 仅允许在系统浏览器打开 localhost / 127.0.0.1 预览地址')
+      throw new Error('maniu: 仅允许在系统浏览器打开 localhost / 127.0.0.1 预览地址')
     }
     await shell.openExternal(parsed.href)
   })

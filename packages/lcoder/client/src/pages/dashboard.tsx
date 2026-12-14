@@ -122,7 +122,7 @@ export function DashboardPage(props: DashboardPageProps): JSX.Element {
   const t = props.t
   const scopeSessionId = props.project?.scopeSessionId ?? null
   const invoke = useMemo<UnaryCall>(
-    () => props.call ?? ((namespace, method, args) => window.lcoder.call(namespace, method, args)),
+    () => props.call ?? ((namespace, method, args) => window.maniu.call(namespace, method, args)),
     [props.call],
   )
   const [view, setView] = useState<PrototypeStagedView | null>(null)

@@ -18,7 +18,7 @@ export interface StudioDockApi {
  * @returns 停靠面；没有 preload 时返回 undefined。
  */
 export function studioDockApi(): StudioDockApi | undefined {
-  if (!('lcoder' in window)) return undefined
-  const host: LcoderApi = window.lcoder
+  if (!('maniu' in window)) return undefined
+  const host: LcoderApi = window.maniu
   return host
 }

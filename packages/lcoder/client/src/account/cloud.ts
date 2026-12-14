@@ -299,7 +299,7 @@ export function cloudModelsOf(value: unknown): readonly CloudModel[] | undefined
 async function call<T>(method: string, args: object): Promise<CloudResult<T>> {
   let answer
   try {
-    answer = await window.lcoder.call('lcoderCloud', method, args)
+    answer = await window.maniu.call('lcoderCloud', method, args)
   } catch (error: unknown) {
     return { ok: false, error: { code: 'cloud_unavailable', message: error instanceof Error ? error.message : String(error) } }
   }

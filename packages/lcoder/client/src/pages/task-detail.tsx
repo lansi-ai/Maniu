@@ -107,7 +107,7 @@ function evidenceLabel(name: string, t: Translate): string {
 
 /** 读任务当前状态；读不到时返回 null，由调用方给可解释的失败。 */
 async function readTaskState(scopeSessionId: string, taskId: string): Promise<string | null> {
-  if (!('lcoder' in window)) return null
+  if (!('maniu' in window)) return null
   const page = await specFilesOf(scopeSessionId).readPage(`${TASKS_DIR}/${taskId}.yaml`)
   if (!page.ok) return null
   return taskTextToRow(`${taskId}.yaml`, page.text)?.state ?? null
@@ -814,13 +814,13 @@ function TaskDetailBody(props: TaskDetailProps): JSX.Element {
   // 只有开发中才需要「提交验收」的证据清单；其它状态不额外读盘。
   const evidenceQuery = useQuery({
     queryKey: queryKeys.taskEvidence(props.project.path, task.id),
-    enabled: task.state === 'implementing' && 'lcoder' in window,
+    enabled: task.state === 'implementing' && 'maniu' in window,
     queryFn: async (): Promise<TaskEvidenceState> => {
       const required = evidenceKey === '' ? [] : evidenceKey.split('\u0000')
       return readTaskEvidence(specFilesOf(props.project.scopeSessionId), task.id, required)
     },
   })
-  const evidenceState = task.state === 'implementing' && 'lcoder' in window ? evidenceQuery.data ?? null : null
+  const evidenceState = task.state === 'implementing' && 'maniu' in window ? evidenceQuery.data ?? null : null
 
   /** 触发验收或刷新证据后让证据清单重取；未启用的查询在下次进入开发中时再取。 */
   const invalidateEvidence = (): void => {

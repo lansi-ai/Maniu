@@ -34,7 +34,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: (value: string) => value.replace(/[^\w-]/g, '\\$&') } })
   methods = []
   answer = () => ({ ok: true, value: { ok: true, value: {} } })
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async (namespace: string, method: string) => {
@@ -52,7 +52,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 async function flush(): Promise<void> {

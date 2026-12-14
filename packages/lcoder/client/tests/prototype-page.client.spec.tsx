@@ -84,7 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   localStorage.clear()
 })
 
@@ -260,7 +260,7 @@ function installWindowApi(): {
 } {
   const studio = vi.fn(async (_request: unknown): Promise<void> => {})
   const preview = vi.fn(async (_html: string): Promise<void> => {})
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: { openPrototypeStudio: studio, openPrototypePreview: preview },
   })
@@ -269,7 +269,7 @@ function installWindowApi(): {
 
 /** 工作台 App 需要的窄宿主面；原型页之外的方法一律返回空回执。 */
 function installMinimalWindowApi(): void {
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async (namespace: string, method: string) => {

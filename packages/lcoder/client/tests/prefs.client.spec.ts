@@ -21,7 +21,7 @@ interface ExposedApi {
 
 /** 装一份渲染端 API。 */
 function exposeApi(api: ExposedApi): void {
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: api })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: api })
 }
 
 beforeEach(() => {

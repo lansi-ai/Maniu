@@ -226,7 +226,7 @@ async function launchResilient(label) {
 }
 
 async function closeApp(page) {
-  page.fire("window.lcoder.window('close')")
+  page.fire("window.maniu.window('close')")
   const deadline = Date.now() + 10_000
   while (Date.now() < deadline) {
     let targets

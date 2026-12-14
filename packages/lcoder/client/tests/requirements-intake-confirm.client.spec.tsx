@@ -55,7 +55,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   // HeroUI Modal 的 react-aria 依赖在 jsdom 里调用 CSS.escape，需补最小实现。
   Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: (value: string) => value.replace(/[^\w-]/g, '\\$&') } })
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: { call: vi.fn(async () => ({ ok: true, value: {} })) },
   })
@@ -67,7 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   vi.useRealTimers()
 })
 
@@ -172,7 +172,7 @@ function turnEnded(h: Harness): void {
 
 /** 让会话事件端口返回一条助手正文，供就地概要预览读取。 */
 function stubSummary(text: string): void {
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: { call: vi.fn(async () => ({
       ok: true,

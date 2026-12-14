@@ -129,7 +129,7 @@ async function fakeCall(namespace: string, method: string, args: Record<string, 
 
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: vi.fn(fakeCall) } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call: vi.fn(fakeCall) } })
   commands = []
   commandError = null
   reportText = REPORT_TEXT
@@ -141,7 +141,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 function element(testId: string): Element | null {

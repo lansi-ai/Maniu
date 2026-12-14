@@ -64,7 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 interface Harness {
@@ -112,7 +112,7 @@ function installWindowApi(): {
 } {
   const listeners: Array<(info: PrototypeSelectionInfo) => void> = []
   const open = vi.fn(async (_html: string): Promise<void> => {})
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       openPrototypePreview: open,

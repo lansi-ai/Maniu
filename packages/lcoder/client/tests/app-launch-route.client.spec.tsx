@@ -98,7 +98,7 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem(PROJECT_KEY, JSON.stringify(PROJECT))
   let streamSeq = 0
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(fakeCall),
@@ -150,7 +150,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   localStorage.clear()
 })
 

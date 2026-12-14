@@ -157,7 +157,7 @@ function defaultOf(value: unknown): { provider: string; model: string } | undefi
 
 async function call<T>(namespace: string, method: string, args: object): Promise<Result<T>> {
   try {
-    const answer = await window.lcoder.call(namespace, method, args)
+    const answer = await window.maniu.call(namespace, method, args)
     return answer.ok ? { ok: true, value: answer.value as T } : { ok: false, error: answer.error }
   } catch (error: unknown) {
     return {

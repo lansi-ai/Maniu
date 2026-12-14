@@ -140,7 +140,7 @@ function isDiscussionSession(session: SessionSummary): boolean {
  * @returns 消息列表；读取失败或格式不对时为 null。
  */
 export async function readMessages(sessionId: string): Promise<SessionMessage[] | null> {
-  const answer = await window.lcoder.call('session', 'events', {
+  const answer = await window.maniu.call('session', 'events', {
     request: { address: { kind: 'session', sessionId }, maxMessages: 200 },
   })
   if (!answer.ok) return null

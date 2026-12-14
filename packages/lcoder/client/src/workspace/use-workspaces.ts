@@ -61,17 +61,17 @@ export function useWorkspaceList(enabled: boolean): {
   useEffect(() => {
     if (!enabled) return
     let disposed = false
-    const stream = window.lcoder.openStream('workspace', 'follow', {})
+    const stream = window.maniu.openStream('workspace', 'follow', {})
     void stream.then((streamId) => {
       if (disposed) {
-        void window.lcoder.cancelStream(streamId)
+        void window.maniu.cancelStream(streamId)
         return
       }
       streamRef.current = streamId
     }).catch((cause: unknown) => {
       setError(cause instanceof Error ? cause.message : String(cause))
     })
-    const off = window.lcoder.onStreamFrame((streamId, frame) => {
+    const off = window.maniu.onStreamFrame((streamId, frame) => {
       if (streamId !== streamRef.current) return
       if (frame.kind === 'error') {
         setError(`${frame.error.code}: ${frame.error.message}`)
@@ -108,7 +108,7 @@ export function useWorkspaceList(enabled: boolean): {
       off()
       const streamId = streamRef.current
       streamRef.current = null
-      if (streamId !== null) void window.lcoder.cancelStream(streamId)
+      if (streamId !== null) void window.maniu.cancelStream(streamId)
     }
   }, [enabled, generation])
 
@@ -122,7 +122,7 @@ export function useWorkspaceList(enabled: boolean): {
  * @returns 用户选中的路径；取消为 null；对话框打不开时抛错。
  */
 export async function pickDirectory(defaultPath?: string): Promise<string | null> {
-  return window.lcoder.pickDirectory(defaultPath)
+  return window.maniu.pickDirectory(defaultPath)
 }
 
 /** 打开项目的结果。 */
@@ -136,7 +136,7 @@ export type OpenedWorkspace =
  * @returns 项目行；失败带人话。
  */
 export async function openWorkspace(path: string): Promise<OpenedWorkspace> {
-  const answer = await window.lcoder.call('workspace', 'create', { request: { path } })
+  const answer = await window.maniu.call('workspace', 'create', { request: { path } })
   if (!answer.ok) return { ok: false, message: `${answer.error.code}: ${answer.error.message}` }
   const value = answer.value
   const workspace = isRecord(value) ? workspaceOf(value.workspace) : undefined
@@ -160,7 +160,7 @@ export async function ensureScopeSession(
   const normalized = workspace.path.toLowerCase()
   const existing = sessions.find(session => (session.cwd ?? '').toLowerCase() === normalized)
   if (existing !== undefined) return { ok: true, sessionId: existing.sessionId }
-  const answer = await window.lcoder.call('session', 'create', {
+  const answer = await window.maniu.call('session', 'create', {
     request: {
       workspaceId: workspace.workspaceId,
       ...(preset === undefined ? {} : { agentPreset: preset }),

@@ -161,7 +161,7 @@ export function ModelPanel({ t }: ModelPanelProps): JSX.Element {
   }, [reload])
 
   // 宿主写入设置、凭据或模型目录后即时重读，不必手动刷新页面。
-  useEffect(() => window.lcoder.onEvent((event) => {
+  useEffect(() => window.maniu.onEvent((event) => {
     if (event.name === 'credentials/reference-updated' || event.name === 'llm/models-updated'
       || event.name === 'llm/adapters-updated' || event.name === 'settings/document-updated') {
       void reload()

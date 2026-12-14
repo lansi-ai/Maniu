@@ -80,7 +80,7 @@ let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: { call: vi.fn(async () => ({ ok: true, value: { text: '# 评审报告' } })) },
   })
@@ -92,7 +92,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   vi.useRealTimers()
 })
 
@@ -461,7 +461,7 @@ describe('超时提示与入口', () => {
 
   it('后台会话通过被动流实时展示最新输出，且遇到 max-tokens 终止时不必白等 5 分钟', async () => {
     let streamListener: ((streamId: string, frame: { kind: 'item'; value: unknown }) => void) | null = null
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: vi.fn(async () => ({ ok: true, value: { text: '# 评审报告' } })),
@@ -516,7 +516,7 @@ describe('超时提示与入口', () => {
 
   it('Harness 注入截断续跑事件时浮卡实时提示已自动续跑并保持运行态', async () => {
     let streamListener: ((streamId: string, frame: { kind: 'item'; value: unknown }) => void) | null = null
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: vi.fn(async () => ({ ok: true, value: { text: '# 评审报告' } })),
@@ -556,7 +556,7 @@ describe('超时提示与入口', () => {
 
   it('流式输出高频刷新时不会饿死 4 秒轮询与 deadline 顺延，超过 5 分钟仍正常刷新且不误报超时', async () => {
     let streamListener: ((streamId: string, frame: { kind: 'item'; value: unknown }) => void) | null = null
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: vi.fn(async () => ({ ok: true, value: { text: '# 评审报告' } })),
@@ -710,7 +710,7 @@ describe('失败卡恢复动作', () => {
 
   it('回合结束但没落盘：失败卡说明卡点，并在原会话续跑完成落盘', async () => {
     const sent: string[] = []
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: vi.fn(async (

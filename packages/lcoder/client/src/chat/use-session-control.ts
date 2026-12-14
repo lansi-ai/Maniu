@@ -62,10 +62,10 @@ export function useSessionControl(enabled: boolean): SessionControlState {
   useEffect(() => {
     if (!enabled) return
     let disposed = false
-    const stream = window.lcoder.openStream('session', 'control', {})
+    const stream = window.maniu.openStream('session', 'control', {})
     void stream.then((streamId) => {
       if (disposed) {
-        void window.lcoder.cancelStream(streamId)
+        void window.maniu.cancelStream(streamId)
         return
       }
       streamRef.current = streamId
@@ -73,7 +73,7 @@ export function useSessionControl(enabled: boolean): SessionControlState {
       setError(cause instanceof Error ? cause.message : String(cause))
       reopen()
     })
-    const off = window.lcoder.onStreamFrame((streamId, frame) => {
+    const off = window.maniu.onStreamFrame((streamId, frame) => {
       if (streamId !== streamRef.current) return
       if (frame.kind === 'error') {
         setError(`${frame.error.code}: ${frame.error.message}`)
@@ -111,7 +111,7 @@ export function useSessionControl(enabled: boolean): SessionControlState {
       }
       const streamId = streamRef.current
       streamRef.current = null
-      if (streamId !== null) void window.lcoder.cancelStream(streamId)
+      if (streamId !== null) void window.maniu.cancelStream(streamId)
     }
   }, [enabled, generation, reopen])
 

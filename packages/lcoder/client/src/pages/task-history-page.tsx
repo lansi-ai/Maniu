@@ -340,12 +340,12 @@ export function TaskHistoryPage(props: TaskHistoryPageProps): JSX.Element {
       notify(result.ok ? t('taskHistory.action.continueSent') : result.message)
       return
     }
-    if (!('lcoder' in window)) {
+    if (!('maniu' in window)) {
       notify(t('taskHistory.action.sessionUnavailable'))
       return
     }
     try {
-      const answer = await window.lcoder.call('session', 'prompt', {
+      const answer = await window.maniu.call('session', 'prompt', {
         request: {
           requestId: newPromptRequestId(),
           sessionId: step.sessionId,

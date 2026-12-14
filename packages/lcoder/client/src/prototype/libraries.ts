@@ -122,7 +122,7 @@ export const PROTOTYPE_LIBRARIES_STORAGE_KEY = 'lcoder.prototype.libraries.v1'
 export const PROTOTYPE_DEFAULT_LIBRARY_STORAGE_KEY = 'lcoder.prototype.default-library.v1'
 
 /** 同页内多个组件之间广播素材库变更的事件名。 */
-const LIBRARY_CHANGE_EVENT = 'lcoder:prototype-libraries-changed'
+const LIBRARY_CHANGE_EVENT = 'maniu:prototype-libraries-changed'
 
 /** 导入规范包的格式标识。 */
 const DESIGN_SYSTEM_PACK_FORMAT = 'lcoder.design-system-pack'

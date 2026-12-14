@@ -191,7 +191,7 @@ function unwrap(answer: RemoteResult, fallback: string): Record<string, unknown>
  */
 export async function prefetchStyle(
   url: string,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeStyleSummary> {
   const answer = await call('prototype', 'prefetch', { input: { url } })
   const value = unwrap(answer, '样式摘要回执缺少字段')
@@ -228,7 +228,7 @@ export async function uploadPrototypeRef(
   requirementId: string,
   name: string,
   base64: string,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeRefReceipt> {
   const answer = await call('prototype', 'uploadRef', { input: { sessionId, requirementId, name, data: base64 } })
   const value = unwrap(answer, '上传回执缺少字段')
@@ -246,7 +246,7 @@ export async function uploadPrototypeRef(
 export async function clearPrototype(
   sessionId: string,
   requirementId: string,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<void> {
   const answer = await call('prototype', 'clear', { input: { sessionId, requirementId } })
   unwrap(answer, '清除回执缺少字段')
@@ -261,7 +261,7 @@ export async function clearPrototype(
 export async function adoptPrototype(
   sessionId: string,
   requirementId: string,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<void> {
   const answer = await call('prototype', 'adopt', { input: { sessionId, requirementId } })
   unwrap(answer, '采纳回执缺少字段')
@@ -277,7 +277,7 @@ export async function adoptPrototype(
 export async function readPrototypeHtml(
   sessionId: string,
   registration: PrototypeRegistration,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<string> {
   const relative = registration.path.replaceAll('\\', '/').replace(/^\.?\//, '')
   const answer = await call('workspaceFiles', 'read', {
@@ -370,7 +370,7 @@ function scopeInput(sessionId: string, requirementId: string | undefined): { ses
 export async function getStagedPrototype(
   sessionId: string,
   requirementId: string | undefined,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeStagedView> {
   const answer = await call('prototype', 'getStaged', { input: scopeInput(sessionId, requirementId) })
   const value = unwrap(answer, '暂存视图回执缺少字段')
@@ -389,7 +389,7 @@ export async function getStagedPrototype(
  */
 export async function reassemblePrototype(
   input: PrototypeReassembleInput,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeReassembleValue> {
   const answer = await call('prototype', 'reassemble', { input })
   const value = unwrap(answer, '装配回执缺少字段')
@@ -428,7 +428,7 @@ export async function reassemblePrototype(
  */
 export async function commitStagedPrototype(
   input: PrototypeCommitStagedInput,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeCommitResult> {
   const answer = await call('prototype', 'commitStaged', { input })
   const value = unwrap(answer, '落盘回执缺少字段')
@@ -453,7 +453,7 @@ export async function commitStagedPrototype(
 export async function discardStagedPrototype(
   sessionId: string,
   requirementId: string | undefined,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<void> {
   const answer = await call('prototype', 'discardStaged', { input: scopeInput(sessionId, requirementId) })
   unwrap(answer, '放弃回执缺少字段')
@@ -468,7 +468,7 @@ export async function discardStagedPrototype(
 export async function seedTemplateStage(
   sessionId: string,
   html: string,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<void> {
   const answer = await call('prototype', 'seedTemplateStage', { input: { sessionId, html } })
   unwrap(answer, '模板播种回执缺少字段')
@@ -484,7 +484,7 @@ export async function seedTemplateStage(
 export async function listPrototypeSnapshots(
   sessionId: string,
   requirementId: string | undefined,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<readonly PrototypeSnapshotMeta[]> {
   const answer = await call('prototype', 'listSnapshots', { input: scopeInput(sessionId, requirementId) })
   const value = unwrap(answer, '快照列表回执缺少字段')
@@ -503,7 +503,7 @@ export async function restorePrototypeSnapshot(
   sessionId: string,
   requirementId: string | undefined,
   snapshotId: string,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeRestoreSnapshotValue> {
   const answer = await call('prototype', 'restoreSnapshot', { input: { ...scopeInput(sessionId, requirementId), snapshotId } })
   const value = unwrap(answer, '恢复回执缺少字段')
@@ -521,7 +521,7 @@ export async function restorePrototypeSnapshot(
  */
 export async function syncDesignSystem(
   input: PrototypeSyncDesignSystemInput,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeSyncDesignSystemValue> {
   const answer = await call('prototype', 'syncDesignSystem', { input })
   const value = unwrap(answer, '设计系统落盘回执缺少字段')
@@ -543,7 +543,7 @@ export async function getPrototypeSnapshot(
   sessionId: string,
   requirementId: string | undefined,
   snapshotId: string,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<PrototypeSnapshotHtmlValue> {
   const answer = await call('prototype', 'getSnapshot', { input: { ...scopeInput(sessionId, requirementId), snapshotId } })
   const value = unwrap(answer, '快照回执缺少字段')

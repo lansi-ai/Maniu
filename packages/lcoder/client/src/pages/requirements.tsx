@@ -252,9 +252,9 @@ async function sendSessionPrompt(
   prompt: string,
   unavailable: string,
 ): Promise<{ readonly ok: boolean; readonly message: string }> {
-  if (!('lcoder' in window)) return { ok: false, message: unavailable }
+  if (!('maniu' in window)) return { ok: false, message: unavailable }
   try {
-    const answer = await window.lcoder.call('session', 'prompt', {
+    const answer = await window.maniu.call('session', 'prompt', {
       request: {
         requestId: newRequestId(),
         sessionId,

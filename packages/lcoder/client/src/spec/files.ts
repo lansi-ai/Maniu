@@ -77,7 +77,7 @@ function failureOf(error: unknown): SpecFailure {
 export function specFilesOf(scopeSessionId: string): SpecFiles {
   return {
     async list(path) {
-      const answer = await window.lcoder.call('workspaceFiles', 'list', {
+      const answer = await window.maniu.call('workspaceFiles', 'list', {
         workspaceFileScopeId: scopeSessionId,
         path,
       })
@@ -95,7 +95,7 @@ export function specFilesOf(scopeSessionId: string): SpecFiles {
       return { ok: true, entries }
     },
     async readPage(path, offset = 1) {
-      const answer = await window.lcoder.call('workspaceFiles', 'read', {
+      const answer = await window.maniu.call('workspaceFiles', 'read', {
         workspaceFileScopeId: scopeSessionId,
         path,
         range: { offset, limit: PAGE_LINES },
@@ -128,7 +128,7 @@ export async function readWorkspaceText(
   path: string,
   limit = 2000,
 ): Promise<SpecText> {
-  const answer = await window.lcoder.call('workspaceFiles', 'read', {
+  const answer = await window.maniu.call('workspaceFiles', 'read', {
     workspaceFileScopeId: scopeSessionId,
     path,
     range: { offset: 1, limit },

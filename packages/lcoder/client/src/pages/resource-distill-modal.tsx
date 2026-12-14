@@ -25,7 +25,7 @@ interface ResourceCodeDir {
 
 /** 默认目录扫描桥；新增 IPC 在宿主构建后由 preload 暴露。 */
 function pickCodeDirFromHost(): Promise<ResourceCodeDir | null> {
-  const host = window.lcoder as LcoderApi & {
+  const host = window.maniu as LcoderApi & {
     pickAndScanResourceCodeDir(): Promise<ResourceCodeDir | null>
   }
   return host.pickAndScanResourceCodeDir()

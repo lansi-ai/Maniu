@@ -27,7 +27,7 @@ function isMacPlatform(): boolean {
  * @returns 官方背景色静态命中条；左右控件显式 no-drag，中段空白负责拖拽与双击最大化。
  */
 export function Titlebar({ windowState, leading, trailing, pageTitle }: TitlebarProps): JSX.Element {
-  const toggleMaximize = (): void => { void window.lcoder.window('toggle-maximize') }
+  const toggleMaximize = (): void => { void window.maniu.window('toggle-maximize') }
   return (
     <header
       className="titlebar"

@@ -34,7 +34,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   text = ''
   call = vi.fn(async () => ({ ok: true, value: { text } }))
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -43,7 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 describe('FilePreviewDialog', () => {

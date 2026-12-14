@@ -7,7 +7,7 @@ import type { JSX } from 'react'
  * @returns 顶部透明拖拽区；右侧 138px 留给原生窗口按钮，双击切换最大化。
  */
 export function GateChrome(): JSX.Element {
-  const toggleMaximize = (): void => { void window.lcoder.window('toggle-maximize') }
+  const toggleMaximize = (): void => { void window.maniu.window('toggle-maximize') }
   return (
     <div className="gate-drag" data-testid="gate-drag" aria-hidden="true" onDoubleClick={toggleMaximize} />
   )

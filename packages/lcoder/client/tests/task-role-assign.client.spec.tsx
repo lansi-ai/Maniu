@@ -116,7 +116,7 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
   calls = []
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: { call: vi.fn(mockCall) },
   })

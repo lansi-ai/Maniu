@@ -29,7 +29,7 @@ export const DOC_FONT_MIN = 12
 /** 最大正文字号（px）。 */
 export const DOC_FONT_MAX = 22
 
-const DOC_PREFS_EVENT = 'lcoder:doc-prefs'
+const DOC_PREFS_EVENT = 'maniu:doc-prefs'
 const zhText: Translate = (key, params) => translate('zh', key, params)
 
 function readDocLayout(): DocLayout {

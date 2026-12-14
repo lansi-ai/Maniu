@@ -211,7 +211,7 @@ async function invoke(call: ProjectTemplatesCall, method: string, args: object):
  * @returns 模板列表或结构化失败。
  */
 export async function listProjectTemplates(
-  call: ProjectTemplatesCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: ProjectTemplatesCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<ProjectTemplatesResult<ProjectTemplateList>> {
   const result = await invoke(call, 'list', {})
   if (!result.ok) return result
@@ -236,7 +236,7 @@ export async function listProjectTemplates(
  */
 export async function createProjectFromTemplate(
   input: CreateProjectFromTemplateInput,
-  call: ProjectTemplatesCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: ProjectTemplatesCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<ProjectTemplatesResult<CreateProjectFromTemplateValue>> {
   const result = await invoke(call, 'createProject', { input })
   if (!result.ok) return result
@@ -270,7 +270,7 @@ export async function createProjectFromTemplate(
  */
 export async function saveProjectTemplateFromWorkspace(
   input: SaveProjectTemplateInput,
-  call: ProjectTemplatesCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: ProjectTemplatesCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<ProjectTemplatesResult<SaveProjectTemplateValue>> {
   const result = await invoke(call, 'saveFromWorkspace', { input })
   if (!result.ok) return result
@@ -299,7 +299,7 @@ export async function saveProjectTemplateFromWorkspace(
  */
 export async function deleteUserProjectTemplate(
   id: string,
-  call: ProjectTemplatesCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: ProjectTemplatesCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<ProjectTemplatesResult<DeleteUserProjectTemplateValue>> {
   const result = await invoke(call, 'deleteUserTemplate', { input: { id } })
   if (!result.ok) return result
@@ -343,7 +343,7 @@ function statusOf(value: unknown): DevServerStatus | undefined {
 export async function projectDevServer(
   workspacePath: string,
   action: DevServerAction,
-  call: ProjectTemplatesCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: ProjectTemplatesCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<ProjectTemplatesResult<DevServerStatus>> {
   const result = await invoke(call, 'devServer', { input: { workspacePath, action } })
   if (!result.ok) return result

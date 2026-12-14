@@ -6,111 +6,111 @@ export type { ScannedResourceCodeDir } from './resource-distill-scan.ts'
 
 /** 渲染端可见的 IPC 通道名；主进程与 preload 都从这里取，避免字面量漂移。 */
 export const IPC_CHANNELS = {
-  hostState: 'lcoder:host-state',
-  hostStateNow: 'lcoder:host-state-now',
-  call: 'lcoder:call',
-  streamOpen: 'lcoder:stream-open',
-  streamCancel: 'lcoder:stream-cancel',
-  streamFrame: 'lcoder:stream-frame',
-  events: 'lcoder:events',
-  waterfall: 'lcoder:waterfall',
-  waterfallCancel: 'lcoder:waterfall-cancel',
-  eventResult: 'lcoder:event-result',
-  window: 'lcoder:window',
-  closeRequest: 'lcoder:close-request',
-  confirmClose: 'lcoder:close-confirm',
-  windowState: 'lcoder:window-state',
-  windowStateNow: 'lcoder:window-state-now',
-  appInfo: 'lcoder:app-info',
-  update: 'lcoder:update',
-  locale: 'lcoder:locale',
-  preferencesRead: 'lcoder:preferences-read',
-  preferencesWrite: 'lcoder:preferences-write',
-  pickDirectory: 'lcoder:pick-directory',
+  hostState: 'maniu:host-state',
+  hostStateNow: 'maniu:host-state-now',
+  call: 'maniu:call',
+  streamOpen: 'maniu:stream-open',
+  streamCancel: 'maniu:stream-cancel',
+  streamFrame: 'maniu:stream-frame',
+  events: 'maniu:events',
+  waterfall: 'maniu:waterfall',
+  waterfallCancel: 'maniu:waterfall-cancel',
+  eventResult: 'maniu:event-result',
+  window: 'maniu:window',
+  closeRequest: 'maniu:close-request',
+  confirmClose: 'maniu:close-confirm',
+  windowState: 'maniu:window-state',
+  windowStateNow: 'maniu:window-state-now',
+  appInfo: 'maniu:app-info',
+  update: 'maniu:update',
+  locale: 'maniu:locale',
+  preferencesRead: 'maniu:preferences-read',
+  preferencesWrite: 'maniu:preferences-write',
+  pickDirectory: 'maniu:pick-directory',
   /** 选择代码目录并只读扫描，供资源库 AI 沉淀使用。 */
-  pickAndScanResourceCodeDir: 'lcoder:pick-and-scan-resource-code-dir',
+  pickAndScanResourceCodeDir: 'maniu:pick-and-scan-resource-code-dir',
   /** 主窗请求打开独立原型预览窗口。 */
-  prototypePreviewOpen: 'lcoder:prototype-preview-open',
+  prototypePreviewOpen: 'maniu:prototype-preview-open',
   /** 预览窗口把点选元素上报给主进程。 */
-  prototypeSelectionReport: 'lcoder:prototype-selection-report',
+  prototypeSelectionReport: 'maniu:prototype-selection-report',
   /** 主进程把点选元素转发给主窗渲染端。 */
-  prototypeSelection: 'lcoder:prototype-selection',
+  prototypeSelection: 'maniu:prototype-selection',
   /** 工作台请求截取当前激活预览的整页渲染图。 */
-  prototypeStudioCapturePreview: 'lcoder:prototype-studio-capture-preview',
+  prototypeStudioCapturePreview: 'maniu:prototype-studio-capture-preview',
   /** 工作台请求跑一次 DOM 视觉体检并返回问题清单与整页图。 */
-  prototypeStudioRunVisualAudit: 'lcoder:prototype-studio-run-visual-audit',
+  prototypeStudioRunVisualAudit: 'maniu:prototype-studio-run-visual-audit',
   /** 主进程下发到原型画布的体检标注路径；空数组清除红框。 */
-  prototypeStudioAuditMarks: 'lcoder:prototype-studio-audit-marks',
+  prototypeStudioAuditMarks: 'maniu:prototype-studio-audit-marks',
   /** 主窗请求打开 Prototype Studio 多视图工作台。 */
-  prototypeStudioOpen: 'lcoder:prototype-studio-open',
+  prototypeStudioOpen: 'maniu:prototype-studio-open',
   /** 切换工作台的视图模式。 */
-  prototypeStudioSetMode: 'lcoder:prototype-studio-set-mode',
+  prototypeStudioSetMode: 'maniu:prototype-studio-set-mode',
   /** 切换原型画布的交互/选择模式。 */
-  prototypeStudioSetInteraction: 'lcoder:prototype-studio-set-interaction',
+  prototypeStudioSetInteraction: 'maniu:prototype-studio-set-interaction',
   /** 重载工作台的暂存版与正式版 HTML。 */
-  prototypeStudioLoadHtml: 'lcoder:prototype-studio-load-html',
+  prototypeStudioLoadHtml: 'maniu:prototype-studio-load-html',
   /** 给原型画布标记需要修改的 DOM 路径。 */
-  prototypeStudioHighlightPaths: 'lcoder:prototype-studio-highlight-paths',
+  prototypeStudioHighlightPaths: 'maniu:prototype-studio-highlight-paths',
   /** 把本轮正在修改的 DOM 路径同步到画布，画布据此绘制流光覆盖层。 */
-  prototypeStudioSetEditingPaths: 'lcoder:prototype-studio-set-editing-paths',
+  prototypeStudioSetEditingPaths: 'maniu:prototype-studio-set-editing-paths',
   /** 把已选锚点编号同步到画布，画布按编号绘制常驻选中态。 */
-  prototypeStudioSyncAnchors: 'lcoder:prototype-studio-sync-anchors',
+  prototypeStudioSyncAnchors: 'maniu:prototype-studio-sync-anchors',
   /** 胶囊悬停时让画布闪烁对应元素；null 清除。 */
-  prototypeStudioHoverAnchor: 'lcoder:prototype-studio-hover-anchor',
+  prototypeStudioHoverAnchor: 'maniu:prototype-studio-hover-anchor',
   /** 请求画布把指定元素的同类项一次性全部上抛。 */
-  prototypeStudioSelectSimilar: 'lcoder:prototype-studio-select-similar',
+  prototypeStudioSelectSimilar: 'maniu:prototype-studio-select-similar',
   /** 请求画布居中定位并闪烁指定锚点元素。 */
-  prototypeStudioFocusAnchor: 'lcoder:prototype-studio-focus-anchor',
+  prototypeStudioFocusAnchor: 'maniu:prototype-studio-focus-anchor',
   /** 设置全屏置顶模式下协作浮窗的位置与尺寸。 */
-  prototypeStudioSetFloatingBounds: 'lcoder:prototype-studio-set-floating-bounds',
+  prototypeStudioSetFloatingBounds: 'maniu:prototype-studio-set-floating-bounds',
   /** 主进程下发到原型画布 preload 的检查器控制（交互模式与高亮路径）。 */
-  prototypeStudioInspectControl: 'lcoder:prototype-studio-inspect-control',
+  prototypeStudioInspectControl: 'maniu:prototype-studio-inspect-control',
   /** 主进程请求画布原地应用新 HTML；画布经结果通道回执。 */
-  prototypeStudioHotPatch: 'lcoder:prototype-studio-hot-patch',
+  prototypeStudioHotPatch: 'maniu:prototype-studio-hot-patch',
   /** 原型画布 preload 回执原地热更新是否生效。 */
-  prototypeStudioHotPatchResult: 'lcoder:prototype-studio-hot-patch-result',
+  prototypeStudioHotPatchResult: 'maniu:prototype-studio-hot-patch-result',
   /** 主进程把工作台的停靠状态推给主窗（最小化后显示恢复胶囊）。 */
-  prototypeStudioDockState: 'lcoder:prototype-studio-dock-state',
+  prototypeStudioDockState: 'maniu:prototype-studio-dock-state',
   /** 主窗请求恢复或关闭停靠的工作台。 */
-  prototypeStudioRestore: 'lcoder:prototype-studio-restore',
+  prototypeStudioRestore: 'maniu:prototype-studio-restore',
   /** 原型画布 preload 单向通知主进程微调并排对比的左右比例。 */
-  prototypeStudioCompareResize: 'lcoder:prototype-studio-compare-resize',
+  prototypeStudioCompareResize: 'maniu:prototype-studio-compare-resize',
   /** 协作界面单向通知主进程按像素增量调整分屏右栏宽度。 */
-  prototypeStudioResizePanel: 'lcoder:prototype-studio-resize-panel',
+  prototypeStudioResizePanel: 'maniu:prototype-studio-resize-panel',
   /** 原型画布 preload 单向通知主进程 body 激活页变化（画布内点导航切页）。 */
-  prototypeStudioPageChanged: 'lcoder:prototype-studio-page-changed',
+  prototypeStudioPageChanged: 'maniu:prototype-studio-page-changed',
   /** 工作台请求主窗恢复并聚焦到指定会话。 */
-  focusSessionInMainWindow: 'lcoder:focus-session-in-main-window',
+  focusSessionInMainWindow: 'maniu:focus-session-in-main-window',
   /** 主进程把「聚焦会话」请求转发给主窗渲染端。 */
-  focusSession: 'lcoder:focus-session',
+  focusSession: 'maniu:focus-session',
   /** 启动受控项目预览进程。 */
-  projectRunnerStart: 'lcoder:project-runner-start',
+  projectRunnerStart: 'maniu:project-runner-start',
   /** 停止受控项目预览进程。 */
-  projectRunnerStop: 'lcoder:project-runner-stop',
+  projectRunnerStop: 'maniu:project-runner-stop',
   /** 查询受控项目预览进程当前快照。 */
-  projectRunnerStatus: 'lcoder:project-runner-status',
+  projectRunnerStatus: 'maniu:project-runner-status',
   /** 主进程向渲染端推送受控项目预览进程状态与日志增量。 */
-  projectRunnerState: 'lcoder:project-runner-state',
+  projectRunnerState: 'maniu:project-runner-state',
   /** 用系统默认浏览器打开受限本地预览地址。 */
-  openExternalUrl: 'lcoder:open-external-url',
+  openExternalUrl: 'maniu:open-external-url',
   /** 主进程向所有窗口广播权威 pending 快照。 */
-  pendingSnapshot: 'lcoder:pending-snapshot',
+  pendingSnapshot: 'maniu:pending-snapshot',
   /** 渲染端首次加载时拉取当前 pending 快照。 */
-  pendingNow: 'lcoder:pending-now',
+  pendingNow: 'maniu:pending-now',
   /** 回合结束/停跑后按会话清理 pending。 */
-  pendingClearSession: 'lcoder:pending-clear-session',
+  pendingClearSession: 'maniu:pending-clear-session',
   /** 会话目录被任一窗口改写后，主进程通知主窗刷新侧栏。 */
-  sessionsChanged: 'lcoder:sessions-changed',
+  sessionsChanged: 'maniu:sessions-changed',
   /** 渲染端请求开启局域网手机预览服务。 */
-  startMobilePreview: 'lcoder:mobile-preview-start',
+  startMobilePreview: 'maniu:mobile-preview-start',
   /** 渲染端请求替换手机预览的 HTML 并通知在线设备刷新。 */
-  updateMobilePreview: 'lcoder:mobile-preview-update',
+  updateMobilePreview: 'maniu:mobile-preview-update',
   /** 渲染端请求停止手机预览并释放端口。 */
-  stopMobilePreview: 'lcoder:mobile-preview-stop',
+  stopMobilePreview: 'maniu:mobile-preview-stop',
   /** 新窗口补读当前手机预览状态。 */
-  mobilePreviewStateNow: 'lcoder:mobile-preview-state-now',
+  mobilePreviewStateNow: 'maniu:mobile-preview-state-now',
   /** 主进程向全部窗口广播手机预览状态。 */
-  mobilePreviewState: 'lcoder:mobile-preview-state',
+  mobilePreviewState: 'maniu:mobile-preview-state',
 } as const
 
 /** 宿主子进程生命周期状态。 */

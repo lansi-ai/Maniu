@@ -91,7 +91,7 @@ beforeEach(() => {
   // HeroUI Dropdown 的 react-aria 依赖在 jsdom 里调用 CSS.escape，需补最小实现。
   Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: (value: string) => value.replace(/[^\w-]/g, '\\$&') } })
   localStorage.clear()
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(fakeCall),
@@ -106,7 +106,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   localStorage.clear()
 })
 

@@ -97,7 +97,7 @@ export function useProjectRunner(workspacePath: string | null): ProjectRunnerSta
       return
     }
     const api = typeof window !== 'undefined'
-      ? (window.lcoder as Partial<typeof window.lcoder> | undefined)
+      ? (window.maniu as Partial<typeof window.maniu> | undefined)
       : undefined
     if (api?.projectRunnerStatus === undefined || api.onProjectRunnerState === undefined) {
       setSnapshot(null)
@@ -123,7 +123,7 @@ export function useProjectRunner(workspacePath: string | null): ProjectRunnerSta
 
   const start = useCallback(async () => {
     if (workspacePath === null || workspacePath === '') return
-    const api = typeof window !== 'undefined' ? window.lcoder : undefined
+    const api = typeof window !== 'undefined' ? window.maniu : undefined
     if (api?.projectRunnerStart === undefined) return
     setBusy(true)
     try {
@@ -136,7 +136,7 @@ export function useProjectRunner(workspacePath: string | null): ProjectRunnerSta
 
   const stop = useCallback(async () => {
     if (workspacePath === null || workspacePath === '') return
-    const api = typeof window !== 'undefined' ? window.lcoder : undefined
+    const api = typeof window !== 'undefined' ? window.maniu : undefined
     if (api?.projectRunnerStop === undefined) return
     setBusy(true)
     try {
@@ -150,7 +150,7 @@ export function useProjectRunner(workspacePath: string | null): ProjectRunnerSta
   const openPreview = useCallback(async () => {
     const url = snapshot?.previewUrl
     if (url === undefined || url === '') return
-    const api = typeof window !== 'undefined' ? window.lcoder : undefined
+    const api = typeof window !== 'undefined' ? window.maniu : undefined
     if (api?.openExternalUrl === undefined) return
     await api.openExternalUrl(url)
   }, [snapshot?.previewUrl])

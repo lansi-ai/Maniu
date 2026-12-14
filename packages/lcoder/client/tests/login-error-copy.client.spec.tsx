@@ -16,8 +16,8 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  // cloudFace 走 window.lcoder.call：固定回 invalid_credentials，并带请求号。
-  Object.defineProperty(window, 'lcoder', {
+  // cloudFace 走 window.maniu.call：固定回 invalid_credentials，并带请求号。
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async () => ({

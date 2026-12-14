@@ -15,7 +15,7 @@ export interface ChatDisplayPrefs {
 }
 
 const STORAGE_KEY = 'lcoder.chat.display'
-const CHANGE_EVENT = 'lcoder:chat-display'
+const CHANGE_EVENT = 'maniu:chat-display'
 
 export const DEFAULT_CHAT_DISPLAY_PREFS: ChatDisplayPrefs = {
   width: 'medium',

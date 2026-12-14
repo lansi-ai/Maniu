@@ -285,7 +285,7 @@ describe('新会话绑定当前项目', () => {
     ]
     localStorage.clear()
     localStorage.setItem(PROJECT_KEY, JSON.stringify(PROJECT))
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {

@@ -265,7 +265,7 @@ async function launchResilient(label) {
 
 /** 发关窗命令，等窗口目标消失再断 CDP：提前断链会把排队中的命令丢掉。 */
 async function closeApp(page) {
-  page.fire("window.lcoder.window('close')")
+  page.fire("window.maniu.window('close')")
   const deadline = Date.now() + 10_000
   while (Date.now() < deadline) {
     let targets
@@ -621,7 +621,7 @@ async function run() {
     await sendPrompt(page, 'T195:approve 关窗确认场景：先不要回执。')
     const pendingCard = await waitApprovalCard(page, '关窗确认前的审批卡')
     assert(pendingCard.error === '', `关窗确认场景的审批卡有就地错误：${pendingCard.error}`)
-    page.fire("window.lcoder.window('close')")
+    page.fire("window.maniu.window('close')")
     await page.waitFor(
       "document.querySelector('[data-testid=\"quit-confirm-dialog\"]') !== null",
       15_000, '运行中关窗确认')
@@ -633,7 +633,7 @@ async function run() {
       "document.querySelector('[data-testid=\"quit-confirm-dialog\"]') === null",
       10_000, '取消关窗')
     assert(processAlive(launched.child.pid), '取消关窗后实例仍在运行')
-    page.fire("window.lcoder.window('close')")
+    page.fire("window.maniu.window('close')")
     await page.waitFor(
       "document.querySelector('[data-testid=\"quit-confirm-dialog\"]') !== null",
       15_000, '再次关窗确认')

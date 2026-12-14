@@ -76,7 +76,7 @@ export function SettingsPage({
   const chatDisplay = useChatDisplayPrefs()
 
   useEffect(() => {
-    void window.lcoder.appInfo().then((info) => {
+    void window.maniu.appInfo().then((info) => {
       setVersion(info.version)
     }).catch(() => undefined)
   }, [])

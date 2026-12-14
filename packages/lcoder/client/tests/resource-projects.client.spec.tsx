@@ -83,7 +83,7 @@ afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
   localStorage.clear()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 describe('资源库项目栏', () => {
@@ -95,7 +95,7 @@ describe('资源库项目栏', () => {
       if (method === 'list') return { ok: true, value: { templates: TEMPLATES } }
       return { ok: true, value: { id: 'mine-asset', deleted: true } }
     })
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call, pickDirectory: async () => null } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call, pickDirectory: async () => null } })
     const saveCurrent = vi.fn()
 
     await act(async () => {
@@ -134,7 +134,7 @@ describe('资源库项目栏', () => {
       if (method === 'deleteUserTemplate') return { ok: true, value: { id: 'mine-asset', deleted: true } }
       return { ok: true, value: {} }
     })
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call, pickDirectory: async () => null } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call, pickDirectory: async () => null } })
 
     await act(async () => {
       root.render(<PrototypeLibraryPage t={zh} initialSection="projects" onProjectCreated={async () => ({ ok: true })} />)

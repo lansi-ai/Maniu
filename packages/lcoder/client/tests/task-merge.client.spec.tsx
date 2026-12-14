@@ -67,7 +67,7 @@ describe('TaskDetail 隔离分支提示与合并主分支 / 冲突双轨处理',
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
     callMock.mockReset()
     callMock.mockResolvedValue({ ok: false, error: { code: 'ENOENT', message: 'not found' } })
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: { call: callMock },
     })

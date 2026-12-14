@@ -102,7 +102,7 @@ describe('TaskDetail 真人验收与验收指南', () => {
       updatedAt: 2,
     })
     onProjectRunnerState.mockReturnValue(() => {})
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: callMock,

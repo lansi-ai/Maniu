@@ -96,7 +96,7 @@ function installBridge(): void {
     return { ok: true, value: {} }
   }
 
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(fakeCall),
@@ -129,7 +129,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 interface RenderOptions {

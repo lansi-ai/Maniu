@@ -594,17 +594,17 @@ interface StreamEntry {
 
 function hasFollowApi(): boolean {
   return typeof window !== 'undefined'
-    && typeof window.lcoder !== 'undefined'
-    && typeof window.lcoder.openStream === 'function'
-    && typeof window.lcoder.cancelStream === 'function'
-    && typeof window.lcoder.onStreamFrame === 'function'
+    && typeof window.maniu !== 'undefined'
+    && typeof window.maniu.openStream === 'function'
+    && typeof window.maniu.cancelStream === 'function'
+    && typeof window.maniu.onStreamFrame === 'function'
 }
 
 function hasHostStateApi(): boolean {
   return typeof window !== 'undefined'
-    && typeof window.lcoder !== 'undefined'
-    && typeof window.lcoder.hostState === 'function'
-    && typeof window.lcoder.hostStateNow === 'function'
+    && typeof window.maniu !== 'undefined'
+    && typeof window.maniu.hostState === 'function'
+    && typeof window.maniu.hostStateNow === 'function'
 }
 
 /**
@@ -629,11 +629,11 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
       return
     }
     let eventSeen = false
-    const off = window.lcoder.hostState((state) => {
+    const off = window.maniu.hostState((state) => {
       eventSeen = true
       setHostReady(state.kind === 'ready')
     })
-    void window.lcoder.hostStateNow()
+    void window.maniu.hostStateNow()
       .then((state) => {
         if (!eventSeen) setHostReady(state.kind === 'ready')
       })
@@ -654,7 +654,7 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
 
   useEffect(() => {
     if (!hasFollowApi()) return
-    const off = window.lcoder.onStreamFrame((streamId, frame) => {
+    const off = window.maniu.onStreamFrame((streamId, frame) => {
       const sessionId = streamToSessionRef.current.get(streamId)
       if (sessionId === undefined) return
       if (frame.kind !== 'item') return
@@ -672,7 +672,7 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
       }
       for (const entry of streamsRef.current.values()) {
         entry.cancelled = true
-        if (entry.streamId !== null) void window.lcoder.cancelStream(entry.streamId)
+        if (entry.streamId !== null) void window.maniu.cancelStream(entry.streamId)
       }
       streamsRef.current.clear()
       streamToSessionRef.current.clear()
@@ -687,7 +687,7 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
       entry.cancelled = true
       if (entry.streamId !== null) {
         streamToSessionRef.current.delete(entry.streamId)
-        void window.lcoder.cancelStream(entry.streamId)
+        void window.maniu.cancelStream(entry.streamId)
       }
       streamsRef.current.delete(sessionId)
     }
@@ -699,7 +699,7 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
         latestRef.current = { ...latestRef.current, [sessionId]: emptyOpLiveFeed() }
         scheduleFlush()
       }
-      void window.lcoder.openStream('session', 'follow', {
+      void window.maniu.openStream('session', 'follow', {
         request: {
           address: { kind: 'session', sessionId },
           activate: false,
@@ -708,7 +708,7 @@ export function useOpLiveFeeds(sessionIds: readonly string[]): Readonly<Record<s
         },
       }).then((streamId) => {
         if (entry.cancelled) {
-          void window.lcoder.cancelStream(streamId)
+          void window.maniu.cancelStream(streamId)
           return
         }
         entry.streamId = streamId

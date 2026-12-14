@@ -528,11 +528,11 @@ describe('useTalents 宿主就绪时序', () => {
   beforeEach(() => {
     calls = []
     ready = false
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: vi.fn(fakeCall) } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call: vi.fn(fakeCall) } })
   })
 
   afterEach(() => {
-    Reflect.deleteProperty(window, 'lcoder')
+    Reflect.deleteProperty(window, 'maniu')
   })
 
   async function flush(): Promise<void> {
@@ -625,11 +625,11 @@ describe('useTalents 一键启用项目人才库', () => {
   beforeEach(() => {
     ready = false
     ensured = null
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: vi.fn(fakeCall) } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call: vi.fn(fakeCall) } })
   })
 
   afterEach(() => {
-    Reflect.deleteProperty(window, 'lcoder')
+    Reflect.deleteProperty(window, 'maniu')
   })
 
   async function flush(): Promise<void> {

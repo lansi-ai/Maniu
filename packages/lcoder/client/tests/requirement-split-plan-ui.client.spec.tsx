@@ -73,7 +73,7 @@ function projectionOf(
 
 function mockCommand(result: unknown): ReturnType<typeof vi.fn> {
   const call = vi.fn(async () => result)
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call } })
   return call
 }
 
@@ -93,7 +93,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 function element(testId: string): Element | null {

@@ -767,7 +767,7 @@ function PrototypePageBody(props: PrototypePageProps): JSX.Element {
   const runScope = props.projectPath ?? null
   // 默认调用闭包按 props.call 记忆：否则每次渲染都换新函数，load 跟着换身份，effect 会反复重读。
   const invoke = useMemo<UnaryCall>(
-    () => props.call ?? ((namespace, method, args) => window.lcoder.call(namespace, method, args)),
+    () => props.call ?? ((namespace, method, args) => window.maniu.call(namespace, method, args)),
     [props.call],
   )
   const queryClient = useQueryClient()

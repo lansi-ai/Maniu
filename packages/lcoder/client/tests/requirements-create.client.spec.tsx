@@ -88,7 +88,7 @@ let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: { call: vi.fn(async () => ({ ok: true, value: { result: { kind: 'success', text: 'ok' } } })) },
   })
@@ -100,7 +100,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   vi.useRealTimers()
 })
 

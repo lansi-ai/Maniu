@@ -238,7 +238,7 @@ export function applyPreferences(preferences: Preferences): void {
   root.dataset.fontWeight = preferences.fontWeight
   // 字号用 Electron 页面缩放作用于真实视口；CSS zoom 只缩根元素，HeroUI 弹层仍按未缩放布局定位而错位。
   try {
-    window.lcoder.setUiScale(preferences.fontSize / DEFAULT_FONT_SIZE)
+    window.maniu.setUiScale(preferences.fontSize / DEFAULT_FONT_SIZE)
   } catch (error: unknown) {
     // Web 构建或旧版壳没有 setUiScale：放弃缩放，其余偏好照常生效。
     void error
@@ -361,7 +361,7 @@ function initialPreferences(): Preferences {
 export async function hydratePreferences(): Promise<Preferences> {
   const fallback = readPreferences(browserStorage())
   const fetched = await Promise.race([
-    window.lcoder.readPreferences().catch(() => undefined),
+    window.maniu.readPreferences().catch(() => undefined),
     new Promise<undefined>(resolve => setTimeout(() => { resolve(undefined) }, 2_000)),
   ])
   const preferences = fetched === undefined ? fallback : preferencesOf(fetched, fallback)
@@ -374,7 +374,7 @@ export async function hydratePreferences(): Promise<Preferences> {
 /** 一项偏好：本地缓存 + 主进程落盘。 */
 function persistPreference(patch: Partial<Preferences>, key: string, value: string): void {
   writePreference(browserStorage(), key, value)
-  void window.lcoder.writePreferences(patch).catch(() => undefined)
+  void window.maniu.writePreferences(patch).catch(() => undefined)
 }
 
 /** 偏好读取与写入面。 */

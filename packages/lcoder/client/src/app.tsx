@@ -227,7 +227,7 @@ function AppInner(): JSX.Element {
     enabled: host.kind === 'ready',
     queryFn: async (): Promise<{ readonly value: unknown; readonly error: string | null }> => {
       try {
-        const answer = await window.lcoder.call('session', 'modelCatalog', {})
+        const answer = await window.maniu.call('session', 'modelCatalog', {})
         if (!answer.ok) return { value: null, error: `${answer.error.code}: ${answer.error.message}` }
         const value: unknown = answer.value
         return { value, error: null }
@@ -359,7 +359,7 @@ function AppInner(): JSX.Element {
   const closeStream = useCallback(() => {
     const stream = streamRef.current
     streamRef.current = null
-    if (stream !== null) void window.lcoder.cancelStream(stream)
+    if (stream !== null) void window.maniu.cancelStream(stream)
   }, [])
 
   /**
@@ -371,7 +371,7 @@ function AppInner(): JSX.Element {
     closeStream()
     if (mode === 'switch') dispatch({ type: 'reset' })
     try {
-      const stream = await window.lcoder.openStream('session', 'follow', {
+      const stream = await window.maniu.openStream('session', 'follow', {
         request: {
           address: { kind: 'session', sessionId },
           activate: true,
@@ -397,7 +397,7 @@ function AppInner(): JSX.Element {
 
   /** 别名：命令式刷新统一委托给会话 store 的权威读取。 */
   const loadSessions = useCallback(async () => {
-    await sessionsStore.getState().refresh(window.lcoder)
+    await sessionsStore.getState().refresh(window.maniu)
   }, [sessionsStore])
 
   useEffect(() => {
@@ -409,19 +409,19 @@ function AppInner(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    const off = window.lcoder.hostState((state) => {
+    const off = window.maniu.hostState((state) => {
       hostEventSeen.current = true
       applyHost(state)
     })
     // 挂载时补读一次；事件已到达时以事件为准，避免晚到的旧快照把 ready 降级。
-    void window.lcoder.hostStateNow()
+    void window.maniu.hostStateNow()
       .then((state) => { if (!hostEventSeen.current) applyHost(state) })
       .catch(() => undefined)
     return off
   }, [applyHost])
 
   useEffect(() => {
-    if (host.kind === 'ready') void sessionsStore.getState().refresh(window.lcoder)
+    if (host.kind === 'ready') void sessionsStore.getState().refresh(window.maniu)
   }, [host.kind, sessionsStore])
 
   /**
@@ -497,7 +497,7 @@ function AppInner(): JSX.Element {
   // 设置与目录事件让主窗口目录失效重取；订阅顺序在会话绑定之前，
   // 单监听器的测试桥也因此仍把会话事件交给会话 store。
   useEffect(() => {
-    const off = window.lcoder.onEvent((event) => {
+    const off = window.maniu.onEvent((event) => {
       if (event.name === 'llm/models-updated' || event.name === 'llm/adapters-updated'
         || event.name === 'credentials/reference-updated' || event.name === 'settings/document-updated') {
         void queryClient.invalidateQueries({ queryKey: queryKeys.appModelCatalog() })
@@ -508,7 +508,7 @@ function AppInner(): JSX.Element {
 
   // 会话结束意味着后台任务可能改完了任务文件：防抖后重读一次看板。
   // 首帧列表只作为基线，连续结束共用同一个定时器。
-  useEffect(() => sessionsStore.getState().bindBridge(window.lcoder, {
+  useEffect(() => sessionsStore.getState().bindBridge(window.maniu, {
     onSessionsEnded: (ids) => {
       for (const sessionId of ids) settleRunTurn(sessionId)
       if (sessionEndTimerRef.current !== null) clearTimeout(sessionEndTimerRef.current)
@@ -527,13 +527,13 @@ function AppInner(): JSX.Element {
   useEffect(() => {
     // waterfall 只用来把排队中的流式帧先落下去，卡片与工具卡不会差一帧先后；
     // pending 本身以主进程权威快照为准，这里不再本地增删。
-    const off = window.lcoder.onWaterfall((_event: HostWaterfall) => { batcher.flush() })
+    const off = window.maniu.onWaterfall((_event: HostWaterfall) => { batcher.flush() })
     return off
   }, [batcher])
 
-  useEffect(() => pendingStore.getState().bindBridge(window.lcoder), [pendingStore])
+  useEffect(() => pendingStore.getState().bindBridge(window.maniu), [pendingStore])
 
-  useEffect(() => window.lcoder.onCloseRequest(setCloseRequest), [])
+  useEffect(() => window.maniu.onCloseRequest(setCloseRequest), [])
 
   // 全应用统一滚动条显隐：捕获阶段监听所有可滚动元素，停止滚动 900ms 后收起。
   // 每个元素独立计时，连续滚动只重置自己的那一份；WeakMap 不可遍历，另用 Set 记下触达元素供卸载清理。
@@ -567,14 +567,14 @@ function AppInner(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    const off = window.lcoder.onStreamFrame((streamId, frame) => {
+    const off = window.maniu.onStreamFrame((streamId, frame) => {
       if (streamId !== streamRef.current) return
       if (frame.kind === 'item') {
         const action = actionOfFrame(frame.value)
         if (action !== undefined) batcher.push(action)
         if (isTurnEndFrame(frame.value)) {
           const session = activeRef.current
-          if (session !== null) void window.lcoder.clearSessionPending(session)
+          if (session !== null) void window.maniu.clearSessionPending(session)
         }
         return
       }
@@ -623,14 +623,14 @@ function AppInner(): JSX.Element {
       let model = binding.model
       if (provider === '' || model === '') {
         if (effort === undefined) return false
-        const answer = await window.lcoder.call('session', 'modelCatalog', {}).catch(() => null)
+        const answer = await window.maniu.call('session', 'modelCatalog', {}).catch(() => null)
         const view = modelCatalogOf(answer?.ok === true ? answer.value : undefined)
         const target = view.defaultChoice ?? view.options[0]
         if (target === undefined) return false
         provider = target.provider
         model = target.model
       }
-      await window.lcoder.call('session', 'selectModel', {
+      await window.maniu.call('session', 'selectModel', {
         request: {
           sessionId,
           provider,
@@ -658,7 +658,7 @@ function AppInner(): JSX.Element {
     const binding = resolveRoleModel(agentPreset)
     const effort = binding?.reasoningEffort ?? recommendedReasoningEffort(agentPreset)
     if (binding !== null && binding.provider !== '' && binding.model !== '') {
-      const accepted = await window.lcoder.call('session', 'selectModel', {
+      const accepted = await window.maniu.call('session', 'selectModel', {
         request: {
           sessionId,
           provider: binding.provider,
@@ -668,11 +668,11 @@ function AppInner(): JSX.Element {
       }).catch(() => null)
       if (accepted?.ok === true) return
     }
-    const answer = await window.lcoder.call('session', 'modelCatalog', {}).catch(() => null)
+    const answer = await window.maniu.call('session', 'modelCatalog', {}).catch(() => null)
     const view = modelCatalogOf(answer?.ok === true ? answer.value : catalog.value)
     const target = reconcileChatModel(view.defaultChoice ?? null, view.options).select
     if (target === null) return
-    await window.lcoder.call('session', 'selectModel', {
+    await window.maniu.call('session', 'selectModel', {
       request: {
         sessionId,
         provider: target.provider,
@@ -684,7 +684,7 @@ function AppInner(): JSX.Element {
 
   const createAndSelect = useCallback(async (): Promise<string | null> => {
     setNotice(null)
-    const answer = await window.lcoder.call('session', 'create', {
+    const answer = await window.maniu.call('session', 'create', {
       request: project === null ? {} : { workspaceId: project.workspaceId },
     })
     if (!answer.ok) {
@@ -741,7 +741,7 @@ function AppInner(): JSX.Element {
       : cloud.options.find(option => option.provider === preferred.provider && option.model === preferred.model))
       ?? cloud.options[0]
     if (target === undefined) return undefined
-    const answer = await window.lcoder.call('session', 'selectModel', {
+    const answer = await window.maniu.call('session', 'selectModel', {
       request: { sessionId, provider: target.provider, model: target.model },
     })
     if (!answer.ok) return `${t('chat.modelSwitchFailed')} ${answer.error.code}: ${answer.error.message}`
@@ -787,7 +787,7 @@ function AppInner(): JSX.Element {
         setNotice(error instanceof Error ? error.message : String(error))
         return false
       }
-      const answer = await window.lcoder.call('session', 'prompt', {
+      const answer = await window.maniu.call('session', 'prompt', {
         request: {
           requestId: newRequestId(),
           sessionId,
@@ -811,7 +811,7 @@ function AppInner(): JSX.Element {
   const stop = useCallback(async (): Promise<void> => {
     const sessionId = activeRef.current
     if (sessionId === null) return
-    const answer = await window.lcoder.call('session', 'cancel', { request: { sessionId } })
+    const answer = await window.maniu.call('session', 'cancel', { request: { sessionId } })
     if (!answer.ok) setNotice(`${answer.error.code}: ${answer.error.message}`)
   }, [])
 
@@ -840,7 +840,7 @@ function AppInner(): JSX.Element {
   const rename = useCallback(async (title: string): Promise<boolean> => {
     const sessionId = activeRef.current
     if (sessionId === null) return false
-    const answer = await window.lcoder.call('session', 'rename', { request: { sessionId, title } })
+    const answer = await window.maniu.call('session', 'rename', { request: { sessionId, title } })
     if (!answer.ok) {
       setNotice(`${answer.error.code}: ${answer.error.message}`)
       return false
@@ -854,7 +854,7 @@ function AppInner(): JSX.Element {
     outcome: EventOutcome,
   ): Promise<AnswerResult> => {
     try {
-      await window.lcoder.eventResult(interaction.clientId, interaction.eventId, outcome)
+      await window.maniu.eventResult(interaction.clientId, interaction.eventId, outcome)
       // 主进程回执成功后 resolve 权威快照并广播；渲染端不再本地删，避免双源。
       return { ok: true }
     } catch (error: unknown) {
@@ -880,11 +880,11 @@ function AppInner(): JSX.Element {
       model,
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     }
-    let answer = await window.lcoder.call('session', 'selectModel', { request })
+    let answer = await window.maniu.call('session', 'selectModel', { request })
     // 云路由的模型目录由 `/v1/models` 同步进宿主；目录还没热时先刷一次再重试一次。
     if (!answer.ok && provider.startsWith('lcoder-cloud') && answer.error.code === 'session/model-unavailable') {
-      await window.lcoder.call('lcoderCloud', 'models', {}).catch(() => null)
-      answer = await window.lcoder.call('session', 'selectModel', { request })
+      await window.maniu.call('lcoderCloud', 'models', {}).catch(() => null)
+      answer = await window.maniu.call('session', 'selectModel', { request })
     }
     if (!answer.ok) {
       setNotice(`${answer.error.code}: ${answer.error.message}`)
@@ -993,7 +993,7 @@ function AppInner(): JSX.Element {
     readonly sessionId?: string
   }> => {
     if (project === null) return { ok: false, message: t('flow.projectMissing') }
-    const created = await window.lcoder.call('session', 'create', {
+    const created = await window.maniu.call('session', 'create', {
       request: { workspaceId: project.workspaceId, agentPreset },
     })
     if (!created.ok) return { ok: false, message: `${created.error.code}: ${created.error.message}` }
@@ -1006,7 +1006,7 @@ function AppInner(): JSX.Element {
       const cleanLabel = label.trim()
       setSessionLabels(current => ({ ...current, [sessionId]: cleanLabel }))
       setTitles(current => ({ ...current, [sessionId]: cleanLabel }))
-      void window.lcoder.call('session', 'rename', { request: { sessionId, title: cleanLabel } }).catch(() => {
+      void window.maniu.call('session', 'rename', { request: { sessionId, title: cleanLabel } }).catch(() => {
         // 重命名失败不影响会话主流程。
       })
     }
@@ -1043,14 +1043,14 @@ function AppInner(): JSX.Element {
       // 宿主按首条消息起的标题对访谈没有意义；改成本地化的固定标题。
       const title = t('intake.sessionTitle')
       const failure = await titleIntakeSession(
-        (namespace, method, args) => window.lcoder.call(namespace, method, args),
+        (namespace, method, args) => window.maniu.call(namespace, method, args),
         sessionId,
         title,
       )
       if (failure === null) setTitles(current => ({ ...current, [sessionId]: title }))
       else setNotice(t('intake.titleFailed', { detail: failure }))
     }
-    const sent = await window.lcoder.call('session', 'prompt', {
+    const sent = await window.maniu.call('session', 'prompt', {
       request: {
         requestId: newRequestId(),
         sessionId,
@@ -1087,14 +1087,14 @@ function AppInner(): JSX.Element {
       const cleanLabel = label.trim()
       setSessionLabels(current => ({ ...current, [sessionId]: cleanLabel }))
       setTitles(current => ({ ...current, [sessionId]: cleanLabel }))
-      void window.lcoder.call('session', 'rename', { request: { sessionId, title: cleanLabel } }).catch(() => {
+      void window.maniu.call('session', 'rename', { request: { sessionId, title: cleanLabel } }).catch(() => {
         // 重命名失败不影响会话主流程。
       })
     }
     const existing = sessionsStore.getState().sessions.find(item => item.sessionId === sessionId)
     // 恢复旧会话前先对齐模型：旧记录可能还指向已下线模型，岗位绑定也可能刚改过。
     await alignRestoredSessionModel(sessionId, existing?.agentPreset)
-    const sent = await window.lcoder.call('session', 'prompt', {
+    const sent = await window.maniu.call('session', 'prompt', {
       request: {
         requestId: newRequestId(),
         sessionId,
@@ -1129,7 +1129,7 @@ function AppInner(): JSX.Element {
   }, [loadSessions, openSession, sessionsStore])
 
   useEffect(() => {
-    const off = window.lcoder.onFocusSession((sessionId) => { void focusSessionInMainWindow(sessionId) })
+    const off = window.maniu.onFocusSession((sessionId) => { void focusSessionInMainWindow(sessionId) })
     return off
   }, [focusSessionInMainWindow])
 
@@ -1186,7 +1186,7 @@ function AppInner(): JSX.Element {
 
   // 立项浮卡的确认入口：向既有立项会话发「确认需求」，不新建会话、不跳转对话。
   const confirmIntake = useCallback(async (sessionId: string): Promise<{ readonly ok: boolean; readonly message: string }> => {
-    const answer = await window.lcoder.call('session', 'prompt', {
+    const answer = await window.maniu.call('session', 'prompt', {
       request: {
         requestId: newRequestId(),
         sessionId,
@@ -1451,7 +1451,7 @@ function AppInner(): JSX.Element {
     const scope = project?.scopeSessionId
     if (scope === undefined) return false
     return artifactSettledThisRun(
-      (namespace, method, args) => window.lcoder.call(namespace, method, args),
+      (namespace, method, args) => window.maniu.call(namespace, method, args),
       scope,
       path,
       startedAt,
@@ -2063,7 +2063,7 @@ function AppInner(): JSX.Element {
           t={t}
           running={closeRequest.running}
           onCancel={() => { setCloseRequest(null) }}
-          onConfirm={() => { void window.lcoder.confirmClose() }}
+          onConfirm={() => { void window.maniu.confirmClose() }}
         />
       )}
     </div>

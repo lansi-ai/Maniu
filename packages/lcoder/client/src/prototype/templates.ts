@@ -122,7 +122,7 @@ export interface PrototypeTemplateState {
 export const PROTOTYPE_TEMPLATES_STORAGE_KEY = 'lcoder.prototype.templates.v1'
 
 /** 模板库变更事件名。 */
-export const PROTOTYPE_TEMPLATES_CHANGED_EVENT = 'lcoder:prototype-templates-changed'
+export const PROTOTYPE_TEMPLATES_CHANGED_EVENT = 'maniu:prototype-templates-changed'
 
 /** 模板包格式标识。 */
 export const TEMPLATE_PACK_FORMAT = 'lcoder.prototype-template-pack'

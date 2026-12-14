@@ -30,7 +30,7 @@ const RECORDS = [
 
 function stubHostRecords(): void {
   vi.stubGlobal('window', {
-    lcoder: {
+    maniu: {
       call: async () => ({ ok: true, value: { records: RECORDS } }),
     },
   })

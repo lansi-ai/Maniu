@@ -219,7 +219,7 @@ async function attach(url) {
 async function closeApp(page) {
   // 只发关窗命令，不在命令送达前断开 CDP：渲染端忙时提前断链会把排队中的命令丢掉，
   // 窗口不关、宿主被 SIGTERM 截断，重启后就读不到刚落盘的历史。
-  page.fire("window.lcoder.window('close')")
+  page.fire("window.maniu.window('close')")
   // 等窗口目标从调试列表消失再断链：这是“命令已送达且窗口已销毁”的确定信号，
   // 也避免调试连接把已销毁窗口的渲染进程继续挂在进程表里。
   const started = Date.now()

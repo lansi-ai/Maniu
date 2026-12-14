@@ -13,7 +13,7 @@ export interface CommandOutcome {
  * @returns 成功与回执原文；未识别的命令按失败返回。
  */
 export async function runCommand(agentId: string, line: string): Promise<CommandOutcome> {
-  const answer = await window.lcoder.call('commands', 'execute', {
+  const answer = await window.maniu.call('commands', 'execute', {
     agentId,
     line,
     submittedAttachments: [],

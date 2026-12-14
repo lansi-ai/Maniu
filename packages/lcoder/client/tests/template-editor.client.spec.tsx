@@ -81,7 +81,7 @@ function installCloud(options: CloudMockOptions = {}): ReturnType<typeof vi.fn> 
     }
     return cloudOk({})
   })
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call, pickDirectory: async () => null } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call, pickDirectory: async () => null } })
   return call
 }
 
@@ -170,7 +170,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   localStorage.clear()
 })
 
@@ -337,7 +337,7 @@ describe('行业模板编辑器', () => {
   it('「在 Studio 中精调」先种模板作用域再开窗，缺工作区时只给引导', async () => {
     const openStudio = vi.fn(async (request: StudioOpenRequest) => { void request })
     const call = installCloud()
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: { call, pickDirectory: async () => null, openPrototypeStudio: openStudio },
     })

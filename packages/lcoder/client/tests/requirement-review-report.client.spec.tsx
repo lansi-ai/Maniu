@@ -164,7 +164,7 @@ beforeEach(() => {
   commands = []
   failRead = false
   reportText = null
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: vi.fn(fakeCall) } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call: vi.fn(fakeCall) } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -173,7 +173,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 function element(testId: string): Element | null {

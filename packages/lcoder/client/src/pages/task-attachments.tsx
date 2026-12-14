@@ -73,7 +73,7 @@ export function TaskAttachments(props: TaskAttachmentsProps): JSX.Element | null
       const mediaType = mediaTypeOf(path)
       if (mediaType === undefined) return [path, { kind: 'missing' }] as const
       try {
-        const answer = await window.lcoder.call('workspaceFiles', 'readBytes', {
+        const answer = await window.maniu.call('workspaceFiles', 'readBytes', {
           workspaceFileScopeId: props.scopeSessionId,
           path: `.spec/${path}`,
           options: {},

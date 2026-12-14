@@ -22,7 +22,7 @@ function textOf(value: unknown): string {
  * @returns 最后一条助手正文；无正文或读取失败为 null。
  */
 export async function readLastAssistantText(sessionId: string): Promise<string | null> {
-  const answer = await window.lcoder.call('session', 'events', {
+  const answer = await window.maniu.call('session', 'events', {
     request: { address: { kind: 'session', sessionId }, maxMessages: 200 },
   })
   if (!answer.ok || !isRecord(answer.value) || !Array.isArray(answer.value.records)) return null

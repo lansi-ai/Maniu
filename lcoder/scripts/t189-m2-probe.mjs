@@ -260,7 +260,7 @@ async function closeApp(page) {
   page.socket.send(JSON.stringify({
     id: 999_999,
     method: 'Runtime.evaluate',
-    params: { expression: "window.lcoder.window('close')" },
+    params: { expression: "window.maniu.window('close')" },
   }))
   // 等窗口目标从调试列表消失再断链：确认命令已送达且窗口已销毁。
   const started = Date.now()
@@ -416,11 +416,11 @@ async function run() {
       "[...document.querySelectorAll('[data-testid=\"task-card\"]')].some(card => (card.innerText ?? '').includes('DEMO-01'))",
       30_000, 'DEMO-01 任务卡')
     const scopeSessionId = await page.evaluate("JSON.parse(localStorage.getItem('lcoder.m2.project')).scopeSessionId")
-    const commands = await page.evaluate(`window.lcoder.call('commands','list',{ agentId: ${JSON.stringify(scopeSessionId)} }).then(answer => answer.ok ? answer.value.map(item => item.name) : null)`)
+    const commands = await page.evaluate(`window.maniu.call('commands','list',{ agentId: ${JSON.stringify(scopeSessionId)} }).then(answer => answer.ok ? answer.value.map(item => item.name) : null)`)
     assert(Array.isArray(commands), '工作台作用域会话读不到命令面')
     assert(commands.includes('task_bind') && commands.includes('requirement_approve'),
       `命令面缺少工作台命令：${JSON.stringify(commands)}`)
-    const presets = await page.evaluate("window.lcoder.call('agentPresets','list',{}).then(answer => answer.ok ? answer.value.presets.map(item => item.id) : null)")
+    const presets = await page.evaluate("window.maniu.call('agentPresets','list',{}).then(answer => answer.ok ? answer.value.presets.map(item => item.id) : null)")
     log(`命令 ${String(commands.length)} 条；preset ${JSON.stringify(presets)}`)
     assert(Array.isArray(presets) && presets.includes('maniu-workbench'), '工作台 preset 未注册')
     const columnOfDemo = await page.evaluate(

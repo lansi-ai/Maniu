@@ -330,7 +330,7 @@ async function launchResilient(label) {
 
 /** 发关窗命令，等窗口目标消失再断 CDP：提前断链会把排队中的命令丢掉。 */
 async function closeApp(page) {
-  page.fire("window.lcoder.window('close')")
+  page.fire("window.maniu.window('close')")
   const deadline = Date.now() + 10_000
   while (Date.now() < deadline) {
     let targets
@@ -690,7 +690,7 @@ async function itemReader(page) {
 }
 
 async function callHost(page, service, method, args) {
-  const raw = await page.evaluate(`window.lcoder.call(${q(service)}, ${q(method)}, ${JSON.stringify(args)}).then(answer => JSON.stringify(answer))`)
+  const raw = await page.evaluate(`window.maniu.call(${q(service)}, ${q(method)}, ${JSON.stringify(args)}).then(answer => JSON.stringify(answer))`)
   return JSON.parse(raw)
 }
 
@@ -953,14 +953,14 @@ async function itemRestart(page) {
   // 关窗确认：留一个待审批回合，先取消留在窗口内，再确认退出。
   await sendPrompt(page, 'T195:approve 关窗确认场景：先不要回执。')
   await waitApprovalCard(page, '关窗确认前的审批卡')
-  page.fire("window.lcoder.window('close')")
+  page.fire("window.maniu.window('close')")
   await page.waitFor("document.querySelector('[data-testid=\"quit-confirm-dialog\"]') !== null ? 'ok' : ''", 15_000, '运行中关窗确认')
   const dialog = await page.evaluate("document.querySelector('[data-testid=\"quit-confirm-dialog\"]')?.innerText ?? ''")
   assert(dialog.includes('正在运行'), `关窗确认没有说明回合在跑：${dialog.replace(/\n/gu, ' | ').slice(0, 80)}`)
   assert(await click(page, '[data-testid="quit-confirm-cancel"]'), '取消关窗不可点')
   await page.waitFor("document.querySelector('[data-testid=\"quit-confirm-dialog\"]') === null ? 'ok' : ''", 10_000, '取消关窗')
   assert(processAlive(context.child.pid), '取消关窗后实例仍在运行')
-  page.fire("window.lcoder.window('close')")
+  page.fire("window.maniu.window('close')")
   await page.waitFor("document.querySelector('[data-testid=\"quit-confirm-dialog\"]') !== null ? 'ok' : ''", 15_000, '再次关窗确认')
   page.fire("document.querySelector('[data-testid=\"quit-confirm-exit\"]').click()")
   const exited = await waitExit(context.child, 25_000)

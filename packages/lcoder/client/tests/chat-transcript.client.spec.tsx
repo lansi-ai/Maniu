@@ -19,7 +19,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   fileText = '# 设计规范\n\n**正文**'
   readCall = vi.fn(async () => ({ ok: true, value: { text: fileText } }))
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: readCall } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call: readCall } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 function render(chat: ChatState): void {

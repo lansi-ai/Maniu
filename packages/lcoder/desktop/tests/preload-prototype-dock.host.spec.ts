@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
 
 async function api(): Promise<LcoderApi> {
   await import('../src/preload.ts')
-  const entry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'lcoder')
+  const entry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'maniu')
   expect(entry).toBeDefined()
   return entry![1] as LcoderApi
 }

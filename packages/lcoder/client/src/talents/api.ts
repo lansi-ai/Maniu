@@ -37,7 +37,7 @@ function errorOf(value: unknown): { code: string; message: string } {
 /** 调一次宿主方法，拆开传输信封。 */
 async function remote(namespace: string, method: string, args: object): Promise<RemoteAnswer | RemoteFailure> {
   try {
-    const answer = await window.lcoder.call(namespace, method, args)
+    const answer = await window.maniu.call(namespace, method, args)
     return answer.ok ? { ok: true, value: answer.value } : { ok: false, ...errorOf(answer.error) }
   } catch (error: unknown) {
     return { ok: false, code: 'link_unavailable', message: error instanceof Error ? error.message : String(error) }

@@ -50,7 +50,7 @@ let reload = vi.fn<() => void>()
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   call = vi.fn(async () => SUCCESS)
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call } })
   reload = vi.fn<() => void>()
   container = document.createElement('div')
   document.body.append(container)
@@ -60,7 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 function render(projection: SpecProjection): void {

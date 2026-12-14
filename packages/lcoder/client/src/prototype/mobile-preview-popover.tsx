@@ -35,7 +35,7 @@ export interface MobilePreviewButtonProps {
   readonly currentPageName?: string | null
   /** AI 每轮改完原型后变化的标识；变化时自动推送最新 HTML。 */
   readonly syncKey?: string | number
-  /** 宿主桥；缺省从 `window.lcoder` 读取。 */
+  /** 宿主桥；缺省从 `window.maniu` 读取。 */
   readonly bridge?: MobilePreviewBridge
   /** 追加到触发按钮的类名，供同排图标按钮复用统一样式。 */
   readonly className?: string | undefined

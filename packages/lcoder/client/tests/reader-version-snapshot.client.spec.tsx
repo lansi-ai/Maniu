@@ -28,7 +28,7 @@ beforeEach(() => {
   localStorage.clear()
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   reads = []
-  Object.defineProperty(window, 'lcoder', { configurable: true, value: { call: vi.fn(fakeCall) } })
+  Object.defineProperty(window, 'maniu', { configurable: true, value: { call: vi.fn(fakeCall) } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -37,7 +37,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 async function open(path: string): Promise<void> {

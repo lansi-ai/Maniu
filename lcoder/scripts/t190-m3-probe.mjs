@@ -210,7 +210,7 @@ async function attach(url) {
 async function closeApp(page) {
   // 只发关窗命令，不主动断开 CDP：渲染端忙时提前断链会把排队中的命令丢掉，
   // 窗口不关、进程不退出，探针只能等到超时。
-  page.socket.send(JSON.stringify({ id: 999_999, method: 'Runtime.evaluate', params: { expression: "window.lcoder.window('close')" } }))
+  page.socket.send(JSON.stringify({ id: 999_999, method: 'Runtime.evaluate', params: { expression: "window.maniu.window('close')" } }))
 }
 
 /** 进程是否仍存在；ESRCH 表示已不存在。 */
@@ -390,13 +390,13 @@ async function run() {
     assert(keyInputState === 'missing', `首版设置不提供密钥编辑入口（${keyInputState}）`)
     // 界面只读，但底层凭据能力仍在：直接走 IPC 验证写入/描述/删除往返。
     const round = await page.evaluate(`(async () => {
-      const describe = () => window.lcoder.call('credentials', 'describe', { refs: ['DEEPSEEK_API_KEY'] })
+      const describe = () => window.maniu.call('credentials', 'describe', { refs: ['DEEPSEEK_API_KEY'] })
       const configured = (answer) => answer.ok && answer.value !== null
         && typeof answer.value === 'object' && answer.value.DEEPSEEK_API_KEY?.configured === true
       const before = await describe()
-      const set = await window.lcoder.call('credentials', 'set', { ref: 'DEEPSEEK_API_KEY', value: 'sk-t190-probe-only' })
+      const set = await window.maniu.call('credentials', 'set', { ref: 'DEEPSEEK_API_KEY', value: 'sk-t190-probe-only' })
       const after = await describe()
-      const unset = await window.lcoder.call('credentials', 'unset', { ref: 'DEEPSEEK_API_KEY' })
+      const unset = await window.maniu.call('credentials', 'unset', { ref: 'DEEPSEEK_API_KEY' })
       const final = await describe()
       return { before: configured(before), set: set.ok, after: configured(after), unset: unset.ok, final: configured(final) };
     })()`)

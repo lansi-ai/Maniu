@@ -122,7 +122,7 @@ afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
   localStorage.clear()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 describe('项目模板向导', () => {
@@ -148,7 +148,7 @@ describe('项目模板向导', () => {
       return { ok: true, value: {} }
     })
     const pick = vi.fn(async (): Promise<string | null> => 'E:/new-app')
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call, pickDirectory: pick } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call, pickDirectory: pick } })
     const onProjectCreated = vi.fn(async (_created: StarterCreatedProject) => ({ ok: true as const }))
 
     await act(async () => {
@@ -204,7 +204,7 @@ describe('项目模板向导', () => {
       value: { templates: TEMPLATES },
     }))
     const pick = vi.fn(async (): Promise<string | null> => null)
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call, pickDirectory: pick } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call, pickDirectory: pick } })
     await act(async () => {
       root.render(<ProjectsPage items={[]} current={null} error={null} t={zh} onSelect={() => {}} onOpened={() => {}} />)
     })
@@ -270,7 +270,7 @@ describe('省心工作台运行卡', () => {
       }
       return { ok: true, value: { running: false, workspacePath: PROJECT.path } }
     })
-    Object.defineProperty(window, 'lcoder', { configurable: true, value: { call } })
+    Object.defineProperty(window, 'maniu', { configurable: true, value: { call } })
 
     await act(async () => {
       root.render(

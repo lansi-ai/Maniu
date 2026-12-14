@@ -19,7 +19,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true })
   mounted = true
   localStorage.clear()
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async (namespace: string, method: string) => {
@@ -65,7 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   if (mounted) act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
   localStorage.clear()
   document.documentElement.classList.remove('is-scrolling')
   vi.useRealTimers()

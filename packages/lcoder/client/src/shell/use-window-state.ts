@@ -10,8 +10,8 @@ import type { WindowStateInfo } from '@maniu/desktop/contract'
 export function useWindowState(): WindowStateInfo {
   const [state, setState] = useState<WindowStateInfo>({ maximized: false, fullscreen: false })
   useEffect(() => {
-    const off = window.lcoder.windowState(setState)
-    void window.lcoder.windowStateNow().then(setState).catch(() => undefined)
+    const off = window.maniu.windowState(setState)
+    void window.maniu.windowStateNow().then(setState).catch(() => undefined)
     return off
   }, [])
   return state

@@ -31,7 +31,7 @@ beforeEach(() => {
   pick.mockReset()
   call.mockReset()
   call.mockResolvedValue(successAnswer())
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: { pickDirectory: pick, call },
   })

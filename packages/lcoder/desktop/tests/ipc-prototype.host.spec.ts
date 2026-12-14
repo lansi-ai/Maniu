@@ -66,7 +66,7 @@ function install(options: { readonly window?: BrowserWindow | undefined } = {}):
 
 beforeEach(() => { vi.clearAllMocks() })
 
-describe('lcoder:prototype-preview-open', () => {
+describe('maniu:prototype-preview-open', () => {
   it('空 HTML 与超过上限的 HTML 都拒绝，不创建窗口', () => {
     const open = install()(IPC_CHANNELS.prototypePreviewOpen)
     expect(() => open({}, '')).toThrow(/HTML/)
@@ -94,7 +94,7 @@ describe('lcoder:prototype-preview-open', () => {
   })
 })
 
-describe('lcoder:prototype-selection-report', () => {
+describe('maniu:prototype-selection-report', () => {
   const info: PrototypeSelectionInfo = { domPath: 'body:nth-child(2) > button', html: '<button>hi</button>', css: 'color: red' }
 
   it('把元素信息转发给主窗渲染端，不回传给预览窗口', () => {

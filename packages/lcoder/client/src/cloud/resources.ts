@@ -169,10 +169,10 @@ export interface ReleaseProjectStarterValue {
 }
 
 /** 资源库维护动作后通知所有已挂载的云端资源 hook 重拉。 */
-export const CLOUD_RESOURCES_CHANGED_EVENT = 'lcoder:cloud-resources-changed'
+export const CLOUD_RESOURCES_CHANGED_EVENT = 'maniu:cloud-resources-changed'
 
 /** 本机覆盖写入或清除后通知所有已挂载的云端资源 hook 重读覆盖层。 */
-export const CLOUD_OVERRIDES_CHANGED_EVENT = 'lcoder:cloud-overrides-changed'
+export const CLOUD_OVERRIDES_CHANGED_EVENT = 'maniu:cloud-overrides-changed'
 
 /** 本机待上传覆盖的存储键；内容损坏、类型不符或超配额时按「没有覆盖」降级。 */
 export const CLOUD_OVERRIDES_STORAGE_KEY = 'lcoder.cloud.overrides.v1'
@@ -311,7 +311,7 @@ function isMessageKey(value: string): value is MessageKey {
 async function call<T>(
   method: string,
   args: object,
-  callImpl: CloudResourcesCall = (namespace, name, payload) => window.lcoder.call(namespace, name, payload),
+  callImpl: CloudResourcesCall = (namespace, name, payload) => window.maniu.call(namespace, name, payload),
 ): Promise<CloudResult<T>> {
   let answer
   try {

@@ -12,8 +12,8 @@ vi.mock('electron', () => ({
 
 await import('../src/prototype-preview-preload.ts')
 
-const exposedEntry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'lcoderPrototypePreview')
-const auditEntry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'lcoderAudit')
+const exposedEntry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'maniuPrototypePreview')
+const auditEntry = electron.exposeInMainWorld.mock.calls.find(call => call[0] === 'maniuAudit')
 /** 订阅发生在模块加载时；先留存监听器，避免 beforeEach 清空调用记录后拿不到。 */
 const inspectListenerCall = electron.on.mock.calls.find(
   call => call[0] === IPC_CHANNELS.prototypeStudioInspectControl,

@@ -411,7 +411,7 @@ describe('列表行关闭需求与二次确认', () => {
 
   it('非已关闭行显示关闭按钮，已关闭行不显示；取消关闭不发命令', async () => {
     const commandCalls: Array<{ readonly ns: string; readonly method: string; readonly payload: unknown }> = []
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: async (ns: string, method: string, payload: unknown) => {
@@ -443,7 +443,7 @@ describe('列表行关闭需求与二次确认', () => {
     let reloadCount = 0
     const commandCalls: Array<{ readonly ns: string; readonly method: string; readonly payload: unknown }> = []
     let failNext = true
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: async (ns: string, method: string, payload: unknown) => {

@@ -26,7 +26,7 @@ export type RoleModelMap = Readonly<Record<string, RoleModelBinding>>
 export const ROLE_MODELS_STORAGE_KEY = 'lcoder.talents.roleModels.v1'
 
 /** 同窗口内绑定的变更事件；其它窗口靠 `storage` 事件同步。 */
-export const ROLE_MODELS_CHANGED_EVENT = 'lcoder:role-models-changed'
+export const ROLE_MODELS_CHANGED_EVENT = 'maniu:role-models-changed'
 
 /** 页面的岗位模型绑定状态与写入口。 */
 export interface RoleModelsHandle {

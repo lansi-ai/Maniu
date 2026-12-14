@@ -463,10 +463,10 @@ export interface DistillBridge {
 /** 默认桥接直接取渲染端窄 IPC。 */
 function defaultBridge(): DistillBridge {
   return {
-    call: (namespace, method, args) => window.lcoder.call(namespace, method, args),
-    openStream: (namespace, method, args) => window.lcoder.openStream(namespace, method, args),
-    onStreamFrame: listener => window.lcoder.onStreamFrame(listener),
-    cancelStream: streamId => window.lcoder.cancelStream(streamId),
+    call: (namespace, method, args) => window.maniu.call(namespace, method, args),
+    openStream: (namespace, method, args) => window.maniu.openStream(namespace, method, args),
+    onStreamFrame: listener => window.maniu.onStreamFrame(listener),
+    cancelStream: streamId => window.maniu.cancelStream(streamId),
   }
 }
 

@@ -26,7 +26,7 @@ import { OperationCardsPortal } from '../shell/operation-cards-portal.tsx'
 import { prototypeRegenCardKey, prototypeRegenCardView } from '../prototype/regen-card.ts'
 
 function lcoderBridge(): Partial<LcoderApi> | undefined {
-  return 'lcoder' in window ? window.lcoder : undefined
+  return 'maniu' in window ? window.maniu : undefined
 }
 
 const zhText: Translate = (key, params) => translate('zh', key, params)
@@ -124,7 +124,7 @@ export function PrototypePanel(props: PrototypePanelProps): JSX.Element {
   const quality = registration?.quality
   const adoptReady = quality !== undefined && quality.failed.length === 0 && quality.misses.length === 0
   const call = props.call
-  const defaultCall: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args)
+  const defaultCall: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args)
   const invoke = call ?? defaultCall
 
   // 生成结束后按暂存登记的生成时间收口浮卡：有新的暂存版本算完成，否则算失败。

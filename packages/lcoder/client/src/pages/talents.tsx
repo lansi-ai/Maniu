@@ -33,9 +33,9 @@ const GLOBAL_MODEL_KEY = '__global__'
  * 取宿主桥；测试或极少数未注入场景下不存在。
  * @returns 宿主桥；未注入时为 undefined。
  */
-function hostBridge(): typeof window.lcoder | undefined {
-  const host: { readonly lcoder?: typeof window.lcoder } = window
-  return host.lcoder
+function hostBridge(): typeof window.maniu | undefined {
+  const host: { readonly maniu?: typeof window.maniu } = window
+  return host.maniu
 }
 
 /** 人才库页属性。 */

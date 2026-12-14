@@ -105,7 +105,7 @@ describe('ProjectRunnerPanel 与 Dashboard 快速启动入口', () => {
       updatedAt: 3,
     })
     openExternalUrl.mockResolvedValue(undefined)
-    Object.defineProperty(window, 'lcoder', {
+    Object.defineProperty(window, 'maniu', {
       configurable: true,
       value: {
         call: vi.fn().mockResolvedValue({ ok: true, value: { staged: null, committedHtml: null } }),

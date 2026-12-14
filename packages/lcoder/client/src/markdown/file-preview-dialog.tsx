@@ -275,8 +275,8 @@ export function FilePreviewDialog({ t, sessionId, path, onClose }: FilePreviewDi
     setLoaded({ status: 'loading' })
     setCopied('idle')
     const load = async (): Promise<Loaded> => {
-      if (!('lcoder' in window)) return { status: 'failed', detail: t('filePreview.unavailable') }
-      const answer = await window.lcoder.call('workspaceFiles', 'read', {
+      if (!('maniu' in window)) return { status: 'failed', detail: t('filePreview.unavailable') }
+      const answer = await window.maniu.call('workspaceFiles', 'read', {
         workspaceFileScopeId: sessionId,
         path,
         range: { offset: 1, limit: READ_LINES },

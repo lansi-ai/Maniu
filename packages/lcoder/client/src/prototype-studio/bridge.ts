@@ -207,8 +207,8 @@ export interface StudioBridge {
  * @returns 手机预览桥或 undefined。
  */
 export function mobilePreviewBridge(): MobilePreviewBridge | undefined {
-  if (!('lcoder' in window)) return undefined
-  const host = window.lcoder as LcoderApi & Partial<MobilePreviewBridge>
+  if (!('maniu' in window)) return undefined
+  const host = window.maniu as LcoderApi & Partial<MobilePreviewBridge>
   const start = host.startMobilePreview
   const update = host.updateMobilePreview
   const stop = host.stopMobilePreview
@@ -230,8 +230,8 @@ export function mobilePreviewBridge(): MobilePreviewBridge | undefined {
  * @returns 宿主桥或 undefined。
  */
 export function studioBridge(): StudioBridge | undefined {
-  if (!('lcoder' in window)) return undefined
-  const host = window.lcoder as LcoderApi & StudioHostApi
+  if (!('maniu' in window)) return undefined
+  const host = window.maniu as LcoderApi & StudioHostApi
   return {
     call: (namespace, method, args) => host.call(namespace, method, args),
     openStream: (namespace, method, args) => host.openStream(namespace, method, args),

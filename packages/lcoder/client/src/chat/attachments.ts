@@ -41,7 +41,7 @@ export async function uploadAttachment(
   data: string,
   name: string,
 ): Promise<ChatUploadResult> {
-  const answer = await window.lcoder.call('fileUploads', 'upload', {
+  const answer = await window.maniu.call('fileUploads', 'upload', {
     agentId: sessionId,
     request: { data, name },
   })
@@ -63,7 +63,7 @@ export async function uploadAttachment(
 export async function attachmentImageUrl(
   sessionId: string,
   image: ChatImageAttachment,
-  call: UnaryCall = (namespace, method, args) => window.lcoder.call(namespace, method, args),
+  call: UnaryCall = (namespace, method, args) => window.maniu.call(namespace, method, args),
 ): Promise<string> {
   const answer = await call('session', 'attachment', {
     request: {

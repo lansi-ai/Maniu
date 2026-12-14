@@ -1,6 +1,6 @@
 /**
  * 独立原型预览窗口的极简 preload：向页面只暴露 `reportSelection`，不暴露
- * Node、cookie、文件系统、业务 IPC 或 window.lcoder。检查器挂在本 preload
+ * Node、cookie、文件系统、业务 IPC 或 window.maniu。检查器挂在本 preload
  * 的隔离世界里，页面脚本拿不到它的函数引用，也读不到宿主能力。
  *
  * 原型默认完全可交互：普通点击、提交与悬停都不触发检查器，也不改变页面行为。
@@ -147,7 +147,7 @@ const api = {
   reportSelection: (info: PrototypeSelectionInfo): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.prototypeSelectionReport, info) as Promise<void>,
 }
-contextBridge.exposeInMainWorld('lcoderPrototypePreview', api)
+contextBridge.exposeInMainWorld('maniuPrototypePreview', api)
 
 /**
  * 视觉体检入口：只返回只读结果，不暴露删除/写入 DOM 的能力。
@@ -156,7 +156,7 @@ contextBridge.exposeInMainWorld('lcoderPrototypePreview', api)
 const auditApi = {
   run: (scopePaths?: unknown): PrototypeVisualAuditResult => runAudit(scopePaths),
 }
-contextBridge.exposeInMainWorld('lcoderAudit', auditApi)
+contextBridge.exposeInMainWorld('maniuAudit', auditApi)
 
 /** 收紧页面传入的体检范围；非数组按整页处理。 */
 function runAudit(scopePaths: unknown): PrototypeVisualAuditResult {

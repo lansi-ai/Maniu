@@ -48,7 +48,7 @@ beforeEach(() => {
   readPaths = []
   commandAnswer = { ok: true, text: '已批准' }
   readAnswer = { ok: true, text: OLD_BODY }
-  Object.defineProperty(window, 'lcoder', {
+  Object.defineProperty(window, 'maniu', {
     configurable: true,
     value: {
       call: vi.fn(async (namespace: string, method: string, args: Record<string, unknown>) => {
@@ -74,7 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  Reflect.deleteProperty(window, 'lcoder')
+  Reflect.deleteProperty(window, 'maniu')
 })
 
 function element(testId: string): Element | null {

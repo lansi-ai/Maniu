@@ -213,4 +213,4 @@ const api: LcoderApi = {
   onMobilePreviewState,
 }
 
-contextBridge.exposeInMainWorld('lcoder', api)
+contextBridge.exposeInMainWorld('maniu', api)

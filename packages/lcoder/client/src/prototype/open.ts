@@ -13,7 +13,7 @@ import { studioBridge } from '../prototype-studio/bridge.ts'
  * @returns 宿主 API 或 undefined。
  */
 export function lcoderBridge(): Partial<LcoderApi> | undefined {
-  return 'lcoder' in window ? window.lcoder : undefined
+  return 'maniu' in window ? window.maniu : undefined
 }
 
 /**
