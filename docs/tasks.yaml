@@ -5288,6 +5288,17 @@ tracks:
       dep: [T-464]
       inferred: false
       note: "改了什么：kernel 与 desktop 两份 mobile-preview-html 的标签替换只匹配到 head/body 字面、没吃掉右尖括号，导致页面顶部出现多余 > 与 </head>>、</body>> 残留；改为 head 用 /<head\\b[^>]*>/ 保留原属性后再插 viewport，</head> 与 </body> 用 \\s*> 形式整体替换，并顺带修了同样缺陷的两处 <body> 补 data-canvas-layout 与 data-active-page 分支（保留 class 等原属性）；kernel cloudSyncScript 的 version 由 0 改为 null，首次合法版本包只记基线不 reload，仅版本递增才刷新。实际命令与结果：实现线 desktop server spec 9 passed（含新增标签残留断言）、新增 kernel mobile-preview-html spec 4 passed、git diff check 干净、pre-commit 全绿；主检出核对 4 文件 diff 后 ff 合入并 rebuild desktop，产物提示桌面主进程/preload 改动需重启。未验项：真机扫码查看顶部是否仍有 > 与云端 3 秒轮询是否不再死循环未人工验收；未起服务做真实版本回包测试，只断言脚本结构与标签输出；根 typecheck 基线失败未重复跑。未 push。"
+    - id: T-466
+      title: 应用身份与环境变量改名 Maniu
+      status: done
+      face: 工程
+      type: 修复
+      owner: lance
+      created: '2026-12-14'
+      date: '2026-12-14'
+      dep: [T-465]
+      inferred: false
+      note: "改了什么：按用户决定全面改名 Maniu。身份段：appId ai.lansi.lcoder 改 ai.lansi.maniu、URL 协议 lcoder 改 maniu、updater 缓存目录与发布态 userData 目录改 Maniu（旧目录不搬运不删除）、产物与固定下载名文档改 Maniu、双击入口改名启动Maniu.cmd 与停止Maniu.cmd、产品名文案与三包 README 同步。环境变量段：LCODER_* 全部改 MANIU_*（MANIU_CLOUD_BASE_URL/ACCESS_TOKEN/REFRESH_TOKEN/GUEST_TOKEN、MANIU_DEBUG/DISABLE_GPU/SPEC_ROOT/CLIENT_DIST/HOST_PNPM/HOST_NODE_BIN/RELEASE_VERSION/SKIP_DEPLOY、MANIU_PROBE_*、MANIU_MAIN_CHECKOUT/READY_URL、MANIU_APP_ID/UPDATE_*/DOWNLOAD_*/PRODUCT_NAME/PROTOCOL_SCHEME 等），不保留旧名回退；启动脚本注入与读取、profile 物化、kernel cloud 读取、profile patch 的 apiKeyEnv、同步脚本、探针、测试与 README 同步。实际命令与结果：实现线 git grep LCODER_ 与 ai.lansi.lcoder 清零（tasks-html 历史投影保留一处）、三包 tsc -b exit 0、kernel/desktop 3 份 spec 51 passed、棘轮 207/218 与 58/58、git diff check 干净；主检出合入后 rebuild desktop 与 client，用启动Maniu.cmd 重启成功（日志标题 Maniu、云端远端 health 200），并迁移 .dsh-home/profiles/lcoder/cordis.patch.yml 用户覆盖段残留的旧环境变量名（唯一未被源模板刷新处）；CDP 实测窗口标题 Maniu、短信登录（占位号 + 固定 123456）成功、模型芯片慢牛云 · deepseek-v4.1-flash、真实短对话得到回复、usage 记录 settled 且 model 为 deepseek-v4.1-flash。未验项：未打包，EXE/安装器/协议注册与 %APPDATA%\\Maniu 实机未验；旧 userData 与旧凭据不迁移，升级后需重新登录；ipc 前缀 lcoder:*、window.lcoder、data-lcoder-* 属性、localStorage key、provider id lcoder-cloud、profiles/lcoder 目录与 packages/lcoder 目录本轮未改名，留待后续任务。未 push。"
 
 milestones:
 - name: MVP-0 工作台本地跑通
