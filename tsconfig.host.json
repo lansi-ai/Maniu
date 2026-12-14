@@ -240,9 +240,9 @@
     { "path": "./packages/boot/plugin-market" },
     { "path": "./packages/llm/plugin-package-inventory-deepseek" },
     { "path": "./packages/host/webserver" },
-    { "path": "./packages/lcoder/client" },
-    { "path": "./packages/lcoder/kernel" },
-    { "path": "./packages/lcoder/desktop" },
+    { "path": "./packages/maniu/client" },
+    { "path": "./packages/maniu/kernel" },
+    { "path": "./packages/maniu/desktop" },
     { "path": "./apps/cli" }
   ]
 }

@@ -7,7 +7,7 @@
   packages/experimental/cua-macos          | [WARN] Unsupported platform: wanted: {"cpu":["any"],"os":["darwin"],"libc":["any"]} (current: {"os":"win32","cpu":"x64","libc":"unknown"})
   $ tsdown
   ℹ tsdown v0.22.2 powered by rolldown v1.1.1
-  ℹ config file: E:\Projects\LCoder\.worktrees\_probe-t106-sparse\packages\lcoder\workspace\tsdown.config.ts
+  ℹ config file: E:\Projects\LCoder\.worktrees\_probe-t106-sparse\packages\maniu\workspace\tsdown.config.ts
   ℹ [@lcoder/workspace] entry: lib/types/index.js
   ℹ [@lcoder/workspace] target: es2024
   ℹ [@lcoder/workspace] tsconfig: tsconfig.json
@@ -38,11 +38,11 @@
   Already up to date
 
   dependencies:
-  + @lcoder/kernel 0.0.0 <- ..\..\..\..\..\..\..\packages\lcoder\kernel
-  + @lcoder/workspace 0.0.0 <- ..\..\..\..\..\..\..\packages\lcoder\workspace
+  + @lcoder/kernel 0.0.0 <- ..\..\..\..\..\..\..\packages\maniu\kernel
+  + @lcoder/workspace 0.0.0 <- ..\..\..\..\..\..\..\packages\maniu\workspace
 
   Done in 417ms using pnpm v11.28.5
 ✓ profile pnpm install --offline --force（1 秒）
 ✓ profile 齐备：package.json、两条 @lcoder 链接
 
-重建完成。需要重启的话：lcoder\scripts\start-desktop.cmd -Fast
+重建完成。需要重启的话：maniu\scripts\start-desktop.cmd -Fast

@@ -32,7 +32,7 @@ mise.toml
 dist-exe/
 /dist/
 apps/desktop/.desktop-build/
-lcoder/.desktop-build/
+maniu/.desktop-build/
 python/sdk-runtime/src/deepseek_harness_runtime/runtime/
 python/**/__pycache__/
 python/**/.pytest_cache/
@@ -42,7 +42,7 @@ apps/web/dist/
 .dsh-build/
 .dsh-home/
 .dsh-report/
-lcoder/logs/
+maniu/logs/
 .playwright-mcp/
 .orig
 .worktrees/

@@ -24,7 +24,7 @@
 
 六条已核实线索的复核结果是二真、一半、三已处理：**协议路由未实现**与**主检出跑旧包**在当前快照上仍然成立；**工具数不一致**只成立一半——线索里「PRD 与代码为十二个工具」不成立，代码实际注册 **17** 个模型工具、**9** 条人工命令，PRD 写 12 个，验收段与看板写 10 个，模块注释写 13 个；**command-management 的 win32 两例**、**T-83 的 typecheck 红五错**、**根 README 是上游内容**三条已经修复或改好，当前无残留（T-83 那条的「上一线误报」经修复提交与台账双向核对属实）。
 
-门禁：`pnpm run test:docs` 的 21 项与退出码见第 7 节；本次另外实跑了三项事实检查（`pnpm run typecheck`、`vitest run packages/lcoder`、`apps/desktop` 的 command-management 单例），用于给线索定性。
+门禁：`pnpm run test:docs` 的 21 项与退出码见第 7 节；本次另外实跑了三项事实检查（`pnpm run typecheck`、`vitest run packages/maniu`、`apps/desktop` 的 command-management 单例），用于给线索定性。
 
 ## 1. 基线与证据口径
 
@@ -48,7 +48,7 @@
 ### 1.4 本次实跑的三项事实
 
 - `pnpm run typecheck`：5 项 gate 全过，`run-gates: 5 passed, 0 failed, 0 skipped in 9.18s`，退出 0。
-- `node_modules/.bin/vitest run packages/lcoder`：58 个测试文件、590 个用例全过，退出 0。这与台账 T-83 收口行写的「五十八文件五百九十例」一致。
+- `node_modules/.bin/vitest run packages/maniu`：58 个测试文件、590 个用例全过，退出 0。这与台账 T-83 收口行写的「五十八文件五百九十例」一致。
 - `node_modules/.bin/vitest run apps/desktop/tests/command-management.spec.ts`：6 个用例全过，退出 0。用于线索三。
 
 三项都在主检出内跑，未起桌面实例、未装依赖、未写 AppData。
@@ -59,7 +59,7 @@
 
 **预期**（PRD 第 41 至 49 行）：五态是 `drafting`、`contracted`、`implementing`、`verifying`、`closed`；起草态的出口只有一个——合同被有效签署后进入 `contracted`；状态机只判「图上有没有这条边」，能否进 `contracted` 由 P3 判，且刻意不进状态机；没有任务在盘上不算第六态，走立项面。
 
-**实现**：状态集合与五条边在 `packages/lcoder/kernel/src/kernel/task-store.ts:21-30`——`drafting` 可去 `contracted` 与 `closed`，`contracted` 可去 `implementing`、`drafting`、`closed`，`implementing` 只回 `contracted` 或去 `verifying`，`verifying` 去 `closed` 或退回 `implementing`，`closed` 无出口。「签署才准进 `contracted`」落在人机命令 `packages/lcoder/kernel/src/commands/task-contract.ts:82-118`：只接受 `drafting`，契约必须存在、已签，agent 签名要三闸复核，签名哈希要与当前正文一致。没有任务时 `packages/lcoder/kernel/src/plugin.ts:112-137` 返回空任务，工具面退回立项面。
+**实现**：状态集合与五条边在 `packages/maniu/kernel/src/kernel/task-store.ts:21-30`——`drafting` 可去 `contracted` 与 `closed`，`contracted` 可去 `implementing`、`drafting`、`closed`，`implementing` 只回 `contracted` 或去 `verifying`，`verifying` 去 `closed` 或退回 `implementing`，`closed` 无出口。「签署才准进 `contracted`」落在人机命令 `packages/maniu/kernel/src/commands/task-contract.ts:82-118`：只接受 `drafting`，契约必须存在、已签，agent 签名要三闸复核，签名哈希要与当前正文一致。没有任务时 `packages/maniu/kernel/src/plugin.ts:112-137` 返回空任务，工具面退回立项面。
 
 **差在哪里**：两处。第一，`drafting → closed` 这条边在代码里合法，但 PRD 的出口列只写「有效签署 → contracted」，没有「放弃」这条边，读条文的人会以为起草态只能在签署后前进。第二，「进 `contracted` 取决于已签契约」只在 `/task_contract` 的执行体里成立；`task-store.transition()` 本身不看签名，人直接改 YAML 把 `state` 写成 `contracted` 不会被任何代码拦住。PRD 第 49 行明说更往后的转移仍手写 YAML，但没写这条边也允许手写，条文与实现之间留了一个未定义的缺口。
 
@@ -81,7 +81,7 @@
 
 **预期**（PRD 第 49、101 行；PROJECT-RULES 第 21 行）：签名必须覆盖当前契约正文；人签，或 AI 自签且三闸同时成立——策略里 `sign: auto`、任务 `scope.irreversible` 为空、该契约有非空 `review*.log`；正文被改过则签名作废；宿主复算正文哈希后写 `sig`。
 
-**实现**：正文哈希是 `sha256:` 前缀的规范化哈希，见 `packages/lcoder/kernel/src/kernel/contract.ts:38`。人签命令在 `commands/contract-sign.ts:92-103` 复算 `bodyHash` 后写 `{ by: 'human', at, hash }`，同值重签会被拒，变值重签在回执里说明。三闸判定是纯函数 `kernel/sign-gate.ts:33-39`，P3 在 `checkers/index.ts:97-152` 复用同一口径：agent 签名若三闸不全则违规，签名哈希与当前正文不一致也违规。`/task_contract` 在推进状态前再复核一遍（`commands/task-contract.ts:98-118`），把「签名有效」与「允许开工」分成两步。
+**实现**：正文哈希是 `sha256:` 前缀的规范化哈希，见 `packages/maniu/kernel/src/kernel/contract.ts:38`。人签命令在 `commands/contract-sign.ts:92-103` 复算 `bodyHash` 后写 `{ by: 'human', at, hash }`，同值重签会被拒，变值重签在回执里说明。三闸判定是纯函数 `kernel/sign-gate.ts:33-39`，P3 在 `checkers/index.ts:97-152` 复用同一口径：agent 签名若三闸不全则违规，签名哈希与当前正文不一致也违规。`/task_contract` 在推进状态前再复核一遍（`commands/task-contract.ts:98-118`），把「签名有效」与「允许开工」分成两步。
 
 **差在哪里**：三条。第一，`selfSignContract`（`commands/contract-sign.ts:128`）只有测试调用，生产代码里没有任何调用方；PRD 第 102 行也承认「still has no caller outside tests」。所以三闸目前是**判定能力**，不是**执行能力**——没有任何路径会真的替 AI 签字。第二，P3 在 `irreversible` 为空时直接返回通过（`checkers/index.ts:98-99`），而 PRD 第 49 行写的是「P3 requires a signature…」没有写这条豁免；实现的口径是「P3 只管不可逆项」，条文的口径是「收口一律要签名」，两者不完全等价。第三，桌面签署按钮走的是人机命令链路，本次无法验证真人点击后的写盘结果，只能确认代码路径。
 
@@ -176,7 +176,7 @@
 |---|---|---|
 | 第 37 行：契约签署通道未实现，P3 要靠手写 YAML | 人机命令 `/contract_sign` 已实现并写哈希签名 | `commands/contract-sign.ts:92-103` |
 | 第 40 行：`file_read`/`file_edit` 仍以规格根为边界 | 已改为仓库根，规格根只管 `.spec` | `plugin.ts:104-105`、`:145` |
-| 第 41 行：桌面 profile 仍链旧 `WorkBuddy/LCoder` 包 | 全仓检索 `WorkBuddy` 零命中 | `lcoder/desktop-profile.patch.yml` 无该项 |
+| 第 41 行：桌面 profile 仍链旧 `WorkBuddy/LCoder` 包 | 全仓检索 `WorkBuddy` 零命中 | `maniu/desktop-profile.patch.yml` 无该项 |
 | 第 45 行：桌面「打开仓库」永不返回（T-12） | T-12 已收口，另有 T-17 的超时与可区分文案 | 台账 T-12、T-17 均为 done |
 | 第 46 行：kernel 在桌面 profile 装载两次，日志打印十工具行两遍 | 桌面 profile 只在九个 preset 内各挂一份；自检行打印 17 个工具与 9 条命令 | `plugin.ts:165-190`、`desktop-profile.patch.yml` 九处 preset |
 | 第 47 行：`DEMO-01.contract.yaml` 未入库 | 已入库 | `git ls-files .spec` 含该文件 |
@@ -189,7 +189,7 @@
 | 决策 | 现状 | 判定 |
 |---|---|---|
 | D1 文件投影、不自建 Remote | `.spec` 面成立，云端面用 Typert Remote | 部分 |
-| D2 独立补丁层挂载，不改上游清单 | `lcoder/cordis.patch.yml` 与 `desktop-profile.patch.yml` 承担全部装配 | 一致 |
+| D2 独立补丁层挂载，不改上游清单 | `maniu/cordis.patch.yml` 与 `desktop-profile.patch.yml` 承担全部装配 | 一致 |
 | D3 工具面 fail-closed | 按状态白名单加角色天花板求交，漏配即不可见 | 一致 |
 | D4 签署不做成模型工具 | 四条人工命令都不在任何角色表里 | 一致 |
 | D5 产品数据与开发台账分离 | `.spec` 与 `docs/tasks.yaml` 各自独立，看板只从台账生成 | 一致 |
@@ -239,7 +239,7 @@
 
 **复核动作**：跑 `pnpm run typecheck`，并读修复提交的文件清单。
 
-**证据**：`run-gates: 5 passed, 0 failed, 0 skipped in 9.18s`，退出 0。修复提交只改了两个测试文件：`packages/lcoder/kernel/tests/cloud-api.spec.ts` 改两行、`tests/cloud-tokens.spec.ts` 加一行，`src` 零改动。这与台账 T-83 写的「五个错全在 T-83 自己的两个测试文件里，原因是新增的 usage 方法没进测试替身、fetch 替身类型不对」对得上。台账已经把上一线的「全过」结论改成「不成立」，看板第 18 行也记了这一条。
+**证据**：`run-gates: 5 passed, 0 failed, 0 skipped in 9.18s`，退出 0。修复提交只改了两个测试文件：`packages/maniu/kernel/tests/cloud-api.spec.ts` 改两行、`tests/cloud-tokens.spec.ts` 加一行，`src` 零改动。这与台账 T-83 写的「五个错全在 T-83 自己的两个测试文件里，原因是新增的 usage 方法没进测试替身、fetch 替身类型不对」对得上。台账已经把上一线的「全过」结论改成「不成立」，看板第 18 行也记了这一条。
 
 **结论**：上一线的回报是误报，台账已更正，当前类型检查是绿的。**历史那五个错**只能从台账转述，本次无法复现（提交已修），属未证；**当前绿**是已证。
 
@@ -257,7 +257,7 @@
 
 **复核动作**：查进程与启动参数、比对产物时间、在产物里搜 T-83 的文案。
 
-**证据**：主进程 PID 22100 的启动时间是 2026-11-07 15:09:50，命令行带 `--user-data-dir=E:\Projects\LCoder\apps\desktop\.desktop-build\development\electron-user-data`，确认是主检出的开发实例。它加载的 `packages/lcoder/workspace/lib/client.js` 修改时间是 15:08:52，`packages/lcoder/kernel/lib/index.js` 是 15:08:45；而 T-83 的合入在当晚 21 点之后（台账写 21:20 合入）。产物里搜「个人中心」命中 0 次，源码 `locales.ts` 命中 2 次；搜 `tokenEstimate` 同样为 0。也就是说这个窗口看不到个人中心，它跑的是 T-83 合入之前的包。
+**证据**：主进程 PID 22100 的启动时间是 2026-11-07 15:09:50，命令行带 `--user-data-dir=E:\Projects\LCoder\apps\desktop\.desktop-build\development\electron-user-data`，确认是主检出的开发实例。它加载的 `packages/maniu/workspace/lib/client.js` 修改时间是 15:08:52，`packages/maniu/kernel/lib/index.js` 是 15:08:45；而 T-83 的合入在当晚 21 点之后（台账写 21:20 合入）。产物里搜「个人中心」命中 0 次，源码 `locales.ts` 命中 2 次；搜 `tokenEstimate` 同样为 0。也就是说这个窗口看不到个人中心，它跑的是 T-83 合入之前的包。
 
 **影响**：这期间任何在主窗口里做的目视验收，验的都是旧包。旁证是 T-72 的台账也踩过同类问题（「当前运行的是旧工作树产物，需按层重建 workspace 再刷新」）。
 
@@ -287,8 +287,8 @@
 | T-65 | done | 首屏默认关闭 | `apps/desktop/src/main.ts:74` 的 `WELCOME_ENABLED` 默认 false；重启目视未补记 | 一致 |
 | T-66 | done | 模型 chip、分组面板与纯函数层 | `shell/chat-composer.ts`、`shell/ChatExtras.tsx` 在，`tests/chat-composer.client.spec.ts` 在 | 一致 |
 | T-67 | done | 图片/文件上传与失败保留 | `index.ts:287` 的 `fileUploads.upload`、`chat-composer.ts:269-380` 在 | 一致 |
-| T-68 | done | 上游同步体检脚本 | `lcoder/scripts/upstream-sync-check.ps1` 与 `.cmd` 入库 | 一致 |
-| T-69 | done | 按层重建脚本 | `lcoder/scripts/rebuild.ps1` 与 `.cmd` 入库 | 一致 |
+| T-68 | done | 上游同步体检脚本 | `maniu/scripts/upstream-sync-check.ps1` 与 `.cmd` 入库 | 一致 |
+| T-69 | done | 按层重建脚本 | `maniu/scripts/rebuild.ps1` 与 `.cmd` 入库 | 一致 |
 | T-70 | done | 流式折叠、贴底跟随、隐形滚动条 | `shell/shell-data.ts` 处理 `live-chunk`；真窗口一整轮未验 | 一致 |
 | T-71 | done | 遮罩对齐标题区 | `Shell.module.css:706` 的 `inset: 0` 与 `z-index` 分层在 | 一致 |
 | T-72 | done | 立项咒语不进正文 | `shell-data.ts:410` 的 `isBuiltinIntakePrompt` 与 `hidden` 标记在 | 一致 |
@@ -306,7 +306,7 @@
 | T-84 | done | 根 README 与中文配对 | 两份各 70 行，身份与深链接口径正确 | 一致 |
 | T-85 | done | 单文件 HTML 报告 | 1256 行、161887 字节、18 个二级标题、65 个三级标题、外链与图片均 0 | 一致 |
 | T-86 | doing | 本报告 | 正在写 | 一致 |
-| T-87 | done | 冒烟入口与三个探针 | `lcoder/scripts/smoke.cmd`、`smoke.mjs`、`smoke-cdp.mjs`、`smoke-env.mjs`、`smoke-rpc.mjs` 入库 | 一致 |
+| T-87 | done | 冒烟入口与三个探针 | `maniu/scripts/smoke.cmd`、`smoke.mjs`、`smoke-cdp.mjs`、`smoke-env.mjs`、`smoke-rpc.mjs` 入库 | 一致 |
 
 统计：32 条中一致 28、部分实现 4（T-57、T-61、T-78、T-83）、未实现 0、超出范围 0。
 
@@ -367,8 +367,8 @@
 - `docs/desktop-release.md` 第 59-60、248、307 行：深链接写成已支持。
 - PRD 第 55 行（十二个工具）、第 79 行（十个工具）、第 75 行（工作台不推进状态）、第 106 行（DEMO-01 无契约）。
 - `docs/active-context.md` 第 9 行（十个工具）与第 37 至 47 行（七条假风险）。
-- `packages/lcoder/kernel/src/plugin.ts:7` 的注释「十三个工具」。
-- `lcoder/desktop-profile.patch.yml` 第 58 行注释「四个 preset」，实际是九个。
+- `packages/maniu/kernel/src/plugin.ts:7` 的注释「十三个工具」。
+- `maniu/desktop-profile.patch.yml` 第 58 行注释「四个 preset」，实际是九个。
 - `.spec/README.md` 与 PRD 对 DEMO-01 契约的描述互斥，二者择一。
 - `.spec/automation.yaml` 的入库状态：要么补示例文件，要么把 T-57 台账那句「新增产品数据文件」改成「提供加载器，示例仓未放」。
 
@@ -389,7 +389,7 @@
 本节数字在写完正文后实跑，明细见下：
 
 - `pnpm run typecheck`：5 passed / 0 failed，退出 0。
-- `node_modules/.bin/vitest run packages/lcoder`：58 文件 / 590 用例，全过，退出 0。
+- `node_modules/.bin/vitest run packages/maniu`：58 文件 / 590 用例，全过，退出 0。
 - `node_modules/.bin/vitest run apps/desktop/tests/command-management.spec.ts`：6 用例全过，退出 0。
 - `pnpm run test:docs`：21 项，见 7.2。
 

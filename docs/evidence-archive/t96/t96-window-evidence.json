@@ -93,7 +93,7 @@
     ],
     "mockPid": 45016,
     "artifacts": {
-      "packages/lcoder/workspace/lib/client.js": "2026-11-09T05:39:50.307Z",
+      "packages/maniu/workspace/lib/client.js": "2026-11-09T05:39:50.307Z",
       "apps/desktop/lib/main.js": "2026-11-09T05:39:39.164Z",
       "apps/web/dist/index.html": "2026-11-09T05:39:59.430Z",
       "apps/desktop-host/lib/index.js": "2026-11-09T05:39:31.596Z"

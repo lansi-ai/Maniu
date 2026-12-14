@@ -209,7 +209,7 @@ The Maniu names are the release configuration contract. One alias step in the pa
 
 ### 5.1 Pre-release gates
 
-- `pnpm typecheck`, `pnpm lint`, `pnpm exec vitest run packages/lcoder`, `pnpm run build`, and `pnpm run test:docs` are green on the release commit.
+- `pnpm typecheck`, `pnpm lint`, `pnpm exec vitest run packages/maniu`, `pnpm run build`, and `pnpm run test:docs` are green on the release commit.
 - A clean Windows machine and a clean macOS machine install the candidate and open a repository, run one conversation, and run one registered command.
 - The previous released version updates to the candidate on the same channel, or the release note states that the update path was not exercised.
 - The feed files, blockmaps, SHA-512 values, and fixed downloads are read back from the public origin before announcement.
@@ -236,22 +236,22 @@ The Maniu names are the release configuration contract. One alias step in the pa
 
 | Area | Required change | Files | Acceptance |
 |---|---|---|---|
-| Native window chrome | Keep `hiddenInset` traffic lights, reserve left clearance in the Maniu top bar, hide the Windows window-button cluster, keep drag regions and double-click zoom | apps/desktop/src/main.ts, apps/desktop/src/preload-app.ts, packages/lcoder/workspace/src/client/shell/Shell.tsx, Shell.module.css, window-chrome.ts | Screenshot shows traffic lights clear of the brand and project picker; drag, double-click zoom, and fullscreen work |
+| Native window chrome | Keep `hiddenInset` traffic lights, reserve left clearance in the Maniu top bar, hide the Windows window-button cluster, keep drag regions and double-click zoom | apps/desktop/src/main.ts, apps/desktop/src/preload-app.ts, packages/maniu/workspace/src/client/shell/Shell.tsx, Shell.module.css, window-chrome.ts | Screenshot shows traffic lights clear of the brand and project picker; drag, double-click zoom, and fullscreen work |
 | Application menu | Keep the macOS application, File, Edit, and Window menus; remove Windows-only entries; localize every label | apps/desktop/src/main.ts, apps/desktop/src/locale.ts | Menu snapshot tests pass; manual menu review shows no Windows-only item |
 | Dock and tray | Ship no menu-bar tray on macOS; the Dock icon and Dock reopen are the return path; close keeps the application alive | apps/desktop/src/main.ts, apps/desktop/resources/icon-macos.png | Dock icon is Maniu; closing the last window leaves the application running; Dock click reopens it |
-| Keyboard shortcuts | Keep Cmd+C, Cmd+V, Cmd+A, Cmd+Z, Cmd+W, and Cmd+Q through native roles; do not advertise Ctrl-only accelerators | apps/desktop/src/main.ts, packages/lcoder/workspace/src/client/shell/Shell.tsx | Each shortcut works in a real window; labels show Cmd, not Ctrl |
-| File dialogs | Use the native open-directory sheet for project selection; accept POSIX paths and no drive letters | apps/desktop/src/directory-picker.ts, apps/desktop/src/main.ts, packages/lcoder/workspace/src/client | Project picker opens a sheet and the selected path loads a repository |
-| Path case and separators | Use platform path APIs; canonicalize workspace paths with the native real path before comparing; never lowercase POSIX paths globally | packages/lcoder/workspace/src/client/scheduling.ts, packages/lcoder/kernel/src (path helpers) | Opening the same repository with different casing resolves to one workspace; tests cover both separator styles |
-| Shell and command execution | POSIX uses `/bin/sh`; keep registered commands POSIX-compatible; kill the whole process group on timeout so grandchild processes do not survive | packages/lcoder/kernel/src/tools/edit-tools.ts | A registered command that spawns a child leaves no orphan process after timeout |
-| Profile documentsDirectory | Replace the hardcoded Windows path with an environment-provided directory that exists on both platforms; keep the Windows workaround intact | lcoder/desktop-profile.patch.yml, lcoder/scripts/start-desktop.sh, lcoder/scripts/prepare-profile.mjs, lcoder/RUN.md | Desktop startup answers workspace initialization on both systems; `storages/workspace.json` registers the default workspace |
-| Git tools | Use `git -C <root>` with repository-relative paths; do not assume CRLF or a Windows Git installation | packages/lcoder/kernel/src/tools/git-tools.ts | Status, diff, and commit work in a macOS checkout without path errors |
-| Fonts | Use a platform-neutral system stack before the Windows-only faces; keep Inter and Noto Sans SC for the modern preset | packages/lcoder/workspace/src/client/shell/Shell.module.css | Rendered font is PingFang SC or the system UI face on macOS; screenshots in both themes |
+| Keyboard shortcuts | Keep Cmd+C, Cmd+V, Cmd+A, Cmd+Z, Cmd+W, and Cmd+Q through native roles; do not advertise Ctrl-only accelerators | apps/desktop/src/main.ts, packages/maniu/workspace/src/client/shell/Shell.tsx | Each shortcut works in a real window; labels show Cmd, not Ctrl |
+| File dialogs | Use the native open-directory sheet for project selection; accept POSIX paths and no drive letters | apps/desktop/src/directory-picker.ts, apps/desktop/src/main.ts, packages/maniu/workspace/src/client | Project picker opens a sheet and the selected path loads a repository |
+| Path case and separators | Use platform path APIs; canonicalize workspace paths with the native real path before comparing; never lowercase POSIX paths globally | packages/maniu/workspace/src/client/scheduling.ts, packages/maniu/kernel/src (path helpers) | Opening the same repository with different casing resolves to one workspace; tests cover both separator styles |
+| Shell and command execution | POSIX uses `/bin/sh`; keep registered commands POSIX-compatible; kill the whole process group on timeout so grandchild processes do not survive | packages/maniu/kernel/src/tools/edit-tools.ts | A registered command that spawns a child leaves no orphan process after timeout |
+| Profile documentsDirectory | Replace the hardcoded Windows path with an environment-provided directory that exists on both platforms; keep the Windows workaround intact | maniu/desktop-profile.patch.yml, maniu/scripts/start-desktop.sh, maniu/scripts/prepare-profile.mjs, maniu/RUN.md | Desktop startup answers workspace initialization on both systems; `storages/workspace.json` registers the default workspace |
+| Git tools | Use `git -C <root>` with repository-relative paths; do not assume CRLF or a Windows Git installation | packages/maniu/kernel/src/tools/git-tools.ts | Status, diff, and commit work in a macOS checkout without path errors |
+| Fonts | Use a platform-neutral system stack before the Windows-only faces; keep Inter and Noto Sans SC for the modern preset | packages/maniu/workspace/src/client/shell/Shell.module.css | Rendered font is PingFang SC or the system UI face on macOS; screenshots in both themes |
 | Protocol registration | Register `maniu` in the macOS bundle; keep `open-url` on `dsh://open` today and add `maniu://` routing as follow-up work | apps/desktop/scripts/electron-builder-config.mjs, apps/desktop/src/main.ts | `open maniu://open` launches or focuses the window on a running and a cold start; no path is parsed until routing lands |
 | Single instance | Forward the second launch's arguments, including a protocol URL, to the owning process | apps/desktop/src/single-instance.ts, apps/desktop/src/main.ts | A second launch creates no second window and focuses the owner |
 | Data and log directories | Verify the macOS application data and log paths derived from the product name; write nothing to `~/.dsh` | apps/desktop/src/main.ts, docs/desktop-release.md | Application data appears under `~/Library/Application Support/Maniu`; logs under `~/Library/Logs/Maniu` |
 | Update feed and installer formats | Use `*-mac.yml`, ZIP as the update payload, DMG for installation, and no blockmap inside the DMG | apps/desktop/scripts/package-macos.ts, desktop-auto-update-environment.mjs | Feed references the ZIP and its blockmap; a clean DMG install succeeds |
 | Architecture coverage | Build arm64 and x64 with matching Electron, Node runtime, ripgrep, and Office payloads; record which architecture the build host covers | apps/desktop/scripts/package-target.ts, apps/desktop/scripts/prepare-primary-runtime.ts | Both artifacts launch; `file` and `lipo -info` show the expected architecture for bundled binaries |
-| Quarantine and Gatekeeper | Document the unsigned first-launch steps, translocation, and the missing notarization; never label the build as notarized | docs/desktop-release.md, lcoder/RUN.md | A quarantined unsigned DMG follows the documented steps on a clean Mac; the limitation is visible in the UI |
+| Quarantine and Gatekeeper | Document the unsigned first-launch steps, translocation, and the missing notarization; never label the build as notarized | docs/desktop-release.md, maniu/RUN.md | A quarantined unsigned DMG follows the documented steps on a clean Mac; the limitation is visible in the UI |
 
 ## 7. Contact surface
 
@@ -261,7 +261,7 @@ The Maniu names are the release configuration contract. One alias step in the pa
 - Inject the product name, protocol scheme, and artifact prefix through validated environment inputs with Maniu defaults, so the upstream default behavior remains readable and one place owns the identity.
 - Add one alias step that maps the Maniu environment names onto the internal names upstream scripts already read; do not rename internal variables across the release scripts.
 - Keep upstream component internals and CI workflows untouched in phase 1. macOS packaging runs on the user's machine; CI publication is a later decision.
-- Register every modified upstream file in `lcoder/contact-surface.txt` and in [UPSTREAM-BASELINE.md](../lcoder/UPSTREAM-BASELINE.md) §3 before the change lands.
+- Register every modified upstream file in `maniu/contact-surface.txt` and in [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) §3 before the change lands.
 
 ### 7.2 Upstream files
 
@@ -295,9 +295,9 @@ The Maniu names are the release configuration contract. One alias step in the pa
 | File | Purpose |
 |---|---|
 | apps/desktop/scripts/desktop-product-identity.mjs | One validated source for the product name, protocol, artifact prefix, and application identifier defaults |
-| lcoder/releases.yaml | Maniu release history: version, channel, target, source commit, artifact digest, date, status |
-| lcoder/scripts/start-desktop.sh | macOS and Linux development launcher with the repository-local home and profile setup |
-| lcoder/scripts/prepare-profile.mjs | Cross-platform profile copy that resolves the documents directory and package links |
+| maniu/releases.yaml | Maniu release history: version, channel, target, source commit, artifact digest, date, status |
+| maniu/scripts/start-desktop.sh | macOS and Linux development launcher with the repository-local home and profile setup |
+| maniu/scripts/prepare-profile.mjs | Cross-platform profile copy that resolves the documents directory and package links |
 | docs/desktop-release.md | This fact source and its Chinese pair |
 
 ## 8. Task breakdown

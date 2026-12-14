@@ -12,7 +12,7 @@ state: drafting
 rules: [DR-02]
 scope:
   irreversible: [settlement_formula]
-  allowed_paths: [packages/lcoder/kernel/fixtures/demo/src/]
+  allowed_paths: [packages/maniu/kernel/fixtures/demo/src/]
 evidence_required: [build, test]
 opened_at: 2026-11-02T15:00:00+08:00
 closed_at: null

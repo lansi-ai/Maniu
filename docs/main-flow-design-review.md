@@ -17,11 +17,11 @@ Terminology note: this system has no database. "Database write" below means a `w
 | Item | Content |
 |---|---|
 | Name | Specification-driven task lifecycle: intake → contract → signature confirmation → implementation → verification → wrap-up |
-| Kernel composition entry | `apply()` at `packages/lcoder/kernel/src/plugin.ts:124`: registers tools (evaluated `when`) and human commands |
+| Kernel composition entry | `apply()` at `packages/maniu/kernel/src/plugin.ts:124`: registers tools (evaluated `when`) and human commands |
 | Model-side entry | `task_draft` (`tools/task-tools.ts:177`), `contract_draft` (`tools/spec-tools.ts:191`), `task_close` (`tools/task-tools.ts:355`) |
 | Human-side entry | `/contract_sign` (`commands/contract-sign.ts:49`), `/task_contract` (`commands/task-contract.ts:48`), `/task_split_ready` (`commands/task-split-ready.ts:40`), `/task_bind`, `/task_assign`, `/flow_status`, `/flow_log` |
-| UI entry | `runHumanCommand` at `packages/lcoder/workspace/src/client/index.ts:324-360` → `ctx.remote.commands.execute(sessionId, line, [])`; the batched "sign + advance" in `confirmPlan()` at `workspace/src/client/shell/plan-discussion.ts:906` |
-| Launch entry | `DSH_HOME=... pnpm dsh web --patch lcoder/cordis.patch.yml` (`docs/PROJECT-RULES.md` §6, `lcoder/RUN.md`) |
+| UI entry | `runHumanCommand` at `packages/maniu/workspace/src/client/index.ts:324-360` → `ctx.remote.commands.execute(sessionId, line, [])`; the batched "sign + advance" in `confirmPlan()` at `workspace/src/client/shell/plan-discussion.ts:906` |
+| Launch entry | `DSH_HOME=... pnpm dsh web --patch maniu/cordis.patch.yml` (`docs/PROJECT-RULES.md` §6, `maniu/RUN.md`) |
 
 ### 1.2 Participants / system boundaries
 

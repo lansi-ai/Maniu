@@ -8,7 +8,7 @@ repo:
 docs:
   product: docs/prd-and-design.md
   architecture: docs/architecture.md
-  tests: packages/lcoder/workspace/tests
+  tests: packages/maniu/workspace/tests
 environments:
   dev:
     server: https://dev.lcoder.example.com

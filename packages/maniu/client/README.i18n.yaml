@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/maniu/client/README.md
+/:
+  en: 233124a6a788a9f5
+  zh: e7e7fa9cdf6274b5
+/maniu-client:
+  en: 9d35ccfea34e2ac9
+  zh: c86068ed0b4e35cd
+/maniu-client/summary:
+  en: 74c658f9d0b83136
+  zh: 92a8303bdb4a7143
+/maniu-client/table-of-contents:
+  en: c5ec8fbab857bc1f
+  zh: 75c6792366c84020
+/maniu-client/implementation-map:
+  en: de26e646b5b5cec2
+  zh: 3ed449ccc6220731
+/maniu-client/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/maniu-client/model-experience/chat-rendering:
+  en: aa3343cf6efd92c7
+  zh: ba38c46d76532b24
+/maniu-client/model-experience/chat-rendering/what-the-model-sees:
+  en: b3b4e30bc94efdc6
+  zh: fea30ba13160ccd7
+/maniu-client/model-experience/chat-rendering/token-effect:
+  en: f227f2591e2e684a
+  zh: 7b9c66af8e1f0590
+/maniu-client/model-experience/chat-rendering/kv-cache-effect:
+  en: 1933d6adf6889a50
+  zh: b989ebdfd4f795d1
+/maniu-client/known-limitations-and-deferred-work:
+  en: 843bebd06be52894
+  zh: 3855e3b8592c8ca2
+/maniu-client/known-limitations-and-deferred-work/dev-note:
+  en: 5b7eec6e9c7f9ed4
+  zh: 1d8b2c2f6b403566

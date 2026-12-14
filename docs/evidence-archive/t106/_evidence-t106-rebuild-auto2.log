@@ -8,11 +8,11 @@
   Already up to date
 
   dependencies:
-  + @lcoder/kernel 0.0.0 <- ..\..\..\..\..\..\..\packages\lcoder\kernel
-  + @lcoder/workspace 0.0.0 <- ..\..\..\..\..\..\..\packages\lcoder\workspace
+  + @lcoder/kernel 0.0.0 <- ..\..\..\..\..\..\..\packages\maniu\kernel
+  + @lcoder/workspace 0.0.0 <- ..\..\..\..\..\..\..\packages\maniu\workspace
 
   Done in 415ms using pnpm v11.28.5
 ✓ profile pnpm install --offline --force（1 秒）
 ✓ profile 齐备：package.json、两条 @lcoder 链接
 
-重建完成。需要重启的话：lcoder\scripts\start-desktop.cmd -Fast
+重建完成。需要重启的话：maniu\scripts\start-desktop.cmd -Fast

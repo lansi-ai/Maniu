@@ -1,5 +1,5 @@
 启动 E:\Projects\LCoder\.worktrees\pool-ui-1
-日志 E:\Projects\LCoder\.worktrees\pool-ui-1\lcoder\logs\desktop-main.log
+日志 E:\Projects\LCoder\.worktrees\pool-ui-1\maniu\logs\desktop-main.log
 ---- 实时输出（Ctrl+C 只停止跟随，不影响已启动的实例） ----
 [  1s] $ pnpm --filter @deepseek-ai/dsh-desktop run dev
 [  2s] native/system/packages/darwin-arm64      | [WARN] Unsupported platform: wanted: {"cpu":["arm64"],"os":["darwin"],"libc":["any"]} (current: {"os":"win32","cpu":"x64","libc":"unknown"})

@@ -731,21 +731,21 @@ verify-doc-refs: broken documentation references found in source comments (targe
   packages/guard/timeout-policy/src/index.ts:9  .agents/notes/archived/architecture/2026-07-29-package-regrouping.md
   packages/host/directory-picker-native/src/native-picker.ts:110  .agents/notes/archived/simplification/2026-08-04-drop-windows-powershell-picker-fallback.md
   packages/host/open-in-app/src/shared.ts:7  .agents/notes/implemented/architecture/2026-09-14-web-document-relative-app-routes.md
-  packages/lcoder/kernel/src/kernel/surface.ts:4  docs/subsystems/tools.md
-  packages/lcoder/kernel/src/kernel/surface.ts:28  docs/cookbook/adding-a-tool.md
-  packages/lcoder/kernel/src/tools/project-tools.ts:8  docs/cookbook/adding-a-tool.md
-  packages/lcoder/kernel/src/tools/proposal-tools.ts:10  docs/cookbook/adding-a-tool.md
-  packages/lcoder/kernel/src/tools/spec-tools.ts:11  docs/cookbook/adding-a-tool.md
-  packages/lcoder/workspace/src/client/shell/shell-data.ts:357  docs/PROJECT-RULES.md
-  packages/lcoder/workspace/tests/projection.client.spec.ts:95  docs/PROJECT-RULES.md
-  packages/lcoder/workspace/tests/projection.client.spec.ts:96  docs/prd-and-design.md
-  packages/lcoder/workspace/tests/projection.client.spec.ts:120  docs/PROJECT-RULES.md
-  packages/lcoder/workspace/tests/projection.client.spec.ts:120  docs/prd-and-design.md
-  packages/lcoder/workspace/tests/shell-data.client.spec.ts:63  docs/prd-and-design.md
-  packages/lcoder/workspace/tests/shell-data.client.spec.ts:63  docs/architecture.md
-  packages/lcoder/workspace/tests/shell-data.client.spec.ts:67  docs/prd-and-design.md
-  packages/lcoder/workspace/tests/shell-data.client.spec.ts:68  docs/architecture.md
-  packages/lcoder/workspace/tests/shell-data.client.spec.ts:85  docs/prd-and-design.md
+  packages/maniu/kernel/src/kernel/surface.ts:4  docs/subsystems/tools.md
+  packages/maniu/kernel/src/kernel/surface.ts:28  docs/cookbook/adding-a-tool.md
+  packages/maniu/kernel/src/tools/project-tools.ts:8  docs/cookbook/adding-a-tool.md
+  packages/maniu/kernel/src/tools/proposal-tools.ts:10  docs/cookbook/adding-a-tool.md
+  packages/maniu/kernel/src/tools/spec-tools.ts:11  docs/cookbook/adding-a-tool.md
+  packages/maniu/workspace/src/client/shell/shell-data.ts:357  docs/PROJECT-RULES.md
+  packages/maniu/workspace/tests/projection.client.spec.ts:95  docs/PROJECT-RULES.md
+  packages/maniu/workspace/tests/projection.client.spec.ts:96  docs/prd-and-design.md
+  packages/maniu/workspace/tests/projection.client.spec.ts:120  docs/PROJECT-RULES.md
+  packages/maniu/workspace/tests/projection.client.spec.ts:120  docs/prd-and-design.md
+  packages/maniu/workspace/tests/shell-data.client.spec.ts:63  docs/prd-and-design.md
+  packages/maniu/workspace/tests/shell-data.client.spec.ts:63  docs/architecture.md
+  packages/maniu/workspace/tests/shell-data.client.spec.ts:67  docs/prd-and-design.md
+  packages/maniu/workspace/tests/shell-data.client.spec.ts:68  docs/architecture.md
+  packages/maniu/workspace/tests/shell-data.client.spec.ts:85  docs/prd-and-design.md
   packages/llm/llm/src/attribution.ts:4  docs/subsystems/llm-streaming.md
   packages/ptc-runtime/ptc-runtime/src/types.ts:132  docs/defensive-patterns/general.md
   packages/session-query/session-log-export/src/routes.ts:4  .agents/notes/implemented/architecture/2026-09-14-web-document-relative-app-routes.md

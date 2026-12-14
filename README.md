@@ -39,30 +39,30 @@ Requirements are Node `>=24.9.0` and pnpm.
 ```sh
 pnpm install
 pnpm run build:artifacts
-lcoder\启动Maniu.cmd
+maniu\启动Maniu.cmd
 ```
 
-The launcher stops previous instances of this checkout, reuses the current build, starts the desktop app, and prints the tokenized address when it is ready. It injects `MANIU_CLOUD_BASE_URL` into the web and desktop processes; point it at your Maniu Cloud deployment (for example `https://<host>/v1`) when you are not using the configured default. After a source change, rebuild only the affected layer with `lcoder\scripts\rebuild.cmd` (`client`, `kernel`, `desktop`, `profile`, or `all`) and restart or refresh as its output suggests.
+The launcher stops previous instances of this checkout, reuses the current build, starts the desktop app, and prints the tokenized address when it is ready. It injects `MANIU_CLOUD_BASE_URL` into the web and desktop processes; point it at your Maniu Cloud deployment (for example `https://<host>/v1`) when you are not using the configured default. After a source change, rebuild only the affected layer with `maniu\scripts\rebuild.cmd` (`client`, `kernel`, `desktop`, `profile`, or `all`) and restart or refresh as its output suggests.
 
-The full procedure — repository-local `DSH_HOME`, linking `@maniu/*` into the profile, model credentials, readiness checks, and the Web UI debugging entry `pnpm dsh web --patch lcoder/cordis.patch.yml` — is in [RUN.md](lcoder/RUN.md). Read the [safety notice](SAFETY.md) before running the harness.
+The full procedure — repository-local `DSH_HOME`, linking `@maniu/*` into the profile, model credentials, readiness checks, and the Web UI debugging entry `pnpm dsh web --patch maniu/cordis.patch.yml` — is in [RUN.md](maniu/RUN.md). Read the [safety notice](SAFETY.md) before running the harness.
 
-Root commands: `pnpm run build` builds every artifact and runs the aggregate checks, `pnpm run build:check` runs the checks alone, and `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run packages/lcoder`, and `pnpm run test:docs` are the completion gates.
+Root commands: `pnpm run build` builds every artifact and runs the aggregate checks, `pnpm run build:check` runs the checks alone, and `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run packages/maniu`, and `pnpm run test:docs` are the completion gates.
 
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `packages/lcoder/kernel/` | Host plugin: specification and task tools, task-state tool surface, `.spec` resolution, human commands for contracts and evidence, and the cloud client for accounts, models, resources, and temporary previews. |
-| `packages/lcoder/client/` | The workbench UI: dashboard, requirements, prototypes, tasks, execution history, office, talent pool, resource library, projects, settings, the prototype studio, the phone-preview popover, and the AI distillation modal. |
-| `packages/lcoder/desktop/` | Electron host: windows and preload bridges, in-place prototype hot patching, the LAN mobile-preview server, the read-only source scanner, packaging, and the profile materializer. |
-| `lcoder/` | Assembly layer: patch layer, desktop profile, launchers, layered rebuild scripts, upstream baseline and contact-surface records, and the pitfalls notebook. |
+| `packages/maniu/kernel/` | Host plugin: specification and task tools, task-state tool surface, `.spec` resolution, human commands for contracts and evidence, and the cloud client for accounts, models, resources, and temporary previews. |
+| `packages/maniu/client/` | The workbench UI: dashboard, requirements, prototypes, tasks, execution history, office, talent pool, resource library, projects, settings, the prototype studio, the phone-preview popover, and the AI distillation modal. |
+| `packages/maniu/desktop/` | Electron host: windows and preload bridges, in-place prototype hot patching, the LAN mobile-preview server, the read-only source scanner, packaging, and the profile materializer. |
+| `maniu/` | Assembly layer: patch layer, desktop profile, launchers, layered rebuild scripts, upstream baseline and contact-surface records, and the pitfalls notebook. |
 | `docs/` | Governance and product documents, including [PROJECT-RULES.md](docs/PROJECT-RULES.md), [tasks.yaml](docs/tasks.yaml), `active-context.md`, and `desktop-release.md`. |
 | `.spec/` | Product example data: specification entries, demo tasks, and evidence. Product data, not the development ledger. |
 | `packages/` and `apps/` | Upstream DeepSeek Harness component packages and the application shell. |
 
 ## Relationship to upstream
 
-Maniu is a desktop second-development build of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), tracked at upstream `0.2.2-alpha.2` (2026-10-30); the baseline commit, branch rules, and upgrade drill are in [UPSTREAM-BASELINE.md](lcoder/UPSTREAM-BASELINE.md). Changes stay in the assembly layer and the plugin layer (`packages/lcoder/*`); the few upstream files that cannot be avoided are registered in [contact-surface.txt](lcoder/contact-surface.txt) before landing.
+Maniu is a desktop second-development build of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), tracked at upstream `0.2.2-alpha.2` (2026-10-30); the baseline commit, branch rules, and upgrade drill are in [UPSTREAM-BASELINE.md](maniu/UPSTREAM-BASELINE.md). Changes stay in the assembly layer and the plugin layer (`packages/maniu/*`); the few upstream files that cannot be avoided are registered in [contact-surface.txt](maniu/contact-surface.txt) before landing.
 
 ## Platform and release status
 

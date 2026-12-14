@@ -13,7 +13,7 @@
     "electron": [44152, 12776, 39808, 38828, 39308]
   },
   "artifacts": {
-    "packages/lcoder/workspace/lib/client.js": "2026-11-09T10:15:04.202Z",
+    "packages/maniu/workspace/lib/client.js": "2026-11-09T10:15:04.202Z",
     "apps/desktop/lib/main.js": "2026-11-09T10:14:55.761Z",
     "apps/desktop-host/lib/index.js": "2026-11-09T10:14:46.738Z",
     "apps/web/dist/index.html": "2026-11-09T10:15:10.957Z"

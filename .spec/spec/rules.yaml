@@ -4,21 +4,21 @@ rules:
     kind: formula
     text: 佣金 = max(round(实付 × 费率, 2), 1.00)
     source:
-      doc: packages/lcoder/kernel/fixtures/demo/README.md
+      doc: packages/maniu/kernel/fixtures/demo/README.md
       quote: 平台佣金 = 订单实付 × 佣金率，最低一元
     status: confirmed
     found_at:
-      - file: packages/lcoder/kernel/fixtures/demo/src/price.ts
+      - file: packages/maniu/kernel/fixtures/demo/src/price.ts
         symbol: calculateCommission
     acceptance:
       - kind: manual
-        ref: packages/lcoder/kernel/fixtures/demo/README.md
+        ref: packages/maniu/kernel/fixtures/demo/README.md
 
   - id: DR-02
     module: settlement
     kind: rule
     text: 自营订单佣金可以为 0
     source:
-      doc: packages/lcoder/kernel/fixtures/demo/README.md
+      doc: packages/maniu/kernel/fixtures/demo/README.md
     status: draft
     found_at: []

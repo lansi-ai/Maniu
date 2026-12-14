@@ -62,7 +62,7 @@ const BUNDLED_FONT_ASSETS = [{
   version: '4.66',
   license: 'SIL OFL 1.1',
   source: 'https://github.com/rsms/inter',
-  licenseFile: 'packages/lcoder/workspace/src/client/assets/Inter-OFL.txt',
+  licenseFile: 'packages/maniu/workspace/src/client/assets/Inter-OFL.txt',
 }] as const
 
 /** Official SDK identity covered by the project's narrow owner authorization. */

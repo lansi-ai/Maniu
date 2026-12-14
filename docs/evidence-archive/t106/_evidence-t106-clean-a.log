@@ -230,8 +230,8 @@
   E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\jobs\jobs\lib
   E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\jobs\jobs-local\lib
   E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\jobs\tool-jobs\lib
-  E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\lcoder\kernel\lib
-  E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\lcoder\workspace\lib
+  E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\maniu\kernel\lib
+  E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\maniu\workspace\lib
   E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\llm\deepseek-llm-api-extensions\lib
   E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\llm\llm\lib
   E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\llm\llm-deepseek\lib
@@ -612,8 +612,8 @@
   DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\jobs\jobs\lib
   DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\jobs\jobs-local\lib
   DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\jobs\tool-jobs\lib
-  DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\lcoder\kernel\lib
-  DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\lcoder\workspace\lib
+  DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\maniu\kernel\lib
+  DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\maniu\workspace\lib
   DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\llm\deepseek-llm-api-extensions\lib
   DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\llm\llm\lib
   DELETED E:\Projects\LCoder\.worktrees\_probe-t106-noscripts\packages\llm\llm-deepseek\lib

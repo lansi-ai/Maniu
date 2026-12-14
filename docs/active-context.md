@@ -6,7 +6,7 @@ English | [中文](active-context.zh.md)
 
 - **Version stage**: MVP-0 — get the workbench running locally.
 - **Core business value**: the agent works inside the workbench against the `.spec` specification and task state machine, and every change has a contract, evidence, and reviewability.
-- **Key deliverables**: the kernel mounts and registers model tools from the role table in `packages/lcoder/kernel/src/kernel/surface.ts`, plus the human commands, including `/contract_sign`; the right sidebar workbench has three columns; the file projection reads tasks, rules, and contracts.
+- **Key deliverables**: the kernel mounts and registers model tools from the role table in `packages/maniu/kernel/src/kernel/surface.ts`, plus the human commands, including `/contract_sign`; the right sidebar workbench has three columns; the file projection reads tasks, rules, and contracts.
 
 ## 02. Task board (Task Board)
 
@@ -24,7 +24,7 @@ English | [中文](active-context.zh.md)
 - **Key technical decisions made**:
   - The data plane uses file projection: no self-built Remote and no typert generator.
   - The tool surface is fail-closed by state; `contract_sign` never enters the model tools.
-  - Mounting goes through `lcoder/cordis.patch.yml` only and never changes upstream manifests.
+  - Mounting goes through `maniu/cordis.patch.yml` only and never changes upstream manifests.
   - `.spec/tasks` is product data; `docs/tasks.yaml` is the development ledger; neither derives from the other, and the board is generated only from the ledger.
   - The specification root follows the session workspace (`session.header.cwd/.spec`); without a session cwd it falls back to the configured root, then to `process.cwd()/.spec`.
   - The Maniu shell direction is approved: project switch + task board as the first screen; a task opens a conversation with the dev-flow startup prompt; during the modification phase the main window becomes a floating conversation window while the task board window stays; only Settings is retained.

@@ -39,30 +39,30 @@ Maniu 是面向小团队的 AI 原生交付工作台：你说清一个需求，a
 ```sh
 pnpm install
 pnpm run build:artifacts
-lcoder\启动Maniu.cmd
+maniu\启动Maniu.cmd
 ```
 
-启动器会停掉本检出的旧实例、复用当前构建、拉起桌面端，并就绪后打印带 token 的地址。它会把 `MANIU_CLOUD_BASE_URL` 注入 Web 与桌面子进程；不沿用默认地址时，把它指向你的慢牛云部署（例如 `https://<host>/v1`）。改过源码后，用 `lcoder\scripts\rebuild.cmd` 只重建受影响的层（`client`、`kernel`、`desktop`、`profile` 或 `all`），按输出提示重启或刷新窗口。
+启动器会停掉本检出的旧实例、复用当前构建、拉起桌面端，并就绪后打印带 token 的地址。它会把 `MANIU_CLOUD_BASE_URL` 注入 Web 与桌面子进程；不沿用默认地址时，把它指向你的慢牛云部署（例如 `https://<host>/v1`）。改过源码后，用 `maniu\scripts\rebuild.cmd` 只重建受影响的层（`client`、`kernel`、`desktop`、`profile` 或 `all`），按输出提示重启或刷新窗口。
 
-完整步骤见 [RUN.md](lcoder/RUN.md)：仓内 `DSH_HOME`、把 `@maniu/*` 接进 profile、模型凭据、就绪判据，以及 Web UI 调试入口 `pnpm dsh web --patch lcoder/cordis.patch.yml`。运行前请阅读[安全说明](SAFETY.zh.md)。
+完整步骤见 [RUN.md](maniu/RUN.md)：仓内 `DSH_HOME`、把 `@maniu/*` 接进 profile、模型凭据、就绪判据，以及 Web UI 调试入口 `pnpm dsh web --patch maniu/cordis.patch.yml`。运行前请阅读[安全说明](SAFETY.zh.md)。
 
-根命令：`pnpm run build` 构建全部产物并跑聚合检查，`pnpm run build:check` 只跑聚合检查；`pnpm run typecheck`、`pnpm run lint`、`pnpm exec vitest run packages/lcoder`、`pnpm run test:docs` 为收口门禁。
+根命令：`pnpm run build` 构建全部产物并跑聚合检查，`pnpm run build:check` 只跑聚合检查；`pnpm run typecheck`、`pnpm run lint`、`pnpm exec vitest run packages/maniu`、`pnpm run test:docs` 为收口门禁。
 
 ## 仓库结构
 
 | 路径 | 用途 |
 |---|---|
-| `packages/lcoder/kernel/` | 宿主插件：规格与任务工具、按任务状态收敛的工具面、`.spec` 解析、契约与证据的人工命令，以及账号、模型、资源与临时预览的云端客户端。 |
-| `packages/lcoder/client/` | 工作台 UI：总览、需求、原型、任务、执行历史、办公室、人才库、资源库、项目、设置，以及原型工作室、手机预览弹窗与 AI 沉淀弹窗。 |
-| `packages/lcoder/desktop/` | Electron 宿主：多窗口与 preload 桥接、原型原地热更新、局域网手机预览服务、只读源码扫描、打包与 profile 物化。 |
-| `lcoder/` | 装配层：patch 层、桌面 profile、启动器、分层重建脚本、上游基线与接触面登记、坑档。 |
+| `packages/maniu/kernel/` | 宿主插件：规格与任务工具、按任务状态收敛的工具面、`.spec` 解析、契约与证据的人工命令，以及账号、模型、资源与临时预览的云端客户端。 |
+| `packages/maniu/client/` | 工作台 UI：总览、需求、原型、任务、执行历史、办公室、人才库、资源库、项目、设置，以及原型工作室、手机预览弹窗与 AI 沉淀弹窗。 |
+| `packages/maniu/desktop/` | Electron 宿主：多窗口与 preload 桥接、原型原地热更新、局域网手机预览服务、只读源码扫描、打包与 profile 物化。 |
+| `maniu/` | 装配层：patch 层、桌面 profile、启动器、分层重建脚本、上游基线与接触面登记、坑档。 |
 | `docs/` | 治理与产品文档，包括 [PROJECT-RULES.zh.md](docs/PROJECT-RULES.zh.md)、`docs/active-context.md`（英文）、[tasks.yaml](docs/tasks.yaml) 与 `docs/desktop-release.md`（英文）。 |
 | `.spec/` | 产品示例数据：规格条目、示例任务与证据；属于产品数据，不是开发台账。 |
 | `packages/` 与 `apps/` | 上游 DeepSeek Harness 的组件包与应用外壳。 |
 
 ## 与上游的关系
 
-Maniu 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的桌面端二开，跟踪的上游基线为 `0.2.2-alpha.2`（2026-10-30）；基线提交、分支规则与升级演练见 [UPSTREAM-BASELINE.md](lcoder/UPSTREAM-BASELINE.md)。改动集中在装配层与插件层（`packages/lcoder/*`）；确需改动的少量上游文件在落地前登记到 [contact-surface.txt](lcoder/contact-surface.txt)。
+Maniu 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的桌面端二开，跟踪的上游基线为 `0.2.2-alpha.2`（2026-10-30）；基线提交、分支规则与升级演练见 [UPSTREAM-BASELINE.md](maniu/UPSTREAM-BASELINE.md)。改动集中在装配层与插件层（`packages/maniu/*`）；确需改动的少量上游文件在落地前登记到 [contact-surface.txt](maniu/contact-surface.txt)。
 
 ## 平台与发布状态
 

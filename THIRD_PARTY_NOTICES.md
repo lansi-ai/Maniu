@@ -31,7 +31,7 @@ Maniu distributes the following font with its desktop shell; no font is fetched 
 
 | Asset | Version | License | Source | License file |
 | --- | --- | --- | --- | --- |
-| Inter Variable (`InterVariable.woff2`) | 4.66 | SIL OFL 1.1 | [rsms/inter](https://github.com/rsms/inter) | [Inter-OFL.txt](packages/lcoder/workspace/src/client/assets/Inter-OFL.txt) |
+| Inter Variable (`InterVariable.woff2`) | 4.66 | SIL OFL 1.1 | [rsms/inter](https://github.com/rsms/inter) | [Inter-OFL.txt](packages/maniu/workspace/src/client/assets/Inter-OFL.txt) |
 
 ## Runtime npm dependencies
 

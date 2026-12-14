@@ -17,7 +17,7 @@
     // The native/renderer keyboard fixture imports only these Cordis-free Desktop modules.
     // Source-subpath test imports can arrive through workspace links whose
     // realpath semantics vary by host. Load package CSS declarations directly.
-    "packages/lcoder/*/src/css-modules.d.ts",
+    "packages/maniu/*/src/css-modules.d.ts",
     "packages/*/*/tests/**/*.client.spec.ts",
     "packages/*/*/tests/**/*.client.spec.tsx",
     "packages/*/*/tests/**/*.client.tsx",
@@ -57,6 +57,6 @@
     { "path": "./packages/typert/registry" },
     { "path": "./packages/test-support/tool-testkit" },
     { "path": "./packages/context/file-reference" },
-    { "path": "./packages/lcoder/client" }
+    { "path": "./packages/maniu/client" }
   ]
 }
