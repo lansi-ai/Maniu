@@ -98,7 +98,7 @@ async function flush(): Promise<void> {
   }
 }
 
-async function press(node: Element | null): Promise<void> {
+async function press(node: Element | null | undefined): Promise<void> {
   expect(node).not.toBeNull()
   await act(async () => {
     ;(node as HTMLElement).click()

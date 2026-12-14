@@ -3909,7 +3909,9 @@ describe('协作流提问卡跟随当前轮', () => {
 
     await click('question-option')
     await click('question-submit')
-    const call = vi.mocked(bridge.eventResult).mock.calls[0]
+    const eventResult = bridge.eventResult
+    if (eventResult === undefined) throw new Error('missing eventResult bridge')
+    const call = vi.mocked(eventResult).mock.calls[0]
     expect(call?.[0]).toBe('client-chat-1')
     expect(call?.[1]).toBe('evt-1')
     expect(call?.[2]).toEqual({

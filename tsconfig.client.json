@@ -28,6 +28,7 @@
     "scripts/shipped-locales.ts",
     "scripts/bundle-input-isolation.ts",
     "scripts/experimental-package-policy.ts",
+    "scripts/package-asset-policy.ts",
     "scripts/*.client.spec.ts",
     "scripts/client-bundle-css.spec.ts",
     "scripts/client-bundle-purity.spec.ts"
@@ -36,6 +37,11 @@
   // (`*.host.ts`) belong to the host aggregate, which excludes `*.client.*`
   // in turn. `exclude` wins over `include`, so the test glob above stays broad.
   "exclude": [
+    // Client test suites of the pruned frontend packages import modules removed in prune wave 2.
+    "packages/api/*/tests/**",
+    "packages/extensions/cordis-client-runner/tests/**",
+    "packages/test-support/client-runtime/tests/**",
+    "packages/test-support/remote-mock/tests/**"
   ],
   "references": [
     { "path": "./packages/util/atomic-write" },

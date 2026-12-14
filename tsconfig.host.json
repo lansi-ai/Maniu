@@ -26,7 +26,14 @@
     "scripts/*.client.spec.ts",
     "scripts/client-bundle-css.spec.ts",
     "packages/typert/generator/tests/fixtures/**",
-    "scripts/client-bundle-purity.spec.ts"
+    "scripts/client-bundle-purity.spec.ts",
+    // Tests of the pruned Web/SDK shells import packages removed in prune waves 1-4.
+    "apps/cli/tests/profiles/sdk/**",
+    "apps/cli/tests/profiles/web/**",
+    "apps/cli/tests/web-agent-presets.e2e.ts",
+    "packages/api/gateway/tests/operator-connect.host.spec.ts",
+    "packages/api/session-controller/tests/summary-list.host.spec.ts",
+    "packages/web/tool-web/tests/integration.spec.ts"
   ],
   "references": [
 

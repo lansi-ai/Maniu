@@ -234,7 +234,7 @@ describe('applyHotPatchHtml', () => {
     const frames = [first, second].map(section => section.querySelector('.lcoder-inf-frame'))
     const scalers = [first, second].map(section => section.querySelector('.lcoder-inf-scaler'))
     const untouchedScaler = scalers[0]
-    if (untouchedScaler === null) throw new Error('缺少第一页缩放层')
+    if (untouchedScaler === null || untouchedScaler === undefined) throw new Error('缺少第一页缩放层')
     const untouchedChildren = Array.from(untouchedScaler.children)
 
     const result = applyHotPatchHtml(doc, canvasBoardHtml('第二页修改后'))

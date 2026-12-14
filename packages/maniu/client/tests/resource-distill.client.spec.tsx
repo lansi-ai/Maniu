@@ -335,7 +335,7 @@ describe('runResourceDistillSteps', () => {
     const templates = JSON.parse(localStorage.getItem(PROTOTYPE_TEMPLATES_STORAGE_KEY) ?? '[]') as { libraryId: string }[]
     expect(templates.at(-1)?.libraryId).toBe(result.libraryId)
     expect(events.filter(event => event.type === 'stream')).toHaveLength(2)
-    expect(events.filter(event => event.type === 'step' && event.status === 'done').map(event => event.step))
+    expect(events.filter((event): event is Extract<ResourceDistillEvent, { type: 'step' }> => event.type === 'step' && event.status === 'done').map(event => event.step))
       .toContain('style')
   })
 

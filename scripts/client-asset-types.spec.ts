@@ -5,7 +5,7 @@
 import { join } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { PACKAGE_ASSET_MEDIA_TYPES } from '../packages/client/modules/src/assets.ts'
+import { PACKAGE_ASSET_MEDIA_TYPES } from './package-asset-policy.ts'
 
 const DECLARATIONS = join(import.meta.dirname, 'types/client-assets/index.d.ts')
 

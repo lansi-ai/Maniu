@@ -186,7 +186,7 @@ describe('buildStudioCoDesignPrompt 首轮与续轮拆分', () => {
     { pageId: 'tpl-page-8', pageName: '我的', portal: 'mobile' as const },
   ]
   const anchorOn = (pageId: string, pageName: string, domPath = `section[data-tpl-page-id="${pageId}"] > button`) => ({
-    ...TEMPLATE_INPUT.anchors[0],
+    ...TEMPLATE_INPUT.anchors[0]!,
     pageId,
     pageName,
     domPath,
