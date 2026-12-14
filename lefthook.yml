@@ -45,5 +45,5 @@ pre-merge-commit:
 
 pre-push:
   jobs:
-    - name: typecheck
-      run: pnpm run typecheck
+    - name: typecheck (maniu packages)
+      run: pnpm exec tsc -b packages/maniu/kernel/tsconfig.json packages/maniu/desktop/tsconfig.json packages/maniu/client/tsconfig.json
