@@ -31,7 +31,7 @@
 #   lcoder\scripts\start-all.cmd -StartCloudApi  # 探测失败时拉起本地 Maniu-cloud API
 #
 # 云端先于构建探测：由 -CloudApi 去掉末尾 /v1 拼出 /health，2 秒内 GET 到 200 才算可用。
-# 可用就把地址写进 LCODER_CLOUD_BASE_URL，Web 与桌面两个子进程都继承；不可用则红字报出
+# 可用就把地址写进 MANIU_CLOUD_BASE_URL，Web 与桌面两个子进程都继承；不可用则红字报出
 # 检测地址与补救方式并以非零退出——不静默起一个登录不可用的桌面。默认地址 5081 是本机
 # Maniu-cloud 的 API；仓库里的 dev-only mock 在 5091，要 mock 就用 -CloudApi 指过去。
 #
@@ -106,14 +106,14 @@ start-all：一条命令拉起本检出的 Web 与桌面端（开发态）。
 
 云端探测
   由 -CloudApi 去掉末尾的 /v1 拼出 /health，GET 超时 2 秒；200 视为可用。
-  可用：把地址注入 LCODER_CLOUD_BASE_URL，Web 与桌面两个子进程都继承。
-  不可用：红字打印检测地址、本地 API 的启动方式与可直接设置的 LCODER_CLOUD_BASE_URL，
+  可用：把地址注入 MANIU_CLOUD_BASE_URL，Web 与桌面两个子进程都继承。
+  不可用：红字打印检测地址、本地 API 的启动方式与可直接设置的 MANIU_CLOUD_BASE_URL，
   并以退出码 1 中止，不会起一个登录不可用的实例。探测发生在构建与停旧实例之前。
-  -CloudApi 没显式给时沿用环境里已有的 LCODER_CLOUD_BASE_URL，再退到默认地址。
+  -CloudApi 没显式给时沿用环境里已有的 MANIU_CLOUD_BASE_URL，再退到默认地址。
   -SkipCloudCheck 跳过探测，但仍会把当前 -CloudApi 注入两个子进程。
 
 拉起本地 API（-StartCloudApi）
-  只在探测失败时生效；成功后回到上面的成功分支（注入 LCODER_CLOUD_BASE_URL、起 Web 与桌面）。
+  只在探测失败时生效；成功后回到上面的成功分支（注入 MANIU_CLOUD_BASE_URL、起 Web 与桌面）。
   命令：dotnet run --project src/Api --urls http://localhost:5081（工作目录 -CloudRepo）。
   环境：继承当前进程；再解析 -CloudEnvFile（默认 <CloudRepo>\.env，不存在则跳过）里的
   KEY=VALUE 注入子进程。注释与空行忽略，不展开变量，任何值都不打印。
@@ -122,7 +122,7 @@ start-all：一条命令拉起本检出的 Web 与桌面端（开发态）。
   的端口也必须是 5081；要指到别处请自行起 API 后配 -CloudApi 与 -SkipCloudCheck。
 
 顺序与产物
-  1. 云端：探测 /health 并注入 LCODER_CLOUD_BASE_URL（-Stop / -ListOnly 跳过）
+  1. 云端：探测 /health 并注入 MANIU_CLOUD_BASE_URL（-Stop / -ListOnly 跳过）
   2. 构建：新客户端只跑 pnpm run build:artifacts（Host 面产出 desktop lib，Client 面同时
      产出 client/lib/dist）；-Legacy 再加 pnpm --filter @deepseek-ai/dsh-desktop run build
   3. Web：有已构建产物时直接跑 apps/cli/lib/bin.js，否则回退 pnpm run start:web；日志 lcoder\logs\web.log
@@ -780,9 +780,9 @@ $env:PATH = (Join-Path $env:USERPROFILE '.pnpm\bin') + ';' + $env:PATH
 $env:NO_COLOR = '1'
 $env:FORCE_COLOR = '0'
 
-# 云端地址：显式 -CloudApi 优先；没给时沿用环境里已有的 LCODER_CLOUD_BASE_URL，再退到默认。
-if (-not $PSBoundParameters.ContainsKey('CloudApi') -and $env:LCODER_CLOUD_BASE_URL) {
-  $CloudApi = $env:LCODER_CLOUD_BASE_URL
+# 云端地址：显式 -CloudApi 优先；没给时沿用环境里已有的 MANIU_CLOUD_BASE_URL，再退到默认。
+if (-not $PSBoundParameters.ContainsKey('CloudApi') -and $env:MANIU_CLOUD_BASE_URL) {
+  $CloudApi = $env:MANIU_CLOUD_BASE_URL
 }
 $CloudApi = $CloudApi.Trim().TrimEnd('/')
 if ($CloudApi -notmatch '^https?://') { throw ("-CloudApi 必须是 http(s) 地址，收到 {0}" -f $CloudApi) }
@@ -873,13 +873,13 @@ if ($SkipCloudCheck) {
     Write-Host '  起本地 API（Maniu-cloud 仓）：dotnet run --project src/Api --urls http://localhost:5081' -ForegroundColor Red
     Write-Host '  或加 -StartCloudApi 让本脚本拉起（-CloudRepo / -CloudEnvFile 可改路径，默认 <CloudRepo>\.env）' -ForegroundColor Red
     Write-Host '  或起 dev-only mock（监听 5091）：node lcoder/scripts/mock-cloud.mjs，并用 -CloudApi http://127.0.0.1:5091/v1' -ForegroundColor Red
-    Write-Host '  指向别处：-CloudApi https://<host>/v1；也可直接设 LCODER_CLOUD_BASE_URL 后加 -SkipCloudCheck' -ForegroundColor Red
+    Write-Host '  指向别处：-CloudApi https://<host>/v1；也可直接设 MANIU_CLOUD_BASE_URL 后加 -SkipCloudCheck' -ForegroundColor Red
     exit 1
   }
   Write-Host ("云端：探测 {0} → {1}（可用）" -f $cloudHealthUrl, $probe.Detail) -ForegroundColor Green
 }
-$env:LCODER_CLOUD_BASE_URL = $CloudApi
-Write-Host ("云端：已注入 LCODER_CLOUD_BASE_URL={0}" -f $CloudApi) -ForegroundColor Cyan
+$env:MANIU_CLOUD_BASE_URL = $CloudApi
+Write-Host ("云端：已注入 MANIU_CLOUD_BASE_URL={0}" -f $CloudApi) -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 Write-Host ("本检出 {0}（桌面：{1}）" -f $root, $desktopModeLabel) -ForegroundColor Cyan

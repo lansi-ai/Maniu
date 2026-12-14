@@ -20,8 +20,8 @@ function send(message: object): void {
 }
 
 function packageManager(): { command: string; args: string[]; env: Record<string, string> } | undefined {
-  const pnpm = process.env.LCODER_HOST_PNPM
-  const nodeBin = process.env.LCODER_HOST_NODE_BIN
+  const pnpm = process.env.MANIU_HOST_PNPM
+  const nodeBin = process.env.MANIU_HOST_NODE_BIN
   if (pnpm === undefined || pnpm === '' || nodeBin === undefined || nodeBin === '') return undefined
   return {
     command: process.execPath,

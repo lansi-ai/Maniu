@@ -66,7 +66,7 @@ export interface LcoderConfig {
    * 没有会话 cwd 时使用的 `.spec` 目录（其下是 `tasks/`、`spec/`）。
    * 有会话时规格根固定为 `session.header.cwd/.spec`，本字段不参与。
    * 部署可用 cordis patch 的 `!!js` 读环境变量，例如
-   * `root: !!js process.env.LCODER_SPEC_ROOT || undefined`。
+   * `root: !!js process.env.MANIU_SPEC_ROOT || undefined`。
    */
   root?: string
   /** 是否在加载时打印工具面自检。默认 true。 */

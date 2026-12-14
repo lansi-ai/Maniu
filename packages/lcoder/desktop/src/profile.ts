@@ -58,7 +58,7 @@ const CLOUD_ID = 'lcoder-cloud'
  * @returns 去掉首尾空白的绝对地址。
  */
 export function cloudBaseUrlFromEnv(): string {
-  return process.env.LCODER_CLOUD_BASE_URL?.trim() || DEFAULT_CLOUD_BASE_URL
+  return process.env.MANIU_CLOUD_BASE_URL?.trim() || DEFAULT_CLOUD_BASE_URL
 }
 
 /**
@@ -75,7 +75,7 @@ export function releaseProfileSourceDir(packaged: boolean, resourcesPath: string
  * 拼出发布 profile 的 `cordis.patch.yml` 正文。
  * @param sourceDir - 含 `RELEASE_PROFILE_SOURCES` 的目录。
  * @param documents - 本 home 下真实存在的文档目录。
- * @param cloudBaseUrl - 云端基地址；缺省取 `LCODER_CLOUD_BASE_URL`，再退到本机 mock。
+ * @param cloudBaseUrl - 云端基地址；缺省取 `MANIU_CLOUD_BASE_URL`，再退到本机 mock。
  * @returns 追加层 YAML 文本，云端地址已是单引号字面量。
  */
 export function composeReleasePatch(
@@ -231,7 +231,7 @@ function splitPatchBlocks(text: string): PatchBlock[] | undefined {
   return blocks
 }
 
-/** 比较时忽略云端地址的字面量：它每次启动都由 `LCODER_CLOUD_BASE_URL` 重新物化。 */
+/** 比较时忽略云端地址的字面量：它每次启动都由 `MANIU_CLOUD_BASE_URL` 重新物化。 */
 const CLOUD_ENDPOINT_LINE = /^(\s*base(?:URL|Url):\s*).*$/u
 
 /**

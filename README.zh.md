@@ -42,7 +42,7 @@ pnpm run build:artifacts
 lcoder\启动Maniu.cmd
 ```
 
-启动器会停掉本检出的旧实例、复用当前构建、拉起桌面端，并就绪后打印带 token 的地址。它会把 `LCODER_CLOUD_BASE_URL` 注入 Web 与桌面子进程；不沿用默认地址时，把它指向你的慢牛云部署（例如 `https://<host>/v1`）。改过源码后，用 `lcoder\scripts\rebuild.cmd` 只重建受影响的层（`client`、`kernel`、`desktop`、`profile` 或 `all`），按输出提示重启或刷新窗口。
+启动器会停掉本检出的旧实例、复用当前构建、拉起桌面端，并就绪后打印带 token 的地址。它会把 `MANIU_CLOUD_BASE_URL` 注入 Web 与桌面子进程；不沿用默认地址时，把它指向你的慢牛云部署（例如 `https://<host>/v1`）。改过源码后，用 `lcoder\scripts\rebuild.cmd` 只重建受影响的层（`client`、`kernel`、`desktop`、`profile` 或 `all`），按输出提示重启或刷新窗口。
 
 完整步骤见 [RUN.md](lcoder/RUN.md)：仓内 `DSH_HOME`、把 `@maniu/*` 接进 profile、模型凭据、就绪判据，以及 Web UI 调试入口 `pnpm dsh web --patch lcoder/cordis.patch.yml`。运行前请阅读[安全说明](SAFETY.zh.md)。
 

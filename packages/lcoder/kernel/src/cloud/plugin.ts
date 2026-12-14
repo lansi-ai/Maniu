@@ -21,7 +21,7 @@ import type { CloudModels } from './types.ts'
 
 /** 插件配置；部署可覆盖默认地址与刷新余量。 */
 export interface CloudPluginConfig {
-  /** 云端 `/v1` 基地址；默认 `LCODER_CLOUD_BASE_URL`，再退到本机 mock。 */
+  /** 云端 `/v1` 基地址；默认 `MANIU_CLOUD_BASE_URL`，再退到本机 mock。 */
   readonly baseUrl?: string
   /** 访问令牌少于该秒数就刷新；默认 60。 */
   readonly refreshSkewSeconds?: number
@@ -96,7 +96,7 @@ function secretStore(credentials: Context['credentials']): CloudSecretStore {
  * @param config - 云端地址与令牌余量。
  */
 export function apply(ctx: Context, config: CloudPluginConfig = {}): void {
-  const baseUrl = config.baseUrl ?? process.env.LCODER_CLOUD_BASE_URL ?? DEFAULT_BASE_URL
+  const baseUrl = config.baseUrl ?? process.env.MANIU_CLOUD_BASE_URL ?? DEFAULT_BASE_URL
   const clientVersion = config.clientVersion ?? process.env.DSH_CLIENT_VERSION
   const api = new CloudApi({
     baseUrl,

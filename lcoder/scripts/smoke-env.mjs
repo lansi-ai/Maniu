@@ -58,7 +58,7 @@ export function childEnvironment(ports, environment = process.env) {
     DSH_DESKTOP_RENDERER_DEBUG_PORT: String(ports.renderer),
     DSH_DESKTOP_HOST_INSPECT_PORT: String(ports.host),
     DSH_DESKTOP_SKIP_RUNTIME_SMOKE: '1',
-    LCODER_CLOUD_BASE_URL: environment.LCODER_CLOUD_BASE_URL ?? `http://127.0.0.1:${ports.cloud}/v1`,
+    MANIU_CLOUD_BASE_URL: environment.MANIU_CLOUD_BASE_URL ?? `http://127.0.0.1:${ports.cloud}/v1`,
     ELECTRON_SKIP_BINARY_DOWNLOAD: '1',
     NO_COLOR: '1',
     FORCE_COLOR: '0',
@@ -71,7 +71,7 @@ function fail(message) {
 
 /** The checkout this worktree was created from; used only for read-only repair copies. */
 function mainCheckout() {
-  const configured = process.env.LCODER_MAIN_CHECKOUT
+  const configured = process.env.MANIU_MAIN_CHECKOUT
   if (configured !== undefined && configured !== '') return configured
   return ROOT.includes(`${join('.worktrees', '')}`) ? resolve(ROOT, '..', '..') : ROOT
 }

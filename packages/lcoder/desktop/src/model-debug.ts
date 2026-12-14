@@ -1,4 +1,4 @@
-/** LCODER_DEBUG=1 时把模型链的关键事件追加到 `lcoder/logs/model-debug.log`。 */
+/** MANIU_DEBUG=1 时把模型链的关键事件追加到 `lcoder/logs/model-debug.log`。 */
 
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -90,7 +90,7 @@ export interface ModelDebugLog {
 }
 
 /**
- * 按 `LCODER_DEBUG=1` 决定是否落盘。
+ * 按 `MANIU_DEBUG=1` 决定是否落盘。
  * @param enabled - 显式开关值。
  * @param file - 日志路径；默认仓库内 `lcoder/logs/model-debug.log`。
  * @returns 调试日志，或未开启时的 null。

@@ -38,7 +38,7 @@ Choose it when a DeepSeek Harness composition already provides the `tools` servi
     - id: lcoder-kernel
       name: '@maniu/kernel'
       config:
-        root: !!js process.env.LCODER_SPEC_ROOT || undefined
+        root: !!js process.env.MANIU_SPEC_ROOT || undefined
 ```
 
 | Field | Default | Meaning |

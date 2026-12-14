@@ -546,7 +546,7 @@ const port = Number(process.env.PORT || '0')
 server.listen(port, '127.0.0.1', () => {
   const address = server.address()
   const actualPort = typeof address === 'object' && address !== null ? address.port : port
-  console.log('LCODER_READY_URL=http://127.0.0.1:' + String(actualPort))
+  console.log('MANIU_READY_URL=http://127.0.0.1:' + String(actualPort))
 })
 
 let closing = false

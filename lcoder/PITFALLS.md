@@ -132,7 +132,7 @@
 
 - **现象**：客户端发消息后只有提问、没有任何回答，界面也没有错误；同一时刻云端网关对 `chat/completions` 返回 502。
 - **原因**：5081 上的 API 是更早的进程，没有读到当前 `.env`，上游凭据/模型配置缺失；网关把上游 400/5xx 统一折成 `502 upstream_unavailable`。客户端此前忽略 `llm/retry` 与带 `error` 原因的 `turn/end`，既看不到重试也看不到最终失败。
-- **处理**：改过云端 `.env` 后必须重启 5081 的 API 再验；旧进程会一直用启动时的环境。排查时两侧各开一个开关——云端 `OPENCODE_DEBUG_UPSTREAM=true` 看 `lcoder/logs/cloud-api.log` 里的上游状态与响应体，桌面 `LCODER_DEBUG=1` 看 `lcoder/logs/model-debug.log` 里的事件、请求号与状态；客户端最终失败行会显示「请求号：req_…」，可用来对齐两侧日志。
+- **处理**：改过云端 `.env` 后必须重启 5081 的 API 再验；旧进程会一直用启动时的环境。排查时两侧各开一个开关——云端 `OPENCODE_DEBUG_UPSTREAM=true` 看 `lcoder/logs/cloud-api.log` 里的上游状态与响应体，桌面 `MANIU_DEBUG=1` 看 `lcoder/logs/model-debug.log` 里的事件、请求号与状态；客户端最终失败行会显示「请求号：req_…」，可用来对齐两侧日志。
 - **预防**：看见「只有提问没有回答且无报错」先核 API 的启动时刻与环境，再核上游状态；不要先怀疑模型。云端 `.env` 的值不进任何提交，日志只记状态码与截断脱敏文本，不记请求头与密钥。
 
 ## W-20 改 preset id 后旧会话打不开：header 记录的是旧 id

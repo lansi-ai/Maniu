@@ -17,7 +17,7 @@ environments:
       port: 5432
       name: lcoder_dev
       user: lcoder
-      passwordRef: LCODER_DEV_DB_PASSWORD
+      passwordRef: MANIU_DEV_DB_PASSWORD
     note: 开发环境，允许重置数据
   staging:
     server: https://staging.lcoder.example.com
@@ -26,7 +26,7 @@ environments:
       port: 5432
       name: lcoder_staging
       user: lcoder
-      passwordRef: LCODER_STAGING_DB_PASSWORD
+      passwordRef: MANIU_STAGING_DB_PASSWORD
     note: 预发环境，按发布候选验证
   prod:
     server: https://lcoder.example.com
@@ -35,5 +35,5 @@ environments:
       port: 5432
       name: lcoder_prod
       user: lcoder
-      passwordRef: LCODER_PROD_DB_PASSWORD
+      passwordRef: MANIU_PROD_DB_PASSWORD
     note: 生产环境，变更需人工审批

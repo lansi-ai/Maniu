@@ -91,10 +91,10 @@ curl -s -c /tmp/cj -b /tmp/cj -L "http://127.0.0.1:3080/?token=$TOKEN" | grep -o
 kernel 按下面的顺序确定 `.spec` 目录：
 
 1. 有会话时：`session.header.cwd/.spec`，即会话创建时绑定的仓库；
-2. 没有会话 cwd（headless、启动自检）：`LCODER_SPEC_ROOT` 或 patch 里的 `root`；
+2. 没有会话 cwd（headless、启动自检）：`MANIU_SPEC_ROOT` 或 patch 里的 `root`；
 3. 都没有：`process.cwd()/.spec`。
 
-桌面端宿主子进程的 cwd 是 profile 目录，不是目标仓库，所以只能靠会话工作区定位真实规格库。`LCODER_SPEC_ROOT` 通过 `lcoder/cordis.patch.yml` 的 `!!js` 注入，只作兜底或显式覆盖。
+桌面端宿主子进程的 cwd 是 profile 目录，不是目标仓库，所以只能靠会话工作区定位真实规格库。`MANIU_SPEC_ROOT` 通过 `lcoder/cordis.patch.yml` 的 `!!js` 注入，只作兜底或显式覆盖。
 
 ## 桌面端
 
@@ -129,7 +129,7 @@ Windows 下也可以双击 `lcoder\启动Maniu.cmd`、`lcoder\停止Maniu.cmd` �
 
 ### 一条命令起两边：`start-all.cmd`
 
-Web 与桌面要一起验时用 `lcoder\scripts\start-all.cmd`：先探测本地云端 → 停本检出的旧实例 → 构建（默认只跑 `build:artifacts`；`-Legacy` 再加旧壳桌面外壳 build）→ 先起 Web（3080）再起桌面 → 两边就绪后打印日志位置与地址。桌面默认是新客户端（宿主随机端口，inspector 9829/9822/9830，等 `lcoder desktop: 宿主已就绪`），`-Legacy` 则起旧壳（9229/9222/9230，等 `dsh web:`）。新客户端不依赖 Web，Web 仍按原逻辑起。云端探测由 `-CloudApi`（默认 `http://127.0.0.1:5081/v1`）去掉末尾 `/v1` 拼出 `/health`，2 秒内 GET 到 200 才算可用；可用就把地址写进 `LCODER_CLOUD_BASE_URL`，Web 与桌面两个子进程都继承。不可用时红字打印检测地址、本地 API 的启动方式与可直接设置的 `LCODER_CLOUD_BASE_URL`，以退出码 1 中止且不启动任何一边——不会得到一个登录不可用的实例。探测发生在构建与停旧实例之前；`-Stop` 与 `-ListOnly` 不做探测，`-SkipCloudCheck` 跳过探测但仍按当前 `-CloudApi` 注入。日志固定落 `lcoder/logs/web.log` 与 `lcoder/logs/desktop-main.log`。`-Fast` 跳过构建（运行时冒烟 start-all 一律不跑，复核用 `start-desktop.cmd -Smoke -Legacy`）、`-NoWeb`/`-NoDesktop` 只起一边、`-WebPort` 换 Web 端口、`-Stop` 停本检出的两边并核对端口释放、`-ListOnly` 只列进程、`-KeepFollowing` 就绪后继续跟随（Ctrl+C 只停跟随）。Web 的 `DSH_HOME` 默认落本检出 `.dsh-home`；桌面 inspector 默认按模式取（新客户端 9829/9822/9830，旧壳 9229/9222/9230），两者都认 `DSH_DESKTOP_MAIN_INSPECT_PORT` / `DSH_DESKTOP_RENDERER_DEBUG_PORT` / `DSH_DESKTOP_HOST_INSPECT_PORT` 覆盖。进程归属按检出根、状态文件里记录的 Web 监听 PID 与命令行签名判断（桌面认新客户端 user-data-dir 与 desktop 包路径、旧壳 user-data-dir 与 dev.ts 启动器）：Web 就绪后会把实际监听端口的进程连同启动器一起记进 `lcoder/logs/start-all-state.json`（pnpm 用相对路径带起 node，启动器退了以后只靠命令行认不出它），下次 `-Stop` 或再启动就能停掉；端口上的进程不属于本检出时只报告、不终止，主检出与别的工作树的实例不会被带走。探测失败时加 `-StartCloudApi` 可让脚本自己拉起本机 API：以 `-CloudRepo`（默认 `E:\Projects\LCoder-cloud`）为工作目录执行 `dotnet run --project src/Api --urls http://localhost:5081`，子进程继承当前环境并叠加 `-CloudEnvFile`（默认 `<CloudRepo>\.env`，不存在就跳过）里的 `KEY=VALUE`（忽略注释与空行，任何值都不打印），stdout/stderr 落 `lcoder/logs/cloud-api.log`，1 秒一轮轮询 `/health`，`-CloudApiTimeoutSec`（默认 90）内没通过就打印日志路径与脱敏后的最后几行并以退出码 1 中止（环境缺 `DATABASE_URL`/`JWT_SIGNING_KEY` 等必填项时，dotnet 会在这里退出，日志里能看到缺哪一项）；通过后才回到成功分支，注入 `LCODER_CLOUD_BASE_URL` 并起 Web 与桌面。拉起的 PID 记进状态文件（`apiPid`），`-Stop` 只停这条记录且命令行是 `dotnet run src/Api` 签名的进程，别处起的 API 与端口占用只报告、不动它；`-ListOnly` 会一并显示 API 状态。本地 API 固定起在 5081，所以这条路径要求 `-CloudApi` 的端口也是 5081。
+Web 与桌面要一起验时用 `lcoder\scripts\start-all.cmd`：先探测本地云端 → 停本检出的旧实例 → 构建（默认只跑 `build:artifacts`；`-Legacy` 再加旧壳桌面外壳 build）→ 先起 Web（3080）再起桌面 → 两边就绪后打印日志位置与地址。桌面默认是新客户端（宿主随机端口，inspector 9829/9822/9830，等 `lcoder desktop: 宿主已就绪`），`-Legacy` 则起旧壳（9229/9222/9230，等 `dsh web:`）。新客户端不依赖 Web，Web 仍按原逻辑起。云端探测由 `-CloudApi`（默认 `http://127.0.0.1:5081/v1`）去掉末尾 `/v1` 拼出 `/health`，2 秒内 GET 到 200 才算可用；可用就把地址写进 `MANIU_CLOUD_BASE_URL`，Web 与桌面两个子进程都继承。不可用时红字打印检测地址、本地 API 的启动方式与可直接设置的 `MANIU_CLOUD_BASE_URL`，以退出码 1 中止且不启动任何一边——不会得到一个登录不可用的实例。探测发生在构建与停旧实例之前；`-Stop` 与 `-ListOnly` 不做探测，`-SkipCloudCheck` 跳过探测但仍按当前 `-CloudApi` 注入。日志固定落 `lcoder/logs/web.log` 与 `lcoder/logs/desktop-main.log`。`-Fast` 跳过构建（运行时冒烟 start-all 一律不跑，复核用 `start-desktop.cmd -Smoke -Legacy`）、`-NoWeb`/`-NoDesktop` 只起一边、`-WebPort` 换 Web 端口、`-Stop` 停本检出的两边并核对端口释放、`-ListOnly` 只列进程、`-KeepFollowing` 就绪后继续跟随（Ctrl+C 只停跟随）。Web 的 `DSH_HOME` 默认落本检出 `.dsh-home`；桌面 inspector 默认按模式取（新客户端 9829/9822/9830，旧壳 9229/9222/9230），两者都认 `DSH_DESKTOP_MAIN_INSPECT_PORT` / `DSH_DESKTOP_RENDERER_DEBUG_PORT` / `DSH_DESKTOP_HOST_INSPECT_PORT` 覆盖。进程归属按检出根、状态文件里记录的 Web 监听 PID 与命令行签名判断（桌面认新客户端 user-data-dir 与 desktop 包路径、旧壳 user-data-dir 与 dev.ts 启动器）：Web 就绪后会把实际监听端口的进程连同启动器一起记进 `lcoder/logs/start-all-state.json`（pnpm 用相对路径带起 node，启动器退了以后只靠命令行认不出它），下次 `-Stop` 或再启动就能停掉；端口上的进程不属于本检出时只报告、不终止，主检出与别的工作树的实例不会被带走。探测失败时加 `-StartCloudApi` 可让脚本自己拉起本机 API：以 `-CloudRepo`（默认 `E:\Projects\LCoder-cloud`）为工作目录执行 `dotnet run --project src/Api --urls http://localhost:5081`，子进程继承当前环境并叠加 `-CloudEnvFile`（默认 `<CloudRepo>\.env`，不存在就跳过）里的 `KEY=VALUE`（忽略注释与空行，任何值都不打印），stdout/stderr 落 `lcoder/logs/cloud-api.log`，1 秒一轮轮询 `/health`，`-CloudApiTimeoutSec`（默认 90）内没通过就打印日志路径与脱敏后的最后几行并以退出码 1 中止（环境缺 `DATABASE_URL`/`JWT_SIGNING_KEY` 等必填项时，dotnet 会在这里退出，日志里能看到缺哪一项）；通过后才回到成功分支，注入 `MANIU_CLOUD_BASE_URL` 并起 Web 与桌面。拉起的 PID 记进状态文件（`apiPid`），`-Stop` 只停这条记录且命令行是 `dotnet run src/Api` 签名的进程，别处起的 API 与端口占用只报告、不动它；`-ListOnly` 会一并显示 API 状态。本地 API 固定起在 5081，所以这条路径要求 `-CloudApi` 的端口也是 5081。
 
 对话还需要模型钥匙，而它不会跟着 home 走：仓内那份 `.credentials.yaml` 只有 web 登录态记录，
 没有 provider 凭据。缺它的现象是「发了没反应」——宿主把消息收进入队就返回接受，回合才失败，
@@ -149,7 +149,7 @@ Maniu 的挂载在两种模式下位置不同。**新客户端**每次启动都�
 
 ### 模型链路调试日志
 
-`LCODER_DEBUG=1` 启动桌面实例时，主进程把模型链的边界事件（`turn/start`、`llm/retry`、`llm/retry-started`、`turn/end`、流错误与重连快照）追加到 `lcoder/logs/model-debug.log`，每行带事件类型、重试次数、云端请求号、上游状态与截断文案；正文与思考增量不记，`sk-` 与 Bearer 令牌会脱敏，默认关闭。云端侧对应开关是 `OPENCODE_DEBUG_UPSTREAM`（见 Maniu-cloud 的 `docs/a3-local-dev.md`），开启后网关日志记录上游状态、是否带会话头、截断脱敏的响应体与异常类型；两侧都不记请求头与密钥。起法：`$env:LCODER_DEBUG='1'; lcoder\scripts\start-desktop.cmd -Fast`。聊天页在重试期显示「模型暂时不可用，正在重试 n/max」，最终失败显示「模型请求失败」与「请求号：req_…」，同一请求号可在 `lcoder/logs/cloud-api.log` 与 `model-debug.log` 里对上。
+`MANIU_DEBUG=1` 启动桌面实例时，主进程把模型链的边界事件（`turn/start`、`llm/retry`、`llm/retry-started`、`turn/end`、流错误与重连快照）追加到 `lcoder/logs/model-debug.log`，每行带事件类型、重试次数、云端请求号、上游状态与截断文案；正文与思考增量不记，`sk-` 与 Bearer 令牌会脱敏，默认关闭。云端侧对应开关是 `OPENCODE_DEBUG_UPSTREAM`（见 Maniu-cloud 的 `docs/a3-local-dev.md`），开启后网关日志记录上游状态、是否带会话头、截断脱敏的响应体与异常类型；两侧都不记请求头与密钥。起法：`$env:MANIU_DEBUG='1'; lcoder\scripts\start-desktop.cmd -Fast`。聊天页在重试期显示「模型暂时不可用，正在重试 n/max」，最终失败显示「模型请求失败」与「请求号：req_…」，同一请求号可在 `lcoder/logs/cloud-api.log` 与 `model-debug.log` 里对上。
 
 ### 本机必读：桌面 profile 要配 `documentsDirectory`
 

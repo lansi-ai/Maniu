@@ -5,8 +5,8 @@
  * 用法：node lcoder/scripts/t190-m3-probe.mjs
  * 前置：`pnpm --filter @maniu/desktop --filter @maniu/client run build`
  * 端口：渲染 9822、主进程 9829、宿主 9830、mock 云端 5091；可用
- * `LCODER_PROBE_RENDERER_PORT` / `LCODER_PROBE_MAIN_PORT` / `LCODER_PROBE_HOST_PORT` /
- * `LCODER_PROBE_MOCK_PORT` 换一组，并行工作树必须换。
+ * `MANIU_PROBE_RENDERER_PORT` / `MANIU_PROBE_MAIN_PORT` / `MANIU_PROBE_HOST_PORT` /
+ * `MANIU_PROBE_MOCK_PORT` 换一组，并行工作树必须换。
  */
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -20,11 +20,11 @@ const LOGS = join(REPO_ROOT, 'lcoder', 'logs')
 const HOME = join(LOGS, 't190-home')
 /** 端口按 env 覆盖，默认值留给主检出；并行工作树换一组避免撞车。 */
 const portOf = (name, fallback) => Number(process.env[name] ?? fallback)
-const MOCK_PORT = portOf('LCODER_PROBE_MOCK_PORT', 5091)
+const MOCK_PORT = portOf('MANIU_PROBE_MOCK_PORT', 5091)
 const MOCK_BASE = `http://127.0.0.1:${String(MOCK_PORT)}/v1`
-const RENDERER_PORT = portOf('LCODER_PROBE_RENDERER_PORT', 9822)
-const MAIN_PORT = portOf('LCODER_PROBE_MAIN_PORT', 9829)
-const HOST_PORT = portOf('LCODER_PROBE_HOST_PORT', 9830)
+const RENDERER_PORT = portOf('MANIU_PROBE_RENDERER_PORT', 9822)
+const MAIN_PORT = portOf('MANIU_PROBE_MAIN_PORT', 9829)
+const HOST_PORT = portOf('MANIU_PROBE_HOST_PORT', 9830)
 const PASSWORD = 'lcoder-m3-pass'
 /** 每次运行用新手机号，避免 mock 内存里重名账号。 */
 const PHONE = `+86139${String(Date.now() % 100_000_000).padStart(8, '0')}`
@@ -101,7 +101,7 @@ function killTree(child) {
 }
 
 function resolveElectron() {
-  const override = process.env.LCODER_PROBE_EXECUTABLE
+  const override = process.env.MANIU_PROBE_EXECUTABLE
   if (override !== undefined && override !== '') return override
   const requireFromApp = createRequire(join(APP_ROOT, 'package.json'))
   const resolved = requireFromApp('electron')
@@ -110,7 +110,7 @@ function resolveElectron() {
 }
 
 /** 打包态由安装产物自己的可执行文件启动，不再传应用目录。 */
-const packagedProbe = process.env.LCODER_PROBE_PACKAGED === '1'
+const packagedProbe = process.env.MANIU_PROBE_PACKAGED === '1'
 
 function launch(suffix) {
   const logPath = join(LOGS, `t190-probe-desktop-${suffix}.log`)
@@ -119,7 +119,7 @@ function launch(suffix) {
   delete environment.ELECTRON_RUN_AS_NODE
   Object.assign(environment, {
     DSH_HOME: HOME,
-    LCODER_CLOUD_BASE_URL: MOCK_BASE,
+    MANIU_CLOUD_BASE_URL: MOCK_BASE,
     DSH_DESKTOP_RENDERER_DEBUG_PORT: String(RENDERER_PORT),
     DSH_DESKTOP_MAIN_INSPECT_PORT: String(MAIN_PORT),
     DSH_DESKTOP_HOST_INSPECT_PORT: String(HOST_PORT),

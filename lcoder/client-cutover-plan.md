@@ -334,7 +334,7 @@ patch:    lcoder/desktop-profile.patch.yml                   # 十个角色 pres
 | 类别 | 迁入内容 | 来源（只读参考） |
 | --- | --- | --- |
 | 身份 | appId `ai.lansi.maniu`、`Maniu`、`Maniu.exe`、`maniu` scheme、产物前缀、下载前缀、更新缓存 `maniu-updater`、tag 前缀 `lcoder-v` | `apps/desktop/scripts/desktop-product-identity.mjs` |
-| 版本 | 独立发布版本 `LCODER_RELEASE_VERSION`，不继承上游 `0.2.2-alpha.2` | `desktop-build-version.mjs` |
+| 版本 | 独立发布版本 `MANIU_RELEASE_VERSION`，不继承上游 `0.2.2-alpha.2` | `desktop-build-version.mjs` |
 | 构建配置 | asar、files、extraResources、NSIS、macOS、protocols、publish | `electron-builder-config.mjs` 与 `desktop-package-environment.mjs` |
 | 安装器 | `installer.nsh`、目录切换、8 语言 `installer/locales/*.json`、侧边图 | `apps/desktop/installer*`、`resources/` |
 | 签名 | Windows token signer、macOS Developer ID + notarize、`publisherName` | `windows-signing/`、`package-macos.ts` |

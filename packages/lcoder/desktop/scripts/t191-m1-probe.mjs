@@ -85,8 +85,8 @@ async function seedCredential() {
   writeFileSync(join(HOME, '.credentials.yaml'), [
     'version: 1',
     'refs:',
-    `  LCODER_CLOUD_ACCESS_TOKEN: ${JSON.stringify(session.body.accessToken)}`,
-    `  LCODER_CLOUD_REFRESH_TOKEN: ${JSON.stringify(session.body.refreshToken)}`,
+    `  MANIU_CLOUD_ACCESS_TOKEN: ${JSON.stringify(session.body.accessToken)}`,
+    `  MANIU_CLOUD_REFRESH_TOKEN: ${JSON.stringify(session.body.refreshToken)}`,
     '',
   ].join('\n'))
   log('已写入云端测试号令牌')
@@ -117,7 +117,7 @@ function killTree(child) {
 }
 
 function resolveElectron() {
-  const override = process.env.LCODER_PROBE_EXECUTABLE
+  const override = process.env.MANIU_PROBE_EXECUTABLE
   if (override !== undefined && override !== '') return override
   const requireFromApp = createRequire(join(APP_ROOT, 'package.json'))
   const resolved = requireFromApp('electron')
@@ -126,7 +126,7 @@ function resolveElectron() {
 }
 
 /** 打包态由安装产物自己的可执行文件启动，不再传应用目录。 */
-const packagedProbe = process.env.LCODER_PROBE_PACKAGED === '1'
+const packagedProbe = process.env.MANIU_PROBE_PACKAGED === '1'
 
 async function launch(label) {
   const logPath = join(LOGS, `t191-probe-${label}.log`)
@@ -135,7 +135,7 @@ async function launch(label) {
   delete environment.ELECTRON_RUN_AS_NODE
   Object.assign(environment, {
     DSH_HOME: HOME,
-    LCODER_CLOUD_BASE_URL: MOCK_BASE,
+    MANIU_CLOUD_BASE_URL: MOCK_BASE,
     DSH_DESKTOP_RENDERER_DEBUG_PORT: String(RENDERER_PORT),
     DSH_DESKTOP_MAIN_INSPECT_PORT: String(MAIN_PORT),
     DSH_DESKTOP_HOST_INSPECT_PORT: String(HOST_PORT),

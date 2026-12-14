@@ -66,7 +66,7 @@
 6. `pnpm install --frozen-lockfile` 目前会因 `patchedDependencies` 与锁文件记录不一致被拒，不要硬装、不要改锁文件。
 
 ## 云端同步脚本（`lcoder/scripts/sync-builtin-to-cloud.ts`）
-1. 本机凭据实际是隐藏文件 `.dsh-home/.credentials.yaml`；脚本按工单口径只读 `credentials.yaml`，可临时用环境变量 `LCODER_CLOUD_ACCESS_TOKEN` 注入。
+1. 本机凭据实际是隐藏文件 `.dsh-home/.credentials.yaml`；脚本按工单口径只读 `credentials.yaml`，可临时用环境变量 `MANIU_CLOUD_ACCESS_TOKEN` 注入。
 2. 不要手动用 refresh token 换新 token：会触发轮换，旧 refresh token 失效并导致需要重新登录。
 3. 写限流 30 次/分钟（删除 28 + 创建 2 即打满），全量替换需等窗口重试。
 4. 设计风格的共享 CSS（轮播/KPI 等）不在素材 payload 内：改这类样式时 `--kind=design-system` 同步恒为 `UNCHANGED`，客户端重建即生效，无需 `--overwrite`。

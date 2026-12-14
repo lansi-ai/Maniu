@@ -11,8 +11,8 @@ pnpm --filter @maniu/client run build
 node packages/lcoder/desktop/scripts/package-win.mjs
 ```
 
-- 版本由 `LCODER_RELEASE_VERSION` 决定（默认 `0.1.0`）；不改上游 `0.2.2-alpha.2`，也不改本包 `0.0.0`。
-- 宿主依赖树由 `pnpm --filter @maniu/desktop deploy --prod --legacy` 产出；`LCODER_SKIP_DEPLOY=1` 复用已有树。
+- 版本由 `MANIU_RELEASE_VERSION` 决定（默认 `0.1.0`）；不改上游 `0.2.2-alpha.2`，也不改本包 `0.0.0`。
+- 宿主依赖树由 `pnpm --filter @maniu/desktop deploy --prod --legacy` 产出；`MANIU_SKIP_DEPLOY=1` 复用已有树。
 - 产物在 `packages/lcoder/desktop/.desktop-build/artifacts/`：`maniu-<version>-win-x64-unsigned.exe` 与 `win-unpacked/`。
 - 称重写到 `lcoder/logs/t197-package-weight.json`（安装包、`win-unpacked`、`app.asar`、宿主依赖树、运行时载荷）。
 
@@ -69,13 +69,13 @@ node packages/lcoder/desktop/scripts/package-win.mjs
 
 ```sh
 export DSH_HOME='E:\Projects\LCoder\.worktrees\pool-slot-1\.dsh-home-pkg'
-export LCODER_PROBE_EXECUTABLE='E:\Projects\LCoder\.worktrees\pool-slot-1\packages\lcoder\desktop\.desktop-build\artifacts\win-unpacked\Maniu.exe'
-export LCODER_PROBE_PACKAGED=1
+export MANIU_PROBE_EXECUTABLE='E:\Projects\LCoder\.worktrees\pool-slot-1\packages\lcoder\desktop\.desktop-build\artifacts\win-unpacked\Maniu.exe'
+export MANIU_PROBE_PACKAGED=1
 node lcoder/scripts/t187-s1-probe.mjs
 node lcoder/scripts/t189-m2-probe.mjs
 ```
 
-`LCODER_PROBE_PACKAGED=1` 只去掉开发启动特有的“应用目录”参数；`LCODER_PROBE_EXECUTABLE` 换掉 Electron 路径。探针仍用本机 mock 云端（5091）与仓内 home，不写 `%APPDATA%`。
+`MANIU_PROBE_PACKAGED=1` 只去掉开发启动特有的“应用目录”参数；`MANIU_PROBE_EXECUTABLE` 换掉 Electron 路径。探针仍用本机 mock 云端（5091）与仓内 home，不写 `%APPDATA%`。
 
 ## 4. 必须人工执行的环节
 

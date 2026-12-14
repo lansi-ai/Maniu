@@ -3,8 +3,8 @@
  *
  * 一项一条断言，逐项打印 PASS/FAIL 与依据（DOM、会话日志或 mock 状态）；任一项
  * 失败即非零退出。只跑本工作树的实例：渲染 9822、主进程 9829、宿主 9830、
- * mock 云端 5091；这四个端口可用 `LCODER_PROBE_MOCK_PORT` / `LCODER_PROBE_RENDERER_PORT` /
- * `LCODER_PROBE_MAIN_PORT` / `LCODER_PROBE_HOST_PORT` 覆盖，并行工作树必须换一组。
+ * mock 云端 5091；这四个端口可用 `MANIU_PROBE_MOCK_PORT` / `MANIU_PROBE_RENDERER_PORT` /
+ * `MANIU_PROBE_MAIN_PORT` / `MANIU_PROBE_HOST_PORT` 覆盖，并行工作树必须换一组。
  * DSH_HOME 用本树 `lcoder/logs/smoke-lcoder-home`，每次重建。
  *
  * 用法：node lcoder/scripts/smoke-lcoder.mjs
@@ -34,12 +34,12 @@ const HOME = join(LOGS, 'smoke-lcoder-home')
 const SCRATCH_REPO = join(LOGS, 'smoke-lcoder-scratch')
 /** 端口按 env 覆盖，默认值留给主检出；并行工作树换一组避免撞车。 */
 const portOf = (name, fallback) => Number(process.env[name] ?? fallback)
-const MOCK_PORT = portOf('LCODER_PROBE_MOCK_PORT', 5091)
+const MOCK_PORT = portOf('MANIU_PROBE_MOCK_PORT', 5091)
 const MOCK_BASE = `http://127.0.0.1:${String(MOCK_PORT)}/v1`
 const MOCK_ORIGIN = `http://127.0.0.1:${String(MOCK_PORT)}`
-const RENDERER_PORT = portOf('LCODER_PROBE_RENDERER_PORT', 9822)
-const MAIN_PORT = portOf('LCODER_PROBE_MAIN_PORT', 9829)
-const HOST_PORT = portOf('LCODER_PROBE_HOST_PORT', 9830)
+const RENDERER_PORT = portOf('MANIU_PROBE_RENDERER_PORT', 9822)
+const MAIN_PORT = portOf('MANIU_PROBE_MAIN_PORT', 9829)
+const HOST_PORT = portOf('MANIU_PROBE_HOST_PORT', 9830)
 const PHONE = '+8613900000099'
 const PASSWORD = 'lcoder-t199-pass'
 const RENAMED = 'T199 smoke session'
@@ -154,8 +154,8 @@ async function seedCredential() {
   writeFileSync(join(HOME, '.credentials.yaml'), [
     'version: 1',
     'refs:',
-    `  LCODER_CLOUD_ACCESS_TOKEN: ${JSON.stringify(session.body.accessToken)}`,
-    `  LCODER_CLOUD_REFRESH_TOKEN: ${JSON.stringify(session.body.refreshToken)}`,
+    `  MANIU_CLOUD_ACCESS_TOKEN: ${JSON.stringify(session.body.accessToken)}`,
+    `  MANIU_CLOUD_REFRESH_TOKEN: ${JSON.stringify(session.body.refreshToken)}`,
     '',
   ].join('\n'))
   log('已写入云端测试号令牌')
@@ -217,7 +217,7 @@ function killTree(child) {
 }
 
 function resolveElectron() {
-  const override = process.env.LCODER_PROBE_EXECUTABLE
+  const override = process.env.MANIU_PROBE_EXECUTABLE
   if (override !== undefined && override !== '') return override
   const requireFromApp = createRequire(join(APP_ROOT, 'package.json'))
   const resolved = requireFromApp('electron')
@@ -225,7 +225,7 @@ function resolveElectron() {
   return resolved
 }
 
-const packagedProbe = process.env.LCODER_PROBE_PACKAGED === '1'
+const packagedProbe = process.env.MANIU_PROBE_PACKAGED === '1'
 
 async function launch(label) {
   const logPath = join(LOGS, `smoke-lcoder-${label}.log`)
@@ -234,7 +234,7 @@ async function launch(label) {
   delete environment.ELECTRON_RUN_AS_NODE
   Object.assign(environment, {
     DSH_HOME: HOME,
-    LCODER_CLOUD_BASE_URL: MOCK_BASE,
+    MANIU_CLOUD_BASE_URL: MOCK_BASE,
     DSH_DESKTOP_RENDERER_DEBUG_PORT: String(RENDERER_PORT),
     DSH_DESKTOP_MAIN_INSPECT_PORT: String(MAIN_PORT),
     DSH_DESKTOP_HOST_INSPECT_PORT: String(HOST_PORT),

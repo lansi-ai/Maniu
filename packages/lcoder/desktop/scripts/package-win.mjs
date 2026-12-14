@@ -5,7 +5,7 @@
  * → electron-builder（NSIS per-user）→ 打印字节。
  *
  * 用法：node packages/lcoder/desktop/scripts/package-win.mjs
- * 环境：LCODER_RELEASE_VERSION（默认 0.1.0）、LCODER_SKIP_DEPLOY=1 复用已部署树。
+ * 环境：MANIU_RELEASE_VERSION（默认 0.1.0）、MANIU_SKIP_DEPLOY=1 复用已部署树。
  * 签名、时间戳与 feed 不在本脚本内，见 lcoder/windows-packaging.md。
  */
 
@@ -24,7 +24,7 @@ const ICON_SOURCE = join(PACKAGE_ROOT, 'resources', 'maniu-windows.ico')
 const TRAY_SOURCE = join(PACKAGE_ROOT, 'resources', 'maniu-tray.ico')
 const RUNTIME_DIR = join(REPO_ROOT, 'lcoder', '.desktop-build', 'targets', 'win-x64', 'runtime')
 const LOGS = join(REPO_ROOT, 'lcoder', 'logs')
-const RELEASE_VERSION = process.env.LCODER_RELEASE_VERSION ?? '0.1.0'
+const RELEASE_VERSION = process.env.MANIU_RELEASE_VERSION ?? '0.1.0'
 
 function log(message) {
   console.log(`[package-win] ${message}`)
@@ -98,7 +98,7 @@ function stageResources() {
 }
 
 function deployRuntimeTree() {
-  if (process.env.LCODER_SKIP_DEPLOY === '1' && existsSync(join(DEPLOY_DIR, 'node_modules'))) {
+  if (process.env.MANIU_SKIP_DEPLOY === '1' && existsSync(join(DEPLOY_DIR, 'node_modules'))) {
     log(`复用已部署宿主依赖：${DEPLOY_DIR}`)
   } else {
     rmSync(DEPLOY_DIR, { recursive: true, force: true })

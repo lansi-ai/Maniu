@@ -23,9 +23,9 @@
     providers:
       lcoder-cloud:
         displayName: 慢牛云
-        apiKeyEnv: LCODER_CLOUD_ACCESS_TOKEN
+        apiKeyEnv: MANIU_CLOUD_ACCESS_TOKEN
         api: openai-completions
-        baseURL: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
+        baseURL: !!js process.env.MANIU_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
         models:
           - id: deepseek-flash
             name: DeepSeek Flash
@@ -34,9 +34,9 @@
             input: [text, image]
       lcoder-cloud-guest:
         displayName: 慢牛云（匿名立项）
-        apiKeyEnv: LCODER_CLOUD_GUEST_TOKEN
+        apiKeyEnv: MANIU_CLOUD_GUEST_TOKEN
         api: openai-completions
-        baseURL: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
+        baseURL: !!js process.env.MANIU_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
         models:
           - id: deepseek-flash
             name: DeepSeek Flash
@@ -50,7 +50,7 @@
     - id: lcoder-cloud
       name: '@maniu/kernel/cloud'
       config:
-        baseUrl: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
+        baseUrl: !!js process.env.MANIU_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'
 
     # 人才库宿主动态 preset：客户端提交云端人才列表，这里校验并注册成可选的 agent preset。
     - id: lcoder-talents
@@ -66,7 +66,7 @@
       name: '@maniu/kernel'
       config:
         # 部署可用环境变量指定无会话时的规格根；留空则用进程工作目录。
-        root: !!js process.env.LCODER_SPEC_ROOT || undefined
+        root: !!js process.env.MANIU_SPEC_ROOT || undefined
 
     # 浏览器侧：右栏的工作台页签。数据走文件投影，读的是上面那个 kernel
     # 落盘的同一批 YAML（`.spec/tasks/*.yaml`、`.spec/spec/rules.yaml`）。

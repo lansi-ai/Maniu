@@ -83,8 +83,8 @@ export class HostSupervisor {
         ELECTRON_RUN_AS_NODE: '1',
         DSH_HOME: home,
         ...(packageManager === undefined ? {} : {
-          LCODER_HOST_PNPM: packageManager.pnpm,
-          LCODER_HOST_NODE_BIN: packageManager.nodeBin,
+          MANIU_HOST_PNPM: packageManager.pnpm,
+          MANIU_HOST_NODE_BIN: packageManager.nodeBin,
         }),
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],

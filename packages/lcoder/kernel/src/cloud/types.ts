@@ -59,9 +59,9 @@ export interface CloudModels {
 }
 
 /** 云端凭据存储里的四条引用名。 */
-export const CLOUD_ACCESS_REF = 'LCODER_CLOUD_ACCESS_TOKEN'
-export const CLOUD_REFRESH_REF = 'LCODER_CLOUD_REFRESH_TOKEN'
-export const CLOUD_GUEST_REF = 'LCODER_CLOUD_GUEST_TOKEN'
+export const CLOUD_ACCESS_REF = 'MANIU_CLOUD_ACCESS_TOKEN'
+export const CLOUD_REFRESH_REF = 'MANIU_CLOUD_REFRESH_TOKEN'
+export const CLOUD_GUEST_REF = 'MANIU_CLOUD_GUEST_TOKEN'
 
 /** 云端与错误映射里的错误码；新增码走默认分支，不崩。 */
 export interface CloudErrorInfo {

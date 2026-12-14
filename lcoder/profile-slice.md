@@ -139,7 +139,7 @@ node lcoder/scripts/profile-slice.mjs estimate --wave 1   # 静态客户端产�
 
 ## 阶段二实测
 
-条件：主检出桌面实例在跑（9222/9229/9230，PID 39096 与宿主 44820），全程未启停；本工作树实例用 `start-desktop.cmd -Fast`、端口 9823/9831/9832、仓内 home；本机 mock 云在 9833，四个状态都注入同一 `LCODER_CLOUD_BASE_URL`，登录态与模型路由一致。测量期间不并跑构建、vitest 与其他重活，基线三次与各波在同一条件下取。
+条件：主检出桌面实例在跑（9222/9229/9230，PID 39096 与宿主 44820），全程未启停；本工作树实例用 `start-desktop.cmd -Fast`、端口 9823/9831/9832、仓内 home；本机 mock 云在 9833，四个状态都注入同一 `MANIU_CLOUD_BASE_URL`，登录态与模型路由一致。测量期间不并跑构建、vitest 与其他重活，基线三次与各波在同一条件下取。
 
 启动就绪取日志 `dsh web:` 行的 `[Ns]` 时间戳：
 

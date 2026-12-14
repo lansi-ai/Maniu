@@ -63,7 +63,7 @@ const CURRENT = {
   providers: {
     'lcoder-cloud': {
       displayName: '慢牛云',
-      apiKeyEnv: 'LCODER_CLOUD_ACCESS_TOKEN',
+      apiKeyEnv: 'MANIU_CLOUD_ACCESS_TOKEN',
       api: 'openai-completions',
       models: [
         { id: 'hy4-flash-free', name: 'HY4-Flash-Free', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'] },
@@ -328,7 +328,7 @@ describe('syncCloudModelsToSettings', () => {
       providers: {
         'lcoder-cloud': {
           ...CURRENT.providers['lcoder-cloud'],
-          baseURL: { __jsExpr: "process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'" },
+          baseURL: { __jsExpr: "process.env.MANIU_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'" },
         },
       },
     })

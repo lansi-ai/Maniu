@@ -25,7 +25,7 @@ export function appIconPath(): string {
 
 /** 渲染产物入口：开发态取本仓 client 包的 dist，发布态取安装包内的 client-dist。 */
 export function clientIndex(): string {
-  const override = process.env.LCODER_CLIENT_DIST
+  const override = process.env.MANIU_CLIENT_DIST
   if (override !== undefined && override !== '') return override
   return app.isPackaged
     ? join(process.resourcesPath, 'client-dist', 'index.html')

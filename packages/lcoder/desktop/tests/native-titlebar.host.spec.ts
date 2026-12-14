@@ -71,11 +71,11 @@ beforeEach(() => {
   electron.windows.length = 0
   electron.nativeTheme.clearListeners()
   electron.nativeTheme.shouldUseDarkColors = false
-  process.env.LCODER_CLIENT_DIST = import.meta.filename
+  process.env.MANIU_CLIENT_DIST = import.meta.filename
 })
 
 afterEach(() => {
-  Reflect.deleteProperty(process.env, 'LCODER_CLIENT_DIST')
+  Reflect.deleteProperty(process.env, 'MANIU_CLIENT_DIST')
 })
 
 function firstWindow(): FakeWindow {

@@ -146,7 +146,7 @@ upstream = deepseek-ai/deepseek-harness
 
 | 文件 | 改什么 | 为什么必须改 |
 |---|---|---|
-| `apps/desktop/scripts/desktop-product-identity.mjs` | `LCODER_RELEASE_IDENTITY` 的 `productName` 改为 `Maniu`、`artifactPrefix` 改为 `maniu-`、应用标识改为 `ai.lansi.maniu`、协议改为 `maniu`、更新缓存目录改为 `maniu-updater`；下载前缀、固定下载目录、更新前缀与 tag 前缀保持 `lcoder*` | 产品名决定 exe、安装目录、快捷方式、协议显示名与版权；产物前缀是发布文件名。下载与更新路径已接云端，不在本次改动面 |
+| `apps/desktop/scripts/desktop-product-identity.mjs` | `MANIU_RELEASE_IDENTITY` 的 `productName` 改为 `Maniu`、`artifactPrefix` 改为 `maniu-`、应用标识改为 `ai.lansi.maniu`、协议改为 `maniu`、更新缓存目录改为 `maniu-updater`；下载前缀、固定下载目录、更新前缀与 tag 前缀保持 `lcoder*` | 产品名决定 exe、安装目录、快捷方式、协议显示名与版权；产物前缀是发布文件名。下载与更新路径已接云端，不在本次改动面 |
 | `apps/desktop/renderer/assets/welcome-brand.svg` | 上游 DeepSeek 字标矢量路径整份换成 Maniu 字标：`<text>` 自绘、宽 472 高 40、深浅色各自取色、无位图无外链；中文用页面字体族回退 | 欢迎页品牌图是主进程渲染的第一视觉面；装配层与 locale 只改 alt，不改 SVG 内容 |
 | `apps/desktop/installer/locales/*.json`、`installer/extract-report.h` | 八种安装界面语言与解包错误报告里的 `DeepSeek Harness` 改为 `Maniu` | NSIS 安装器的运行中/启动失败/路径归属提示与错误报告都由这些文件直出，没有配置覆盖入口 |
 | `apps/desktop/tests/desktop-product-identity.spec.ts`、`tests/desktop-package-environment.spec.ts` | 产品名、产物前缀、exe 名、卸载显示名与版权期望改为 Maniu / `maniu-` | 身份常量是发布产物名的单源；夹具不跟改会让测试与真实产物不一致 |
@@ -161,7 +161,7 @@ upstream = deepseek-ai/deepseek-harness
 | 文件 | 改什么 | 为什么必须改 |
 |---|---|---|
 | `apps/desktop/scripts/electron-builder-config.mjs` | 已落地：产品名、协议、产物前缀、更新缓存目录、打包后的产品名、麦克风说明、未签名更新开关 | 应用包身份与协议注册只在这里，插件与 profile 都改不了 |
-| `apps/desktop/scripts/desktop-package-environment.mjs` | 已落地：把 `LCODER_*` 映射到内部变量并提供 Maniu 身份；本机默认应用标识改为 `ai.lansi.maniu` | 目标 dotenv 加载器是本地打包与上传的唯一入口 |
+| `apps/desktop/scripts/desktop-package-environment.mjs` | 已落地：把 `MANIU_*` 映射到内部变量并提供 Maniu 身份；本机默认应用标识改为 `ai.lansi.maniu` | 目标 dotenv 加载器是本地打包与上传的唯一入口 |
 | `apps/desktop/scripts/desktop-auto-update-environment.mjs` | 已落地：生产源改由环境提供（写死的 `download.deepseek.com` 已移除）、`lcoder-desk` 前缀、Maniu 固定下载文件名 | 更新目标与固定下载名由它解析 |
 | `apps/desktop/scripts/desktop-auto-update-environment.d.mts` | 已落地：固定下载名声明增加可选 `env` 参数 | 类型面必须与实现同步，否则调用方拿不到新参数 |
 | `apps/desktop/scripts/desktop-build-version.mjs` | 已落地：接受不继承上游产品版本的独立 Maniu 发布版本 | 现有校验强制构建版本继承 `0.2.2-alpha.2` |
@@ -173,14 +173,14 @@ upstream = deepseek-ai/deepseek-harness
 | `apps/desktop/scripts/desktop-publish-config.ts` | 已落地：生产源校验从写死的上游下载源改为环境配置的 Maniu 源 | 当前守卫写死上游生产源 |
 | `apps/desktop/scripts/desktop-release-tag.ts` | 已落地：`lcoder-v` 发布标签前缀 | 生产上传会给打包提交打标签 |
 | `apps/desktop/tests/desktop-auto-update-environment.spec.ts` | 已落地：生产部署改为必须提供公开源 | 行为变更必须由测试钉住 |
-| `apps/desktop/tests/desktop-package-environment.spec.ts` | 已落地：本机默认身份与 `LCODER_*` 契约 | 行为变更必须由测试钉住 |
+| `apps/desktop/tests/desktop-package-environment.spec.ts` | 已落地：本机默认身份与 `MANIU_*` 契约 | 行为变更必须由测试钉住 |
 | `apps/desktop/tests/desktop-upload-plan.spec.ts` | 已落地：生产作业环境声明 `DOWNLOAD_PROD_ORIGIN` | 生产源改由环境提供后，上传计划不再有内建默认源 |
 | `apps/desktop/tests/upload-target.spec.ts` | 已落地：生产环境与 purge 桩声明 `DOWNLOAD_PROD_ORIGIN` | 同上，缓存刷新 URL 依赖环境提供的生产源 |
 | `apps/desktop/tests/desktop-edgeone.spec.ts` | 已落地：生产刷新环境声明 `DOWNLOAD_PROD_ORIGIN` | 同源缺口：生产源改由环境提供 |
 | `apps/desktop/src/single-instance.ts` | 第二实例回调带上参数 | 协议 URL 通过第二实例参数到达 |
 | `apps/desktop/src/update-presentation.ts` | 呈现已安装版本与通道 | 设置页要显示版本与通道 |
-| `apps/desktop/.env.windows.example` | 已落地：`LCODER_*` 变量名与 Maniu 应用标识 | 操作者从示例起步 |
-| `apps/desktop/.env.macos.example` | 已落地：`LCODER_*` 变量名、Maniu 应用标识与未签名说明 | 操作者从示例起步 |
+| `apps/desktop/.env.windows.example` | 已落地：`MANIU_*` 变量名与 Maniu 应用标识 | 操作者从示例起步 |
+| `apps/desktop/.env.macos.example` | 已落地：`MANIU_*` 变量名、Maniu 应用标识与未签名说明 | 操作者从示例起步 |
 
 T-81 的真实上传、CDN 刷新与 T-82 的签名公证都只改发布配置与打包脚本；上游 CI 工作流首期不动，macOS 打包在用户机器上完成。
 

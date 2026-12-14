@@ -42,7 +42,7 @@ pnpm run build:artifacts
 lcoder\启动Maniu.cmd
 ```
 
-The launcher stops previous instances of this checkout, reuses the current build, starts the desktop app, and prints the tokenized address when it is ready. It injects `LCODER_CLOUD_BASE_URL` into the web and desktop processes; point it at your Maniu Cloud deployment (for example `https://<host>/v1`) when you are not using the configured default. After a source change, rebuild only the affected layer with `lcoder\scripts\rebuild.cmd` (`client`, `kernel`, `desktop`, `profile`, or `all`) and restart or refresh as its output suggests.
+The launcher stops previous instances of this checkout, reuses the current build, starts the desktop app, and prints the tokenized address when it is ready. It injects `MANIU_CLOUD_BASE_URL` into the web and desktop processes; point it at your Maniu Cloud deployment (for example `https://<host>/v1`) when you are not using the configured default. After a source change, rebuild only the affected layer with `lcoder\scripts\rebuild.cmd` (`client`, `kernel`, `desktop`, `profile`, or `all`) and restart or refresh as its output suggests.
 
 The full procedure — repository-local `DSH_HOME`, linking `@maniu/*` into the profile, model credentials, readiness checks, and the Web UI debugging entry `pnpm dsh web --patch lcoder/cordis.patch.yml` — is in [RUN.md](lcoder/RUN.md). Read the [safety notice](SAFETY.md) before running the harness.
 

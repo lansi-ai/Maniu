@@ -40,10 +40,10 @@ app.commandLine.appendSwitch('disable-background-timer-throttling')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
-// 诊断开关：LCODER_DISABLE_GPU=1 时退回软件合成，用来对 GPU 合成路径做 A/B；默认不开。
-if (process.env.LCODER_DISABLE_GPU === '1') {
+// 诊断开关：MANIU_DISABLE_GPU=1 时退回软件合成，用来对 GPU 合成路径做 A/B；默认不开。
+if (process.env.MANIU_DISABLE_GPU === '1') {
   app.disableHardwareAcceleration()
-  console.log('lcoder desktop: 已关闭硬件加速（LCODER_DISABLE_GPU=1）')
+  console.log('lcoder desktop: 已关闭硬件加速（MANIU_DISABLE_GPU=1）')
 }
 
 /** 关停从关窗开始算起的总上限；到点强制退出，绝不允许关窗后静默驻留。 */
@@ -59,7 +59,7 @@ let shutdownStarted = false
 let closeConfirmed = false
 
 const runningTurns = new RunningTurns()
-const modelDebug = createModelDebugLog(process.env.LCODER_DEBUG === '1')
+const modelDebug = createModelDebugLog(process.env.MANIU_DEBUG === '1')
 const projectRunner = new ProjectRunnerManager({
   onChange: (snapshot) => { send(IPC_CHANNELS.projectRunnerState, snapshot) },
 })

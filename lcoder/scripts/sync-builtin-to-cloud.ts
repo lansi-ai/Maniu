@@ -32,7 +32,7 @@ export const DEFAULT_BASE_URL = 'http://127.0.0.1:5081/v1'
 export const DEFAULT_DSH_HOME = '.dsh-home'
 
 /** 云端访问令牌的环境变量名，也是 credentials.yaml 里的引用键。 */
-export const ACCESS_TOKEN_REF = 'LCODER_CLOUD_ACCESS_TOKEN'
+export const ACCESS_TOKEN_REF = 'MANIU_CLOUD_ACCESS_TOKEN'
 
 /** 脚本用法。 */
 export const USAGE = `用法：pnpm exec tsx lcoder/scripts/sync-builtin-to-cloud.ts [选项]
@@ -45,8 +45,8 @@ export const USAGE = `用法：pnpm exec tsx lcoder/scripts/sync-builtin-to-clou
   --base-url=<url>      覆盖云端地址（优先级最高）
   -h, --help            打印本说明
 
-云端地址优先级：--base-url > LCODER_CLOUD_BASE_URL > ${DEFAULT_BASE_URL}
-令牌优先级：LCODER_CLOUD_ACCESS_TOKEN > \${DSH_HOME ?? '.dsh-home'}/credentials.yaml
+云端地址优先级：--base-url > MANIU_CLOUD_BASE_URL > ${DEFAULT_BASE_URL}
+令牌优先级：MANIU_CLOUD_ACCESS_TOKEN > \${DSH_HOME ?? '.dsh-home'}/credentials.yaml
 `
 
 /** CLI 解析结果。 */
@@ -157,7 +157,7 @@ export function resolveBaseUrl(
   args: Pick<SyncArgs, 'baseUrl'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  const raw = args.baseUrl ?? env['LCODER_CLOUD_BASE_URL'] ?? DEFAULT_BASE_URL
+  const raw = args.baseUrl ?? env['MANIU_CLOUD_BASE_URL'] ?? DEFAULT_BASE_URL
   return normalizeBaseUrl(raw)
 }
 
@@ -269,7 +269,7 @@ export async function main(
     const token = resolveToken(env)
     if (token === undefined) {
       console.error(
-        '未找到云端访问令牌：请先在 Maniu 中登录，或设置环境变量 LCODER_CLOUD_ACCESS_TOKEN。',
+        '未找到云端访问令牌：请先在 Maniu 中登录，或设置环境变量 MANIU_CLOUD_ACCESS_TOKEN。',
       )
       return 1
     }

@@ -12,7 +12,7 @@ import {
 } from '../src/profile.ts'
 
 const scratchDirs: string[] = []
-const previousCloudBaseUrl = process.env.LCODER_CLOUD_BASE_URL
+const previousCloudBaseUrl = process.env.MANIU_CLOUD_BASE_URL
 
 /** 用户区段横幅；与 profile.ts 的常量同文。 */
 const USER_BANNER = '# lcoder:user-overrides'
@@ -36,7 +36,7 @@ function writeSource(dir: string, documentsLine = '    documentsDirectory: \'D:/
     '    providers:',
     '      lcoder-cloud:',
     '        displayName: 慢牛云',
-    "        baseURL: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'",
+    "        baseURL: !!js process.env.MANIU_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'",
     '        models:',
     '          - id: hy4-flash-free',
     '            name: HY4-Flash-Free',
@@ -47,7 +47,7 @@ function writeSource(dir: string, documentsLine = '    documentsDirectory: \'D:/
     '- insert:',
     '    - id: lcoder-cloud',
     '      config:',
-    "        baseUrl: !!js process.env.LCODER_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'",
+    "        baseUrl: !!js process.env.MANIU_CLOUD_BASE_URL || 'http://127.0.0.1:5091/v1'",
     '',
   ].join('\n'))
   for (const file of RELEASE_PROFILE_SOURCES.slice(2, 4)) writeFileSync(join(dir, file), `- id: ${file}\n`)
@@ -129,8 +129,8 @@ function occurrences(text: string, needle: string): number {
 afterEach(() => {
   for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   vi.restoreAllMocks()
-  if (previousCloudBaseUrl === undefined) Reflect.deleteProperty(process.env, 'LCODER_CLOUD_BASE_URL')
-  else process.env.LCODER_CLOUD_BASE_URL = previousCloudBaseUrl
+  if (previousCloudBaseUrl === undefined) Reflect.deleteProperty(process.env, 'MANIU_CLOUD_BASE_URL')
+  else process.env.MANIU_CLOUD_BASE_URL = previousCloudBaseUrl
 })
 
 describe('releaseProfileSourceDir', () => {
@@ -169,7 +169,7 @@ describe('composeReleasePatch', () => {
     const composed = composeReleasePatch(dir, 'E:\\home\\documents', 'https://cloud.test/v1')
     expect(composed).not.toContain('baseURL: !!js')
     expect(composed).not.toContain('baseUrl: !!js')
-    expect(composed).not.toContain('LCODER_CLOUD_BASE_URL')
+    expect(composed).not.toContain('MANIU_CLOUD_BASE_URL')
     expect(composed).toContain("        baseURL: 'https://cloud.test/v1'")
     expect(composed).toContain("        baseUrl: 'https://cloud.test/v1'")
   })
@@ -224,7 +224,7 @@ describe('mergeUserOverridesIntoReleasePatch', () => {
   })
 
   it('llm-pi-ai 始终把 lcoder-cloud.baseURL 物化成本次地址', () => {
-    const existing = `${UNIT_RELEASE}- id: llm-pi-ai\n  config:\n    providers:\n      lcoder-cloud:\n        baseURL: !!js process.env.LCODER_CLOUD_BASE_URL || 'https://old.test/v1'\n        models:\n          - id: my-model\n`
+    const existing = `${UNIT_RELEASE}- id: llm-pi-ai\n  config:\n    providers:\n      lcoder-cloud:\n        baseURL: !!js process.env.MANIU_CLOUD_BASE_URL || 'https://old.test/v1'\n        models:\n          - id: my-model\n`
     const merged = mergeUserOverridesIntoReleasePatch(UNIT_RELEASE, existing, 'https://new.test/v1')
     expect(userSection(merged)).toContain("baseURL: 'https://new.test/v1'")
     expect(userSection(merged)).not.toContain('!!js')
@@ -295,13 +295,13 @@ describe('materializeReleaseProfile', () => {
     const home = scratch()
     const sources = scratch()
     writeSource(sources)
-    process.env.LCODER_CLOUD_BASE_URL = 'https://first.test/v1'
+    process.env.MANIU_CLOUD_BASE_URL = 'https://first.test/v1'
     const patchPath = join(materializeReleaseProfile(home, sources), 'cordis.patch.yml')
     const factory = readFileSync(patchPath, 'utf8')
     expect(lastDefaultModel(factory)).toBe('lcoder-cloud/hy4-flash-free')
 
     writeFileSync(patchPath, `${factory}${USER_EDITS}`)
-    process.env.LCODER_CLOUD_BASE_URL = 'https://second.test/v1'
+    process.env.MANIU_CLOUD_BASE_URL = 'https://second.test/v1'
     materializeReleaseProfile(home, sources)
 
     const merged = readFileSync(patchPath, 'utf8')

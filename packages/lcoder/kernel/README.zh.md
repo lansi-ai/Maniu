@@ -38,7 +38,7 @@ kind: "package-reference"
     - id: lcoder-kernel
       name: '@maniu/kernel'
       config:
-        root: !!js process.env.LCODER_SPEC_ROOT || undefined
+        root: !!js process.env.MANIU_SPEC_ROOT || undefined
 ```
 
 | 字段 | 默认值 | 含义 |

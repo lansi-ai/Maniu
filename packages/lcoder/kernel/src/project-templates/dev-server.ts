@@ -1,7 +1,7 @@
 /**
  * 项目模板的本地预览服务：按工作区隔离管理 `node server.mjs` 子进程。
  *
- * 子进程固定 `PORT=0` 让系统分配端口，只认 stdout 的 `LCODER_READY_URL=...`
+ * 子进程固定 `PORT=0` 让系统分配端口，只认 stdout 的 `MANIU_READY_URL=...`
  * 作为就绪信号；10 秒内没等到就中文报错并杀掉进程。停止时先 SIGTERM，
  * 1.5 秒内没退出再兜底 SIGKILL，并等待进程真正退出，避免留下孤儿与占用端口。
  */
@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path'
 import type { DevServerInput, DevServerStatus } from './types.js'
 
 /** 就绪信号前缀；子进程只在监听成功后输出一次。 */
-export const DEV_READY_PREFIX = 'LCODER_READY_URL='
+export const DEV_READY_PREFIX = 'MANIU_READY_URL='
 
 /** 等待就绪的超时时间。 */
 const READY_TIMEOUT_MS = 10_000
@@ -133,9 +133,9 @@ export class ProjectDevServers {
           rejectReady(error)
           return
         }
-        const match = /LCODER_READY_URL=(https?:\/\/[^\s]+)/u.exec(stdout)
+        const match = /MANIU_READY_URL=(https?:\/\/[^\s]+)/u.exec(stdout)
         if (match === null || match[1] === undefined) {
-          rejectReady(new Error('预览服务已启动但没有输出 LCODER_READY_URL'))
+          rejectReady(new Error('预览服务已启动但没有输出 MANIU_READY_URL'))
           return
         }
         try {

@@ -25,11 +25,11 @@ The development ledger remains `docs/tasks.yaml`; product data remains `.spec/`.
 | Updater cache directory | maniu-updater |
 | Copyright line | Copyright © Maniu |
 
-The application identifier is supplied through `LCODER_APP_ID`, which maps to the existing `DSH_DESKTOP_APP_ID` input. The product name, protocol name, and artifact prefix are Maniu defaults in the packaging configuration; they are not per-machine settings. The Windows installer, Start Menu entry, uninstall entry, About panel, macOS bundle name, and Dock label all derive from the same product name, so changing it in one place changes every visible identity.
+The application identifier is supplied through `MANIU_APP_ID`, which maps to the existing `DSH_DESKTOP_APP_ID` input. The product name, protocol name, and artifact prefix are Maniu defaults in the packaging configuration; they are not per-machine settings. The Windows installer, Start Menu entry, uninstall entry, About panel, macOS bundle name, and Dock label all derive from the same product name, so changing it in one place changes every visible identity.
 
 ### 1.2 Version scheme
 
-Maniu release versions are independent of the upstream baseline `0.2.2-alpha.2`. Source manifests keep the upstream version so an upstream sync does not conflict on version lines; the release version is supplied at packaging time through `LCODER_RELEASE_VERSION` and becomes the installed application version, the artifact version, and the feed version. Maniu starts at `0.1.0`.
+Maniu release versions are independent of the upstream baseline `0.2.2-alpha.2`. Source manifests keep the upstream version so an upstream sync does not conflict on version lines; the release version is supplied at packaging time through `MANIU_RELEASE_VERSION` and becomes the installed application version, the artifact version, and the feed version. Maniu starts at `0.1.0`.
 
 The following forms are the only accepted release versions:
 
@@ -123,20 +123,20 @@ Each package embeds one generic provider whose URL is that target's feed directo
 
 | Maniu variable | Internal variable | Purpose |
 |---|---|---|
-| LCODER_APP_ID | DSH_DESKTOP_APP_ID | Application identifier |
-| LCODER_UPDATE_ENV | DSH_DESKTOP_AUTO_UPDATE_ENV | Select test or production destination |
-| LCODER_UPDATE_CHANNEL | DSH_DESKTOP_UPDATE_CHANNEL | Select latest or nightly |
-| LCODER_RELEASE_VERSION | DSH_DESKTOP_RELEASE_VERSION | Independent Maniu release version |
-| LCODER_UPDATE_ORIGIN | DOWNLOAD_TEST_ORIGIN or DOWNLOAD_PROD_ORIGIN | Public origin of the selected deployment |
-| LCODER_UPDATE_PREFIX | DSH_DESKTOP_UPDATE_PREFIX | Object prefix, `lcoder-desk` by default |
-| LCODER_DOWNLOAD_BUCKET | DOWNLOAD_TEST_COS_BUCKET or DOWNLOAD_PROD_COS_BUCKET | Selected COS bucket |
-| LCODER_DOWNLOAD_SECRET_ID | DOWNLOAD_TEST_COS_SECRET_ID or DOWNLOAD_PROD_COS_SECRET_ID | Selected COS SecretId |
-| LCODER_DOWNLOAD_SECRET_KEY | DOWNLOAD_TEST_COS_SECRET_KEY or DOWNLOAD_PROD_COS_SECRET_KEY | Selected COS SecretKey |
-| LCODER_DOWNLOAD_RELEASE_ID | DOWNLOAD_TEST_RELEASE_ID | Test release directory |
-| LCODER_DOWNLOAD_EO_ZONE_ID | DOWNLOAD_PROD_EO_ZONE_ID | Production CDN purge zone |
-| LCODER_PRODUCT_NAME | DSH_DESKTOP_PRODUCT_NAME | Product name and bundle name |
-| LCODER_PROTOCOL_SCHEME | DSH_DESKTOP_PROTOCOL_SCHEME | Deep-link scheme |
-| LCODER_UNSIGNED_UPDATER | DSH_DESKTOP_UNSIGNED_UPDATER | Embed the feed in an unsigned package (§4.1) |
+| MANIU_APP_ID | DSH_DESKTOP_APP_ID | Application identifier |
+| MANIU_UPDATE_ENV | DSH_DESKTOP_AUTO_UPDATE_ENV | Select test or production destination |
+| MANIU_UPDATE_CHANNEL | DSH_DESKTOP_UPDATE_CHANNEL | Select latest or nightly |
+| MANIU_RELEASE_VERSION | DSH_DESKTOP_RELEASE_VERSION | Independent Maniu release version |
+| MANIU_UPDATE_ORIGIN | DOWNLOAD_TEST_ORIGIN or DOWNLOAD_PROD_ORIGIN | Public origin of the selected deployment |
+| MANIU_UPDATE_PREFIX | DSH_DESKTOP_UPDATE_PREFIX | Object prefix, `lcoder-desk` by default |
+| MANIU_DOWNLOAD_BUCKET | DOWNLOAD_TEST_COS_BUCKET or DOWNLOAD_PROD_COS_BUCKET | Selected COS bucket |
+| MANIU_DOWNLOAD_SECRET_ID | DOWNLOAD_TEST_COS_SECRET_ID or DOWNLOAD_PROD_COS_SECRET_ID | Selected COS SecretId |
+| MANIU_DOWNLOAD_SECRET_KEY | DOWNLOAD_TEST_COS_SECRET_KEY or DOWNLOAD_PROD_COS_SECRET_KEY | Selected COS SecretKey |
+| MANIU_DOWNLOAD_RELEASE_ID | DOWNLOAD_TEST_RELEASE_ID | Test release directory |
+| MANIU_DOWNLOAD_EO_ZONE_ID | DOWNLOAD_PROD_EO_ZONE_ID | Production CDN purge zone |
+| MANIU_PRODUCT_NAME | DSH_DESKTOP_PRODUCT_NAME | Product name and bundle name |
+| MANIU_PROTOCOL_SCHEME | DSH_DESKTOP_PROTOCOL_SCHEME | Deep-link scheme |
+| MANIU_UNSIGNED_UPDATER | DSH_DESKTOP_UNSIGNED_UPDATER | Embed the feed in an unsigned package (§4.1) |
 
 The Maniu names are the release configuration contract. One alias step in the package environment loader maps them onto the internal names that upstream scripts already read, so the rest of the packaging code keeps its existing inputs. The same step supplies the Maniu product name, application identifier, deep-link scheme, artifact prefix, fixed-download name prefix, object prefix, updater cache directory, and release tag prefix, which `apps/desktop/scripts/desktop-product-identity.mjs` owns; a release environment that declares none of these internal names keeps the upstream identity. The target dotenv files use the Maniu names; real secrets never enter the repository. The internal names stay internal and are not a second public contract.
 
@@ -187,7 +187,7 @@ The Maniu names are the release configuration contract. One alias step in the pa
 - An unsigned NSIS installer and executable carry no Authenticode signature. Windows SmartScreen shows an unknown-publisher warning, and some managed machines block the download or the launch by policy.
 - The installer is per-user and does not require elevation, so an unsigned build can still install and run after the user accepts the warning.
 - Update packages are checked against the SHA-512 values in the feed, not against a code signature. The mechanism may install an unsigned update, but this repository has not accepted that path and does not promise it.
-- An internal experiment may set `LCODER_UNSIGNED_UPDATER=1` to embed the feed in an unsigned package. The flag is off by default, is not a supported distribution path, and leaves both platforms' update results unverified.
+- An internal experiment may set `MANIU_UNSIGNED_UPDATER=1` to embed the feed in an unsigned package. The flag is off by default, is not a supported distribution path, and leaves both platforms' update results unverified.
 - An unsigned Windows build is an internal test artifact. It is not a public distribution artifact and must not be presented as one.
 
 ### 4.2 macOS unsigned
@@ -268,7 +268,7 @@ The Maniu names are the release configuration contract. One alias step in the pa
 | File | Planned change | Why it must change |
 |---|---|---|
 | apps/desktop/scripts/electron-builder-config.mjs | Product name, protocol, artifact prefix, updater cache directory, packaged product name, microphone description, unsigned updater opt-in | This file owns the bundle identity and the protocol registration; no plugin or profile can change them |
-| apps/desktop/scripts/desktop-package-environment.mjs | Map `LCODER_*` names to internal names and supply the Maniu identity; change the local default application identifier | The target dotenv loader is the one entry point for local packaging and upload |
+| apps/desktop/scripts/desktop-package-environment.mjs | Map `MANIU_*` names to internal names and supply the Maniu identity; change the local default application identifier | The target dotenv loader is the one entry point for local packaging and upload |
 | apps/desktop/scripts/desktop-auto-update-environment.mjs | Read the public origin for every deployment, resolve the object prefix and fixed-download names from the product identity | This file resolves every update destination and fixed-download name |
 | apps/desktop/scripts/desktop-build-version.mjs | Accept an independent Maniu release version that does not extend the upstream product version | The upstream validator forces every build version to extend `0.2.2-alpha.2` |
 | apps/desktop/scripts/package-target.ts | Maniu artifact names and the macOS application path | It names the DMG and drives the target build |
