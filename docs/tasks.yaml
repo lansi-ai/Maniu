@@ -5299,6 +5299,17 @@ tracks:
       dep: [T-465]
       inferred: false
       note: "改了什么：按用户决定全面改名 Maniu。身份段：appId ai.lansi.lcoder 改 ai.lansi.maniu、URL 协议 lcoder 改 maniu、updater 缓存目录与发布态 userData 目录改 Maniu（旧目录不搬运不删除）、产物与固定下载名文档改 Maniu、双击入口改名启动Maniu.cmd 与停止Maniu.cmd、产品名文案与三包 README 同步。环境变量段：LCODER_* 全部改 MANIU_*（MANIU_CLOUD_BASE_URL/ACCESS_TOKEN/REFRESH_TOKEN/GUEST_TOKEN、MANIU_DEBUG/DISABLE_GPU/SPEC_ROOT/CLIENT_DIST/HOST_PNPM/HOST_NODE_BIN/RELEASE_VERSION/SKIP_DEPLOY、MANIU_PROBE_*、MANIU_MAIN_CHECKOUT/READY_URL、MANIU_APP_ID/UPDATE_*/DOWNLOAD_*/PRODUCT_NAME/PROTOCOL_SCHEME 等），不保留旧名回退；启动脚本注入与读取、profile 物化、kernel cloud 读取、profile patch 的 apiKeyEnv、同步脚本、探针、测试与 README 同步。实际命令与结果：实现线 git grep LCODER_ 与 ai.lansi.lcoder 清零（tasks-html 历史投影保留一处）、三包 tsc -b exit 0、kernel/desktop 3 份 spec 51 passed、棘轮 207/218 与 58/58、git diff check 干净；主检出合入后 rebuild desktop 与 client，用启动Maniu.cmd 重启成功（日志标题 Maniu、云端远端 health 200），并迁移 .dsh-home/profiles/lcoder/cordis.patch.yml 用户覆盖段残留的旧环境变量名（唯一未被源模板刷新处）；CDP 实测窗口标题 Maniu、短信登录（占位号 + 固定 123456）成功、模型芯片慢牛云 · deepseek-v4.1-flash、真实短对话得到回复、usage 记录 settled 且 model 为 deepseek-v4.1-flash。未验项：未打包，EXE/安装器/协议注册与 %APPDATA%\\Maniu 实机未验；旧 userData 与旧凭据不迁移，升级后需重新登录；ipc 前缀 lcoder:*、window.lcoder、data-lcoder-* 属性、localStorage key、provider id lcoder-cloud、profiles/lcoder 目录与 packages/lcoder 目录本轮未改名，留待后续任务。未 push。"
+    - id: T-467
+      title: 运行时前缀与浏览器 API 改名 maniu
+      status: done
+      face: 工程
+      type: 修复
+      owner: lance
+      created: '2026-12-14'
+      date: '2026-12-14'
+      dep: [T-466]
+      inferred: false
+      note: "改了什么：IPC 通道 63 条 lcoder:* 全部改 maniu:*（desktop contract/ipc/preload 与 client 常量），client 自定义事件名 6 个改 maniu:*，浏览器 API window.lcoder 改 window.maniu（preload 暴露名、client 全局声明与 40 个调用点、52 个 spec 的 stub），预览 preload 的另两个全局 lcoderPrototypePreview 与 lcoderAudit 改 maniuPrototypePreview 与 maniuAudit；不改 data-lcoder-* 属性、.lcoder-* 类、localStorage 键、lcoder/ 错误码、provider id lcoder-cloud、profiles/lcoder、目录名与类型名 LcoderApi。实际命令与结果：实现线两条 git grep 清零，三包 tsc -b exit 0，desktop 7 份 spec 86 例通过，client 52 份 spec 通过（app-launch-route 4 例失败经 stash 对照确认为基线既有），棘轮 207/218 与 58/58，git diff check 干净；主检出合入后 rebuild desktop 与 client，用启动Maniu.cmd 重启成功，CDP 实测窗口标题 Maniu、已登录态保持、window.maniu 调 lcoderCloud/usage 成功、真实短对话仍走慢牛云 deepseek-v4.1-flash 并拿到回复。未验项：未跑 probe/smoke 脚本与 build:check；打包与协议注册仍未验；data-lcoder-* 等剩余名字留待后续任务。未 push。"
 
 milestones:
 - name: MVP-0 工作台本地跑通
