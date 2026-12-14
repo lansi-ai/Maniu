@@ -5310,6 +5310,17 @@ tracks:
       dep: [T-466]
       inferred: false
       note: "改了什么：IPC 通道 63 条 lcoder:* 全部改 maniu:*（desktop contract/ipc/preload 与 client 常量），client 自定义事件名 6 个改 maniu:*，浏览器 API window.lcoder 改 window.maniu（preload 暴露名、client 全局声明与 40 个调用点、52 个 spec 的 stub），预览 preload 的另两个全局 lcoderPrototypePreview 与 lcoderAudit 改 maniuPrototypePreview 与 maniuAudit；不改 data-lcoder-* 属性、.lcoder-* 类、localStorage 键、lcoder/ 错误码、provider id lcoder-cloud、profiles/lcoder、目录名与类型名 LcoderApi。实际命令与结果：实现线两条 git grep 清零，三包 tsc -b exit 0，desktop 7 份 spec 86 例通过，client 52 份 spec 通过（app-launch-route 4 例失败经 stash 对照确认为基线既有），棘轮 207/218 与 58/58，git diff check 干净；主检出合入后 rebuild desktop 与 client，用启动Maniu.cmd 重启成功，CDP 实测窗口标题 Maniu、已登录态保持、window.maniu 调 lcoderCloud/usage 成功、真实短对话仍走慢牛云 deepseek-v4.1-flash 并拿到回复。未验项：未跑 probe/smoke 脚本与 build:check；打包与协议注册仍未验；data-lcoder-* 等剩余名字留待后续任务。未 push。"
+    - id: T-468
+      title: 目录 lcoder 与 packages/lcoder 改名 maniu
+      status: done
+      face: 工程
+      type: 修复
+      owner: lance
+      created: '2026-12-14'
+      date: '2026-12-14'
+      dep: [T-467]
+      inferred: false
+      note: "改了什么：lcoder/ 目录 git mv 为 maniu/（86 文件，含启动Maniu.cmd、停止Maniu.cmd 与重置测试种子仓.cmd），packages/lcoder/{client,desktop,kernel,workspace} 改名为 packages/maniu/...（566 文件）；同步 pnpm-workspace、根与包 tsconfig 的 paths/references、根 package.json 脚本、Makefile、CI、gitignore、vitest 配置、脚本与文档路径，启动入口变成 maniu\\启动Maniu.cmd；手工补了 profile 装配源目录与 package-win 打包拷贝两处 join(...,'lcoder',变量)。pnpm-lock.yaml 的 importers 由 pnpm install --no-frozen-lockfile 自然更新（474/474 行映射，无依赖变动）；双语配对重录 6 对。实际命令与结果：实现线两条 git grep 清理（packages/lcoder 为零；lcoder/ 残留 97 行均属明确不动类别——lcoder/* 错误码、~/.lcoder 缓存、分支名、历史证据），pnpm install 成功（222 projects；首次因三个旧 junction 报 EPERM，删除后重跑成功），三包 tsc -b exit 0，profile/home/plugin 三份 spec 48 passed，棘轮 207/218 与 58/58，git diff check 干净、pre-commit 全绿。未验项：未跑 build/build:artifacts/build:check/根 typecheck/全量 vitest/test:docs；未实机重启桌面端与新启动脚本；.dsh-home 与 profiles/lcoder、lcoder:user-overrides 横幅、data-lcoder-*、.lcoder-*、localStorage 键、lcoder-cloud provider id、LcoderApi 类型名均未改，留后续任务（涉及已保存原型与用户设置的需双读兼容）。未 push。"
 
 milestones:
 - name: MVP-0 工作台本地跑通
