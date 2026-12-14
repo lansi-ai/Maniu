@@ -125,7 +125,7 @@ pnpm run dev:desktop > lcoder/desktop.log 2>&1     # 不要接管道；也不要
 
 看不到进度时先用 `start-desktop.cmd`，不要手拼 `Get-Content`——`.ps1` 必须带 UTF-8 BOM，否则 Windows PowerShell 5.1 会按 GBK 读中文并把脚本解析坏。
 
-Windows 下也可以双击 `lcoder\启动LCoder.cmd`、`lcoder\停止LCoder.cmd` 或 `lcoder\重置测试种子仓.cmd`。这些入口由 PowerShell 脚本显示中文状态，并在失败时等待按键后关闭。
+Windows 下也可以双击 `lcoder\启动Maniu.cmd`、`lcoder\停止Maniu.cmd` 或 `lcoder\重置测试种子仓.cmd`。这些入口由 PowerShell 脚本显示中文状态，并在失败时等待按键后关闭。
 
 ### 一条命令起两边：`start-all.cmd`
 
@@ -143,13 +143,13 @@ pnpm run dev:desktop > lcoder/desktop.log 2>&1
 
 `dev.ts`（旧壳）用 `...process.env` 起子进程，环境变量会传到宿主；新客户端的 `launch.mjs` 同样整份继承环境并原样交给宿主。改完必须重启实例。
 
-LCoder 的挂载在两种模式下位置不同。**新客户端**每次启动都会把 `lcoder/desktop-profile.patch.yml`、`host-only-profile.patch.yml`、`host-only-minimal.patch.yml`、`host-workbench.patch.yml` 拼成 `.dsh-home/profiles/lcoder/cordis.patch.yml`，插件按包名解析、开发态走仓根解析，因此不用手写 `link:`；改过装配源或 `lcoder/desktop-profile.slice.yml` 后重启实例即可生效。**旧壳**（`-Legacy`）仍用 `apps/desktop/.desktop-build/development/home/profiles/desktop/`：
-`cordis.patch.yml` 放 LCoder 段，`package.json` 里用 `link:` 指向**当前检出**的
+Maniu 的挂载在两种模式下位置不同。**新客户端**每次启动都会把 `lcoder/desktop-profile.patch.yml`、`host-only-profile.patch.yml`、`host-only-minimal.patch.yml`、`host-workbench.patch.yml` 拼成 `.dsh-home/profiles/lcoder/cordis.patch.yml`，插件按包名解析、开发态走仓根解析，因此不用手写 `link:`；改过装配源或 `lcoder/desktop-profile.slice.yml` 后重启实例即可生效。**旧壳**（`-Legacy`）仍用 `apps/desktop/.desktop-build/development/home/profiles/desktop/`：
+`cordis.patch.yml` 放 Maniu 段，`package.json` 里用 `link:` 指向**当前检出**的
 `packages/lcoder/kernel` 与 `packages/lcoder/workspace`（worktree 里就跑 worktree 的包，别指回主仓）。`lcoder\scripts\rebuild.cmd profile` 会自动写这份 `package.json` 与 `node_modules/@maniu` 两条链接，`warm`/`claim` 在跳过构建时也会执行同一步。同一段保障在重拷运行副本后会按 `lcoder/desktop-profile.slice.yml` 自动套上三波减重切片，再跑合成校验逐个核对切片 id；任一 id 未命中（上游改名或移除）就打印全部未命中 id 并非零退出。
 
 ### 模型链路调试日志
 
-`LCODER_DEBUG=1` 启动桌面实例时，主进程把模型链的边界事件（`turn/start`、`llm/retry`、`llm/retry-started`、`turn/end`、流错误与重连快照）追加到 `lcoder/logs/model-debug.log`，每行带事件类型、重试次数、云端请求号、上游状态与截断文案；正文与思考增量不记，`sk-` 与 Bearer 令牌会脱敏，默认关闭。云端侧对应开关是 `OPENCODE_DEBUG_UPSTREAM`（见 LCoder-cloud 的 `docs/a3-local-dev.md`），开启后网关日志记录上游状态、是否带会话头、截断脱敏的响应体与异常类型；两侧都不记请求头与密钥。起法：`$env:LCODER_DEBUG='1'; lcoder\scripts\start-desktop.cmd -Fast`。聊天页在重试期显示「模型暂时不可用，正在重试 n/max」，最终失败显示「模型请求失败」与「请求号：req_…」，同一请求号可在 `lcoder/logs/cloud-api.log` 与 `model-debug.log` 里对上。
+`LCODER_DEBUG=1` 启动桌面实例时，主进程把模型链的边界事件（`turn/start`、`llm/retry`、`llm/retry-started`、`turn/end`、流错误与重连快照）追加到 `lcoder/logs/model-debug.log`，每行带事件类型、重试次数、云端请求号、上游状态与截断文案；正文与思考增量不记，`sk-` 与 Bearer 令牌会脱敏，默认关闭。云端侧对应开关是 `OPENCODE_DEBUG_UPSTREAM`（见 Maniu-cloud 的 `docs/a3-local-dev.md`），开启后网关日志记录上游状态、是否带会话头、截断脱敏的响应体与异常类型；两侧都不记请求头与密钥。起法：`$env:LCODER_DEBUG='1'; lcoder\scripts\start-desktop.cmd -Fast`。聊天页在重试期显示「模型暂时不可用，正在重试 n/max」，最终失败显示「模型请求失败」与「请求号：req_…」，同一请求号可在 `lcoder/logs/cloud-api.log` 与 `model-debug.log` 里对上。
 
 ### 本机必读：桌面 profile 要配 `documentsDirectory`
 
@@ -193,7 +193,7 @@ pnpm --filter @maniu/workspace bundle   # 只重打外壳产物；start:desktop 
 
 装完先核一条再判门禁，`grep -o 'InstallationProbe = .*' node_modules/.pnpm/@botiverse+oar@0.67.0_patch_*/node_modules/@botiverse/oar/dist/contracts/installation.d.ts` 要带 `options?`——`pnpm-workspace.yaml` 给这个依赖打了补丁，新 tree 的 `pnpm install` 可能静默不应用，症状是 `packages/experimental/subagent-oar/src/run.ts:253` 报 TS2554、host compiler 退出 1、桌面产物链全断。`pnpm install --force` 即解；别把它记成上游类型错误（`lcoder/PITFALLS.md` W-09）。
 
-装配源进仓后，worktree 的桌面 profile 由脚本装配，不再手抄。`lcoder/desktop-profile.patch.yml` 是十个角色 preset 与 LCoder 段的唯一可审阅源，`rebuild.cmd profile`（`warm`/`claim` 在跳过构建时也会跑）把它连同本机本地段拷进本 worktree 的 `…/home/profiles/desktop/cordis.patch.yml`，并写出 `package.json` 的两条 `link:` 与 `node_modules/@maniu/{kernel,workspace}` 链接。仍要手工核三件：`documentsDirectory` 指向一个真实存在的目录、两条 `link:` 解析到**本 worktree** 的两个包（不是主检出）、十个 preset 的 `role` 各就各位（`dev` / `intake` / `architect` / `pm` / `git` / `ops` / `review` / `scheduler` / `flow` / `manager`；kernel 只挂在 preset 内，没有全局行）。十个 preset 各挂 `ask-user` 与一个 `isolate` 组里的 `compaction-basic`——web-app 在宿主面禁用了 compaction，preset 必须自己挂，且 compaction 是 isolate 服务。改过装配源或切片源（`lcoder/desktop-profile.slice.yml`）后重跑一次 `rebuild.cmd profile`，否则角色名册与减重切片不会更新；切片未命中合成清单时这次重建以非零退出。
+装配源进仓后，worktree 的桌面 profile 由脚本装配，不再手抄。`lcoder/desktop-profile.patch.yml` 是十个角色 preset 与 Maniu 段的唯一可审阅源，`rebuild.cmd profile`（`warm`/`claim` 在跳过构建时也会跑）把它连同本机本地段拷进本 worktree 的 `…/home/profiles/desktop/cordis.patch.yml`，并写出 `package.json` 的两条 `link:` 与 `node_modules/@maniu/{kernel,workspace}` 链接。仍要手工核三件：`documentsDirectory` 指向一个真实存在的目录、两条 `link:` 解析到**本 worktree** 的两个包（不是主检出）、十个 preset 的 `role` 各就各位（`dev` / `intake` / `architect` / `pm` / `git` / `ops` / `review` / `scheduler` / `flow` / `manager`；kernel 只挂在 preset 内，没有全局行）。十个 preset 各挂 `ask-user` 与一个 `isolate` 组里的 `compaction-basic`——web-app 在宿主面禁用了 compaction，preset 必须自己挂，且 compaction 是 isolate 服务。改过装配源或切片源（`lcoder/desktop-profile.slice.yml`）后重跑一次 `rebuild.cmd profile`，否则角色名册与减重切片不会更新；切片未命中合成清单时这次重建以非零退出。
 
 还有一条本机偏离：worktree 首启动时 `@electron/get` 下载 Electron 会对本机 GitHub 超时，先对拷主仓 `apps/desktop/.desktop-build/downloads` 缓存并设 `ELECTRON_SKIP_BINARY_DOWNLOAD=1`，否则 `start:desktop` 以 `aborted due to timeout` 退出。web 冒烟用的 `.dsh-home/profiles/web` 同样要装两条 `link:`，少一条就报 `2 entries did not activate`。
 
@@ -205,7 +205,7 @@ pnpm --filter @maniu/workspace bundle   # 只重打外壳产物；start:desktop 
 node lcoder/scripts/mock-cloud.mjs          # 监听 127.0.0.1:5091
 ```
 
-- 端点与 `LCoder-cloud/docs/api/openapi.yaml` 的桌面接入面一致：`/v1/auth/sms/send`、`register`、`login/sms`、`login/password`、`refresh`、`logout`、`/v1/me`、`/v1/guest/sessions`、`/v1/guest/session`、`/v1/models`、`/v1/chat/completions`（SSE）。
+- 端点与 `Maniu-cloud/docs/api/openapi.yaml` 的桌面接入面一致：`/v1/auth/sms/send`、`register`、`login/sms`、`login/password`、`refresh`、`logout`、`/v1/me`、`/v1/guest/sessions`、`/v1/guest/session`、`/v1/models`、`/v1/chat/completions`（SSE）。
 - 短信验证码固定 `123456`；access token 默认 900 秒，refresh token 每次刷新轮换。
 - 错误开关：
   ```sh

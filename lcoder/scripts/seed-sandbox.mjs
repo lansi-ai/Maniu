@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * LCoder 测试种子仓一键生成与重置脚本。
+ * Maniu 测试种子仓一键生成与重置脚本。
  *
  * 用途：在 `lcoder/seed-sandbox/` 下构建一个独立的、带 `.git` 与全态 `.spec/` 的
  * 演示产品仓（轻报销 LiteExpense），覆盖需求全生命周期（draft / confirmed / released）、
@@ -46,7 +46,7 @@ function parseArgs(argv) {
       i += 1
     } else if (arg === '-h' || arg === '--help') {
       console.log([
-        'LCoder 测试种子仓生成/重置工具',
+        'Maniu 测试种子仓生成/重置工具',
         '',
         '用法：',
         '  node lcoder/scripts/seed-sandbox.mjs [--reset | --force | --status] [--target <dir>]',
@@ -1010,9 +1010,9 @@ function buildSeedFiles() {
   }
 
   return {
-    'README.md': `# 轻报销 LiteExpense（LCoder 测试种子仓）
+    'README.md': `# 轻报销 LiteExpense（Maniu 测试种子仓）
 
-本目录是由 \`lcoder/scripts/seed-sandbox.mjs\` 生成的独立测试种子仓库，用于免走冗长前置流程、直接验收 LCoder 的各项需求/原型/任务/变更功能。
+本目录是由 \`lcoder/scripts/seed-sandbox.mjs\` 生成的独立测试种子仓库，用于免走冗长前置流程、直接验收 Maniu 的各项需求/原型/任务/变更功能。
 
 ## 内置测试数据速查
 - \`REQ-01\`（\`draft\` 草稿态）：带 R1 评审报告 + 可交互 HTML 原型 → 测草稿修改、评审处置、原型预览/点选修改、提变更禁选 S 级
@@ -2109,7 +2109,7 @@ async function resetSandbox(targetDir) {
   console.log(`[check] 种子仓单测通过：${testOut}`)
 
   run('git', ['init', '-b', 'main'], targetDir)
-  run('git', ['config', 'user.name', 'LCoder Seed'], targetDir)
+  run('git', ['config', 'user.name', 'Maniu Seed'], targetDir)
   run('git', ['config', 'user.email', 'seed@lcoder.local'], targetDir)
   run('git', ['add', '-A'], targetDir)
   run('git', ['commit', '-m', 'seed: initial LiteExpense baseline'], targetDir)
@@ -2123,7 +2123,7 @@ async function resetSandbox(targetDir) {
   console.log(`  测试种子仓已重置就绪（耗时 ${elapsed}s）`)
   console.log(`  仓库路径：${targetDir}`)
   console.log('================================================================')
-  console.log('在 LCoder「项目」页打开上方目录，即可直接验收：')
+  console.log('在 Maniu「项目」页打开上方目录，即可直接验收：')
   console.log('  - REQ-01（草稿 v1 · 送审锁定）：带 R1 待处理评审 + HTML 原型 → 测评审锁定禁改 / 评审处置 / 原型预览')
   console.log('  - REQ-02（已确认 v1）        ：已累计 2 次 [S级微调] → 测 S/M/L 分流、手动切换、真实跑 requirement_amend')
   console.log('  - REQ-03（已确认 v1）        ：已累计 4 次 [S级微调] → 再微调 1 次即触发第 5 次一致性核对提醒')

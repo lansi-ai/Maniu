@@ -2,7 +2,7 @@
   "name": "@maniu/desktop",
   "version": "0.0.0",
   "private": true,
-  "description": "LCoder 自研 Electron 壳（T-187 S1）",
+  "description": "Maniu 自研 Electron 壳（T-187 S1）",
   "type": "module",
   "main": "lib/types/main.js",
   "exports": {

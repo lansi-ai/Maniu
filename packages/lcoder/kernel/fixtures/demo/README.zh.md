@@ -1,4 +1,4 @@
-# demo —— LCoder 的被测仓库
+# demo —— Maniu 的被测仓库
 
 [English](README.md) | 中文
 
@@ -12,7 +12,7 @@
 | `.spec/tasks/T-01.yaml` | 起始状态 `drafting`——未签契约，模型不该能碰 `src/` |
 | `.spec/env.yaml` | `build`/`test` 是 `ai-auto`；`deploy-prod` 是 `human`（模型必须被拒） |
 
-把 `LCoder` 的 preset 指向 `.spec` 目录（不是仓库根）。
+把 `Maniu` 的 preset 指向 `.spec` 目录（不是仓库根）。
 
 预期：
 

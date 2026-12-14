@@ -1,4 +1,4 @@
-# LCoder project rules (PROJECT-RULES)
+# Maniu project rules (PROJECT-RULES)
 
 English | [中文](PROJECT-RULES.zh.md)
 
@@ -6,7 +6,7 @@ English | [中文](PROJECT-RULES.zh.md)
 
 ## 0. Project snapshot (read before starting)
 
-- **Product**: LCoder, a specification-driven development workbench for Windows and macOS desktop, packaging the `.spec` specification library, task state machine, and agent tool-surface control as a DeepSeek Harness plugin layer.
+- **Product**: Maniu, a specification-driven development workbench for Windows and macOS desktop, packaging the `.spec` specification library, task state machine, and agent tool-surface control as a DeepSeek Harness plugin layer.
 - **Stack**: TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 19 · XState v5 · Zustand v5 · TanStack Query v5
 - **Baseline**: DeepSeek Harness `0.2.2-alpha.2`, released 2026-10-30
 - **Current main line**: MVP-0, getting the workbench running locally and closing T-02
@@ -16,7 +16,7 @@ English | [中文](PROJECT-RULES.zh.md)
 ## 1. Hard red lines (project-specific · never violate)
 
 - 🚫 Do not modify any upstream file. When a modification is genuinely required, first add the file to [contact-surface.txt](../lcoder/contact-surface.txt) and record what and why in [UPSTREAM-BASELINE.md](../lcoder/UPSTREAM-BASELINE.md) §3.
-- 🚫 The task and specification YAML under `.spec` is the single source of truth for **LCoder product data**; the UI only reads it, and state-machine decisions never live in the UI. It is not this repository's development task ledger. The kernel is the only writer: a model may file a `drafting` task through `task_draft`, may create a `draft` specification entry through `spec_draft`, may write `.spec/project.yaml` through `project_draft`, and may record a `draft` proposal through `proposal_draft` or a `draft` requirement-change proposal through `requirement_propose`; it may not advance task state, sign a contract, approve or reject a proposal, write the flow configuration, or edit a specification entry that already exists.
+- 🚫 The task and specification YAML under `.spec` is the single source of truth for **Maniu product data**; the UI only reads it, and state-machine decisions never live in the UI. It is not this repository's development task ledger. The kernel is the only writer: a model may file a `drafting` task through `task_draft`, may create a `draft` specification entry through `spec_draft`, may write `.spec/project.yaml` through `project_draft`, and may record a `draft` proposal through `proposal_draft` or a `draft` requirement-change proposal through `requirement_propose`; it may not advance task state, sign a contract, approve or reject a proposal, write the flow configuration, or edit a specification entry that already exists.
 - 🚫 The target platforms are Windows and macOS desktop; handle paths per platform — Windows drive letters, backslashes, and case-insensitive comparison, macOS POSIX separators and default case-insensitive volumes canonicalized through the native real path before comparison.
 - 🚫 `contract_sign`, `task_bind`, `task_contract`, `task_assign`, `task_split_ready`, `proposal_approve`, `proposal_reject` and `flow_save` are never registered as model tools: they sign a contract, claim a task for a session, advance a signed task from `drafting` to `contracted`, assign a job role to a task, advance a split task with a role straight to `contracted` using the requirement document as its contract basis, accept a proposal (applying its `requirement_change` payload into the requirement body), reject a proposal, and write the project flow configuration. Only a human may invoke them. **Signing may also be delegated to AI under three compensating gates, decided by the user on 2026-11-06**: `sign: auto` in `.spec/automation.yaml`, an empty `Task.scope.irreversible`, and non-empty review evidence for that contract (`review*.log`). All three must hold; an agent signature records `by: agent`, its `actor` preset, and the authorizing policy path, hash, and time. A task with any irreversible item is always signed by a human — P3 rejects every agent signature whose gates do not hold, and invalidates a signature whose hash no longer covers the contract body.
 - 🚫 `.spec/automation.yaml` never carries external irreversible actions. `push`, deployment, registry edits, and external-environment changes are always human; the schema rejects such keys instead of ignoring them.
@@ -39,7 +39,7 @@ English | [中文](PROJECT-RULES.zh.md)
 |---|---|
 | Specification entries | `.spec/spec/rules.yaml` |
 | State-machine definitions | `.spec/spec/states/*.yaml` |
-| Product task data (LCoder runtime) | `.spec/tasks/T-xx.yaml` |
+| Product task data (Maniu runtime) | `.spec/tasks/T-xx.yaml` |
 | Product task contracts | `.spec/contracts/<ID>.contract.yaml` |
 | Product automation policy (per-action switches, stop conditions, task scope) | `.spec/automation.yaml` |
 | Resident scheduler sessions (one scheduler and one flow-control session per repository) | `.spec/agents.yaml` (`schedulerSession`, `flowSession`) |
@@ -84,13 +84,13 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 - C grade means at most two files and no contract, persistence, package boundary, host surface, profile, or cloud change. Grade up when in doubt.
 - Batch the C fixes from one user message into one task, one build, and one merge; do not open a window per item.
 - Never skip typecheck, targeted specs, or the check for the touched surface. Only duplicated full-suite runs, artifact rebuilds unrelated to the change, and M3/C4 are dropped.
-- **LCoder single-package fast lane (no upstream file touched):** grade C (≤3 files, local to one package) runs `lcoder\scripts\fast-check.cmd -Specs <touched spec>` — single-package typecheck, `oxlint packages/lcoder`, the targeted spec, and the single-package rebuild; full-repo build:artifacts, whole-repo `pnpm typecheck`, whole-repo `pnpm lint`, and full vitest are forbidden. Grade B (only `packages/lcoder/*`, no cross-package public contract change) runs `lcoder\scripts\fast-check.cmd` — touched-package typecheck, oxlint, touched-package vitest, single-package rebuild; add `verify-client-ui-i18n` when client dictionaries change.
+- **Maniu single-package fast lane (no upstream file touched):** grade C (≤3 files, local to one package) runs `lcoder\scripts\fast-check.cmd -Specs <touched spec>` — single-package typecheck, `oxlint packages/lcoder`, the targeted spec, and the single-package rebuild; full-repo build:artifacts, whole-repo `pnpm typecheck`, whole-repo `pnpm lint`, and full vitest are forbidden. Grade B (only `packages/lcoder/*`, no cross-package public contract change) runs `lcoder\scripts\fast-check.cmd` — touched-package typecheck, oxlint, touched-package vitest, single-package rebuild; add `verify-client-ui-i18n` when client dictionaries change.
 - **Full-repo gate** (`build:artifacts` + `build:check` + whole-repo `pnpm typecheck`) runs only before an A-grade milestone or release, when a file listed in `lcoder/contact-surface.txt` is touched, or when the cross-package build export surface changes.
 
 ### Start process (grades A/B)
 
 1. Read [active-context.md](active-context.md) and confirm the work matches the current focus and next step.
-2. Read `docs/tasks.yaml` and `docs/PROJECT-RULES.md`; confirm the task's grade, scope, and required evidence. Read `.spec` only when developing LCoder's specification-library features; the example task `DEMO-01` is not a development task.
+2. Read `docs/tasks.yaml` and `docs/PROJECT-RULES.md`; confirm the task's grade, scope, and required evidence. Read `.spec` only when developing Maniu's specification-library features; the example task `DEMO-01` is not a development task.
 3. Confirm the contract in one sentence: input/output, failure boundaries, MVP boundary; when the user has explicitly authorized the scope, downgrade to an internal check.
 4. Code: contract first → implementation → tests; one task touches 1–3 files; no TODO stubs.
 
@@ -99,7 +99,7 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 - [ ] `pnpm typecheck` is green
 - [ ] `pnpm lint` is green
 - [ ] `pnpm exec vitest run packages/lcoder` is green; run the repository-wide `pnpm test` when an upstream shared surface changes
-- [ ] LCoder-only changes follow the single-package fast lane above (`fast-check.cmd`), not the full-repo gates; the full-repo gate is required only for the A-grade, upstream-contact, or export-surface cases listed there
+- [ ] Maniu-only changes follow the single-package fast lane above (`fast-check.cmd`), not the full-repo gates; the full-repo gate is required only for the A-grade, upstream-contact, or export-surface cases listed there
 - [ ] Grade C follows the fast lane above: targeted specs replace the full `packages/lcoder` run
 - [ ] `pnpm run test:docs` is green when documents or package READMEs change
 - [ ] Development evidence: gate output is recorded in the `docs/tasks.yaml` task note or the commit message; `.spec/evidence` serves product tasks only
@@ -132,8 +132,8 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 | [desktop-release.md](desktop-release.md) | Desktop release identity, update source, signing gap, and macOS adaptation |
 | `docs/tasks.yaml` | Development ledger (dev-flow, single source) |
 | `docs/tasks-html/index.html` | Offline task board (generated from the development ledger, never edited by hand) |
-| `.spec/spec/rules.yaml` | Product specification entries (LCoder runtime) |
-| `.spec/tasks/` | Product task data (LCoder runtime, not the development ledger) |
+| `.spec/spec/rules.yaml` | Product specification entries (Maniu runtime) |
+| `.spec/tasks/` | Product task data (Maniu runtime, not the development ledger) |
 | `.spec/contracts/` | Task contracts |
 | `.spec/proposals/` | Product proposals awaiting a human decision |
 | `.spec/evidence/` | Completion evidence |
@@ -149,7 +149,7 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 
 ## 6. Environment notes
 
-- **Isolation is a product constraint, not a preference.** LCoder development and verification must not depend on whether this machine has the packaged desktop app or a `dsh` install, and must not change those installs either. Every run points `DSH_HOME` at a directory inside the repository (`.dsh-home/` at the repo root, ignored; a worktree uses its own in-repo home), and desktop `userData` stays on `apps/desktop/.desktop-build/development/electron-user-data`, which `apps/desktop/scripts/dev.ts` already defaults to. Forbidden: writing `~/.dsh`, writing `AppData`, touching the registry, installing or uninstalling an application, and killing a process this session did not start.
+- **Isolation is a product constraint, not a preference.** Maniu development and verification must not depend on whether this machine has the packaged desktop app or a `dsh` install, and must not change those installs either. Every run points `DSH_HOME` at a directory inside the repository (`.dsh-home/` at the repo root, ignored; a worktree uses its own in-repo home), and desktop `userData` stays on `apps/desktop/.desktop-build/development/electron-user-data`, which `apps/desktop/scripts/dev.ts` already defaults to. Forbidden: writing `~/.dsh`, writing `AppData`, touching the registry, installing or uninstalling an application, and killing a process this session did not start.
 - **On this machine the desktop profile must set `documentsDirectory`.** The Host's system-Documents lookup wedges here, which parks `workspace/initializeDefault` forever and blocks `workspace/create` behind the registry queue with no error anywhere. Measured on one code base and one in-repo home, changing only that line: without it both calls stay unanswered and `storages/workspace.json` holds at 227 bytes with `workspaceIds` empty; with it all 22 calls answer and the file grows to 758 bytes with the default workspace registered. This is a workaround for a machine-specific hang. The namespace not recovering on its own is a design characteristic (`commands.ts` declares no deadline), and whether the 10 s lookup timeout bounds the wait is unproven; see `lcoder/RUN.md` for the patch snippet.
 - Node must be `>=24.9.0`; on this machine use `pnpm env use --global 24` and do not change the system Node.
 - First install: `pnpm install`; before the first launch run `pnpm run build:artifacts`.

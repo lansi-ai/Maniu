@@ -2,7 +2,7 @@
 
 ## 0. 背景与现状
 
-LCoder 客户端与 Kernel 已完成官方资源托管的前端/本地链路（2026-11-30 已合入主线）：
+Maniu 客户端与 Kernel 已完成官方资源托管的前端/本地链路（2026-11-30 已合入主线）：
 
 - Kernel `CloudApi` 已实现 6 个 `/v1/resources*` 调用（含 ETag/304、409 映射）与 `~/.lcoder/cloud-resources-cache/` 缓存、SHA-256 校验、脱敏打包（`.tar.gz`，≤5 MiB）；
 - 客户端已实现资源库三栏云端合并、断网/404 静默回退、管理员维护模式、行业模板/单页模板编辑器、覆盖更新（`expectedRevision`）与 Studio 发布；

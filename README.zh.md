@@ -39,7 +39,7 @@ Maniu 是面向小团队的 AI 原生交付工作台：你说清一个需求，a
 ```sh
 pnpm install
 pnpm run build:artifacts
-lcoder\启动LCoder.cmd
+lcoder\启动Maniu.cmd
 ```
 
 启动器会停掉本检出的旧实例、复用当前构建、拉起桌面端，并就绪后打印带 token 的地址。它会把 `LCODER_CLOUD_BASE_URL` 注入 Web 与桌面子进程；不沿用默认地址时，把它指向你的慢牛云部署（例如 `https://<host>/v1`）。改过源码后，用 `lcoder\scripts\rebuild.cmd` 只重建受影响的层（`client`、`kernel`、`desktop`、`profile` 或 `all`），按输出提示重启或刷新窗口。

@@ -1,4 +1,4 @@
-# LCoder 自己的 patch 层。
+# Maniu 自己的 patch 层。
 #
 # 两行：一行给宿主（agent 侧的工具），一行给浏览器（工作台页签）。上游的
 # `packages/bundle/web-app/cordis.patch.yml` 一个字都不改——patch 是叠加的，

@@ -20,11 +20,11 @@ export const ARTIFACTS_DIR = join(BUILD_ROOT, 'artifacts')
 
 /** Maniu 发布身份：appId、产品名、协议与产物前缀。 */
 export const IDENTITY = {
-  appId: 'ai.lansi.lcoder',
+  appId: 'ai.lansi.maniu',
   productName: 'Maniu',
-  protocolScheme: 'lcoder',
+  protocolScheme: 'maniu',
   artifactPrefix: 'maniu-',
-  updaterCacheDirName: 'lcoder-updater',
+  updaterCacheDirName: 'maniu-updater',
 }
 
 /** NSIS 安装向导语言；与旧壳的 8 种安装界面语言一致。 */

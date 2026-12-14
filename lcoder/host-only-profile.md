@@ -8,7 +8,7 @@
 - **实测最小组合是 89 个启用行**（H2）。再删 14 行（H3）宿主仍能起、API 仍应答，但 `session/create` 返回 `agent-preset/invalid`：默认 `standard` preset 的 12 个工具行在等 8 个宿主服务。所以 89 行是**当前默认 preset 下**的下限，不是宿主本身的下限。
 - 必须保留的 `dsh-client-*` 包只有两个，且都是它们的**宿主半**：`connection`（`/api` 路由、鉴权、mux 升级）与 `file-upload`（`fileUploads` 服务，`session-controller` 的 static inject 里点名）。`modules`、`client-hmr`、`ui-*`、`locale`、`shortcuts`、`ui-renderer` 等全部可关。
 - 另外 `api-remotes`（不叫 `dsh-client-*`，但属客户端装配）也必须保留：它的宿主入口把 `$events` 事件源注册到 `typertGateway`。
-- 对 T-184 的影响：M4 的「宿主-only profile 变体」没有启动阻断；S1 可以直接用本实验的 89 行组合起步。真正的新增约束来自 LCoder 自己的 preset——十个角色挂的工具会重新拉高宿主下限，需在 preset 落地后重测。
+- 对 T-184 的影响：M4 的「宿主-only profile 变体」没有启动阻断；S1 可以直接用本实验的 89 行组合起步。真正的新增约束来自 Maniu 自己的 preset——十个角色挂的工具会重新拉高宿主下限，需在 preset 落地后重测。
 - 对 S1 的一个具体提示：`$events` 要求 `/connect` 时声明 `interactions=answer`；声明 `none` 会收到 `gateway/interactions-forbidden`。新壳的适配层必须按 `answer` 换 cookie。
 
 ## 1. 实验条件
@@ -177,7 +177,7 @@ H3 在 H2 基础上再关 14 行后，宿主仍正常起、`session/list` 仍应
 
 - **M4 的宿主-only profile 变体没有阻断**。R5 可以照本实验落地：关 84 行 + 保留 §4.1 的硬必需行；`git diff` 不会碰上游源码。
 - **S1 的启动路径可以照抄 H2**：先 89 行起宿主，跑「建会话 → 列表 → follow → 发消息」。注意 S1 需要真实模型才会产生流式回复，实验只验到 follow 首帧。
-- **下限会被 LCoder preset 抬高**。十个 LCoder 角色挂的是 kernel 工具（`cmd_run`、`task_*`、`spec_*` 等），它们需要 shell/sandbox/fs 一类服务；`standard` preset 的 8 个服务依赖只是第一条证据。preset 落地后要重跑一次本实验的 H2 口径。
+- **下限会被 Maniu preset 抬高**。十个 Maniu 角色挂的是 kernel 工具（`cmd_run`、`task_*`、`spec_*` 等），它们需要 shell/sandbox/fs 一类服务；`standard` preset 的 8 个服务依赖只是第一条证据。preset 落地后要重跑一次本实验的 H2 口径。
 - **token 公告点要提前设计**。新壳从 `desktop-host` 的 `ready.url` 拿 token，而 URL 行由 `web-runtime` 打印。若新 profile 去掉 `web-runtime`，必须自带等价的 ready/token 通道，否则壳拿不到 cookie。
 - **`$events` 必须 `interactions=answer`**。这条要写进适配层的 `/connect` 实现与冒烟断言，不能只验一元 RPC。
 - **前端静态资源**：`web-runtime` 仍会挂 `frontend-static` 指向上游 `dsh-web-frontend/dist`。本实验没有改它；新壳换自己的 dist 是独立一步（未验，见 §7）。
@@ -196,7 +196,7 @@ H3 在 H2 基础上再关 14 行后，宿主仍正常起、`session/list` 仍应
 - 未跑真实模型回合：没有凭据，只验到 `session/follow` 首帧与 `session/create`。
 - 未验 `workspace.follow`（用 `session.follow` 代替）；未验 `workspace/create` 与目录选择。
 - 未验审批/提问的 waterfall 回执往返。
-- 未测 LCoder 十个 preset 的宿主依赖闭包（当前只有 `standard` 的证据）。
+- 未测 Maniu 十个 preset 的宿主依赖闭包（当前只有 `standard` 的证据）。
 - 未验证自定义小 preset 方案能否真的把 89 行继续压低。
 - 未验证 `frontend-static` 换成本地新客户端 dist。
 - 未做 macOS/Linux；本实验只在 win32 上跑。

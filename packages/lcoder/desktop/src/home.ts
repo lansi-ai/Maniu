@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path'
 /**
  * 发布态 Electron userData 目录名。
  *
- * 品牌改名不搬走已发布版本的设置与登录缓存，因此这里保持改名前的目录名；
- * 它与产品显示名、安装目录和 exe 名无关。
+ * 与产品显示名、安装目录和 exe 名同源；改名前写下的设置与登录缓存留在旧目录，
+ * 不搬运也不删除。
  */
-export const RELEASED_USER_DATA_DIRECTORY = 'LCoder'
+export const RELEASED_USER_DATA_DIRECTORY = 'Maniu'
 
 /**
  * 解析发布态的 Electron userData 目录。

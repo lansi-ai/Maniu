@@ -39,7 +39,7 @@ Requirements are Node `>=24.9.0` and pnpm.
 ```sh
 pnpm install
 pnpm run build:artifacts
-lcoder\启动LCoder.cmd
+lcoder\启动Maniu.cmd
 ```
 
 The launcher stops previous instances of this checkout, reuses the current build, starts the desktop app, and prints the tokenized address when it is ready. It injects `LCODER_CLOUD_BASE_URL` into the web and desktop processes; point it at your Maniu Cloud deployment (for example `https://<host>/v1`) when you are not using the configured default. After a source change, rebuild only the affected layer with `lcoder\scripts\rebuild.cmd` (`client`, `kernel`, `desktop`, `profile`, or `all`) and restart or refresh as its output suggests.

@@ -1,5 +1,5 @@
 ---
-description: "LCoder's Electron shell for T-187 S1, T-190 M3, and T-191 M1: a frameless window with synchronized maximize state and drag regions, a supervised host profile process, a self-written token-to-cookie/unary-POST/WS-mux/$events link layer with waterfall outcomes, a localized menu and tray, and a narrow renderer IPC surface."
+description: "Maniu's Electron shell for T-187 S1, T-190 M3, and T-191 M1: a frameless window with synchronized maximize state and drag regions, a supervised host profile process, a self-written token-to-cookie/unary-POST/WS-mux/$events link layer with waterfall outcomes, a localized menu and tray, and a narrow renderer IPC surface."
 kind: "package-reference"
 ---
 

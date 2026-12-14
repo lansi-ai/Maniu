@@ -56,7 +56,7 @@ const FIRST_PARTY = new Set([
   '@deepseek-ai/node-addon-system-linux-x64',
 ])
 
-/** Self-hosted font assets distributed with LCoder; not npm dependencies. */
+/** Self-hosted font assets distributed with Maniu; not npm dependencies. */
 const BUNDLED_FONT_ASSETS = [{
   asset: 'Inter Variable (`InterVariable.woff2`)',
   version: '4.66',
@@ -815,7 +815,7 @@ ${vendored.map(row => `| \`${row.npmName}\` | \`${row.upstreamName}\` | [${row.s
 
 ## Bundled font assets
 
-LCoder distributes the following font with its desktop shell; no font is fetched from a network at runtime.
+Maniu distributes the following font with its desktop shell; no font is fetched from a network at runtime.
 
 | Asset | Version | License | Source | License file |
 | --- | --- | --- | --- | --- |

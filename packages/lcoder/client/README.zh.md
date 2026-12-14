@@ -1,5 +1,5 @@
 ---
-description: "LCoder 自研渲染端的 T-187 S1、T-189 M2、T-190 M3 与 T-191 M1 骨架：账号门禁支持验证码/密码登录与个人中心，聊天经 follow 渲染流式正文、过程组、审批/提问卡、附件、模型 chip 与上下文用量，工作台经宿主 workspaceFiles 投影 .spec，并带模型、皮肤、字体、语言与更新等系统面。"
+description: "Maniu 自研渲染端的 T-187 S1、T-189 M2、T-190 M3 与 T-191 M1 骨架：账号门禁支持验证码/密码登录与个人中心，聊天经 follow 渲染流式正文、过程组、审批/提问卡、附件、模型 chip 与上下文用量，工作台经宿主 workspaceFiles 投影 .spec，并带模型、皮肤、字体、语言与更新等系统面。"
 kind: "package-reference"
 ---
 
@@ -10,7 +10,7 @@ kind: "package-reference"
 <a id="summary"></a>
 ## 概述
 
-`@maniu/client` 是 LCoder 自研的 Electron 渲染端：账号门禁与个人中心、基于 follow 的聊天与过程组、审批/提问卡、附件与模型 chip、`.spec` 工作台，以及模型、外观、字体、语言与更新设置。所有宿主访问都经 preload 暴露的窄 IPC；渲染端没有 Node、没有 `fetch`、没有宿主 cookie。
+`@maniu/client` 是 Maniu 自研的 Electron 渲染端：账号门禁与个人中心、基于 follow 的聊天与过程组、审批/提问卡、附件与模型 chip、`.spec` 工作台，以及模型、外观、字体、语言与更新设置。所有宿主访问都经 preload 暴露的窄 IPC；渲染端没有 Node、没有 `fetch`、没有宿主 cookie。
 
 <a id="table-of-contents"></a>
 ## 目录

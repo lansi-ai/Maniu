@@ -28,12 +28,12 @@
 #   lcoder\scripts\start-all.cmd -Stop           # 停本检出的两边并核对端口释放
 #   lcoder\scripts\start-all.cmd -CloudApi http://127.0.0.1:5091/v1  # 换云端地址（默认 5081）
 #   lcoder\scripts\start-all.cmd -SkipCloudCheck # 不探测云端，直接启动
-#   lcoder\scripts\start-all.cmd -StartCloudApi  # 探测失败时拉起本地 LCoder-cloud API
+#   lcoder\scripts\start-all.cmd -StartCloudApi  # 探测失败时拉起本地 Maniu-cloud API
 #
 # 云端先于构建探测：由 -CloudApi 去掉末尾 /v1 拼出 /health，2 秒内 GET 到 200 才算可用。
 # 可用就把地址写进 LCODER_CLOUD_BASE_URL，Web 与桌面两个子进程都继承；不可用则红字报出
 # 检测地址与补救方式并以非零退出——不静默起一个登录不可用的桌面。默认地址 5081 是本机
-# LCoder-cloud 的 API；仓库里的 dev-only mock 在 5091，要 mock 就用 -CloudApi 指过去。
+# Maniu-cloud 的 API；仓库里的 dev-only mock 在 5091，要 mock 就用 -CloudApi 指过去。
 #
 # -StartCloudApi 把探测失败从「直接中止」改成「先拉起本机 API 再探测」：以 -CloudRepo 为
 # 工作目录执行 dotnet run --project src/Api --urls http://localhost:5081，子进程继承当前
@@ -97,7 +97,7 @@ start-all：一条命令拉起本检出的 Web 与桌面端（开发态）。
   -KeepFollowing     两边就绪后继续跟随日志
   -CloudApi <地址>   云端 /v1 基地址（默认 http://127.0.0.1:5081/v1）
   -SkipCloudCheck    不探测云端，直接启动（-Stop / -ListOnly 本来就不探测）
-  -StartCloudApi     探测失败时拉起本地 LCoder-cloud API，成功后再启动
+  -StartCloudApi     探测失败时拉起本地 Maniu-cloud API，成功后再启动
   -CloudRepo <路径>  本地云仓（默认 E:\Projects\LCoder-cloud）
   -CloudEnvFile <路径>  API 子进程的环境文件（默认 <CloudRepo>\.env；不存在则跳过）
   -CloudApiTimeoutSec <秒>  拉起 API 后等 /health 的上限（默认 90）
@@ -255,7 +255,7 @@ function Start-CloudApiInstance {
   )
   $projectDir = Join-Path $Repo 'src\Api'
   if (-not (Test-Path -LiteralPath $projectDir)) {
-    throw ("云仓缺少 src\Api：{0}。用 -CloudRepo 指向 LCoder-cloud 检出。" -f $Repo)
+    throw ("云仓缺少 src\Api：{0}。用 -CloudRepo 指向 Maniu-cloud 检出。" -f $Repo)
   }
   $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
   if ($null -eq $dotnet) {
@@ -870,7 +870,7 @@ if ($SkipCloudCheck) {
   if (-not $probe.Available) {
     Write-Host ("云端 API 不可用：GET {0} 失败（{1}；超时 2 秒）。" -f $cloudHealthUrl, $probe.Detail) -ForegroundColor Red
     Write-Host '  登录与模型路由都走它，现在启动只会得到登录不可用的实例，已中止。' -ForegroundColor Red
-    Write-Host '  起本地 API（LCoder-cloud 仓）：dotnet run --project src/Api --urls http://localhost:5081' -ForegroundColor Red
+    Write-Host '  起本地 API（Maniu-cloud 仓）：dotnet run --project src/Api --urls http://localhost:5081' -ForegroundColor Red
     Write-Host '  或加 -StartCloudApi 让本脚本拉起（-CloudRepo / -CloudEnvFile 可改路径，默认 <CloudRepo>\.env）' -ForegroundColor Red
     Write-Host '  或起 dev-only mock（监听 5091）：node lcoder/scripts/mock-cloud.mjs，并用 -CloudApi http://127.0.0.1:5091/v1' -ForegroundColor Red
     Write-Host '  指向别处：-CloudApi https://<host>/v1；也可直接设 LCODER_CLOUD_BASE_URL 后加 -SkipCloudCheck' -ForegroundColor Red

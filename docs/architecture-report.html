@@ -1007,10 +1007,10 @@ h2:hover .anchor, h3:hover .anchor, h4:hover .anchor { opacity: .7; }
     <div class="card"><h4>流程面板</h4><p>只读求值 <code>/flow_status</code>，逐条勾选可开工任务，结果与失败都追加 <code>/flow_log</code>。</p><code class="ref">Shell.tsx:467</code></div>
     <div class="card"><h4>窗口按钮</h4><p>仅 Windows 桌面 preload 暴露桥时自绘最小化/最大化/关闭；Web 与 macOS 用原生窗口。</p><code class="ref">window-chrome.ts:1</code></div>
   </div>
-  <p class="blk">品牌侧：官方鲸标与名称字标被禁用，壳自画顶栏；品牌文案是 <code>LCoder</code>，图标资源包含牛头标 <code>bull-mark.png</code> 与自托管的 Inter 字体。<code class="ref">lcoder/desktop-profile.patch.yml:478</code> <code class="ref">packages/lcoder/workspace/src/client/locales.ts:59</code></p>
+  <p class="blk">品牌侧：官方鲸标与名称字标被禁用，壳自画顶栏；品牌文案是 <code>Maniu</code>，图标资源包含牛头标 <code>bull-mark.png</code> 与自托管的 Inter 字体。<code class="ref">lcoder/desktop-profile.patch.yml:478</code> <code class="ref">packages/lcoder/workspace/src/client/locales.ts:59</code></p>
 
-  <h3 id="s10-2" class="blk"><span class="h3n">10.2</span>LCoder 身份与 <code>lcoder</code> 协议（协议路由未实现）<a class="anchor" href="#s10-2">#</a></h3>
-  <p class="blk">发布身份集中在一个脚本里：应用标识 <code>ai.lansi.lcoder</code>、产品名 <code>LCoder</code>、协议 <code>lcoder</code>、产物前缀 <code>lcoder-</code>、对象前缀 <code>lcoder-desk</code>、固定下载目录 <code>lcoder-desk/latest</code>、更新缓存目录 <code>lcoder-updater</code>、发布标签前缀 <code>lcoder-v</code>。<code class="ref">apps/desktop/scripts/desktop-product-identity.mjs:53</code> electron-builder 配置从同一身份读取产品名与协议，并在安装包层注册 <code>lcoder</code> 方案。<code class="ref">apps/desktop/scripts/electron-builder-config.mjs:115</code></p>
+  <h3 id="s10-2" class="blk"><span class="h3n">10.2</span>Maniu 身份与 <code>maniu</code> 协议（协议路由未实现）<a class="anchor" href="#s10-2">#</a></h3>
+  <p class="blk">发布身份集中在一个脚本里：应用标识 <code>ai.lansi.maniu</code>、产品名 <code>Maniu</code>、协议 <code>maniu</code>、产物前缀 <code>maniu-</code>、对象前缀 <code>lcoder-desk</code>、固定下载目录 <code>lcoder-desk/latest</code>、更新缓存目录 <code>maniu-updater</code>、发布标签前缀 <code>lcoder-v</code>。<code class="ref">apps/desktop/scripts/desktop-product-identity.mjs:53</code> electron-builder 配置从同一身份读取产品名与协议，并在安装包层注册 <code>maniu</code> 方案。<code class="ref">apps/desktop/scripts/electron-builder-config.mjs:115</code></p>
   <p class="blk">LCoder 版本与上游基线解耦：源码清单保留上游版本，发布版本在打包时用 <code>LCODER_RELEASE_VERSION</code> 注入，成为安装版本、产物版本与 feed 版本；LCoder 从 <code>0.1.0</code> 起。<code class="ref">docs/desktop-release.md:30</code> 发布渠道 <code>latest</code> 只收稳定版，<code>nightly</code> 收稳定版或预发布版；渠道封在安装包里，切换渠道需要重装。<code class="ref">docs/desktop-release.md:101</code></p>
   <div class="callout bad blk"><p><b>协议路由是未实现能力，不能写成已支持。</b>打包层按身份注册 <code>lcoder</code> 方案，但应用层仍只注册 <code>dsh</code>：主进程调用 <code>setAsDefaultProtocolClient('dsh')</code>，<code>open-url</code> 只匹配 <code>dsh://open</code>；单实例的 <code>second-instance</code> 监听器也不接收参数，只做聚焦。因此 <code>lcoder</code> 地址最多能拉起或聚焦窗口，<b>不解析路径</b>、不执行任何任务路由。T-78 台账同样把「协议冷热启动单窗口」列为未验。<code class="ref">docs/desktop-release.md:57</code> <code class="ref">apps/desktop/src/main.ts:1408</code> <code class="ref">apps/desktop/src/main.ts:1409</code> <code class="ref">apps/desktop/src/single-instance.ts:7</code> <code class="ref">apps/desktop/src/single-instance.ts:24</code> <code class="ref">docs/tasks.yaml:859</code></p></div>
   <p class="blk">单实例本身仍是生命周期第一步：拿不到锁的进程转发参数后退出，只有持有进程读写应用数据；macOS 走 <code>open-url</code>，Windows 走第二实例参数，两条路汇到同一个处理函数——但当前该函数只做「聚焦或重建主窗口」。<code class="ref">docs/desktop-release.md:59</code> <code class="ref">apps/desktop/src/single-instance.ts:20</code></p>
@@ -1117,8 +1117,8 @@ h2:hover .anchor, h3:hover .anchor, h4:hover .anchor { opacity: .7; }
     <thead><tr><th>项</th><th>为什么未验</th><th>证据</th></tr></thead>
     <tbody>
       <tr><td>安装后的 LCoder 身份、开始菜单、卸载项、关于面板</td><td>T-78 收口时未打 Windows 包、未安装</td><td><code class="ref">docs/tasks.yaml:859</code></td></tr>
-      <tr><td>userData 落在 <code>%APPDATA%/LCoder</code></td><td>同上，未安装即未验</td><td><code class="ref">docs/tasks.yaml:859</code></td></tr>
-      <tr><td><code>lcoder://</code> 冷启动/热启动单窗口</td><td>T-78 明确挂起未验；源码仍有 dsh 路由</td><td><code class="ref">docs/tasks.yaml:859</code> <code class="ref">apps/desktop/src/main.ts:1408</code></td></tr>
+      <tr><td>userData 落在 <code>%APPDATA%/Maniu</code></td><td>同上，未安装即未验</td><td><code class="ref">docs/tasks.yaml:859</code></td></tr>
+      <tr><td><code>maniu://</code> 冷启动/热启动单窗口</td><td>T-78 明确挂起未验；源码仍有 dsh 路由</td><td><code class="ref">docs/tasks.yaml:859</code> <code class="ref">apps/desktop/src/main.ts:1408</code></td></tr>
       <tr><td>真实 COS 上传、CDN 缓存与刷新、DNS/TLS/桶权限</td><td>没有发布凭据与生产源</td><td><code class="ref">docs/desktop-release.md:318</code></td></tr>
       <tr><td>未签名自动更新（Windows/macOS）</td><td>Windows 未验；macOS 预期失败或拒绝</td><td><code class="ref">docs/desktop-release.md:188</code> <code class="ref">docs/desktop-release.md:197</code></td></tr>
       <tr><td>Intel Mac 的 x64 产物</td><td>缺 Intel 实机或干净 Rosetta 环境</td><td><code class="ref">docs/desktop-release.md:316</code></td></tr>
@@ -1136,7 +1136,7 @@ h2:hover .anchor, h3:hover .anchor, h4:hover .anchor { opacity: .7; }
       <tr><td>P3 是否无条件要求签名</td><td>读起来像「收口一律要合法签名」<code class="ref">docs/prd-and-design.md:49</code></td><td>只在 <code>scope.irreversible</code> 非空时检查；空则直接通过<code class="ref">packages/lcoder/kernel/src/checkers/index.ts:97</code></td></tr>
       <tr><td>起草态能否直接收口</td><td>PRD 五态表写 drafting 的出口是 contracted<code class="ref">docs/prd-and-design.md:43</code></td><td>转移表允许 <code>drafting → closed</code>，但当前无调用者<code class="ref">packages/lcoder/kernel/src/kernel/task-store.ts:22</code></td></tr>
       <tr><td>插件头注释的工具数</td><td>注释写「十三个工具」<code class="ref">packages/lcoder/kernel/src/plugin.ts:7</code></td><td>同一文件实际注册 17 个<code class="ref">packages/lcoder/kernel/src/plugin.ts:139</code></td></tr>
-      <tr><td>协议</td><td>设计写 <code>lcoder://open</code><code class="ref">docs/desktop-release.md:57</code></td><td>应用层只注册 <code>dsh</code>，深链不解析路径<code class="ref">apps/desktop/src/main.ts:1408</code></td></tr>
+      <tr><td>协议</td><td>设计写 <code>maniu://open</code><code class="ref">docs/desktop-release.md:57</code></td><td>应用层只注册 <code>dsh</code>，深链不解析路径<code class="ref">apps/desktop/src/main.ts:1408</code></td></tr>
       <tr><td>允许路径闸的覆盖面</td><td>表述为「写操作硬闸」<code class="ref">docs/PROJECT-RULES.md:25</code></td><td>只挂在 <code>file_edit</code>；<code>git_commit</code> 只校验仓库内<code class="ref">packages/lcoder/kernel/src/plugin.ts:145</code></td></tr>
     </tbody>
   </table></div>

@@ -149,7 +149,7 @@
 
 ### 2.10 桌面身份与更新源 —— 部分实现（子项「深链接路由」未实现）
 
-**预期**：以 [`docs/desktop-release.md`](desktop-release.md) 为准：§1.1 应用身份（产品名 LCoder、标识 `ai.lansi.lcoder`、URL 方案 `lcoder`、产物前缀 `lcoder-`、更新缓存目录 `lcoder-updater`）、§1.2 独立发布版本从 0.1.0 起、§1.3 数据与日志目录、§1.4 深链接「唯一支持 `lcoder://open`」、§3 更新源走 COS 的 `lcoder-desk` 路径；PRD 第 111 行补充「T-82 之前两端安装包未签名，只作内部测试产物」。
+**预期**：以 [`docs/desktop-release.md`](desktop-release.md) 为准：§1.1 应用身份（产品名 LCoder、标识 `ai.lansi.maniu`、URL 方案 `lcoder`、产物前缀 `lcoder-`、更新缓存目录 `lcoder-updater`）、§1.2 独立发布版本从 0.1.0 起、§1.3 数据与日志目录、§1.4 深链接「唯一支持 `lcoder://open`」、§3 更新源走 COS 的 `lcoder-desk` 路径；PRD 第 111 行补充「T-82 之前两端安装包未签名，只作内部测试产物」。
 
 **实现**：身份集中在一个对象里——`apps/desktop/scripts/desktop-product-identity.mjs:55-63` 定义 LCoder 默认值，`:108-118` 做字段校验与回退，上游身份保留为回退。打包层在 `apps/desktop/scripts/electron-builder-config.mjs:115` 用 `identity.protocolScheme` 注册系统方案，`:105` 让未签名包在没有显式开关时不带更新源，`:123` 把版本写进产物。更新界面尚未实现：`workspace` 源码里搜不到 `currentVersion` 或更新状态机，台账 T-79 仍是 `todo`，与代码一致。
 

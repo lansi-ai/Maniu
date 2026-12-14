@@ -840,7 +840,7 @@ function printStats(label, stats) {
 
 /** 打印人读报告；返回打印前的分析对象。 */
 export function printReport(analysis) {
-  console.log('LCoder 包闭包审计（只读）')
+  console.log('Maniu 包闭包审计（只读）')
   console.log(`工作区清单 ${analysis.workspace.packages} 个包 + 根清单 = ${analysis.workspace.total} 个 pnpm 工程（patterns: ${analysis.workspace.patterns.join(', ')}）`)
   console.log('')
   console.log('分类（优先级 运行时 > 构建 > 测试；文件与字节只统计可删除的包）')

@@ -1,5 +1,5 @@
 ---
-description: "LCoder 的宿主插件：规格、任务、需求与编辑工具的可见性随任务状态或未认领会话的未归属面收放，规格根按会话工作区解析。"
+description: "Maniu 的宿主插件：规格、任务、需求与编辑工具的可见性随任务状态或未认领会话的未归属面收放，规格根按会话工作区解析。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@maniu/kernel` 向 DeepSeek Harness 宿主注册 LCoder 的规格、任务与需求工具。工具面随当前任务状态收放：`drafting` 给读取、契约与立项工具，`contracted` 增加编辑、命令执行与证据，`closed` 只读。取不到任务状态的仓库，以及没有认领任务的会话，拿到的是未归属的起草面（项目、需求与任务），而不是全量能力。规格根跟随会话工作区，因此桌面端宿主读目标仓库的 `.spec`，而不是它的 profile 目录。`contract_sign` 刻意不存在。
+`@maniu/kernel` 向 DeepSeek Harness 宿主注册 Maniu 的规格、任务与需求工具。工具面随当前任务状态收放：`drafting` 给读取、契约与立项工具，`contracted` 增加编辑、命令执行与证据，`closed` 只读。取不到任务状态的仓库，以及没有认领任务的会话，拿到的是未归属的起草面（项目、需求与任务），而不是全量能力。规格根跟随会话工作区，因此桌面端宿主读目标仓库的 `.spec`，而不是它的 profile 目录。`contract_sign` 刻意不存在。
 
 ## 目录
 
@@ -25,11 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 LCoder patch 层挂载插件，并让会话绑定 agent 要工作的仓库，其下应有 `.spec`。
+在 Maniu patch 层挂载插件，并让会话绑定 agent 要工作的仓库，其下应有 `.spec`。
 
 ### 何时选择它
 
-当 DeepSeek Harness 组合已经提供 `tools` 服务，且 agent 应在 LCoder 五态任务流下工作时选择它。不要把它当通用文件编辑工具包：工具面按任务状态 fail-closed，契约未签时 `file_edit` 与 `cmd_run` 不可见。还没有 `.spec` 的仓库按“未立项”处理：模型能读、能立任务，收口仍需有人签署的契约。
+当 DeepSeek Harness 组合已经提供 `tools` 服务，且 agent 应在 Maniu 五态任务流下工作时选择它。不要把它当通用文件编辑工具包：工具面按任务状态 fail-closed，契约未签时 `file_edit` 与 `cmd_run` 不可见。还没有 `.spec` 的仓库按“未立项”处理：模型能读、能立任务，收口仍需有人签署的契约。
 
 ### 最小配置
 
@@ -130,7 +130,7 @@ kind: "package-reference"
 ## 延伸阅读
 
 - `packages/lcoder/workspace` —— 同一批 `.spec` 文件的浏览器侧投影。
-- `lcoder/cordis.patch.yml` —— 挂载两个 LCoder 包的 patch 层。
+- `lcoder/cordis.patch.yml` —— 挂载两个 Maniu 包的 patch 层。
 - `lcoder/RUN.md` —— 启动与验证。
 - `lcoder/UPSTREAM-BASELINE.md` —— 上游关系与接触面。
 
@@ -161,7 +161,7 @@ kind: "package-reference"
 - `flow_status` 每次调用重读整份 `.spec`，不订阅文件变化；外壳在投影重读或一批开工结束后再问一次。
 - `.spec/automation.yaml` 在 kernel 每次判定时读取，没有写入口，由人直接编辑。策略不能承载 push、部署这类外部不可逆动作。
 - `task_transition` 没有工具入口；推进任务需要编辑其 YAML。
-- `when` 只管本包注册的工具。若某个 bundle 把 `read`、`write`、`edit`、`glob`、`grep`、`bash`、`pwsh` 全局注册，它们对该 profile 的每个 Agent 都可见，要收住需要 Agent 作用域的 `restrict`。出厂的桌面 profile 不走这种组合：`dsh-web-app` bundle 在宿主机面关掉这些行，每个 LCoder preset 都不挂上游工具插件，`tests/desktop-profile-tools.spec.ts` 钉住这条事实。
+- `when` 只管本包注册的工具。若某个 bundle 把 `read`、`write`、`edit`、`glob`、`grep`、`bash`、`pwsh` 全局注册，它们对该 profile 的每个 Agent 都可见，要收住需要 Agent 作用域的 `restrict`。出厂的桌面 profile 不走这种组合：`dsh-web-app` bundle 在宿主机面关掉这些行，每个 Maniu preset 都不挂上游工具插件，`tests/desktop-profile-tools.spec.ts` 钉住这条事实。
 - P1 使用文本索引，注释或字符串里的同名标识符会造成误报。
 - 人才的 `tools` 白名单与 `model` 默认模型在 Agent 以该人才 preset 创建时生效；通过 `agent-presets` 把运行中的会话改绑到别的 preset 不会重新施加。直接注册在某个 Agent 自身作用域里的工具不会被 restriction 隐藏，因为 restriction 豁免查看作用域的注册。
 - 动态人才 preset 只存在进程内：宿主每次重启后要由客户端重新提交；记录过某条人才的会话在重新提交前无法恢复。

@@ -25,9 +25,9 @@
 | 宿主进程 | `apps/desktop-host` → `runProfile('desktop')` | 跑 Cordis profile，起 web server，报 `ready.url` | **保留**（原样调用） |
 | 宿主 API | `packages/api/*`、`packages/typert/*`、`packages/client/connection` | 一元/流式 Remote、`$events`、鉴权、信任栅栏 | **保留**（只读消费） |
 | 上游客户端运行时 | `dsh-client-connection`、`dsh-api-remotes/client`、`dsh-client-ui-session`、`ui-workspace`、`ui-layout`、`ui-slots`、`locale`、`ui-primitives` | `ctx.remote.*`、会话/工作区状态、槽位、词典、组件 | **移除**（由自写客户端取代） |
-| LCoder 工作台 | `packages/lcoder/workspace`（1 个 main 槽位插件） | 整壳 UI + `.spec` 文件投影 | **迁入**新客户端 |
+| Maniu 工作台 | `packages/lcoder/workspace`（1 个 main 槽位插件） | 整壳 UI + `.spec` 文件投影 | **迁入**新客户端 |
 
-关键事实：今天 LCoder 的「外壳」其实是**上游客户端里的一个 main 槽位**。它用 `ctx.sessions`/`ctx.workspaces` 拿状态、用 `ctx.remote.*` 拿数据、用 `ctx.locale` 拿文案、用 `ui-primitives` 画 Markdown。新客户端没有任何一层可以继续依赖这些，只有宿主 API 可以。
+关键事实：今天 Maniu 的「外壳」其实是**上游客户端里的一个 main 槽位**。它用 `ctx.sessions`/`ctx.workspaces` 拿状态、用 `ctx.remote.*` 拿数据、用 `ctx.locale` 拿文案、用 `ui-primitives` 画 Markdown。新客户端没有任何一层可以继续依赖这些，只有宿主 API 可以。
 
 ### 1.2 上游 import 清单（28 文件）
 
@@ -322,7 +322,7 @@ packages/lcoder/client    (Renderer, React 18 + Vite)
 
 ### 5.4 当前不显示但被装配的上游面（不进 parity）
 
-插件市场、内置终端、内置浏览器、文档预览、会话搜索/导出、分叉、目标、定时提醒、任务队列、工作流运行卡、消息反馈、Cordis 检查器、产品埋点。这些在 T-177 三波里已被禁用或从未在 LCoder 外壳出现；新客户端不实现，也不为它们保留槽位。
+插件市场、内置终端、内置浏览器、文档预览、会话搜索/导出、分叉、目标、定时提醒、任务队列、工作流运行卡、消息反馈、Cordis 检查器、产品埋点。这些在 T-177 三波里已被禁用或从未在 Maniu 外壳出现；新客户端不实现，也不为它们保留槽位。
 
 ## 6. 移除顺序
 
@@ -379,7 +379,7 @@ packages/lcoder/client    (Renderer, React 18 + Vite)
 
 - 保留三样：上一版**签名安装包**、`win-unpacked` 目录、feed 上对应的版本对象（至少 1 个小版本）。
 - 回滚方式：重装旧安装包。注意 `electron-updater` 配了 `allowDowngrade=false`，**应用内不会降级**；回滚必须走手动安装，且要在干净用户目录验证一次。
-- `userData` 兼容：新旧壳共用 `ai.lansi.lcoder` 与同一 `userData`；切换前确认没有只在旧壳写入的 UI 状态（皮肤、字体现存 localStorage，`localStorage` 按 origin 隔离——新壳若改 origin，需要一次性迁移或接受重置）。
+- `userData` 兼容：新旧壳共用 `ai.lansi.maniu` 与同一 `userData`；切换前确认没有只在旧壳写入的 UI 状态（皮肤、字体现存 localStorage，`localStorage` 按 origin 隔离——新壳若改 origin，需要一次性迁移或接受重置）。
 - 会话数据在宿主 home，不在壳里；壳回滚不影响会话。
 
 ### 7.3 pre-stable API 漂移
@@ -398,7 +398,7 @@ packages/lcoder/client    (Renderer, React 18 + Vite)
 
 ### 7.5 打包与更新签名
 
-- 身份不变：`ai.lansi.lcoder`、`LCoder.exe`、`LCoder.app`、`lcoder` scheme、`%LOCALAPPDATA%\Programs\LCoder`、更新缓存 `lcoder-updater`。
+- 身份不变：`ai.lansi.maniu`、`Maniu.exe`、`Maniu.app`、`maniu` scheme、`%LOCALAPPDATA%\Programs\Maniu`、更新缓存 `maniu-updater`。
 - 打包链要在新壳里重建：electron-builder 配置、asar 解包清单（`.node/.dll/.exe`、ripgrep、libreoffice）、extraResources（`runtime`）、NSIS 选项（per-user、可选目录关闭）、8 语言安装器。
 - 签名仍按 T-82 现状（Windows token signer / macOS Developer ID + notarize）；**未签名产物不得进生产 feed**。
 - 强制更新策略（manifest 的 `dshMandatoryUpdatePolicy`）与安装期 `update-tasks` 锁要在新壳复刻，否则会出现「安装时还在写会话」。

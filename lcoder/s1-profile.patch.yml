@@ -6,7 +6,7 @@
 # 操作系统问文档目录会挂住（PITFALLS W-08），所以必须写死。
 #
 # 这里只装配 S1 需要的一条竖切：会话 API、agent 运行时与 `lcoderCloud` Remote。
-# 不挂 LCoder 的十个角色 preset，也不改上游默认装配。
+# 不挂 Maniu 的十个角色 preset，也不改上游默认装配。
 
 - id: workspace-controller
   name: "@deepseek-ai/dsh-api-workspace-controller"

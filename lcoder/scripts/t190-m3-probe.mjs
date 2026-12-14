@@ -331,7 +331,7 @@ async function run() {
     page = first.page
     await page.waitFor("document.querySelector('.app')?.hasAttribute('data-lcoder-state')", 90_000, '宿主 ready')
     await page.waitFor("document.querySelector('[data-testid=\"welcome-screen\"]') !== null", 60_000, '欢迎屏')
-    assert(true, '新客户端首屏是 LCoder 欢迎屏')
+    assert(true, '新客户端首屏是 Maniu 欢迎屏')
 
     await page.click('[data-testid="welcome-sign-in"]')
     await page.waitFor("document.querySelector('[data-testid=\"login-screen\"]') !== null", 15_000, '登录页')

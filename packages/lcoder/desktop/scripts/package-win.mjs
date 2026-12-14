@@ -117,7 +117,7 @@ function deployRuntimeTree() {
 }
 
 /**
- * 部署树里的 LCoder 包是 pnpm 按 package.json `files` 拷的快照，代码分块可能漏项；
+ * 部署树里的 Maniu 包是 pnpm 按 package.json `files` 拷的快照，代码分块可能漏项；
  * 从仓内源码目录整体刷新这两个包，保证宿主的入口与分块一致。
  * @param deployDir - 部署树根目录。
  */

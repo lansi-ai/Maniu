@@ -1,5 +1,5 @@
 /**
- * Host-side helpers for the LCoder smoke: the product's own HTTP RPC transport
+ * Host-side helpers for the Maniu smoke: the product's own HTTP RPC transport
  * and the persisted Session header.
  *
  * The renderer talks to the Host by POSTing `client-request` envelopes to

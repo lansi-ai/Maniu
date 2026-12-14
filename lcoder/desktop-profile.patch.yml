@@ -1,4 +1,4 @@
-# LCoder 桌面 profile 的装配源（可提交、可审阅）。
+# Maniu 桌面 profile 的装配源（可提交、可审阅）。
 #
 # 运行副本在 `apps/desktop/.desktop-build/development/home/profiles/desktop/cordis.patch.yml`，
 # 那份目录被 .gitignore 忽略；改这里之后按 `lcoder/RUN.md` 第「桌面端」一节拷过去，

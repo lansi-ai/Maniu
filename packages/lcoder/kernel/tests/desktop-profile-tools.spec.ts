@@ -4,7 +4,7 @@
  * 事实来源有两层：
  *   - host-only profile 在宿主机面关掉 `tool-fs` / `tool-fs-search` / `tool-bash` /
  *     `tool-pwsh` / `tool-jobs` / `tool-skill` / `tool-workflow`，改由 preset 自己挂；
- *   - LCoder 的十二个 preset 只挂 persona、ask-user、compaction、kernel 与 subagent，
+ *   - Maniu 的十二个 preset 只挂 persona、ask-user、compaction、kernel 与 subagent，
  *     原型角色另挂 tool-todo。
  *
  * 任何一层改了，模型就会重新拿到 `read` / `write` / `edit` / `bash` / `pwsh`，绕过
@@ -33,7 +33,7 @@ const HOST_PLANE_OFF_ROWS: readonly string[] = [
 /** 上游没法自己关、必须由 profile 关掉的角色 preset：它们会挂 tool-fs / tool-bash。 */
 const UPSTREAM_PRESETS: readonly string[] = ['preset-standard', 'preset-ptc', 'preset-cordis']
 
-/** LCoder preset 允许挂的插件：写文件与执行命令只能经 `@maniu/kernel`。 */
+/** Maniu preset 允许挂的插件：写文件与执行命令只能经 `@maniu/kernel`。 */
 const PRESET_PLUGIN_ALLOWLIST: readonly string[] = [
   '@deepseek-ai/dsh-persona',
   '@deepseek-ai/dsh-tool-ask-user',
@@ -100,7 +100,7 @@ describe('桌面 profile 的模型可见写文件与执行命令工具', () => {
   const sliceRows = rowsOf(parse(SLICE))
   const presets = profileRows.filter(row => row.name === '@deepseek-ai/dsh-agent-preset')
 
-  it('十二个 LCoder preset 各挂 kernel', () => {
+  it('十二个 Maniu preset 各挂 kernel', () => {
     expect(presets).toHaveLength(12)
     for (const preset of presets) {
       const names: string[] = []
@@ -109,7 +109,7 @@ describe('桌面 profile 的模型可见写文件与执行命令工具', () => {
     }
   })
 
-  it('LCoder preset 只挂受控插件，没有上游 read / write / edit / bash / pwsh', () => {
+  it('Maniu preset 只挂受控插件，没有上游 read / write / edit / bash / pwsh', () => {
     for (const preset of presets) {
       const names: string[] = []
       pluginNames(isRecord(preset.config) ? preset.config.plugins : undefined, names)

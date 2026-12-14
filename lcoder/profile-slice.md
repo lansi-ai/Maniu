@@ -5,10 +5,10 @@
 ## 结论
 
 - 桌面 profile 合成后共 208 个顶层条目，win32 桌面上 181 启用 / 27 禁用。运行时的等价口径是 211 条 / 184 启用 / 184 激活 / 0 失败，多出的 3 条是 profile 根 `include` 与 2 个无 id 的动态条目。
-- LCoder 直接触达 21 行（含自己的 2 行），其余 160 行启用条目不是 LCoder 功能路径的一部分。
+- Maniu 直接触达 21 行（含自己的 2 行），其余 160 行启用条目不是 Maniu 功能路径的一部分。
 - 三波切片共关 51 行：第一波 26、第二波 9、第三波 16（另有一行只改 preset 默认值）。实测：浏览器 roster 73→42，组合 URL 未压缩 10,866,318→7,758,357 字节（−2.96 MiB，−28.6%），gzip 传输 2,368,669→1,620,622 字节（−730.5 KiB，−31.6%）；基线三次启动中位数 5 秒，三波各 5/4/5 秒（第三波取修正版 w3b 样本；含 input-trigger 的首版停在 Loading plugins，其 4 秒作废），1 秒分辨率下看不出差异。
 - 每波重启后都跑了同一组 7 条 DOM 断言（登录态、外壳根、打开仓库、外壳五页切换、任务详情、设置页、会话发一条消息）。第一、二波全绿；第三波首版触发断点（浏览器停在 Loading plugins），回滚后把输入触发链移出该波，修正版全绿。
-- 有一条反直觉的承重项：`config-editor` 是 `settings` 服务的硬注入依赖（`packages/settings/settings/src/index.ts:224`），按"插件配置编辑器"直觉关掉会断 LCoder 设置页的保存。同类的还有 `workspace-files`、`ui-workspace`、`ui-settings`、`ui-sidebar-right`、`ui-context-menu`，都在切片的"明确不关"清单里。
+- 有一条反直觉的承重项：`config-editor` 是 `settings` 服务的硬注入依赖（`packages/settings/settings/src/index.ts:224`），按"插件配置编辑器"直觉关掉会断 Maniu 设置页的保存。同类的还有 `workspace-files`、`ui-workspace`、`ui-settings`、`ui-sidebar-right`、`ui-context-menu`，都在切片的"明确不关"清单里。
 - 安装包体积这一维 profile 改不了：发布物走 core package set，333 个包 / 68.17 MiB（`lcoder/closure-audit.md`），与本切片无关，要动得另立 core set 裁剪任务。
 
 ## 口径
@@ -21,7 +21,7 @@
 
 "客户端产物"是 `packages/*/*/lib/client.js` 的未压缩字节，只是下载量的上界；实际传输走 `plugins/??…` 组合 URL 并经 gzip，阶段二用带 token 的请求实测。
 
-"LCoder 触达"取 `packages/lcoder/{kernel,workspace}` 的源码 import、`packages/lcoder/workspace/package.json` 的 `dsh.client.inject`，以及它们通过公开服务间接依赖的宿主行；记号 S=会话、T=任务、R=需求、P=项目、I=项目信息、G=设置、D=交付物。上游自己的聊天界面（`ui-conversation`、`ui-chat`、`ui-tool` 等）不在七条路径内——LCoder 外壳整壳自绘，这些插件仍会下载和激活，但画不到屏幕上。
+"Maniu 触达"取 `packages/lcoder/{kernel,workspace}` 的源码 import、`packages/lcoder/workspace/package.json` 的 `dsh.client.inject`，以及它们通过公开服务间接依赖的宿主行；记号 S=会话、T=任务、R=需求、P=项目、I=项目信息、G=设置、D=交付物。上游自己的聊天界面（`ui-conversation`、`ui-chat`、`ui-tool` 等）不在七条路径内——Maniu 外壳整壳自绘，这些插件仍会下载和激活，但画不到屏幕上。
 
 与监督窗口口径的差异：监督窗口测得"96 个上游插件、3 处禁用"。阶段二运行时实测是 211 条 / 184 启用 / 184 激活 / 27 禁用，浏览器 roster 73；三个数都不等于 96。base 层 patch 自身是 97 行，96 大概按这一层数出来，本报告不再沿用，统一用"合成清单条目""运行时激活条目""浏览器 roster"三个口径并分别标注。
 
@@ -32,9 +32,9 @@
 | 合成后顶层条目 | 208 | 按 id 覆盖后剩余的行 |
 | win32 桌面启用 | 181 | 宿主 109 + 客户端 72 |
 | win32 桌面禁用 | 27 | 26 行字面禁用 + `bash-sandbox` 的平台表达式（非 win32 才挂） |
-| preset 定义行 | 14 | 上游 4 个（standard / ptc / cordis / minimal）+ LCoder 10 个 |
+| preset 定义行 | 14 | 上游 4 个（standard / ptc / cordis / minimal）+ Maniu 10 个 |
 | preset 子插件 | 114 | 只在对应角色会话创建时装载 |
-| LCoder 直接触达 | 21 | 含 `@maniu/*` 两行 |
+| Maniu 直接触达 | 21 | 含 `@maniu/*` 两行 |
 | 客户端产物合计 | 7.25 MiB | 全部 client 包，未压缩，含未启用项 |
 
 ## 第一波：先关掉没有业务消费者的整块
@@ -61,13 +61,13 @@
 | `goal-round-driver` | dsh-goal-round-driver | 宿主 | 依赖 goals | 同上 | — |
 | `ui-goal` | dsh-client-ui-goal | 客户端 | GoalBar 座位 | 目标条消失 | 30 KiB |
 | `ui-plan` | dsh-client-ui-plan | 客户端 | 宿主 plan-mode 已被 web-app 禁用 | plan 座位消失 | 37 KiB |
-| `jobs` | dsh-jobs-local | 宿主 | 提供 `jobs`；唯一消费者 tool-bash / tool-pwsh 只在 preset-standard 的子插件里（LCoder 的 preset 不挂） | 后台任务注册表消失 | — |
+| `jobs` | dsh-jobs-local | 宿主 | 提供 `jobs`；唯一消费者 tool-bash / tool-pwsh 只在 preset-standard 的子插件里（Maniu 的 preset 不挂） | 后台任务注册表消失 | — |
 | `job-controller` | dsh-api-job-controller | 双面 | 硬注入 jobs | 任务名单 remote 消失 | 12 KiB |
 | `ui-jobs` | dsh-client-ui-jobs | 客户端 | 硬注入 job-controller | 任务名单 UI 消失 | 44 KiB |
 
 ## 第二波：侧栏四类页签与交付物
 
-9 行，静态减少客户端产物 702 KiB。"交付物"一列指上游的"本轮改动文件"卡片，与 LCoder 的 `.spec` 交付物无关——两者同名不同物，后者由外壳自绘。
+9 行，静态减少客户端产物 702 KiB。"交付物"一列指上游的"本轮改动文件"卡片，与 Maniu 的 `.spec` 交付物无关——两者同名不同物，后者由外壳自绘。
 
 | id | 包 | 面 | 依赖关系与风险 | 预计断点 | client.js |
 | --- | --- | --- | --- | --- | ---: |
@@ -103,11 +103,11 @@
 
 ## 明确不关的行
 
-这些行看着像"插件管理/侧栏/UI"，实际是 LCoder 的承重点，已写进切片文件末尾的注释防止后来者顺手加进去。
+这些行看着像"插件管理/侧栏/UI"，实际是 Maniu 的承重点，已写进切片文件末尾的注释防止后来者顺手加进去。
 
 | id | 为什么不能关 |
 | --- | --- |
-| `config-editor` | `settings` 服务 `static inject = ['configEditor', 'profileContext']`；关掉它 `settings` 不激活，LCoder 设置页保存直接断 |
+| `config-editor` | `settings` 服务 `static inject = ['configEditor', 'profileContext']`；关掉它 `settings` 不激活，Maniu 设置页保存直接断 |
 | `settings` / `settings-controller` / `ui-settings` | 外壳的 ModelSettings 走 `remote.settings.describe/mutate`，并从 ui-settings 读 `settingsSchema` |
 | `workspace-files` / `workspace-controller` / `workspace` / `ui-workspace` | 任务、需求、项目、项目信息的文件投影全走这四个；外壳还硬注入 ui-workspace |
 | `ui-sidebar-right` | 外壳的 `sidebarRightTabs` 与 `sidebar.right.pane.tab` 都注册在它上面 |
@@ -135,7 +135,7 @@ node lcoder/scripts/profile-slice.mjs estimate --wave 1   # 静态客户端产�
 
 实验能力保留：`restore` 先按语义比对备份（桌面端启动时会把 YAML 重新序列化，折行与默认模型落盘都会变），语义一致才写回备份原字节，否则按去掉块的内容还原；`estimate` 仍对单波做静态客户端产物估算。
 
-`check` 顺带打印的合成口径：208 条 / 启用 130 / 禁用 78（win32 桌面），`agent-preset-registry.config.default = lcoder`，启用 preset 恰为 LCoder 的十个。阶段一已做过的静态校验结论（第一波 181→155、第二波 →146、第三波 →130；全部 51 行命中禁用）仍成立。
+`check` 顺带打印的合成口径：208 条 / 启用 130 / 禁用 78（win32 桌面），`agent-preset-registry.config.default = lcoder`，启用 preset 恰为 Maniu 的十个。阶段一已做过的静态校验结论（第一波 181→155、第二波 →146、第三波 →130；全部 51 行命中禁用）仍成立。
 
 ## 阶段二实测
 
@@ -230,7 +230,7 @@ node lcoder/scripts/profile-slice.mjs estimate --wave 1   # 静态客户端产�
 
 生成口径见"口径"一节；表是 2026-11-14 本检出的一次快照，升上游后重导。面列的双面包只标"客户端"（同一行同时挂宿主与浏览器两半）；消费方是服务边与 `dsh.client.inject` 的反向集合，最多列 4 个。
 
-| # | id | 包 | 层 | 面 | 状态 | LCoder 路径 | 提供 | 消费方（行 id） |
+| # | id | 包 | 层 | 面 | 状态 | Maniu 路径 | 提供 | 消费方（行 id） |
 | ---: | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `tool-plugin-manager` | `@deepseek-ai/dsh-plugin-manager/tools` | — | 宿主 | 禁用 | — | — | — |
 | 2 | `plugin-manager` | `@deepseek-ai/dsh-plugin-manager` | packages/boot | 宿主 | 启用 | — | pluginManager | — |

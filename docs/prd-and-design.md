@@ -1,24 +1,24 @@
-# LCoder product and design document (PRD)
+# Maniu product and design document (PRD)
 
 English | [中文](prd-and-design.zh.md)
 
 ## 0. Document scope
 
-This document collects LCoder's business consensus and design. It is the source of the decisions recorded in [PROJECT-RULES.md](PROJECT-RULES.md). Product runtime task and specification data is not written here; the single source of LCoder product data is the `.spec/` directory in the working repository. This document is the MVP-0 baseline; later capabilities are recorded in [tasks.yaml](tasks.yaml) and [desktop-release.md](desktop-release.md), which govern current scope.
+This document collects Maniu's business consensus and design. It is the source of the decisions recorded in [PROJECT-RULES.md](PROJECT-RULES.md). Product runtime task and specification data is not written here; the single source of Maniu product data is the `.spec/` directory in the working repository. This document is the MVP-0 baseline; later capabilities are recorded in [tasks.yaml](tasks.yaml) and [desktop-release.md](desktop-release.md), which govern current scope.
 
-This repository carries two kinds of task assets that must not be mixed: `.spec/tasks` is **LCoder product data**, read by the kernel and the UI; `docs/tasks.yaml` is the **development ledger for building LCoder itself** (dev-flow), maintained by people. Neither derives from the other; the repository-root `.spec` has been replaced with an order-commission example (`DR-01`/`DR-02`, `DEMO-01`) whose IDs do not overlap the development ledger.
+This repository carries two kinds of task assets that must not be mixed: `.spec/tasks` is **Maniu product data**, read by the kernel and the UI; `docs/tasks.yaml` is the **development ledger for building Maniu itself** (dev-flow), maintained by people. Neither derives from the other; the repository-root `.spec` has been replaced with an order-commission example (`DR-01`/`DR-02`, `DEMO-01`) whose IDs do not overlap the development ledger.
 
 ## 1. Background and problem
 
-A common failure in agent coding is not an inability to write code, but not knowing what counts as done: requirements scatter across conversation, acceptance rests on the model's own claim, and change boundaries leave no record. LCoder turns "specification → contract → implementation → verification → closure" into an executable state machine and stores the specification library as YAML in the repository, so the agent and the human read the same facts and close work under the same criteria. The substrate is DeepSeek Harness: it provides a plugin host, tool registration, sessions, and UI extension points, which suit second development better than rewriting a runtime.
+A common failure in agent coding is not an inability to write code, but not knowing what counts as done: requirements scatter across conversation, acceptance rests on the model's own claim, and change boundaries leave no record. Maniu turns "specification → contract → implementation → verification → closure" into an executable state machine and stores the specification library as YAML in the repository, so the agent and the human read the same facts and close work under the same criteria. The substrate is DeepSeek Harness: it provides a plugin host, tool registration, sessions, and UI extension points, which suit second development better than rewriting a runtime.
 
 ## 2. Product positioning
 
-One-sentence positioning: LCoder is a specification-driven development workbench for Windows and macOS desktop, packaging the `.spec` specification library, task state machine, and agent tool-surface control as a DeepSeek Harness plugin layer. The target users are individuals and small teams using agents for real-repository development who need auditable, reproducible change evidence. The value proposition is that the model can work only within the tool surface it is meant to see, and every closure leaves a contract, evidence, and specification bindings.
+One-sentence positioning: Maniu is a specification-driven development workbench for Windows and macOS desktop, packaging the `.spec` specification library, task state machine, and agent tool-surface control as a DeepSeek Harness plugin layer. The target users are individuals and small teams using agents for real-repository development who need auditable, reproducible change evidence. The value proposition is that the model can work only within the tool surface it is meant to see, and every closure leaves a contract, evidence, and specification bindings.
 
 ## 3. Relationship with upstream
 
-LCoder is a second development of DeepSeek Harness: it does not fork business implementations and does not import upstream internal paths. The current baseline is `0.2.2-alpha.2` (2026-10-30). Branch model: `master` is a read-only upstream mirror; `lcoder/main` is the main line; upstream sync uses a temporary `sync/upstream-<version>` branch and merges back only when everything is green. Mounting principles live in [UPSTREAM-BASELINE.md](../lcoder/UPSTREAM-BASELINE.md): prefer adding over modifying; upstream changes touch only the assembly layer; every contact point is registered and reviewed by a human.
+Maniu is a second development of DeepSeek Harness: it does not fork business implementations and does not import upstream internal paths. The current baseline is `0.2.2-alpha.2` (2026-10-30). Branch model: `master` is a read-only upstream mirror; `lcoder/main` is the main line; upstream sync uses a temporary `sync/upstream-<version>` branch and merges back only when everything is green. Mounting principles live in [UPSTREAM-BASELINE.md](../lcoder/UPSTREAM-BASELINE.md): prefer adding over modifying; upstream changes touch only the assembly layer; every contact point is registered and reviewed by a human.
 
 ## 4. Core concepts
 
@@ -38,7 +38,7 @@ The single source of shapes is [packages/lcoder/kernel/src/schema/spec.ts](../pa
 
 ## 5. Core flow (five states)
 
-The following five states are the task flow inside the LCoder product; development tasks for building LCoder itself use the A/B/C grades in [PROJECT-RULES.md](PROJECT-RULES.md) §3. Do not mix the two processes.
+The following five states are the task flow inside the Maniu product; development tasks for building Maniu itself use the A/B/C grades in [PROJECT-RULES.md](PROJECT-RULES.md) §3. Do not mix the two processes.
 
 | State | Entry condition | Model-visible capability | Exit |
 |---|---|---|---|
@@ -115,7 +115,7 @@ Explicitly out of scope: the workbench advancing task state (state stays hand-wr
 - A prompt with no usable model used to fail silently: admission accepts the message, the turn then fails on the Host, and the event stream never carries a `user/message`. `client/model-status.ts` folds `session/modelCatalog` into ready, empty, or unknown; an empty catalog blocks the send and names where the credential belongs, and the session snapshot's `promptError` and `lastAgentError` surface in the floating panel. The isolated in-repo home carries no provider credential, so a fresh checkout needs `DEEPSEEK_API_KEY` before any conversation can run.
 - `implementing → verifying` has no tool entry; advancing the state requires editing the task file by hand.
 - The role gate is strict by position with a development fallback. A session's effective role comes from the task it claims, then from the position a human chose when creating the session, then from its preset (`lcoder` maps to `dev`, `lcoder-<built-in>` to that built-in); claimed roles that disagree contribute nothing rather than guessing one. A task assigned to a roster job is reused only by the same job, or by a session whose effective role is the built-in `dev` it inherits; other built-ins are rejected with both role names in the reason. When either side has no resolvable role the gate stays inactive, so sessions created before assignment keep working. A position chosen for a session is remembered in the window that created it; after a restart the claimed task or the preset supplies the role, and a session with neither leaves the gate inactive.
-- The onboarding surface removes this package's editing and command tools only. Bundle-registered tools stay available to every Agent in the profile, so an un-onboarded repository does not lose code-editing capability from LCoder alone; an Agent-scope `restrict` covering them is tracked as T-11.
+- The onboarding surface removes this package's editing and command tools only. Bundle-registered tools stay available to every Agent in the profile, so an un-onboarded repository does not lose code-editing capability from Maniu alone; an Agent-scope `restrict` covering them is tracked as T-11.
 - The product example `DEMO-01` is in `drafting` with no contract yet; the example `env.yaml` is in place.
 - Development tasks do not use `.spec` contracts or evidence; see [PROJECT-RULES.md](PROJECT-RULES.md) §3 for the development gates.
 - Upstream upgrades must check the three tsconfig/lock contact surfaces and the root `AGENTS.md` entry; conflicts require human review.

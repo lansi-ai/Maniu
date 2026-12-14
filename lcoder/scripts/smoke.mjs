@@ -1,5 +1,5 @@
 /**
- * LCoder one-shot smoke: build as needed, launch the desktop instance, attach to
+ * Maniu one-shot smoke: build as needed, launch the desktop instance, attach to
  * the renderer over CDP, probe six surfaces, and fail the process when any probe
  * fails.
  *
@@ -21,7 +21,7 @@ import {
 } from './smoke-env.mjs'
 
 const HELP = `
-LCoder smoke: one command, six probes, non-zero exit on failure.
+Maniu smoke: one command, six probes, non-zero exit on failure.
 
 Usage:
   lcoder\\scripts\\smoke.cmd [-NoBuild] [-Build] [-KeepRunning] [-Repair] [-Help]

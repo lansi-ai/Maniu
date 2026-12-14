@@ -362,7 +362,7 @@ function packageJson(config: BuiltinTemplateConfig, skin: LibrarySkin): string {
     version: '0.1.0',
     private: true,
     type: 'module',
-    description: `${config.name} · ${skin.name} · 由 LCoder 项目模板生成`,
+    description: `${config.name} · ${skin.name} · 由 Maniu 项目模板生成`,
     scripts: {
       dev: 'node server.mjs',
       start: 'node server.mjs',

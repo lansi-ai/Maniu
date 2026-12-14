@@ -269,7 +269,7 @@ export async function main(
     const token = resolveToken(env)
     if (token === undefined) {
       console.error(
-        '未找到云端访问令牌：请先在 LCoder 中登录，或设置环境变量 LCODER_CLOUD_ACCESS_TOKEN。',
+        '未找到云端访问令牌：请先在 Maniu 中登录，或设置环境变量 LCODER_CLOUD_ACCESS_TOKEN。',
       )
       return 1
     }

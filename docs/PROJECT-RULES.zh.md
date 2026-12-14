@@ -1,4 +1,4 @@
-# LCoder 项目规则（PROJECT-RULES）
+# Maniu 项目规则（PROJECT-RULES）
 
 [English](PROJECT-RULES.md) | 中文
 
@@ -6,7 +6,7 @@
 
 ## 0. 项目快照（动工前先读）
 
-- **产品**：LCoder，面向 Windows 与 macOS 桌面的规格驱动开发工作台，把 `.spec` 规格库、任务状态机与 agent 工具面控制打包成 DeepSeek Harness 插件层。
+- **产品**：Maniu，面向 Windows 与 macOS 桌面的规格驱动开发工作台，把 `.spec` 规格库、任务状态机与 agent 工具面控制打包成 DeepSeek Harness 插件层。
 - **技术栈**：TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 19 · XState v5 · Zustand v5 · TanStack Query v5
 - **基线**：DeepSeek Harness `0.2.2-alpha.2`，发布于 2026-10-30
 - **当前主线**：MVP-0，把工作台在本地跑起来并收口 T-02
@@ -16,7 +16,7 @@
 ## 1. 硬红线（项目自有 · 永不可违）
 
 - 🚫 不得修改任何上游文件。确需修改时，先把该文件加入 [contact-surface.txt](../lcoder/contact-surface.txt)，并在 [UPSTREAM-BASELINE.md](../lcoder/UPSTREAM-BASELINE.md) §3 记录改了什么、为什么。
-- 🚫 `.spec` 下的任务与规格 YAML 是 **LCoder 产品数据**的唯一事实源；UI 只读它，状态机决策永不落在 UI 里。它不是本仓的开发任务账本。内核是唯一写入方：模型可以通过 `task_draft` 提交 `drafting` 任务，通过 `spec_draft` 创建 `draft` 规格条目，通过 `project_draft` 写入 `.spec/project.yaml`，通过 `proposal_draft` 记录 `draft` 提案，或通过 `requirement_propose` 提交 `draft` 需求变更提案；但不得推进任务状态、签署契约、批准或驳回提案、写入流程配置，也不得编辑已存在的规格条目。
+- 🚫 `.spec` 下的任务与规格 YAML 是 **Maniu 产品数据**的唯一事实源；UI 只读它，状态机决策永不落在 UI 里。它不是本仓的开发任务账本。内核是唯一写入方：模型可以通过 `task_draft` 提交 `drafting` 任务，通过 `spec_draft` 创建 `draft` 规格条目，通过 `project_draft` 写入 `.spec/project.yaml`，通过 `proposal_draft` 记录 `draft` 提案，或通过 `requirement_propose` 提交 `draft` 需求变更提案；但不得推进任务状态、签署契约、批准或驳回提案、写入流程配置，也不得编辑已存在的规格条目。
 - 🚫 目标平台是 Windows 与 macOS 桌面；按平台处理路径——Windows 盘符、反斜杠与大小写不敏感比较，macOS 用 POSIX 分隔符，且默认大小写不敏感的卷要先经原生 real path 规范化再比较。
 - 🚫 `contract_sign`、`task_bind`、`task_contract`、`task_assign`、`task_split_ready`、`proposal_approve`、`proposal_reject` 与 `flow_save` 永不注册为模型工具：它们分别用于签署契约、把任务认领给某个会话、把已签署任务从 `drafting` 推进到 `contracted`、给任务分派岗位角色、让带角色的拆分任务以需求文档为契约依据直接进入 `contracted`、接受提案（把其 `requirement_change` 载荷并入需求正文）、驳回提案、写入项目流程配置。只有人才能调用它们。**签署也可在三个补偿门禁下委托给 AI，由用户于 2026-11-06 决定**：`.spec/automation.yaml` 中的 `sign: auto`、`Task.scope.irreversible` 为空、该契约的评审证据（`review*.log`）非空。三条必须同时成立；agent 签署会记录 `by: agent`、其 `actor` 预设，以及授权策略的路径、哈希与时间。含任何不可逆条目的任务始终由人签署——P3 会驳回所有门禁不成立的 agent 签名，并使哈希不再覆盖契约正文的签名失效。
 - 🚫 `.spec/automation.yaml` 永不承载外部不可逆动作。`push`、部署、改注册表与外部环境变更始终由人执行；schema 会拒绝这类键，而不是忽略它们。
@@ -40,7 +40,7 @@
 |---|---|
 | 规格条目 | `.spec/spec/rules.yaml` |
 | 状态机定义 | `.spec/spec/states/*.yaml` |
-| 产品任务数据（LCoder 运行时） | `.spec/tasks/T-xx.yaml` |
+| 产品任务数据（Maniu 运行时） | `.spec/tasks/T-xx.yaml` |
 | 产品任务契约 | `.spec/contracts/<ID>.contract.yaml` |
 | 产品自动化策略（逐动作开关、停止条件、任务范围） | `.spec/automation.yaml` |
 | 常驻调度会话（每仓一个调度会话与一个流程控制会话） | `.spec/agents.yaml`（`schedulerSession`、`flowSession`） |
@@ -85,13 +85,13 @@
 - C 级意味着最多两个文件，且不涉及契约、持久化、包边界、宿主面、profile 或云端改动。拿不准就升档。
 - 同一条用户消息里的 C 级修复合并成一个任务、一次构建、一次合并；不要逐项开窗口。
 - 永不跳过 typecheck、定向 spec 或触及面的检查。只砍重复的全量运行、与改动无关的产物重建，以及 M3/C4。
-- **LCoder 单包快车道（未碰上游文件）：** C 级（≤3 文件，局限单包）运行 `lcoder\scripts\fast-check.cmd -Specs <触及的 spec>`——单包 typecheck、`oxlint packages/lcoder`、定向 spec 与单包重建；禁止全仓 build:artifacts、整仓 `pnpm typecheck`、整仓 `pnpm lint` 与全量 vitest。B 级（仅 `packages/lcoder/*`，无跨包公共契约变更）运行 `lcoder\scripts\fast-check.cmd`——触及包 typecheck、oxlint、触及包 vitest、单包重建；client 词典变更时加跑 `verify-client-ui-i18n`。
+- **Maniu 单包快车道（未碰上游文件）：** C 级（≤3 文件，局限单包）运行 `lcoder\scripts\fast-check.cmd -Specs <触及的 spec>`——单包 typecheck、`oxlint packages/lcoder`、定向 spec 与单包重建；禁止全仓 build:artifacts、整仓 `pnpm typecheck`、整仓 `pnpm lint` 与全量 vitest。B 级（仅 `packages/lcoder/*`，无跨包公共契约变更）运行 `lcoder\scripts\fast-check.cmd`——触及包 typecheck、oxlint、触及包 vitest、单包重建；client 词典变更时加跑 `verify-client-ui-i18n`。
 - **全仓门禁**（`build:artifacts` + `build:check` + 整仓 `pnpm typecheck`）只在 A 级里程碑或发布前、触及 `lcoder/contact-surface.txt` 所列文件，或跨包构建导出面变化时运行。
 
 ### 启动流程（A/B 级）
 
 1. 读 [active-context.md](active-context.md)，确认工作与当前焦点及下一步一致。
-2. 读 `docs/tasks.yaml` 与 `docs/PROJECT-RULES.md`；确认任务等级、范围与所需证据。只有开发 LCoder 的规格库功能时才读 `.spec`；示例任务 `DEMO-01` 不是开发任务。
+2. 读 `docs/tasks.yaml` 与 `docs/PROJECT-RULES.md`；确认任务等级、范围与所需证据。只有开发 Maniu 的规格库功能时才读 `.spec`；示例任务 `DEMO-01` 不是开发任务。
 3. 用一句话确认契约：输入/输出、失败边界、MVP 边界；用户已明确授权范围时，降级为内部核对。
 4. 编码：契约先行 → 实现 → 测试；一个任务碰 1–3 个文件；不留 TODO 桩。
 
@@ -100,7 +100,7 @@
 - [ ] `pnpm typecheck` 全绿
 - [ ] `pnpm lint` 全绿
 - [ ] `pnpm exec vitest run packages/lcoder` 全绿；上游共享面变更时运行全仓 `pnpm test`
-- [ ] 仅 LCoder 的改动走上面的单包快车道（`fast-check.cmd`），不走全仓门禁；全仓门禁只在上述 A 级、上游接触或导出面场景必需
+- [ ] 仅 Maniu 的改动走上面的单包快车道（`fast-check.cmd`），不走全仓门禁；全仓门禁只在上述 A 级、上游接触或导出面场景必需
 - [ ] C 级走上面的快车道：定向 spec 取代全量 `packages/lcoder` 运行
 - [ ] 文档或包 README 变更时 `pnpm run test:docs` 全绿
 - [ ] 开发证据：门禁输出记入 `docs/tasks.yaml` 的任务备注或提交信息；`.spec/evidence` 只服务产品任务
@@ -133,8 +133,8 @@
 | [desktop-release.md](desktop-release.md) | 桌面发布标识、更新源、签名缺口与 macOS 适配 |
 | `docs/tasks.yaml` | 开发账本（dev-flow，唯一事实源） |
 | `docs/tasks-html/index.html` | 离线任务板（由开发账本生成，永不手改） |
-| `.spec/spec/rules.yaml` | 产品规格条目（LCoder 运行时） |
-| `.spec/tasks/` | 产品任务数据（LCoder 运行时，不是开发账本） |
+| `.spec/spec/rules.yaml` | 产品规格条目（Maniu 运行时） |
+| `.spec/tasks/` | 产品任务数据（Maniu 运行时，不是开发账本） |
 | `.spec/contracts/` | 任务契约 |
 | `.spec/proposals/` | 待人工决策的产品提案 |
 | `.spec/evidence/` | 完成证据 |
@@ -150,7 +150,7 @@
 
 ## 6. 环境说明
 
-- **隔离是产品约束，不是偏好。** LCoder 的开发与验证不得依赖本机是否装有打包桌面应用或 `dsh` 安装，也不得改动这些安装。每次运行都把 `DSH_HOME` 指向仓库内目录（仓根 `.dsh-home/`，已忽略；worktree 使用自己的仓内 home），桌面 `userData` 保持在 `apps/desktop/.desktop-build/development/electron-user-data`，`apps/desktop/scripts/dev.ts` 已默认如此。禁止：写 `~/.dsh`、写 `AppData`、碰注册表、安装或卸载应用，以及杀掉不是本会话启动的进程。
+- **隔离是产品约束，不是偏好。** Maniu 的开发与验证不得依赖本机是否装有打包桌面应用或 `dsh` 安装，也不得改动这些安装。每次运行都把 `DSH_HOME` 指向仓库内目录（仓根 `.dsh-home/`，已忽略；worktree 使用自己的仓内 home），桌面 `userData` 保持在 `apps/desktop/.desktop-build/development/electron-user-data`，`apps/desktop/scripts/dev.ts` 已默认如此。禁止：写 `~/.dsh`、写 `AppData`、碰注册表、安装或卸载应用，以及杀掉不是本会话启动的进程。
 - **本机上桌面 profile 必须设置 `documentsDirectory`。** Host 的系统 Documents 查询在本机会卡死，导致 `workspace/initializeDefault` 永久挂起，并让 `workspace/create` 堵在注册表队列后且各处无报错。在同一份代码与同一个仓内 home 上实测，只改这一行：不设时两个调用都无应答，`storages/workspace.json` 停在 227 字节且 `workspaceIds` 为空；设了之后 22 个调用全部应答，文件增长到 758 字节并注册默认工作区。这是针对特定机器卡死的绕行。命名空间不会自行恢复属于设计特性（`commands.ts` 未声明截止时间），10 秒查询超时能否兜住等待尚未证实；补丁片段见 `lcoder/RUN.md`。
 - Node 必须是 `>=24.9.0`；本机用 `pnpm env use --global 24`，不要改系统 Node。
 - 首次安装：`pnpm install`；首次启动前先跑 `pnpm run build:artifacts`。

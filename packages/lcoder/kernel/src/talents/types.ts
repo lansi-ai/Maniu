@@ -2,7 +2,7 @@
  * 人才库宿主动态 preset 的传输类型与错误码。
  *
  * 云端的人才配置是一份版本化的静态 JSON；宿主只把它注册成运行时的
- * agent preset，不拉云端、不写云端。字段口径与 LCoder-cloud 的
+ * agent preset，不拉云端、不写云端。字段口径与 Maniu Cloud 的
  * `TalentConfig` 一致，宿主侧再做一次结构校验，因为这是 wire 边界。
  */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'

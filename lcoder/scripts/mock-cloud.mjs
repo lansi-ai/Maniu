@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * LCoder 桌面端的 dev-only mock 云端。
+ * Maniu 桌面端的 dev-only mock 云端。
  *
  * 只用于本地联调，不打包进产物；所有数据都在内存里，重启即清空。
- * 端口固定 5091，端点与 `LCoder-cloud/docs/api/openapi.yaml` 的桌面接入面一致。
+ * 端口固定 5091，端点与 `Maniu-cloud/docs/api/openapi.yaml` 的桌面接入面一致。
  *
  * 启动：
  *   node lcoder/scripts/mock-cloud.mjs

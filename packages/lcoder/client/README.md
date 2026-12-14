@@ -1,5 +1,5 @@
 ---
-description: "LCoder's self-built React renderer for T-187 S1, T-189 M2, T-190 M3, and T-191 M1: an account gate with SMS/password sign-in and a personal center, a follow-based chat with process groups, approval/question cards, attachments, model chip, and context usage, a .spec workbench, and a system surface with model, skin, font, language, and update settings."
+description: "Maniu's self-built React renderer for T-187 S1, T-189 M2, T-190 M3, and T-191 M1: an account gate with SMS/password sign-in and a personal center, a follow-based chat with process groups, approval/question cards, attachments, model chip, and context usage, a .spec workbench, and a system surface with model, skin, font, language, and update settings."
 kind: "package-reference"
 ---
 
@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 <a id="summary"></a>
 ## Summary
 
-`@maniu/client` is LCoder's self-built Electron renderer: an account gate with sign-in and a personal center, a follow-driven chat with process groups, approval and question cards, attachments, and a model chip, a `.spec` workbench, and a settings surface for the model, appearance, fonts, language, and updates. Every host access goes through the narrow preload IPC; the renderer has no Node, no `fetch`, and no host cookies.
+`@maniu/client` is Maniu's self-built Electron renderer: an account gate with sign-in and a personal center, a follow-driven chat with process groups, approval and question cards, attachments, and a model chip, a `.spec` workbench, and a settings surface for the model, appearance, fonts, language, and updates. Every host access goes through the narrow preload IPC; the renderer has no Node, no `fetch`, and no host cookies.
 
 <a id="table-of-contents"></a>
 ## Table of Contents

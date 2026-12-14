@@ -1,6 +1,6 @@
 # 上游基线
 
-LCoder 是 **DeepSeek Harness（DSH）的二开**。本文件记录我们跟踪的基线，以及我们改动了上游的哪些地方。
+Maniu 是 **DeepSeek Harness（DSH）的二开**。本文件记录我们跟踪的基线，以及我们改动了上游的哪些地方。
 
 跟踪上游的唯一目的：任何时候都能回答两个问题——
 1. 我们现在基于上游哪个版本？
@@ -48,7 +48,7 @@ upstream = deepseek-ai/deepseek-harness
 |---|---|
 | `lcoder/` | 本目录：基线登记、接触面清单、脚本、我们自己的说明 |
 | `lcoder/cordis.patch.yml` | 我们的 patch 层：只往浏览器插件清单里插一行工作台，不改上游 patch |
-| `packages/lcoder/kernel/` | 规格库、任务状态机、检查器、工具实现（原 LCoder 项目迁入） |
+| `packages/lcoder/kernel/` | 规格库、任务状态机、检查器、工具实现（原 Maniu 项目迁入） |
 | `packages/lcoder/workspace/` | 三栏工作台的 client UI 插件 |
 
 > 目录必须放在 `packages/<组>/<包>` 两级下——`pnpm-workspace.yaml` 的 glob 是 `packages/*/*`。
@@ -60,25 +60,25 @@ upstream = deepseek-ai/deepseek-harness
 | `pnpm-lock.yaml` | 加依赖后由 `pnpm install` 重写 | 引入 workspace 外的包（`yaml`）必然改动 lock；不提交 lock 会让安装不可复现 |
 | `tsconfig.client.json` | 两行：`references` 里加 `./packages/lcoder/workspace`，`include` 里加 `packages/lcoder/*/src/css-modules.d.ts` | client 聚合编译只扫被 reference 的工程。不加这两行，`pnpm typecheck` 根本看不到我们的 client 代码和测试，等于把验收门禁关掉一半；CSS 的模块声明也必须显式进 include，否则聚合程序读我们的 `.module.css` 导入会报错 |
 | `tsconfig.host.json` | 一行：`references` 里加 `./packages/lcoder/kernel` | 同理，host 聚合编译靠 references 把包划进工程边界。kernel 的测试被 `packages/*/*/tests/**/*.ts` 收进了 host 聚合，但 kernel 的 src 不在任何工程里，编译直接报 TS6307 |
-| `AGENTS.md` | 顶部新增「LCoder 二次开发入口」两行：规则、看板、产品文档指针 | 上游根入口是任何 AI 工具的第一落点；没有这段，工具不会自动读到 LCoder 的治理文件 |
-| `apps/desktop/src/locale.ts` | 用户可见品牌串：welcomeTitle / welcomeBrand / welcomeTaglineBrand（加载与欢迎页）、关于菜单、隐藏/退出/打开应用、退出确认、启动失败、更新标题，`DeepSeek Harness` 全部改为 `LCoder`；中英的 welcomeKeyDescription 改成中性说法 | 这是产品品牌面：桌面端欢迎页与系统菜单直接显示上游产品名。该文件是桌面壳文案的单源，没有配置覆盖入口；欢迎页在主进程里先于插件树渲染，装配层换不掉 |
-| `apps/desktop/tests/main-startup.spec.ts`、`quit-confirmation.spec.ts`、`tray.spec.ts`、`command-management.spec.ts` 与 `tests/expected/*.json` | 菜单、关于、退出确认、托盘文案与命令清单的期望从 DeepSeek Harness 改为 LCoder；`command-management.spec.ts` 的示例安装路径同步为 `%LOCALAPPDATA%\Programs\LCoder` | 文案单源改名后，行为期望与夹具必须跟着改，否则测试与产品不一致 |
-| `apps/desktop/src/main.ts` | Windows 主窗改 `frame: false`，去掉原生 caption 与 `titleBarOverlay`；新增窗口最小化/最大化/关闭与状态查询 IPC，并在 maximize/unmaximize/fullscreen 时推状态；新增项目目录选择 IPC（`properties: ['openDirectory']`）；窗口创建补 `icon`（取 `applicationIconPath()`，关于面板与安装向导同源）；新增 `windowAttention` 处理器，按渲染端报来的等待数与自身焦点状态决定 `flashFrame`；首屏欢迎窗默认关闭（`WELCOME_ENABLED` 由 `DSH_DESKTOP_WELCOME=1` 开启），四处显示入口统一加闸；窗口创建补 `icon`（取新的 `applicationIconPath()`，关于面板与安装向导同源） | LCoder 要求自绘标题栏与项目目录选择。装配层（cordis patch / 插件配置）只能挂插件，改不了 `BrowserWindow` 选项；页面 CSS 也隐藏不了原生 caption。frameless 保留 `thickFrame`，拖边缩放与 Win+方向键不变。不显式给窗口 icon，Windows 任务栏与 Alt-Tab 就显示 Electron 默认图标 |
+| `AGENTS.md` | 顶部新增「Maniu 二次开发入口」两行：规则、看板、产品文档指针 | 上游根入口是任何 AI 工具的第一落点；没有这段，工具不会自动读到 Maniu 的治理文件 |
+| `apps/desktop/src/locale.ts` | 用户可见品牌串：welcomeTitle / welcomeBrand / welcomeTaglineBrand（加载与欢迎页）、关于菜单、隐藏/退出/打开应用、退出确认、启动失败、更新标题，`DeepSeek Harness` 全部改为 `Maniu`；中英的 welcomeKeyDescription 改成中性说法 | 这是产品品牌面：桌面端欢迎页与系统菜单直接显示上游产品名。该文件是桌面壳文案的单源，没有配置覆盖入口；欢迎页在主进程里先于插件树渲染，装配层换不掉 |
+| `apps/desktop/tests/main-startup.spec.ts`、`quit-confirmation.spec.ts`、`tray.spec.ts`、`command-management.spec.ts` 与 `tests/expected/*.json` | 菜单、关于、退出确认、托盘文案与命令清单的期望从 DeepSeek Harness 改为 Maniu；`command-management.spec.ts` 的示例安装路径同步为 `%LOCALAPPDATA%\Programs\Maniu` | 文案单源改名后，行为期望与夹具必须跟着改，否则测试与产品不一致 |
+| `apps/desktop/src/main.ts` | Windows 主窗改 `frame: false`，去掉原生 caption 与 `titleBarOverlay`；新增窗口最小化/最大化/关闭与状态查询 IPC，并在 maximize/unmaximize/fullscreen 时推状态；新增项目目录选择 IPC（`properties: ['openDirectory']`）；窗口创建补 `icon`（取 `applicationIconPath()`，关于面板与安装向导同源）；新增 `windowAttention` 处理器，按渲染端报来的等待数与自身焦点状态决定 `flashFrame`；首屏欢迎窗默认关闭（`WELCOME_ENABLED` 由 `DSH_DESKTOP_WELCOME=1` 开启），四处显示入口统一加闸；窗口创建补 `icon`（取新的 `applicationIconPath()`，关于面板与安装向导同源） | Maniu 要求自绘标题栏与项目目录选择。装配层（cordis patch / 插件配置）只能挂插件，改不了 `BrowserWindow` 选项；页面 CSS 也隐藏不了原生 caption。frameless 保留 `thickFrame`，拖边缩放与 Win+方向键不变。不显式给窗口 icon，Windows 任务栏与 Alt-Tab 就显示 Electron 默认图标 |
 | `apps/desktop/src/ipc.ts` | 增加 windowCommand / windowState / windowStateChanged / windowAttention / projectDirectoryPick 五个私有通道与 DesktopWindowBridge 类型 | 窗口按钮、最大化态与目录选择需要 `ipcMain` 与 `BrowserWindow`；装配层拿不到这两样，必须由 Desktop 主进程提供通道 |
 | `apps/desktop/src/preload-app.ts` | Windows app 文档下暴露 `dshDesktop.window`、标记 `data-lcoder-custom-chrome`，并停用 `syncWindowsAppearance` 的挂载；目录桥增加 `pickProjectDirectory`，窗口桥增加 `attention(awaiting)` | 该能力在隔离的 preload 上下文；profile/插件层无法向渲染进程注入 `contextBridge`，也卸不掉上游注入的 HTML menubar 与 40px 标题栏占位 |
 | `packages/client/ui-layout/src/client/AppFrame.tsx` | 读取 `data-lcoder-custom-chrome`，把侧栏折叠宽度从 56px 收成 0 | 自绘标题栏后不再有 caption rail；不收起会留一条空轨道，外壳无法占满窗口 |
 | `apps/desktop/tests/main-startup.spec.ts` | 窗口创建断言从 `titleBarOverlay` 改为 `frame: false`，补窗口命令/状态用例 | 行为变更必须由测试钉住 |
 | `packages/client/ui-layout/src/client/AppFrame.tsx` | 自绘标题栏生效时（`data-lcoder-custom-chrome`）把左侧栏 rail 宽度归零、不再进 drawer 判定 | 壳自己画窗口按钮与顶部条后，上游那套 Windows caption 与图标 rail 的占位会让主面板缩进去；这是装配层无法覆盖的布局分支 |
-| `packages/client/modules/src/assets.ts` | 资源 MIME 表增加 `.woff2` / `.woff` | 客户端资源路由原先只服务图片；LCoder 自托管的 Inter 字体必须由同一路由发出并带字体 MIME，插件/装配层改不了这张路由表 |
+| `packages/client/modules/src/assets.ts` | 资源 MIME 表增加 `.woff2` / `.woff` | 客户端资源路由原先只服务图片；Maniu 自托管的 Inter 字体必须由同一路由发出并带字体 MIME，插件/装配层改不了这张路由表 |
 | `packages/client/modules/tests/assets.client.spec.ts` | 覆盖 `.woff2` / `.woff` 的 MIME 判定 | 新增字体资源类型必须有门禁钉住，防止路由回退 |
 | `scripts/gen-third-party-notices.ts` | 生成物新增「Bundled font assets」段，登记 Inter 4.66、SIL OFL 1.1、来源与许可文件 | 生成器只扫 npm workspace 依赖，非 npm 的自托管字体不会被自动列出；装配层无法改仓库级声明生成器，字体又随包分发，必须在声明中体现 |
 | `apps/desktop/tests/preload-app.spec.ts` | 删除 Windows appearance 挂载断言 | 该挂载已停用 |
 | `apps/desktop/scripts/dev.ts` | 一行：`preparePrimaryRuntime()` 改成按 `DSH_DESKTOP_SKIP_RUNTIME_SMOKE=1` 传 `deferSmoke` | 运行时冒烟（打包 python 三条检查加 Office 往返）是发布验收口径，每次开发启动跑一遍要 100 到 143 秒；产物没变时的日常开窗需要一条跳过它的通道，装配层与 profile 都够不到 dev 脚本 |
-| `apps/desktop/resources/icon.svg`、`icon-windows.svg`、`icon-macos.svg` 与对应 `icon.png`、`icon-windows.png`、`icon-macos.png`、`tray-windows.ico` | 上游鲸标整组换成 LCoder 标记（靛蓝渐变板 + 白色 L + 右上圆点）。`icon.svg` 保持 1104 画布、图块仍在 `translate(40 32)` 的 1024 位（web 侧 `apps/web/scripts/render-app-icons.ts` 按这套常量裁影）；`icon-windows.svg` 保持 1024 画布包 1104 空间并保留 `id="tray-glyph"` 组（托盘管线靠它注入放大） | 这是操作系统层面的产品品牌面：EXE 与任务栏图标、安装向导关于页、Windows 托盘 ICO、macOS dock 全部来自这几个文件。装配层与插件改不了 Electron 打包图标，也没有配置项能覆盖 |
-| `apps/desktop/scripts/render-tray-icon.ts` | 只改措辞：文件头与一行注释里的 whale 改为 LCoder mark；管线、`TRAY_ICON_SIZES`、`tray-glyph` 注入与 1.2 倍放大全部不变 | 美术换掉后原措辞会误导下一次改图标的人去找鲸标 |
+| `apps/desktop/resources/icon.svg`、`icon-windows.svg`、`icon-macos.svg` 与对应 `icon.png`、`icon-windows.png`、`icon-macos.png`、`tray-windows.ico` | 上游鲸标整组换成 Maniu 标记（靛蓝渐变板 + 白色 L + 右上圆点）。`icon.svg` 保持 1104 画布、图块仍在 `translate(40 32)` 的 1024 位（web 侧 `apps/web/scripts/render-app-icons.ts` 按这套常量裁影）；`icon-windows.svg` 保持 1024 画布包 1104 空间并保留 `id="tray-glyph"` 组（托盘管线靠它注入放大） | 这是操作系统层面的产品品牌面：EXE 与任务栏图标、安装向导关于页、Windows 托盘 ICO、macOS dock 全部来自这几个文件。装配层与插件改不了 Electron 打包图标，也没有配置项能覆盖 |
+| `apps/desktop/scripts/render-tray-icon.ts` | 只改措辞：文件头与一行注释里的 whale 改为 Maniu mark；管线、`TRAY_ICON_SIZES`、`tray-glyph` 注入与 1.2 倍放大全部不变 | 美术换掉后原措辞会误导下一次改图标的人去找鲸标 |
 ### T-183：Office 与 Python 载荷裁剪
 
-产品在 2026-11-14 确认不做 Office 转换与数据分析，因此这两块载荷（解包 144.4 MiB Python + 181.7 MiB LibreOffice 引擎）不再随桌面端分发。改动只落在运行时准备、宿主启动检查与依赖边，不改 `.spec` 与 LCoder 自己的包。
+产品在 2026-11-14 确认不做 Office 转换与数据分析，因此这两块载荷（解包 144.4 MiB Python + 181.7 MiB LibreOffice 引擎）不再随桌面端分发。改动只落在运行时准备、宿主启动检查与依赖边，不改 `.spec` 与 Maniu 自己的包。
 
 | 文件 | 改什么 | 为什么必须改 |
 |---|---|---|
@@ -142,11 +142,11 @@ upstream = deepseek-ai/deepseek-harness
 
 ### T-203 品牌更名 Maniu / 慢牛（修改 1 个脚本、1 个欢迎页字标、安装器文案与快照）
 
-产品口径：品牌名 Maniu，中文名慢牛，广告语中文「稳，才跑得远」/ 英文 Steady wins the long run.。内部标识（`ai.lansi.lcoder`、`lcoder` scheme、`@maniu/*`、`DSH_HOME`、更新缓存目录、下载/发布前缀）保持不变。
+产品口径：品牌名 Maniu，中文名慢牛，广告语中文「稳，才跑得远」/ 英文 Steady wins the long run.。内部标识（`ai.lansi.maniu`、`maniu` scheme、`@maniu/*`、`DSH_HOME`、更新缓存目录、下载/发布前缀）保持不变。
 
 | 文件 | 改什么 | 为什么必须改 |
 |---|---|---|
-| `apps/desktop/scripts/desktop-product-identity.mjs` | `LCODER_RELEASE_IDENTITY` 的 `productName` 改为 `Maniu`、`artifactPrefix` 改为 `maniu-`；下载前缀、固定下载目录、更新前缀、更新缓存与 tag 前缀保持 `lcoder*` | 产品名决定 exe、安装目录、快捷方式、协议显示名与版权；产物前缀是发布文件名。下载与更新路径已接云端，不在本次改动面 |
+| `apps/desktop/scripts/desktop-product-identity.mjs` | `LCODER_RELEASE_IDENTITY` 的 `productName` 改为 `Maniu`、`artifactPrefix` 改为 `maniu-`、应用标识改为 `ai.lansi.maniu`、协议改为 `maniu`、更新缓存目录改为 `maniu-updater`；下载前缀、固定下载目录、更新前缀与 tag 前缀保持 `lcoder*` | 产品名决定 exe、安装目录、快捷方式、协议显示名与版权；产物前缀是发布文件名。下载与更新路径已接云端，不在本次改动面 |
 | `apps/desktop/renderer/assets/welcome-brand.svg` | 上游 DeepSeek 字标矢量路径整份换成 Maniu 字标：`<text>` 自绘、宽 472 高 40、深浅色各自取色、无位图无外链；中文用页面字体族回退 | 欢迎页品牌图是主进程渲染的第一视觉面；装配层与 locale 只改 alt，不改 SVG 内容 |
 | `apps/desktop/installer/locales/*.json`、`installer/extract-report.h` | 八种安装界面语言与解包错误报告里的 `DeepSeek Harness` 改为 `Maniu` | NSIS 安装器的运行中/启动失败/路径归属提示与错误报告都由这些文件直出，没有配置覆盖入口 |
 | `apps/desktop/tests/desktop-product-identity.spec.ts`、`tests/desktop-package-environment.spec.ts` | 产品名、产物前缀、exe 名、卸载显示名与版权期望改为 Maniu / `maniu-` | 身份常量是发布产物名的单源；夹具不跟改会让测试与真实产物不一致 |
@@ -156,21 +156,21 @@ upstream = deepseek-ai/deepseek-harness
 
 以下文件已在 `contact-surface.txt` 登记。T-78 已落地的行标「已落地」；其余仍待对应任务。T-78 还会扩展上表已登记的 `apps/desktop/src/main.ts`、`ipc.ts`、`preload-app.ts`、`locale.ts`、`tests/main-startup.spec.ts` 与 `tests/expected/*.json`，不重复列行。
 
-落地方式统一为「内部变量 + 上游默认值」：上游脚本读新的内部变量，读不到时保留上游字面量；LCoder 的值由 `apps/desktop/scripts/desktop-product-identity.mjs` 持有，由已登记的 `desktop-package-environment.mjs` 在加载发布配置时注入。这样上游 CI、更新资格自测与既有夹具都不必改动，同步上游时冲突面最小。代价是：只走 `pnpm package:desktop:*` 与 `upload:*` 这些经加载器的路径才拿到 LCoder 身份；绕过加载器直接调打包函数会得到上游身份。
+落地方式统一为「内部变量 + 上游默认值」：上游脚本读新的内部变量，读不到时保留上游字面量；Maniu 的值由 `apps/desktop/scripts/desktop-product-identity.mjs` 持有，由已登记的 `desktop-package-environment.mjs` 在加载发布配置时注入。这样上游 CI、更新资格自测与既有夹具都不必改动，同步上游时冲突面最小。代价是：只走 `pnpm package:desktop:*` 与 `upload:*` 这些经加载器的路径才拿到 Maniu 身份；绕过加载器直接调打包函数会得到上游身份。
 
 | 文件 | 改什么 | 为什么必须改 |
 |---|---|---|
 | `apps/desktop/scripts/electron-builder-config.mjs` | 已落地：产品名、协议、产物前缀、更新缓存目录、打包后的产品名、麦克风说明、未签名更新开关 | 应用包身份与协议注册只在这里，插件与 profile 都改不了 |
-| `apps/desktop/scripts/desktop-package-environment.mjs` | 已落地：把 `LCODER_*` 映射到内部变量并提供 LCoder 身份；本机默认应用标识改为 `ai.lansi.lcoder` | 目标 dotenv 加载器是本地打包与上传的唯一入口 |
-| `apps/desktop/scripts/desktop-auto-update-environment.mjs` | 已落地：生产源改由环境提供（写死的 `download.deepseek.com` 已移除）、`lcoder-desk` 前缀、LCoder 固定下载文件名 | 更新目标与固定下载名由它解析 |
+| `apps/desktop/scripts/desktop-package-environment.mjs` | 已落地：把 `LCODER_*` 映射到内部变量并提供 Maniu 身份；本机默认应用标识改为 `ai.lansi.maniu` | 目标 dotenv 加载器是本地打包与上传的唯一入口 |
+| `apps/desktop/scripts/desktop-auto-update-environment.mjs` | 已落地：生产源改由环境提供（写死的 `download.deepseek.com` 已移除）、`lcoder-desk` 前缀、Maniu 固定下载文件名 | 更新目标与固定下载名由它解析 |
 | `apps/desktop/scripts/desktop-auto-update-environment.d.mts` | 已落地：固定下载名声明增加可选 `env` 参数 | 类型面必须与实现同步，否则调用方拿不到新参数 |
-| `apps/desktop/scripts/desktop-build-version.mjs` | 已落地：接受不继承上游产品版本的独立 LCoder 发布版本 | 现有校验强制构建版本继承 `0.2.2-alpha.2` |
+| `apps/desktop/scripts/desktop-build-version.mjs` | 已落地：接受不继承上游产品版本的独立 Maniu 发布版本 | 现有校验强制构建版本继承 `0.2.2-alpha.2` |
 | `apps/desktop/scripts/desktop-build-version.d.mts` | 已落地：发布版本常量、校验与完整版本校验的声明 | 类型面必须与实现同步 |
 | `apps/desktop/scripts/package-target.ts` | 已落地：`lcoder-` 产物名与 macOS 应用路径 | 它命名 DMG 并驱动目标构建 |
-| `apps/desktop/scripts/package-macos.ts` | 已落地：`LCoder.app` 包名与产物基名 | 它按名字复制与提升已签名应用 |
+| `apps/desktop/scripts/package-macos.ts` | 已落地：`Maniu.app` 包名与产物基名 | 它按名字复制与提升已签名应用 |
 | `apps/desktop/scripts/desktop-upload-plan.ts` | 已落地：`lcoder-` 产物基名与固定下载 key | 上传校验会把文件名与已打包发布对齐 |
 | `apps/desktop/scripts/desktop-edgeone.ts` | 已落地：固定下载名接收发布环境 | 刷新 URL 必须指向上传的同一个对象 |
-| `apps/desktop/scripts/desktop-publish-config.ts` | 已落地：生产源校验从写死的上游下载源改为环境配置的 LCoder 源 | 当前守卫写死上游生产源 |
+| `apps/desktop/scripts/desktop-publish-config.ts` | 已落地：生产源校验从写死的上游下载源改为环境配置的 Maniu 源 | 当前守卫写死上游生产源 |
 | `apps/desktop/scripts/desktop-release-tag.ts` | 已落地：`lcoder-v` 发布标签前缀 | 生产上传会给打包提交打标签 |
 | `apps/desktop/tests/desktop-auto-update-environment.spec.ts` | 已落地：生产部署改为必须提供公开源 | 行为变更必须由测试钉住 |
 | `apps/desktop/tests/desktop-package-environment.spec.ts` | 已落地：本机默认身份与 `LCODER_*` 契约 | 行为变更必须由测试钉住 |
@@ -179,12 +179,12 @@ upstream = deepseek-ai/deepseek-harness
 | `apps/desktop/tests/desktop-edgeone.spec.ts` | 已落地：生产刷新环境声明 `DOWNLOAD_PROD_ORIGIN` | 同源缺口：生产源改由环境提供 |
 | `apps/desktop/src/single-instance.ts` | 第二实例回调带上参数 | 协议 URL 通过第二实例参数到达 |
 | `apps/desktop/src/update-presentation.ts` | 呈现已安装版本与通道 | 设置页要显示版本与通道 |
-| `apps/desktop/.env.windows.example` | 已落地：`LCODER_*` 变量名与 LCoder 应用标识 | 操作者从示例起步 |
-| `apps/desktop/.env.macos.example` | 已落地：`LCODER_*` 变量名、LCoder 应用标识与未签名说明 | 操作者从示例起步 |
+| `apps/desktop/.env.windows.example` | 已落地：`LCODER_*` 变量名与 Maniu 应用标识 | 操作者从示例起步 |
+| `apps/desktop/.env.macos.example` | 已落地：`LCODER_*` 变量名、Maniu 应用标识与未签名说明 | 操作者从示例起步 |
 
 T-81 的真实上传、CDN 刷新与 T-82 的签名公证都只改发布配置与打包脚本；上游 CI 工作流首期不动，macOS 打包在用户机器上完成。
 
-只走上游 CI 的产物名解析仍写死上游前缀，本期未改：`desktop-build-version-discovery.ts` 的产物正则、`retain-desktop-ci.ts` 的基名、`smoke-packaged-runtime.ts` 与 `verify-retained-desktop.ts` 的 `DeepSeek Harness.app`、`installed-update-*` 自测命名空间。它们不在 T-78 打包路径上；要让 CI 发布 LCoder 产物时再逐个登记改动。运行时侧 `src/main.ts` 的 `setAsDefaultProtocolClient('dsh')` 与 `dsh://open` 判定也保持上游值：安装包已按 `lcoder` 注册协议，运行时的协议路由与参数转交属 T-79/T-80。
+只走上游 CI 的产物名解析仍写死上游前缀，本期未改：`desktop-build-version-discovery.ts` 的产物正则、`retain-desktop-ci.ts` 的基名、`smoke-packaged-runtime.ts` 与 `verify-retained-desktop.ts` 的 `DeepSeek Harness.app`、`installed-update-*` 自测命名空间。它们不在 T-78 打包路径上；要让 CI 发布 Maniu 产物时再逐个登记改动。运行时侧 `src/main.ts` 的 `setAsDefaultProtocolClient('dsh')` 与 `dsh://open` 判定也保持上游值：安装包已按 `lcoder` 注册协议，运行时的协议路由与参数转交属 T-79/T-80。
 
 ---
 

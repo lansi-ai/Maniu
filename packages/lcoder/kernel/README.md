@@ -1,5 +1,5 @@
 ---
-description: "LCoder's host plugin: specification, task, requirement, and edit tools whose visibility follows the task state, or the unscoped surface for a session that has not claimed one, with the specification root resolved from the session workspace."
+description: "Maniu's host plugin: specification, task, requirement, and edit tools whose visibility follows the task state, or the unscoped surface for a session that has not claimed one, with the specification root resolved from the session workspace."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@maniu/kernel` registers LCoder's specification, task, and requirement tools with a DeepSeek Harness host. The tool surface follows the current task state: `drafting` exposes read, contract, and task-drafting tools, `contracted` adds editing, command execution, and evidence, and `closed` is read-only. A repository without a readable task state, or a session with no claimed task, gets the unscoped drafting surface for projects, requirements, and tasks instead of the full set. The specification root follows the session workspace, so the desktop host reads the target repository's `.spec` rather than its profile directory. `contract_sign` is deliberately absent.
+`@maniu/kernel` registers Maniu's specification, task, and requirement tools with a DeepSeek Harness host. The tool surface follows the current task state: `drafting` exposes read, contract, and task-drafting tools, `contracted` adds editing, command execution, and evidence, and `closed` is read-only. A repository without a readable task state, or a session with no claimed task, gets the unscoped drafting surface for projects, requirements, and tasks instead of the full set. The specification root follows the session workspace, so the desktop host reads the target repository's `.spec` rather than its profile directory. `contract_sign` is deliberately absent.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin in the LCoder patch layer and let a session bind the repository whose `.spec` the agent should work on.
+Mount the plugin in the Maniu patch layer and let a session bind the repository whose `.spec` the agent should work on.
 
 ### When to choose it
 
-Choose it when a DeepSeek Harness composition already provides the `tools` service and the agent should work under the LCoder five-state task flow. Do not choose it as a generic file-editing toolkit: the tools are fail-closed by task state, so `file_edit` and `cmd_run` stay invisible until a contract is signed. A repository with no `.spec` at all is treated as not yet onboarded: the agent can read and draft tasks there, and closure still requires a signed contract.
+Choose it when a DeepSeek Harness composition already provides the `tools` service and the agent should work under the Maniu five-state task flow. Do not choose it as a generic file-editing toolkit: the tools are fail-closed by task state, so `file_edit` and `cmd_run` stay invisible until a contract is signed. A repository with no `.spec` at all is treated as not yet onboarded: the agent can read and draft tasks there, and closure still requires a signed contract.
 
 ### Minimal configuration
 
@@ -130,7 +130,7 @@ Every tool factory accepts either a fixed root or a resolver. The resolver reads
 ## Further Exploration
 
 - `packages/lcoder/workspace` — the browser-side projection of the same `.spec` files.
-- `lcoder/cordis.patch.yml` — the patch layer that mounts both LCoder packages.
+- `lcoder/cordis.patch.yml` — the patch layer that mounts both Maniu packages.
 - `lcoder/RUN.md` — startup and verification.
 - `lcoder/UPSTREAM-BASELINE.md` — the upstream relationship and contact surface.
 
@@ -161,7 +161,7 @@ The visible tool set changes only on a task-state transition. Re-applying the sa
 - `.spec/automation.yaml` is read whenever the kernel evaluates a decision; it has no writer, so a human edits it directly. The policy cannot carry external irreversible actions such as push or deployment.
 - `task_transition` has no tool entry; advancing a task requires editing its YAML.
 - Talent tool whitelists and default models apply when an Agent is created with the talent preset. Rebinding a live session to another preset through `agent-presets` does not reapply them, and tools registered directly in an Agent's own scope stay visible because restrictions exempt the viewing scope's registrations.
-- `when` gates only the tools this package registers. A bundle that registers `read`, `write`, `edit`, `glob`, `grep`, `bash`, or `pwsh` globally would keep them visible to every Agent in the profile, and covering them takes an Agent-scope `restrict`. The shipped desktop profile avoids that composition: the `dsh-web-app` bundle disables those host-plane rows and every LCoder preset mounts no upstream tool plugin, pinned by `tests/desktop-profile-tools.spec.ts`.
+- `when` gates only the tools this package registers. A bundle that registers `read`, `write`, `edit`, `glob`, `grep`, `bash`, or `pwsh` globally would keep them visible to every Agent in the profile, and covering them takes an Agent-scope `restrict`. The shipped desktop profile avoids that composition: the `dsh-web-app` bundle disables those host-plane rows and every Maniu preset mounts no upstream tool plugin, pinned by `tests/desktop-profile-tools.spec.ts`.
 - P1 uses a text index, so a symbol name in a comment or string can produce a false positive.
 - Dynamic talent presets are process-local: the client must submit them again after every host restart, and a session that recorded a talent cannot resume until it does.
 - Removal protection covers this machine only, as decided: sessions on another device do not block a cloud-side deletion.

@@ -2,7 +2,7 @@
   "name": "@maniu/client",
   "version": "0.0.0",
   "private": true,
-  "description": "LCoder 自研渲染端（T-187 S1）",
+  "description": "Maniu 自研渲染端（T-187 S1）",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

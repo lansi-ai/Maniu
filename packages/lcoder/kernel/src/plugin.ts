@@ -1,5 +1,5 @@
 /**
- * LCoder 的 Cordis 插件入口。
+ * Maniu 的 Cordis 插件入口。
  *
  * 形态对齐上游最小插件（如 `@deepseek-ai/dsh-persona`）：
  * 具名导出 `name` / `inject` / `apply`，Cordis 的 loader 按包名加载后取这三样。

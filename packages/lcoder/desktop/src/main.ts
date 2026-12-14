@@ -1,4 +1,4 @@
-/** LCoder 自研壳主进程：起宿主、接链路、开窗口、装系统面与窄 IPC。 */
+/** Maniu 自研壳主进程：起宿主、接链路、开窗口、装系统面与窄 IPC。 */
 
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { existsSync } from 'node:fs'
@@ -28,7 +28,7 @@ const home = resolveDesktopHome({
 })
 process.env.DSH_HOME = home
 
-// 发布态的 Electron 缓存与设置仍落在改名前的 LCoder 目录；开发态由启动器显式指定 userData。
+// 发布态的 Electron 缓存与设置落在 Maniu 目录；开发态由启动器显式指定 userData。
 if (app.isPackaged) {
   const userData = releasedUserDataPath(app.getPath('appData'))
   app.setPath('userData', userData)

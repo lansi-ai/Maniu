@@ -1,10 +1,10 @@
-# LCoder desktop release
+# Maniu desktop release
 
 English | [中文](desktop-release.zh.md)
 
 ## 0. Purpose and authority
 
-This document is the single source of LCoder desktop release facts: product identity, update source, update experience, the signing gap, the release process, the macOS adaptation matrix, the upstream contact surface, and the task split that implements them. Code, packaging scripts, and release configuration implement these facts; where an upstream publishing document states a different destination or identity, this document governs LCoder releases.
+This document is the single source of Maniu desktop release facts: product identity, update source, update experience, the signing gap, the release process, the macOS adaptation matrix, the upstream contact surface, and the task split that implements them. Code, packaging scripts, and release configuration implement these facts; where an upstream publishing document states a different destination or identity, this document governs Maniu releases.
 
 The development ledger remains `docs/tasks.yaml`; product data remains `.spec/`. Upstream documents under `apps/desktop/packaging/` and `apps/desktop/publishing/` stay upstream facts about DeepSeek Harness and are not restated here. All hostnames, bucket names, account IDs, and certificate subjects below are placeholders; real values live only in ignored release configuration and never in this repository.
 
@@ -12,24 +12,24 @@ The development ledger remains `docs/tasks.yaml`; product data remains `.spec/`.
 
 ### 1.1 Application identity
 
-| Field | LCoder value |
+| Field | Maniu value |
 |---|---|
-| Product name | LCoder |
-| Windows executable | LCoder.exe |
-| macOS bundle | LCoder.app |
-| Application identifier | ai.lansi.lcoder |
-| URL scheme | lcoder |
-| Windows installation directory | %LOCALAPPDATA%\Programs\LCoder |
-| macOS bundle identifier | ai.lansi.lcoder |
-| Icons | the LCoder icon set already registered in the contact surface |
-| Updater cache directory | lcoder-updater |
-| Copyright line | Copyright © LCoder |
+| Product name | Maniu |
+| Windows executable | Maniu.exe |
+| macOS bundle | Maniu.app |
+| Application identifier | ai.lansi.maniu |
+| URL scheme | maniu |
+| Windows installation directory | %LOCALAPPDATA%\Programs\Maniu |
+| macOS bundle identifier | ai.lansi.maniu |
+| Icons | the Maniu icon set already registered in the contact surface |
+| Updater cache directory | maniu-updater |
+| Copyright line | Copyright © Maniu |
 
-The application identifier is supplied through `LCODER_APP_ID`, which maps to the existing `DSH_DESKTOP_APP_ID` input. The product name, protocol name, and artifact prefix are LCoder defaults in the packaging configuration; they are not per-machine settings. The Windows installer, Start Menu entry, uninstall entry, About panel, macOS bundle name, and Dock label all derive from the same product name, so changing it in one place changes every visible identity.
+The application identifier is supplied through `LCODER_APP_ID`, which maps to the existing `DSH_DESKTOP_APP_ID` input. The product name, protocol name, and artifact prefix are Maniu defaults in the packaging configuration; they are not per-machine settings. The Windows installer, Start Menu entry, uninstall entry, About panel, macOS bundle name, and Dock label all derive from the same product name, so changing it in one place changes every visible identity.
 
 ### 1.2 Version scheme
 
-LCoder release versions are independent of the upstream baseline `0.2.2-alpha.2`. Source manifests keep the upstream version so an upstream sync does not conflict on version lines; the release version is supplied at packaging time through `LCODER_RELEASE_VERSION` and becomes the installed application version, the artifact version, and the feed version. LCoder starts at `0.1.0`.
+Maniu release versions are independent of the upstream baseline `0.2.2-alpha.2`. Source manifests keep the upstream version so an upstream sync does not conflict on version lines; the release version is supplied at packaging time through `LCODER_RELEASE_VERSION` and becomes the installed application version, the artifact version, and the feed version. Maniu starts at `0.1.0`.
 
 The following forms are the only accepted release versions:
 
@@ -47,18 +47,18 @@ The About panel and the settings update section show the installed release versi
 
 | Platform | Application data | Logs |
 |---|---|---|
-| Windows | %APPDATA%\LCoder | %APPDATA%\LCoder\logs |
-| macOS | ~/Library/Application Support/LCoder | ~/Library/Logs/LCoder |
+| Windows | %APPDATA%\Maniu | %APPDATA%\Maniu\logs |
+| macOS | ~/Library/Application Support/Maniu | ~/Library/Logs/Maniu |
 
-LCoder starts with fresh application data. It does not migrate, copy, rename, or delete DeepSeek Harness data, `~/.dsh`, or any machine-level installation. Developers keep using the repository-local home and the repository-local Electron user data described in [PROJECT-RULES.md](PROJECT-RULES.md); a development launch therefore never writes the installed application's directories.
+Maniu starts with fresh application data. It does not migrate, copy, rename, or delete DeepSeek Harness data, `~/.dsh`, or any machine-level installation. Developers keep using the repository-local home and the repository-local Electron user data described in [PROJECT-RULES.md](PROJECT-RULES.md); a development launch therefore never writes the installed application's directories.
 
 Crash reports, plugin operation records, the update journal, and the locale cache live under the application data directory. A manual copy from an old DeepSeek Harness directory is unsupported and unverified; it is not part of any release instruction.
 
 ### 1.4 Deep links and single instance
 
-- The installer registers the `lcoder` scheme, but the application layer routes no `lcoder://` path. `apps/desktop/src/main.ts` registers `dsh` as the default protocol client, and its `open-url` handler matches only `dsh://open` and `dsh://open/`.
-- The only address the application parses is `dsh://open`: it focuses the primary window or creates one when no window exists. Any `lcoder://` address only launches or focuses the application and never parses a path; it does not execute an argument, open a URL, or start a task.
-- Application-side `lcoder://` routing and task-specific routing are not implemented; both remain future work.
+- The installer registers the `maniu` scheme, but the application layer routes no `maniu://` path. `apps/desktop/src/main.ts` registers `dsh` as the default protocol client, and its `open-url` handler matches only `dsh://open` and `dsh://open/`.
+- The only address the application parses is `dsh://open`: it focuses the primary window or creates one when no window exists. Any `maniu://` address only launches or focuses the application and never parses a path; it does not execute an argument, open a URL, or start a task.
+- Application-side `maniu://` routing and task-specific routing are not implemented; both remain future work.
 - Windows and Linux deliver a later launch through the `second-instance` event, and macOS delivers it through `open-url`. The `second-instance` listener in `apps/desktop/src/single-instance.ts` takes no arguments, so those launches only focus the owner; the `open-url` handler ignores every address except `dsh://open`.
 - The single-instance lock remains the first lifecycle step. A second process exits after forwarding its arguments, and only the owning process reads or writes application data.
 
@@ -86,15 +86,15 @@ lcoder-desk/feeds/mac-arm64/nightly-mac.yml
 lcoder-desk/feeds/mac-arm64/latest-mac.yml
 lcoder-desk/feeds/mac-x64/nightly-mac.yml
 lcoder-desk/feeds/mac-x64/latest-mac.yml
-lcoder-desk/bin/<target>/lcoder-<version>-<os>-<arch>.<ext>
-lcoder-desk/latest/lcoder-latest-windows-x64.exe
-lcoder-desk/latest/lcoder-latest-macos-arm64.dmg
-lcoder-desk/latest/lcoder-latest-macos-x64.dmg
+lcoder-desk/bin/<target>/maniu-<version>-<os>-<arch>.<ext>
+lcoder-desk/latest/maniu-latest-windows-x64.exe
+lcoder-desk/latest/maniu-latest-macos-arm64.dmg
+lcoder-desk/latest/maniu-latest-macos-x64.dmg
 lcoder-desk/<release-id>/feeds/<target>/*
 lcoder-desk/<release-id>/bin/<target>/*
 ```
 
-- Release artifacts are named `lcoder-<version>-<os>-<arch>.<ext>`, where the operating system is `win` or `mac`. Windows publishes an NSIS `.exe`; macOS publishes a DMG for installation and a ZIP for updates.
+- Release artifacts are named `maniu-<version>-<os>-<arch>.<ext>`, where the operating system is `win` or `mac`. Windows publishes an NSIS `.exe`; macOS publishes a DMG for installation and a ZIP for updates.
 - Windows and macOS ZIP update payloads carry a `.blockmap` beside them. The DMG is not an update payload and carries no blockmap.
 - A test release ID is 32 lowercase hexadecimal characters. It stays fixed through packaging, upload, retries, and upgrade testing; installed test clients keep that feed and do not discover a new ID.
 - A production release never deletes older version objects. Keeping them makes a feed rollback possible without rebuilding.
@@ -114,19 +114,19 @@ The channel is sealed into the installed application. `allowPrerelease` is enabl
 provider: generic
 url: https://download.example.com/lcoder-desk/feeds/win-x64/
 channel: nightly
-updaterCacheDirName: lcoder-updater
+updaterCacheDirName: maniu-updater
 ```
 
 Each package embeds one generic provider whose URL is that target's feed directory and whose channel is the installed channel. Windows receives the file from electron-builder; macOS receives it before signing and verifies it after packing. A package without this file reports that no update source is configured instead of checking a default server. Unsigned packages omit the file by default; the experimental opt-in described in §4 is the only exception.
 
 ### 2.5 Environment variables
 
-| LCoder variable | Internal variable | Purpose |
+| Maniu variable | Internal variable | Purpose |
 |---|---|---|
 | LCODER_APP_ID | DSH_DESKTOP_APP_ID | Application identifier |
 | LCODER_UPDATE_ENV | DSH_DESKTOP_AUTO_UPDATE_ENV | Select test or production destination |
 | LCODER_UPDATE_CHANNEL | DSH_DESKTOP_UPDATE_CHANNEL | Select latest or nightly |
-| LCODER_RELEASE_VERSION | DSH_DESKTOP_RELEASE_VERSION | Independent LCoder release version |
+| LCODER_RELEASE_VERSION | DSH_DESKTOP_RELEASE_VERSION | Independent Maniu release version |
 | LCODER_UPDATE_ORIGIN | DOWNLOAD_TEST_ORIGIN or DOWNLOAD_PROD_ORIGIN | Public origin of the selected deployment |
 | LCODER_UPDATE_PREFIX | DSH_DESKTOP_UPDATE_PREFIX | Object prefix, `lcoder-desk` by default |
 | LCODER_DOWNLOAD_BUCKET | DOWNLOAD_TEST_COS_BUCKET or DOWNLOAD_PROD_COS_BUCKET | Selected COS bucket |
@@ -138,7 +138,7 @@ Each package embeds one generic provider whose URL is that target's feed directo
 | LCODER_PROTOCOL_SCHEME | DSH_DESKTOP_PROTOCOL_SCHEME | Deep-link scheme |
 | LCODER_UNSIGNED_UPDATER | DSH_DESKTOP_UNSIGNED_UPDATER | Embed the feed in an unsigned package (§4.1) |
 
-The LCoder names are the release configuration contract. One alias step in the package environment loader maps them onto the internal names that upstream scripts already read, so the rest of the packaging code keeps its existing inputs. The same step supplies the LCoder product name, application identifier, deep-link scheme, artifact prefix, fixed-download name prefix, object prefix, updater cache directory, and release tag prefix, which `apps/desktop/scripts/desktop-product-identity.mjs` owns; a release environment that declares none of these internal names keeps the upstream identity. The target dotenv files use the LCoder names; real secrets never enter the repository. The internal names stay internal and are not a second public contract.
+The Maniu names are the release configuration contract. One alias step in the package environment loader maps them onto the internal names that upstream scripts already read, so the rest of the packaging code keeps its existing inputs. The same step supplies the Maniu product name, application identifier, deep-link scheme, artifact prefix, fixed-download name prefix, object prefix, updater cache directory, and release tag prefix, which `apps/desktop/scripts/desktop-product-identity.mjs` owns; a release environment that declares none of these internal names keeps the upstream identity. The target dotenv files use the Maniu names; real secrets never enter the repository. The internal names stay internal and are not a second public contract.
 
 ### 2.6 Cache, upload, and rollback
 
@@ -153,7 +153,7 @@ The LCoder names are the release configuration contract. One alias step in the p
 
 ### 3.1 Automatic and manual checks
 
-- After the first window is visible and the workspace is ready, LCoder waits 20 seconds plus a random 0 to 10 seconds before the first automatic check. This keeps startup traffic and the first paint apart.
+- After the first window is visible and the workspace is ready, Maniu waits 20 seconds plus a random 0 to 10 seconds before the first automatic check. This keeps startup traffic and the first paint apart.
 - Automatic checks repeat every 6 hours, with exponential backoff up to 1 hour after a failed check. Foregrounding the application or resuming from sleep joins the same deadline instead of starting a parallel request.
 - The settings page and the application menu both offer a manual check. A manual request bypasses the deadline, joins an in-flight check, and makes a failure visible.
 - No check starts while a download or an installation is in progress, and closing the application does not cancel a user-visible error report.
@@ -178,7 +178,7 @@ The LCoder names are the release configuration contract. One alias step in the p
 - Network failures are classified separately from feed, download, and installation failures, so an offline machine shows an offline message rather than a broken-package message.
 - The installed channel and version are always visible. The UI never offers a channel switch, because changing the feed under an installed application is not a supported upgrade path.
 - An unsigned internal build reports that automatic updates are unavailable and points to the manual download location. It never claims that an unsigned update is verified.
-- Mandatory update policy from the upstream desktop shell remains a separate, server-driven surface. It does not enable silent installation and it is not the LCoder release channel.
+- Mandatory update policy from the upstream desktop shell remains a separate, server-driven surface. It does not enable silent installation and it is not the Maniu release channel.
 
 ## 4. Signing gap
 
@@ -203,7 +203,7 @@ The LCoder names are the release configuration contract. One alias step in the p
 - Windows requires a code-signing certificate, Authenticode signing of the installer and executable, and a verified publisher name in the update metadata.
 - macOS requires a Developer ID Application certificate, hardened runtime, notarization, and a stapled ticket on the distributed DMG and application.
 - Acceptance requires `codesign --verify --deep --strict`, `spctl -a -vv`, `xcrun stapler validate`, a clean first launch on a quarantined download, and a successful update from the previous signed version.
-- Until T-82 closes, every LCoder build is internally distributed only, and the settings page must say so.
+- Until T-82 closes, every Maniu build is internally distributed only, and the settings page must say so.
 
 ## 5. Release process
 
@@ -218,7 +218,7 @@ The LCoder names are the release configuration contract. One alias step in the p
 ### 5.2 Release steps
 
 1. Choose the channel and a release version, then record both in the release history before packaging.
-2. Build the artifact for one target with the LCoder build version and the target channel; do not reuse an artifact built for another channel.
+2. Build the artifact for one target with the Maniu build version and the target channel; do not reuse an artifact built for another channel.
 3. Sign and notarize when T-82 is available; otherwise mark the artifact unsigned and internal-only.
 4. Package the DMG for installation and the ZIP for macOS updates, or the NSIS executable for Windows, and keep the blockmap beside the update payload.
 5. Upload binaries, blockmaps, and then the channel YAML; verify each public URL and the feed contents.
@@ -236,9 +236,9 @@ The LCoder names are the release configuration contract. One alias step in the p
 
 | Area | Required change | Files | Acceptance |
 |---|---|---|---|
-| Native window chrome | Keep `hiddenInset` traffic lights, reserve left clearance in the LCoder top bar, hide the Windows window-button cluster, keep drag regions and double-click zoom | apps/desktop/src/main.ts, apps/desktop/src/preload-app.ts, packages/lcoder/workspace/src/client/shell/Shell.tsx, Shell.module.css, window-chrome.ts | Screenshot shows traffic lights clear of the brand and project picker; drag, double-click zoom, and fullscreen work |
+| Native window chrome | Keep `hiddenInset` traffic lights, reserve left clearance in the Maniu top bar, hide the Windows window-button cluster, keep drag regions and double-click zoom | apps/desktop/src/main.ts, apps/desktop/src/preload-app.ts, packages/lcoder/workspace/src/client/shell/Shell.tsx, Shell.module.css, window-chrome.ts | Screenshot shows traffic lights clear of the brand and project picker; drag, double-click zoom, and fullscreen work |
 | Application menu | Keep the macOS application, File, Edit, and Window menus; remove Windows-only entries; localize every label | apps/desktop/src/main.ts, apps/desktop/src/locale.ts | Menu snapshot tests pass; manual menu review shows no Windows-only item |
-| Dock and tray | Ship no menu-bar tray on macOS; the Dock icon and Dock reopen are the return path; close keeps the application alive | apps/desktop/src/main.ts, apps/desktop/resources/icon-macos.png | Dock icon is LCoder; closing the last window leaves the application running; Dock click reopens it |
+| Dock and tray | Ship no menu-bar tray on macOS; the Dock icon and Dock reopen are the return path; close keeps the application alive | apps/desktop/src/main.ts, apps/desktop/resources/icon-macos.png | Dock icon is Maniu; closing the last window leaves the application running; Dock click reopens it |
 | Keyboard shortcuts | Keep Cmd+C, Cmd+V, Cmd+A, Cmd+Z, Cmd+W, and Cmd+Q through native roles; do not advertise Ctrl-only accelerators | apps/desktop/src/main.ts, packages/lcoder/workspace/src/client/shell/Shell.tsx | Each shortcut works in a real window; labels show Cmd, not Ctrl |
 | File dialogs | Use the native open-directory sheet for project selection; accept POSIX paths and no drive letters | apps/desktop/src/directory-picker.ts, apps/desktop/src/main.ts, packages/lcoder/workspace/src/client | Project picker opens a sheet and the selected path loads a repository |
 | Path case and separators | Use platform path APIs; canonicalize workspace paths with the native real path before comparing; never lowercase POSIX paths globally | packages/lcoder/workspace/src/client/scheduling.ts, packages/lcoder/kernel/src (path helpers) | Opening the same repository with different casing resolves to one workspace; tests cover both separator styles |
@@ -246,9 +246,9 @@ The LCoder names are the release configuration contract. One alias step in the p
 | Profile documentsDirectory | Replace the hardcoded Windows path with an environment-provided directory that exists on both platforms; keep the Windows workaround intact | lcoder/desktop-profile.patch.yml, lcoder/scripts/start-desktop.sh, lcoder/scripts/prepare-profile.mjs, lcoder/RUN.md | Desktop startup answers workspace initialization on both systems; `storages/workspace.json` registers the default workspace |
 | Git tools | Use `git -C <root>` with repository-relative paths; do not assume CRLF or a Windows Git installation | packages/lcoder/kernel/src/tools/git-tools.ts | Status, diff, and commit work in a macOS checkout without path errors |
 | Fonts | Use a platform-neutral system stack before the Windows-only faces; keep Inter and Noto Sans SC for the modern preset | packages/lcoder/workspace/src/client/shell/Shell.module.css | Rendered font is PingFang SC or the system UI face on macOS; screenshots in both themes |
-| Protocol registration | Register `lcoder` in the macOS bundle; keep `open-url` on `dsh://open` today and add `lcoder://` routing as follow-up work | apps/desktop/scripts/electron-builder-config.mjs, apps/desktop/src/main.ts | `open lcoder://open` launches or focuses the window on a running and a cold start; no path is parsed until routing lands |
+| Protocol registration | Register `maniu` in the macOS bundle; keep `open-url` on `dsh://open` today and add `maniu://` routing as follow-up work | apps/desktop/scripts/electron-builder-config.mjs, apps/desktop/src/main.ts | `open maniu://open` launches or focuses the window on a running and a cold start; no path is parsed until routing lands |
 | Single instance | Forward the second launch's arguments, including a protocol URL, to the owning process | apps/desktop/src/single-instance.ts, apps/desktop/src/main.ts | A second launch creates no second window and focuses the owner |
-| Data and log directories | Verify the macOS application data and log paths derived from the product name; write nothing to `~/.dsh` | apps/desktop/src/main.ts, docs/desktop-release.md | Application data appears under `~/Library/Application Support/LCoder`; logs under `~/Library/Logs/LCoder` |
+| Data and log directories | Verify the macOS application data and log paths derived from the product name; write nothing to `~/.dsh` | apps/desktop/src/main.ts, docs/desktop-release.md | Application data appears under `~/Library/Application Support/Maniu`; logs under `~/Library/Logs/Maniu` |
 | Update feed and installer formats | Use `*-mac.yml`, ZIP as the update payload, DMG for installation, and no blockmap inside the DMG | apps/desktop/scripts/package-macos.ts, desktop-auto-update-environment.mjs | Feed references the ZIP and its blockmap; a clean DMG install succeeds |
 | Architecture coverage | Build arm64 and x64 with matching Electron, Node runtime, ripgrep, and Office payloads; record which architecture the build host covers | apps/desktop/scripts/package-target.ts, apps/desktop/scripts/prepare-primary-runtime.ts | Both artifacts launch; `file` and `lipo -info` show the expected architecture for bundled binaries |
 | Quarantine and Gatekeeper | Document the unsigned first-launch steps, translocation, and the missing notarization; never label the build as notarized | docs/desktop-release.md, lcoder/RUN.md | A quarantined unsigned DMG follows the documented steps on a clean Mac; the limitation is visible in the UI |
@@ -257,9 +257,9 @@ The LCoder names are the release configuration contract. One alias step in the p
 
 ### 7.1 Minimal-surface rules
 
-- Reuse the existing environment-driven application identifier and publish URL instead of hardcoding LCoder values in the packaging scripts.
-- Inject the product name, protocol scheme, and artifact prefix through validated environment inputs with LCoder defaults, so the upstream default behavior remains readable and one place owns the identity.
-- Add one alias step that maps the LCoder environment names onto the internal names upstream scripts already read; do not rename internal variables across the release scripts.
+- Reuse the existing environment-driven application identifier and publish URL instead of hardcoding Maniu values in the packaging scripts.
+- Inject the product name, protocol scheme, and artifact prefix through validated environment inputs with Maniu defaults, so the upstream default behavior remains readable and one place owns the identity.
+- Add one alias step that maps the Maniu environment names onto the internal names upstream scripts already read; do not rename internal variables across the release scripts.
 - Keep upstream component internals and CI workflows untouched in phase 1. macOS packaging runs on the user's machine; CI publication is a later decision.
 - Register every modified upstream file in `lcoder/contact-surface.txt` and in [UPSTREAM-BASELINE.md](../lcoder/UPSTREAM-BASELINE.md) §3 before the change lands.
 
@@ -268,34 +268,34 @@ The LCoder names are the release configuration contract. One alias step in the p
 | File | Planned change | Why it must change |
 |---|---|---|
 | apps/desktop/scripts/electron-builder-config.mjs | Product name, protocol, artifact prefix, updater cache directory, packaged product name, microphone description, unsigned updater opt-in | This file owns the bundle identity and the protocol registration; no plugin or profile can change them |
-| apps/desktop/scripts/desktop-package-environment.mjs | Map `LCODER_*` names to internal names and supply the LCoder identity; change the local default application identifier | The target dotenv loader is the one entry point for local packaging and upload |
+| apps/desktop/scripts/desktop-package-environment.mjs | Map `LCODER_*` names to internal names and supply the Maniu identity; change the local default application identifier | The target dotenv loader is the one entry point for local packaging and upload |
 | apps/desktop/scripts/desktop-auto-update-environment.mjs | Read the public origin for every deployment, resolve the object prefix and fixed-download names from the product identity | This file resolves every update destination and fixed-download name |
-| apps/desktop/scripts/desktop-build-version.mjs | Accept an independent LCoder release version that does not extend the upstream product version | The upstream validator forces every build version to extend `0.2.2-alpha.2` |
-| apps/desktop/scripts/package-target.ts | LCoder artifact names and the macOS application path | It names the DMG and drives the target build |
-| apps/desktop/scripts/package-macos.ts | LCoder bundle name and artifact base | It copies and promotes the signed application by name |
-| apps/desktop/scripts/desktop-upload-plan.ts | LCoder artifact base and fixed-download key | Upload validation compares file names against the packaged release |
+| apps/desktop/scripts/desktop-build-version.mjs | Accept an independent Maniu release version that does not extend the upstream product version | The upstream validator forces every build version to extend `0.2.2-alpha.2` |
+| apps/desktop/scripts/package-target.ts | Maniu artifact names and the macOS application path | It names the DMG and drives the target build |
+| apps/desktop/scripts/package-macos.ts | Maniu bundle name and artifact base | It copies and promotes the signed application by name |
+| apps/desktop/scripts/desktop-upload-plan.ts | Maniu artifact base and fixed-download key | Upload validation compares file names against the packaged release |
 | apps/desktop/scripts/desktop-edgeone.ts | Pass the release environment to the fixed-download name | The purge URL has to name the same object the release uploaded |
-| apps/desktop/scripts/desktop-publish-config.ts | LCoder production origin validation | The production guard currently requires the upstream download origin |
-| apps/desktop/scripts/desktop-release-tag.ts | LCoder release tag prefix | Production upload tags the packaged commit |
+| apps/desktop/scripts/desktop-publish-config.ts | Maniu production origin validation | The production guard currently requires the upstream download origin |
+| apps/desktop/scripts/desktop-release-tag.ts | Maniu release tag prefix | Production upload tags the packaged commit |
 | apps/desktop/src/main.ts | Protocol scheme, argument routing, delayed startup check, product name, update presentation fields | The main process owns protocol registration, the updater schedule, and the native window |
 | apps/desktop/src/single-instance.ts | Pass the second launch's arguments to the focus callback | A protocol URL arrives through the second-instance arguments |
-| apps/desktop/src/ipc.ts | Add installed version and channel to the update presentation | The LCoder settings page displays them |
+| apps/desktop/src/ipc.ts | Add installed version and channel to the update presentation | The Maniu settings page displays them |
 | apps/desktop/src/update-presentation.ts | Project the installed version and channel | Presentation stays a pure transformation of main-process state |
-| apps/desktop/src/preload-app.ts | Expose a platform marker or window bridge on macOS | The LCoder shell needs to reserve traffic-light clearance |
+| apps/desktop/src/preload-app.ts | Expose a platform marker or window bridge on macOS | The Maniu shell needs to reserve traffic-light clearance |
 | apps/desktop/src/locale.ts | Update, version, unsigned, offline, and manual-check copy | The shell's visible text comes from this single desktop locale source |
-| apps/desktop/.env.windows.example | LCoder variable names and the LCoder application identifier | The example is the operator's starting point |
-| apps/desktop/.env.macos.example | LCoder variable names, the LCoder application identifier, and unsigned guidance | The example is the operator's starting point |
+| apps/desktop/.env.windows.example | Maniu variable names and the Maniu application identifier | The example is the operator's starting point |
+| apps/desktop/.env.macos.example | Maniu variable names, the Maniu application identifier, and unsigned guidance | The example is the operator's starting point |
 | apps/desktop/tests/main-startup.spec.ts | Protocol, startup check, and window expectations | Behavior changes must be pinned by tests |
-| apps/desktop/tests/expected/about-panel.json | LCoder version and identity fields | The About panel expectation follows the identity change |
-| apps/desktop/tests/expected/application-menu-en-US.json | LCoder labels and macOS menu shape | The menu fixture must match the product |
-| apps/desktop/tests/expected/application-menu-zh-CN.json | LCoder labels and macOS menu shape | The menu fixture must match the product |
+| apps/desktop/tests/expected/about-panel.json | Maniu version and identity fields | The About panel expectation follows the identity change |
+| apps/desktop/tests/expected/application-menu-en-US.json | Maniu labels and macOS menu shape | The menu fixture must match the product |
+| apps/desktop/tests/expected/application-menu-zh-CN.json | Maniu labels and macOS menu shape | The menu fixture must match the product |
 
-### 7.3 New LCoder files
+### 7.3 New Maniu files
 
 | File | Purpose |
 |---|---|
 | apps/desktop/scripts/desktop-product-identity.mjs | One validated source for the product name, protocol, artifact prefix, and application identifier defaults |
-| lcoder/releases.yaml | LCoder release history: version, channel, target, source commit, artifact digest, date, status |
+| lcoder/releases.yaml | Maniu release history: version, channel, target, source commit, artifact digest, date, status |
 | lcoder/scripts/start-desktop.sh | macOS and Linux development launcher with the repository-local home and profile setup |
 | lcoder/scripts/prepare-profile.mjs | Cross-platform profile copy that resolves the documents directory and package links |
 | docs/desktop-release.md | This fact source and its Chinese pair |
@@ -305,7 +305,7 @@ The LCoder names are the release configuration contract. One alias step in the p
 | Task | Scope | Depends on | Acceptance |
 |---|---|---|---|
 | T-77 | This design package: identity, update source, UX, signing gap, release process, macOS matrix, contact surface, task split | T-76 | Documents, rules, and ledger updated; documentation gates green |
-| T-78 | Identity and update source: product name, application identifier, protocol, artifact names, independent version, COS paths, environment aliases, unsigned updater opt-in | T-77 | Windows unsigned package shows LCoder identity, installs, and reports the LCoder data path; `lcoder://` launches or focuses the window without parsing a path, and real upload is not exercised |
+| T-78 | Identity and update source: product name, application identifier, protocol, artifact names, independent version, COS paths, environment aliases, unsigned updater opt-in | T-77 | Windows unsigned package shows Maniu identity, installs, and reports the Maniu data path; `maniu://` launches or focuses the window without parsing a path, and real upload is not exercised |
 | T-79 | Update experience: settings section, version and channel display, delayed startup check, manual check, all states, unsigned unsupported state | T-78 | Desktop screenshots of every state in both themes; logs prove the delayed check; no silent install |
 | T-80 | macOS adaptation and unsigned packaging: chrome, menu, Dock, shortcuts, dialogs, paths, shell, git, fonts, protocol, data directories, arm64 and x64 DMG/ZIP | T-78 | Both architectures launch on the user's Mac; a repository opens; one conversation and one command run; limitations documented |
 | T-81 | COS and CDN pipeline: paths, aliases, upload, fixed downloads, blockmaps, cache policy, purge, rollback, dry-run, tests | T-78 | Local validation and dry-run pass; a real upload is accepted on the test bucket before any production claim |
@@ -318,5 +318,5 @@ The LCoder names are the release configuration contract. One alias step in the p
 - Unsigned Windows automatic update is unverified; SmartScreen behavior on managed machines is unknown.
 - Real COS upload, CDN caching, CDN purge, DNS, TLS, and bucket permissions are unverified until release credentials and the production origin exist.
 - Signed macOS distribution is blocked on the Apple Developer ID and notarization work in T-82.
-- Migrating data from a DeepSeek Harness installation to LCoder is unsupported and unverified.
+- Migrating data from a DeepSeek Harness installation to Maniu is unsupported and unverified.
 - macOS microphone, screen-recording, and accessibility permission prompts are outside this design and need a real-device pass.

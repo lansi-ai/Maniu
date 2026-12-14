@@ -1,4 +1,4 @@
-﻿# 启动 LCoder 桌面端（开发态）。
+﻿# 启动 Maniu 桌面端（开发态）。
 #
 # 为什么有它：构建门禁与 vite 输出都是彩色的、且默认重定向到文件后终端一片死寂，
 # 中文在 cmd 下还会乱码。这个脚本做三件事——按路径精确停掉本仓的旧实例、把启动放到独立进程、
@@ -41,7 +41,7 @@ $log = Join-Path $logDir 'desktop-main.log'
 # 或启动器在跑本仓的 scripts/dev.ts / host-entry.js。
 $targets = @(Get-RepoDesktopProcesses -Root $root)
 if ($ListOnly) {
-  if ($targets.Count -eq 0) { Write-Host '没有正在运行的 LCoder 桌面实例。' -ForegroundColor Green }
+  if ($targets.Count -eq 0) { Write-Host '没有正在运行的 Maniu 桌面实例。' -ForegroundColor Green }
   else { $targets | ForEach-Object { Write-Host ("会停掉 PID {0}（{1}）" -f $_.ProcessId, $_.Name) } }
   return
 }

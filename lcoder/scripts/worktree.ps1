@@ -1,4 +1,4 @@
-﻿# LCoder 工作树空间工具：共享 Electron 运行时、稀疏检出、清理、占用巡检。
+﻿# Maniu 工作树空间工具：共享 Electron 运行时、稀疏检出、清理、占用巡检。
 #
 # 为什么有它：并行开发线各自一个 worktree，每个树都装一份 node_modules（GB 级、pnpm 硬链接到全局
 # store）、各自下载一份 Electron 运行时（downloads 91MB + targets 268MB），磁盘很快见底；清理时
@@ -30,7 +30,7 @@
 #   worktree.cmd -Action build -Path <工作树> [-TimeoutSec 1800] [-DryRun]
 #       持同一把锁做分层重建：优先 lcoder\scripts\rebuild.cmd，缺它才 pnpm run build:artifacts。
 #       pnpm/rebuild 的非零退出码原样透传。
-#   worktree.cmd -Action lock -Seconds <秒> [-Name LCoder-Heavy]
+#   worktree.cmd -Action lock -Seconds <秒> [-Name Maniu-Heavy]
 #       持锁睡眠后释放，用于并发演示。
 #   worktree.cmd -Action warm -Name <槽位> [-Base <ref>] [-ForceInstall] [-TimeoutSec 1800]
 #       新建或复用预热槽位 .worktrees\<槽位>：完整检出（非稀疏）、junction、按需安装、
@@ -44,7 +44,7 @@
 #   inspect 额外列出预热池槽位：分支、锁文件是否匹配、产物是否新鲜、占用体积。
 #
 # 重活互斥：install 与分层重建都会抢同一批磁盘和 CPU，并发跑会互相拖死。provision/build/lock
-# 统一取机器级命名 Mutex（优先 Global\LCoder-Heavy；无权限时退回 Local\LCoder-Heavy 并说明）。
+# 统一取机器级命名 Mutex（优先 Global\Maniu-Heavy；无权限时退回 Local\Maniu-Heavy 并说明）。
 # -TimeoutSec 只约束等锁的上限，命令本身跑完为止（不中途杀进程）。
 #   worktree.cmd -Action help
 #
@@ -311,7 +311,7 @@ function Invoke-Sparse {
 }
 
 function Invoke-PnpmInstallLocked([string]$Target) {
-  $lock = Enter-HeavyLock 'LCoder-Heavy' $TimeoutSec
+  $lock = Enter-HeavyLock 'Maniu-Heavy' $TimeoutSec
   $started = Get-Date
   try {
     $result = Invoke-LockedNative 'pnpm install --offline --frozen-lockfile' 'pnpm' @('install', '--offline', '--frozen-lockfile') $Target
@@ -322,7 +322,7 @@ function Invoke-PnpmInstallLocked([string]$Target) {
 }
 
 function Invoke-PnpmFullBuildLocked([string]$Target) {
-  $lock = Enter-HeavyLock 'LCoder-Heavy' $TimeoutSec
+  $lock = Enter-HeavyLock 'Maniu-Heavy' $TimeoutSec
   $started = Get-Date
   try {
     $result = Invoke-LockedNative 'pnpm run build:artifacts（全量）' 'pnpm' @('run', 'build:artifacts') $Target
@@ -338,7 +338,7 @@ function Invoke-RebuildLayeredLocked([string]$Target) {
     Write-Host '树内没有 lcoder\scripts\rebuild.cmd，退回全量 artifacts。' -ForegroundColor Yellow
     return (Invoke-PnpmFullBuildLocked $Target)
   }
-  $lock = Enter-HeavyLock 'LCoder-Heavy' $TimeoutSec
+  $lock = Enter-HeavyLock 'Maniu-Heavy' $TimeoutSec
   $started = Get-Date
   try {
     $result = Invoke-LockedNative 'rebuild.cmd auto（分层）' 'cmd.exe' @('/d', '/c', $rebuild, 'auto') $Target
@@ -356,7 +356,7 @@ function Invoke-ProfileGuardLocked([string]$Target) {
     Write-Host '树内没有 lcoder\scripts\rebuild.cmd，无法执行 profile 保障。' -ForegroundColor Red
     return [pscustomobject]@{ Code = 1; Elapsed = 0 }
   }
-  $lock = Enter-HeavyLock 'LCoder-Heavy' $TimeoutSec
+  $lock = Enter-HeavyLock 'Maniu-Heavy' $TimeoutSec
   $started = Get-Date
   try {
     $result = Invoke-LockedNative 'rebuild.cmd profile（profile 保障）' 'cmd.exe' @('/d', '/c', $rebuild, 'profile') $Target
@@ -402,7 +402,7 @@ function Invoke-Build {
     Write-Host '  -DryRun 不取锁、不构建。' -ForegroundColor DarkGray
     return 0
   }
-  $lock = Enter-HeavyLock 'LCoder-Heavy' $TimeoutSec
+  $lock = Enter-HeavyLock 'Maniu-Heavy' $TimeoutSec
   $started = Get-Date
   $code = 0
   try {
@@ -891,9 +891,9 @@ function Invoke-Release {
   Write-Host ('  分支 ' + $previousBranch + ' 可再次 claim。') -ForegroundColor DarkGray
 }
 
-# 并发演示用：-Name 是锁名标签（默认 LCoder-Heavy），不解析工作树路径。
+# 并发演示用：-Name 是锁名标签（默认 Maniu-Heavy），不解析工作树路径。
 function Invoke-Lock {
-  $label = if ($Name) { $Name } else { 'LCoder-Heavy' }
+  $label = if ($Name) { $Name } else { 'Maniu-Heavy' }
   if ($label -match '[\\/]') { throw "锁名不能包含路径分隔符：$label" }
   $lock = Enter-HeavyLock $label $TimeoutSec
   $started = Get-Date
@@ -1327,7 +1327,7 @@ function Invoke-InspectPools {
 }
 
 function Show-Help {
-  Write-Host 'LCoder 工作树空间工具'
+  Write-Host 'Maniu 工作树空间工具'
   Write-Host ''
   Write-Host '  worktree.cmd -Action junction -Name <工作树名>'
   Write-Host '      把 .desktop-build\downloads 与 \targets 用 junction 指向主检出（共享 Electron 运行时）。'
@@ -1358,7 +1358,7 @@ function Show-Help {
   Write-Host '      树里没有该脚本才 pnpm run build:artifacts。-DryRun 只打印将要执行的命令。'
   Write-Host '      目标同样必须是 git worktree list 里的树；非零退出码原样透传。'
   Write-Host ''
-  Write-Host '  worktree.cmd -Action lock -Seconds <秒> [-Name LCoder-Heavy]'
+  Write-Host '  worktree.cmd -Action lock -Seconds <秒> [-Name Maniu-Heavy]'
   Write-Host '      持锁睡眠后释放；用来演示互斥：第二条会打印等待，直到第一条释放才继续。'
   Write-Host ''
   Write-Host '  worktree.cmd -Action warm -Name <槽位> [-Base <ref>] [-ForceInstall] [-TimeoutSec 1800]'
@@ -1375,8 +1375,8 @@ function Show-Help {
   Write-Host '      清未跟踪文件、回 detached 基线；保留 node_modules 与 apps\desktop\.desktop-build。'
   Write-Host '      默认不动进程；-StopInstances 只停本槽位路径下的桌面实例与 mock-cloud。'
   Write-Host ''
-  Write-Host '重活锁：provision/build/lock/warm/claim/release 共用同一把命名 Mutex，优先 Global\LCoder-Heavy'
-  Write-Host '（机器级）；无权限时退回 Local\LCoder-Heavy 并打印说明（只在当前登录会话内互斥）。'
+  Write-Host '重活锁：provision/build/lock/warm/claim/release 共用同一把命名 Mutex，优先 Global\Maniu-Heavy'
+  Write-Host '（机器级）；无权限时退回 Local\Maniu-Heavy 并打印说明（只在当前登录会话内互斥）。'
   Write-Host ''
   Write-Host '公共参数：-Target <完整路径> 覆盖默认的 .worktrees\<Name>；-Force 放行 .worktrees 之外的路径。'
   Write-Host '主检出一律拒绝 clean；删除前会逐条打印路径。'

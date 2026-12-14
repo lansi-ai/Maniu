@@ -167,7 +167,7 @@ export const SURFACE: Readonly<Record<TaskState, readonly string[]>> = {
  *
  * 掩码只覆盖 `@maniu/kernel` 自己注册的工具。桌面 profile 的 web-app bundle 在
  * 宿主机面禁用了 `tool-fs` / `tool-fs-search` / `tool-bash` / `tool-pwsh`，改由每个
- * preset 自己挂；LCoder 的 preset 只挂本包，所以角色面必须自带列目录能力
+ * preset 自己挂；Maniu 的 preset 只挂本包，所以角色面必须自带列目录能力
  * （`file_list`），不能指望上游的 `glob`（T-32）。
  */
 export const UNSCOPEED_SURFACE: readonly string[] = [

@@ -45,7 +45,7 @@
 | 只由 `apps/cli` 声明 | 56 | 1,864 | 12.83 MiB | 桌面装配不可达；`dsh` 的依赖列表是唯一入边 |
 | `@deepseek-ai/dsh` 自身 | 1 | 201 | 1.10 MiB | 桌面宿主用它启动 profile |
 
-- 208 行装配里有 191 个不同包，其中 189 个在 core set；`@maniu/kernel`、`@maniu/workspace` 与两个客户端工具包不在闭包里，属 LCoder 自有面。
+- 208 行装配里有 191 个不同包，其中 189 个在 core set；`@maniu/kernel`、`@maniu/workspace` 与两个客户端工具包不在闭包里，属 Maniu 自有面。
 - 客户端 UI 最大（23.93 MiB）且几乎都可达，因为 `@deepseek-ai/dsh-web-app` 的 139 条 `dependencies` 把整套客户端插件都声明了。profile 里禁用某个插件不会让它离开安装包。
 - 其他（上游实验能力）10.42 MiB 与插件市场 2.87 MiB 合计 13.29 MiB，几乎全部落在不可达的 56 个包里，是本次最主要的可裁面积。
 
@@ -87,14 +87,14 @@
 - 说明：`mcp-client` 在 acp 集群里被一起带入，但它还有 `apps/cli` 的直接边。如果产品继续保留 MCP 能力，应只删 `mcp-client` 之外的三条，另见 B 级。
 - 说明：`sdk-app` 还依赖 `skill-office`、`tool-workspace-dependencies` 等包，这些包同时被其他路径可达，所以并集只有 0.44 MiB，不是逐项相加。
 - 逐入口的数字会重叠（例如 `mcp-client` 同时属于 acp 集群与自己那条边），合计以并集为 1.28 MiB 为准。
-- 代价的共同部分：`apps/cli/package.json` 目前不在 `lcoder/contact-surface.txt`，删边属于新增接触点，按 `docs/PROJECT-RULES.md` §1 需要人工复核并登记。`pnpm-lock.yaml` 会随 `pnpm install` 变化。上游 `dsh` npm 包的语义会变（少四条依赖），LCoder 不发布这个包，风险落在本地打包与 `verify-default-product-isolation` 门禁。
+- 代价的共同部分：`apps/cli/package.json` 目前不在 `lcoder/contact-surface.txt`，删边属于新增接触点，按 `docs/PROJECT-RULES.md` §1 需要人工复核并登记。`pnpm-lock.yaml` 会随 `pnpm install` 变化。上游 `dsh` npm 包的语义会变（少四条依赖），Maniu 不发布这个包，风险落在本地打包与 `verify-default-product-isolation` 门禁。
 
 ### B 级：需产品拍板或需改代码
 
 | 候选 | 涉及包数 | 受控字节 | 解包字节 | 为什么需要拍板 | 需要改什么 |
 | --- | ---: | ---: | ---: | --- | --- |
 | 15 个可选能力 bundle（liveshare、inspector、forge、agent-team、voice-input、cot-translation、auto-review、session-search、ralph、terminal、badge-skill、session-titles、tool-worktree、plugin-market、personalized-recommendations） | 45 | 11.55 MiB | 未测 | 它们是「随包携带、默认关闭、由插件管理器开启」的离线能力目录；T-177 的切片把插件管理器一并关了，但切片还没接进发布流程，当前装配仍会列出这些开关 | 删 `apps/cli/package.json` 15 条边 + 从 `packages/util/official-bundles/src/bundles.ts` 的 `OPTIONAL_BUNDLES` 删同名项；`verify-default-product-isolation` 门禁要求每个条目都是 dsh 的运行时依赖，两边必须同步 |
-| Office 载荷：`office-to-pdf` + `skill-office` + `libreoffice-kit-win32-x64` | 2 个 workspace 包 | 0.21 MiB | 184 MiB | LCoder 的 `packages/lcoder/*` 完全不引用 office；T-177 第一波已计划关掉 `office-to-pdf`；宿主启动强制要求 `office-skills` 资源存在（`apps/desktop-host/src/office.ts`） | 改 `apps/desktop-host/package.json` 与 `apps/cli/package.json`、`dsh-web-app` 依赖；改 `apps/desktop-host/src/office.ts` 的启动检查与 `apps/desktop/src/main.ts` 的 `primaryRuntime` 传递；改 runtime 准备与 host 冒烟；不发布 `libreoffice-kit` 平台包 |
+| Office 载荷：`office-to-pdf` + `skill-office` + `libreoffice-kit-win32-x64` | 2 个 workspace 包 | 0.21 MiB | 184 MiB | Maniu 的 `packages/lcoder/*` 完全不引用 office；T-177 第一波已计划关掉 `office-to-pdf`；宿主启动强制要求 `office-skills` 资源存在（`apps/desktop-host/src/office.ts`） | 改 `apps/desktop-host/package.json` 与 `apps/cli/package.json`、`dsh-web-app` 依赖；改 `apps/desktop-host/src/office.ts` 的启动检查与 `apps/desktop/src/main.ts` 的 `primaryRuntime` 传递；改 runtime 准备与 host 冒烟；不发布 `libreoffice-kit` 平台包 |
 | Python 运行时 | — | — | 157 MiB | 它的模型面入口是 `load_workspace_dependencies` 与 office/data 技能；当前桌面装配里 `tool-workspace-dependencies` 没有挂载，`skill-filesystem` 与 `tool-skill` 都是禁用，等于今天没有消费者 | 改 `scripts/primary-runtime/prepare.ts` 与 `lock.json`、`runtime.json` 的 `python`/`pythonPackages` 字段、`packages/skill/tool-workspace-dependencies` 与宿主冒烟 |
 | pnpm 运行时 | — | — | 22 MiB | 只服务插件安装与包操作；与插件市场去留同命运 | 与插件市场一起决策；改 `main.ts` 的 `runtimeResources` 与宿主包操作入口 |
 | `mcp-client` | 1 | 0.23 MiB | 未测 | MCP 服务器支持；当前 `mcp-resources` 挂载但 `mcp-client` 未挂载，桌面实际连不上 MCP 服务器 | 单独删 1 条依赖，或先把 MCP 接通再保留 |
@@ -104,7 +104,7 @@
 | Node 运行时 | — | — | 90 MiB | 宿主与工具子进程的 node；桌面本身用 Electron 的 `runAsNode`。删掉会改模型可见的工具面 | 不建议裁；如需裁要先验证 `runtime/bin` 的所有消费方 |
 
 - Office 与 Python 两块合计 341 MiB 解包字节，是这份清单里最大的两块。它们的共同前提是产品确认「不做 Office 文档处理与数据分析」，不是纯打包配置能解决的。
-- LibreOffice 的 184 MiB 现状：`office-to-pdf` 仍是一行启用的装配（第 145 行），所以预览路径理论上还在；但 LCoder 外壳没有文档预览页签（T-177 第二波已把 `ui-sidebar-documentpreview` 排进裁剪），产品侧看不到它。
+- LibreOffice 的 184 MiB 现状：`office-to-pdf` 仍是一行启用的装配（第 145 行），所以预览路径理论上还在；但 Maniu 外壳没有文档预览页签（T-177 第二波已把 `ui-sidebar-documentpreview` 排进裁剪），产品侧看不到它。
 
 ### C 级：不动（运行必需）
 
@@ -124,7 +124,7 @@
 | --- | --- | --- |
 | Python 运行时 | B | 157 MiB，装配里无消费者；但官方技能与 `load_workspace_dependencies` 是它的入口，删要改 runtime 准备与宿主启动检查 |
 | native 系统插件 | C | 5 个包 0.05 MiB，win-x64 只留入口包，其余按平台剔除 |
-| office-to-pdf | B | 0.11 MiB 源码，但拖着 184 MiB LibreOffice；LCoder 无任何引用，T-177 已计划关闭该行 |
+| office-to-pdf | B | 0.11 MiB 源码，但拖着 184 MiB LibreOffice；Maniu 无任何引用，T-177 已计划关闭该行 |
 | 浏览器与终端 | C（终端为 B） | 浏览器与 computer-use 不在闭包；终端 0.29 MiB 在闭包但装配已无页签消费 |
 | 遥测 | B | 4 包 0.21 MiB，体积收益极小，动机是隐私 |
 | 插件市场 | B | 13 包 2.87 MiB，与可选 bundle 同批 |

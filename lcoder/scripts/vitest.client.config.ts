@@ -1,5 +1,5 @@
 /**
- * LCoder client 快车道专用 vitest 配置：继承仓库根配置，仅追加 jsdom polyfill。
+ * Maniu client 快车道专用 vitest 配置：继承仓库根配置，仅追加 jsdom polyfill。
  * 不修改上游根 vitest.config.ts。
  */
 import { fileURLToPath } from 'node:url'

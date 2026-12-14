@@ -71,14 +71,14 @@
 - id: ui-workflow-run
   disabled: true
 
-# schedule：宿主服务只被 preset 内的 tool-schedule 取用（LCoder 的 preset 不挂它），
+# schedule：宿主服务只被 preset 内的 tool-schedule 取用（Maniu 的 preset 不挂它），
 # 客户端是会话提醒面板。
 - id: schedule
   disabled: true
 - id: ui-schedule
   disabled: true
 
-# goal：宿主 goal 与轮次驱动、客户端 GoalBar。LCoder 不用会话目标。
+# goal：宿主 goal 与轮次驱动、客户端 GoalBar。Maniu 不用会话目标。
 - id: goal
   disabled: true
 - id: goal-round-driver
@@ -90,7 +90,7 @@
 - id: ui-plan
   disabled: true
 
-# jobs：宿主任务注册表与 API 控制器、客户端的后台任务名单。LCoder 的 preset 没有
+# jobs：宿主任务注册表与 API 控制器、客户端的后台任务名单。Maniu 的 preset 没有
 # 任何生产者（tool-bash / tool-pwsh / workflow 都被关），三行一起关。
 - id: jobs
   disabled: true
@@ -120,7 +120,7 @@
   disabled: true
 
 # 交付物：「本轮改动文件」卡片、交付物文件引用、工作树快照采集。
-# LCoder 的「交付物」是 .spec 里的产品概念，由 shell 自己画，与这三行无关。
+# Maniu 的「交付物」是 .spec 里的产品概念，由 shell 自己画，与这三行无关。
 - id: ui-deliverables
   disabled: true
 - id: deliverable-file-references
@@ -131,7 +131,7 @@
 
 # ── T-177 slice · wave 3 ──────────────────────────────────────────────────
 # 客户端 UI 未用项与上游 preset 名册。这一波改变的是产品口径，不只是体积：
-# 关掉之后标准/PT C/cordis 三套上游角色从名册消失，用户只剩 LCoder 的十个角色。
+# 关掉之后标准/PT C/cordis 三套上游角色从名册消失，用户只剩 Maniu 的十个角色。
 # 所以 registry 的 `default` 必须同时从 standard 改成 maniu，否则新建会话的
 # 兜底角色会指向一个已禁用的 preset。
 #
@@ -152,7 +152,7 @@
 - id: preset-minimal
   disabled: true
 
-# 上游会话组件里只服务 DSH 自己那套聊天界面的座位。LCoder 外壳自绘聊天，
+# 上游会话组件里只服务 DSH 自己那套聊天界面的座位。Maniu 外壳自绘聊天，
 # 这些插件仍会下载并激活，但画不到屏幕上。
 - id: ui-trajectory
   disabled: true
@@ -199,12 +199,12 @@
 
 # ── 明确不关的行（列出来防止后来者顺手加进去）──────────────────────────────
 # - config-editor：settings 服务 `static inject = ['configEditor', 'profileContext']`，
-#   关掉它 LCoder 设置页（模型设置保存）直接断。
-# - settings / api-settings-controller / ui-settings：LCoder 的 ModelSettings 走
+#   关掉它 Maniu 设置页（模型设置保存）直接断。
+# - settings / api-settings-controller / ui-settings：Maniu 的 ModelSettings 走
 #   remote.settings.describe/mutate，ui-settings 的 settingsSchema 也被 shell 读取。
 # - workspace-files / workspace-controller / workspace / ui-workspace：任务、需求、
 #   项目与项目信息的文件投影全走这四个，shell 还硬注入 ui-workspace。
-# - ui-sidebar-right：LCoder 的 `sidebarRightTabs` 与 `sidebar.right.pane.tab` 都注册在它上面。
+# - ui-sidebar-right：Maniu 的 `sidebarRightTabs` 与 `sidebar.right.pane.tab` 都注册在它上面。
 # - ui-context-menu：11 个客户端插件硬注入它，关掉会连锁失活。
 # - ui-session / ui-layout / ui-renderer / ui-slots / locale / connection / api-remotes：
-#   LCoder 的 dsh.client.inject 直接列了它们。
+#   Maniu 的 dsh.client.inject 直接列了它们。

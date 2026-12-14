@@ -1,6 +1,6 @@
 # Office 与 Python 载荷裁剪（T-183）
 
-状态：已落地并验证。依据是 T-179 的 [core set 裁剪调研](core-set-slice.md) 与用户 2026-11-14 的拍板——LCoder 不做 Office 转换与数据分析，两块载荷都不再随桌面端分发。本文记录基线、改动、实测字节、验证结果与未验项。
+状态：已落地并验证。依据是 T-179 的 [core set 裁剪调研](core-set-slice.md) 与用户 2026-11-14 的拍板——Maniu 不做 Office 转换与数据分析，两块载荷都不再随桌面端分发。本文记录基线、改动、实测字节、验证结果与未验项。
 
 ## 结论
 
@@ -85,10 +85,10 @@
 
 - 以 merge-forward 并入主检尖端（merge 提交在 `git log` 可见）。主检自 merge-base 起没有改 `apps/desktop`、`apps/desktop-host`、`apps/cli`、`scripts/primary-runtime`，合入内容是新客户端包与文档；裁剪面没有语义冲突。
 - `pnpm install --frozen-lockfile` 通过（1756 条供应策略条目），锁无需重生成。`build:artifacts` 8/8（45 秒）、`build:check` 2/2、`typecheck` 5/5、`packages/lcoder` 93 个 spec / 1121 条通过。
-- 定向测试 `apps/desktop` + `apps/desktop-host` + `scripts/primary-runtime`：2074 通过、25 红。同一批 25 红在主检出同一点逐条复现（welcome/fatal-recovery 快照仍写 DeepSeek Harness 而品牌已改 LCoder、`DOWNLOAD_PROD_ORIGIN` 缺 `.env.windows`、`vswhere.exe`/`tar`/`npm --recursive` 本机工具链），属既有红，不是裁剪引入。
+- 定向测试 `apps/desktop` + `apps/desktop-host` + `scripts/primary-runtime`：2074 通过、25 红。同一批 25 红在主检出同一点逐条复现（welcome/fatal-recovery 快照仍写 DeepSeek Harness 而品牌已改 Maniu、`DOWNLOAD_PROD_ORIGIN` 缺 `.env.windows`、`vswhere.exe`/`tar`/`npm --recursive` 本机工具链），属既有红，不是裁剪引入。
 - 实例复核（本树 pool-slot-1，端口 9842/9849/9850、mock 云 9841；原定的 9822/9829 已被 pool-slot-2 实例占用）：T-177 七条 DOM 断言 **7/7**；`pluginInventory/list` 211 条（184 active、27 disabled、**0 failed**）；`runtime.json` 仍是 node-only 空发行版映射。
 - 载荷字节与裁剪时一致：`runtime/` 115,228,736 B，其中 node 93,740,743、pnpm 21,487,737；无 `dependencies/python`、无 `office-skills`。`smokePrimaryRuntime` 退出 0，只输出载荷内 pnpm 11.28.5。
-- 新客户端不受影响：`@maniu/desktop`、`@maniu/client` 产物齐全，用独立 `DSH_HOME`（仓内 `.dsh-home`）与端口 9862/9869/9870 起窗，页面标题 LCoder、`data-theme=liquid-glass`、五页与「宿主就绪」均渲染；验后已停。
+- 新客户端不受影响：`@maniu/desktop`、`@maniu/client` 产物齐全，用独立 `DSH_HOME`（仓内 `.dsh-home`）与端口 9862/9869/9870 起窗，页面标题 Maniu、`data-theme=liquid-glass`、五页与「宿主就绪」均渲染；验后已停。
 - `smoke.cmd` 的 `window.up` 探针查 `div[data-theme]`，该属性自 2026-11-10 皮肤切换起已从外壳根移除，因此这条一键冒烟在合入主检后对旧外壳必红；本轮改用 `lcoder/logs/t178-seven-dom.mjs` 的七条断言（临时副本把渲染端口改成 9842），没有改脚本本身。
 
 ## 加回路径
@@ -150,7 +150,7 @@ node --import tsx scripts/primary-runtime/prepare.ts --target win-x64 \
 ### 以后只想按需提供时参照的机制
 
 - 上游的现成机制是 **ON_DEMAND_BUNDLES**：清单在 `packages/util/official-bundles/src/bundles.ts`，生成物是 `packages/util/official-bundles/src/catalog.generated.ts` 的 `OFFICIAL_ON_DEMAND_CATALOG`（每项带 `packageName`、`meta`、`platforms`）。消费入口是 `packages/boot/plugin-manager/src/index.ts`：`readBundles()` 把目录并进插件清单，`installBundle` 用随包的 pnpm 从 npm 现装进当前 profile。`@deepseek-ai/dsh-cua-bundle` 就是现成例子（标了 `platforms: ['darwin']`，清单里默认不列）。
-- LCoder 要按需提供 Office，入口应是自己的一条 catalog 条目 + 一个 LCoder 拥有的 bundle：把 `libreoffice-kit` 声明成该 bundle 的依赖，安装时由 pnpm 把平台包（npm optional dependency）拉下来。两点边界要先说清：其一，目录是生成的，加条目要改生成器而不是手改生成物；其二，**Python 不是 npm 包**，pnpm 装不了，仍需要 `scripts/primary-runtime` 那套带锁的下载器，或者让按需 bundle 只覆盖不需要 Python 的转换能力。
+- Maniu 要按需提供 Office，入口应是自己的一条 catalog 条目 + 一个 Maniu 拥有的 bundle：把 `libreoffice-kit` 声明成该 bundle 的依赖，安装时由 pnpm 把平台包（npm optional dependency）拉下来。两点边界要先说清：其一，目录是生成的，加条目要改生成器而不是手改生成物；其二，**Python 不是 npm 包**，pnpm 装不了，仍需要 `scripts/primary-runtime` 那套带锁的下载器，或者让按需 bundle 只覆盖不需要 Python 的转换能力。
 - 按需安装会把字节写进 profile（用户目录），不影响安装包体积，但也意味着离线环境、磁盘配额与「卸载后残留」都要另行设计；本次不做。
 
 ## 未验项

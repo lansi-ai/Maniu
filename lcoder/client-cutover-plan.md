@@ -95,7 +95,7 @@
 | 53 | 更新 | 安装期锁（新 HTTP 503、安装前停宿主） | 旧壳在 `desktop-host` 装 `update-tasks` / `quit-inspection`；新 `host-entry` 未移植 | 与 52 同批移植并验 | 阻塞 |
 | 54 | 欢迎屏 | 品牌、钥匙引导、跳过、开始，只出现一次 | `welcome/welcome-screen.tsx` + `prefs`；t190 断言欢迎屏 | 复用 t190 | 已验 |
 | 55 | 偏好 | 皮肤/字体/语言重启保持 | 主进程 `userData/lcoder-preferences.json` 为权威；T-193 单测 + t190 39/39 | 复用 t190 | 已验 |
-| 56 | 系统 | 深链 `lcoder://` 打开 | **未实现**：无协议注册与参数转交 | 补协议注册后人工与探针各一次 | 阻塞 |
+| 56 | 系统 | 深链 `maniu://` 打开 | **未实现**：无协议注册与参数转交 | 补协议注册后人工与探针各一次 | 阻塞 |
 | 57 | 系统 | 等待用户时任务栏闪烁（window attention） | 未实现 | 实现后人工观察 | 未验 |
 
 ### 1.5 计数与证据边界
@@ -231,8 +231,8 @@ patch:    lcoder/desktop-profile.patch.yml                   # 十个角色 pres
 
 ### 4.2 手动重装步骤
 
-1. 退出新壳；确认没有宿主子进程与 `LCoder.exe` 残留。
-2. 用旧签名的 `lcoder-latest-windows-x64.exe` 覆盖安装（per-user，安装目录不变）。
+1. 退出新壳；确认没有宿主子进程与 `Maniu.exe` 残留。
+2. 用旧签名的 `maniu-latest-windows-x64.exe` 覆盖安装（per-user，安装目录不变）。
 3. 首启检查：会话列表可见、云端已登录、历史会话可打开；旧 profile 正常装配。
 4. 在干净用户目录（新建 Windows 用户或临时 `userData`）再装一次，确认不是靠旧机器残留才能起。
 5. 归档现场：`~/.dsh` 会话目录、安装器版本号、回退时间。
@@ -333,7 +333,7 @@ patch:    lcoder/desktop-profile.patch.yml                   # 十个角色 pres
 
 | 类别 | 迁入内容 | 来源（只读参考） |
 | --- | --- | --- |
-| 身份 | appId `ai.lansi.lcoder`、`LCoder`、`LCoder.exe`、`lcoder` scheme、产物前缀、下载前缀、更新缓存 `lcoder-updater`、tag 前缀 `lcoder-v` | `apps/desktop/scripts/desktop-product-identity.mjs` |
+| 身份 | appId `ai.lansi.maniu`、`Maniu`、`Maniu.exe`、`maniu` scheme、产物前缀、下载前缀、更新缓存 `maniu-updater`、tag 前缀 `lcoder-v` | `apps/desktop/scripts/desktop-product-identity.mjs` |
 | 版本 | 独立发布版本 `LCODER_RELEASE_VERSION`，不继承上游 `0.2.2-alpha.2` | `desktop-build-version.mjs` |
 | 构建配置 | asar、files、extraResources、NSIS、macOS、protocols、publish | `electron-builder-config.mjs` 与 `desktop-package-environment.mjs` |
 | 安装器 | `installer.nsh`、目录切换、8 语言 `installer/locales/*.json`、侧边图 | `apps/desktop/installer*`、`resources/` |
@@ -369,7 +369,7 @@ patch:    lcoder/desktop-profile.patch.yml                   # 十个角色 pres
 - Windows：SafeNet EV USB token；环境变量 `DSH_DESKTOP_WINDOWS_{CER_FILE,SIGNTOOL,KEY_CONTAINER,TOKEN_PIN}`；`publisherName` 必须与证书一致，否则更新器拒绝新包。
 - macOS：Developer ID + 公证（API key 或 Apple ID 二选一）；dmg 单独公证。
 - 未签名产物不得进生产 feed；`DSH_DESKTOP_UNSIGNED=1` 只能用于本机验证，且发布配置必须置空。
-- 产物名：`lcoder-${version}-win-${arch}.exe` / `lcoder-${version}-mac-${arch}.dmg`；固定下载名 `lcoder-latest-windows-x64.exe`、`lcoder-latest-macos-{arm64,x64}.dmg`。
+- 产物名：`maniu-${version}-win-${arch}.exe` / `maniu-${version}-mac-${arch}.dmg`；固定下载名 `maniu-latest-windows-x64.exe`、`maniu-latest-macos-{arm64,x64}.dmg`。
 
 ### 6.5 必须由人执行的环节
 
@@ -397,7 +397,7 @@ patch:    lcoder/desktop-profile.patch.yml                   # 十个角色 pres
 | **macOS 未验** | 本方案与新壳全部按 win32 写；托盘只有 `.ico`，无 dock/activate 语义，也无 mac 图标与 entitlements | mac 用户无法启动或签名失败 | 单列一轮 mac 验证；在 C6 前明确「本轮只发 Windows」，或补齐后再发 |
 | **Windows 退出事件根因未定位** | T-192：Electron 原生退出在慢关停后卡死，探针收不到 exit；现用「清理后自 SIGKILL」绕过 | 打包态可能出现关窗后进程残留、更新安装时旧实例不退 | 保留 SIGKILL 兜底与诊断日志；C3 在打包态专门验一次关窗与退出码；不要移除 12 秒硬上限 |
 | 宿主崩溃不重启 | `HostSupervisor` 只在 ready 前处理失败，ready 后无 `exit` 监听 | 宿主崩溃后界面永久转圈或显示过期状态 | 切换前加崩溃检测与「重新启动宿主」入口；至少要有明确错误态 |
-| 发布 profile 只验过 `standard` preset | T-186 实验用上游 web profile；LCoder 十个 preset 依赖更多服务 | 发布 profile 起不来或建会话被 `agent-preset/invalid` 拒 | C2 用 H2 口径 + 十个 preset 重跑；H3 的负对照保留 |
+| 发布 profile 只验过 `standard` preset | T-186 实验用上游 web profile；Maniu 十个 preset 依赖更多服务 | 发布 profile 起不来或建会话被 `agent-preset/invalid` 拒 | C2 用 H2 口径 + 十个 preset 重跑；H3 的负对照保留 |
 | 真实云端与令牌续期 | 全部探针走 mock；`refresh` / 401 / 额度耗尽未验 | 上线后登录态过期即掉线 | 用测试账号跑一次真实云端与 token 过期；不加「缺字段就猜」的兼容 |
 | 立项语义漂移 | 旧壳建 `maniu-intake` 专用会话；新壳把 7 问指令发到工作台会话，仅两档 | 立项访谈拿不到 `requirement_draft` 工具面 | 恢复三档与 intake 专用会话，或在产品上明确降级；C2 前拍板 |
 
@@ -412,7 +412,7 @@ patch:    lcoder/desktop-profile.patch.yml                   # 十个角色 pres
 | 项目打开失败与超时提示 | C4 | C4 |
 | 云端不可用独立态、令牌续期 | C4 | C4 |
 | 窗口拖拽、窄窗、托盘点击、F11/缩放、单实例 | C6 | RC 观察期 |
-| 深链 `lcoder://`、窗口 attention | C1 | C6 前 |
+| 深链 `maniu://`、窗口 attention | C1 | C6 前 |
 | 打包态起窗、更新安装、签名校验 | C6 | C6 硬闸 |
 | macOS 打包、签名、公证、窗口 | 单列 | 可延后，但发布范围要声明 |
 | 多客户端并发（一个 socket 独占 Peer） | 观察期 | 非阻塞，记录行为 |

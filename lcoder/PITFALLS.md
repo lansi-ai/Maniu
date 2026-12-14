@@ -1,4 +1,4 @@
-# LCoder 坑档（PITFALLS）
+# Maniu 坑档（PITFALLS）
 
 > 四段式：现象 → 原因 → 处理 → 预防。编号只顺延，不重编号。
 
@@ -41,7 +41,7 @@
 
 - **现象**：`git status` 出现 3847 条未暂存 ` D`（`packages/` 3785 + `vendor/` 62，涉及 136 个包目录），索引与 HEAD 完好；pre-commit 的 translation pairing 因要读的成对文件已不存在而失败，合并停在未提交状态。
 - **原因**：一次不经过任何 git 操作的递归文件删除落在主仓工作目录，同时波及 `packages/` 与 `vendor/`。删除时刻落在目录 mtime 09:53:32–09:53:38，reflog 在该时刻没有任何操作，`git log --all --diff-filter=D -- packages` 为空，`.worktrees/` 检出条目为 0，因此不是分支动作也不是任何窗口的裁包改动；`packages/lcoder` 只剩一半是随后 `git merge --abort` 写回所致。本线可回看的命令记录里不存在对 `packages/` 或 `vendor/` 的删除动作：09:48:41 台账提交到 09:57:58 abort 之间对主仓只有只读检查（`git status`、`ls`、`tail`、`grep`、`python -c` 读 JSON），写操作只落在 `docs/` 与 worktree 的 `.desktop-build`；前台命令没有逐条时间戳，所以这是按记录内容排除，不是按时间戳证明。
-- **处理**：`git restore --source=HEAD --worktree -- packages/ vendor/`（必须带 `vendor/`：`vendor/cordis` 是所有包 import 的对象，漏了它 typecheck 与 `build:artifacts` 照样起不来）→ `pnpm install` 重接 136 个包的 workspace 软链 → `pnpm typecheck` + `pnpm exec vitest run packages/lcoder` 复核。普通 `pnpm install` 不够：它按 lockfile 判定「已是最新」，不会补 node_modules 里被一起删掉的包根文件（实测 `node-pty` 只剩目录骨架，缺 `package.json` 与 `index.js`，`subprocess-local` 的 postinstall 与 `build:artifacts` 都因此 `ERR_MODULE_NOT_FOUND`），要 `pnpm install --force` 从 store 重新落地。第三层是共享环境根：同波删除把 `~/.dsh` 也扫了——`profiles/web` 整个没了，`profiles/desktop` 只剩 `cordis.yml` 与模板 `cordis.patch.yml`，`package.json`、`node_modules`、`pnpm-lock.yaml`、`pnpm-workspace.yaml` 连同两份 `.bak` 备份全没，`sessions`、`attachments`、`telemetry` 也没了；`.credentials.yaml` 与 `.anonymous-user-id` 是删除时刻重新生成的，登录态按丢失处理，需用户重新登录。重建以 worktree 的 `development/home/profiles/desktop` 为模板，只搬 LCoder 段，用户偏好条目留空由客户端重设；外部 link 目标先逐个确认（`I:/Temp/test/readonly-preset` 目录存在但 0 条目，那份预设也被扫了，先不挂）。第五层是桌面运行时缓存：`pnpm run clean` 会把 `apps/desktop/.desktop-build/` 的 `downloads`（15 个资源）与 `targets/win-x64`（268MB 已就绪载荷）一并清掉，之后 `dev:desktop` 与 `start:desktop` 都要走 `preparePrimaryRuntime` 联网重下，本机代理未开时直接 `fetch failed` 起不来；这次是从并行 worktree 的同一目录拷回才恢复。第四层是包内标记文件：`electron` 只剩 `dist/` 与 `index.js`，缺 `path.txt`，`require('electron')` 于是联网重下并卡住；pnpm 未批准 electron 的 install 脚本，`pnpm install --force` 不会补它。
+- **处理**：`git restore --source=HEAD --worktree -- packages/ vendor/`（必须带 `vendor/`：`vendor/cordis` 是所有包 import 的对象，漏了它 typecheck 与 `build:artifacts` 照样起不来）→ `pnpm install` 重接 136 个包的 workspace 软链 → `pnpm typecheck` + `pnpm exec vitest run packages/lcoder` 复核。普通 `pnpm install` 不够：它按 lockfile 判定「已是最新」，不会补 node_modules 里被一起删掉的包根文件（实测 `node-pty` 只剩目录骨架，缺 `package.json` 与 `index.js`，`subprocess-local` 的 postinstall 与 `build:artifacts` 都因此 `ERR_MODULE_NOT_FOUND`），要 `pnpm install --force` 从 store 重新落地。第三层是共享环境根：同波删除把 `~/.dsh` 也扫了——`profiles/web` 整个没了，`profiles/desktop` 只剩 `cordis.yml` 与模板 `cordis.patch.yml`，`package.json`、`node_modules`、`pnpm-lock.yaml`、`pnpm-workspace.yaml` 连同两份 `.bak` 备份全没，`sessions`、`attachments`、`telemetry` 也没了；`.credentials.yaml` 与 `.anonymous-user-id` 是删除时刻重新生成的，登录态按丢失处理，需用户重新登录。重建以 worktree 的 `development/home/profiles/desktop` 为模板，只搬 Maniu 段，用户偏好条目留空由客户端重设；外部 link 目标先逐个确认（`I:/Temp/test/readonly-preset` 目录存在但 0 条目，那份预设也被扫了，先不挂）。第五层是桌面运行时缓存：`pnpm run clean` 会把 `apps/desktop/.desktop-build/` 的 `downloads`（15 个资源）与 `targets/win-x64`（268MB 已就绪载荷）一并清掉，之后 `dev:desktop` 与 `start:desktop` 都要走 `preparePrimaryRuntime` 联网重下，本机代理未开时直接 `fetch failed` 起不来；这次是从并行 worktree 的同一目录拷回才恢复。第四层是包内标记文件：`electron` 只剩 `dist/` 与 `index.js`，缺 `path.txt`，`require('electron')` 于是联网重下并卡住；pnpm 未批准 electron 的 install 脚本，`pnpm install --force` 不会补它。
 - **预防**：清理类命令一律写仓库根绝对路径；禁止在共享检出里用相对 pathspec 做递归删除；跨检出操作前先确认 cwd；恢复后先确认 `git status --porcelain | grep -c '^ D'` 为 0，再按层核对且每层给出可核的数字：跟踪文件（`^ D` 计数为 0）→ `node_modules` 包根文件与标记（跑一次 postinstall 脚本、查 `electron/path.txt` 这类）→ 构建产物（`pnpm run clean` 后全量重建）→ 共享环境根（`~/.dsh` 的 profile、凭据、外部 link 目标）→ 桌面运行时缓存（`apps/desktop/.desktop-build/downloads` 与 `targets`），最后才跑门禁；`pnpm run clean` 会连桌面运行时缓存一起清，离线机器上清之前先确认有可拷的副本；共享检出里挂着 `MERGE_HEAD` 会让别的窗口下一次提交变成合并提交，冲突时优先 abort 再报告。
 
 ## W-07 自造 RPC 帧把上游正常路径判成挂死，并行实例的残留连接又被误读成监听
@@ -90,20 +90,20 @@
 
 - **现象**：跑 `lcoder\scripts\start-desktop.cmd` 先在 console 里冒一串乱码的 `'...' is not recognized`，接着在 ps1 第 1 行报 `?# 无法识别为 cmdlet`，紧接着第 14 行报「无法将 System.Int32 的 300 值转换为 System.Management.Automation.SwitchParameter 类型」。窗口里什么都没启动。
 - **原因**：`start-desktop.ps1` 开头有**两个** UTF-8 BOM（字节 `ef bb bf ef bb bf`）。PowerShell 5.1 只剥掉第一个，剩下的 U+FEFF 粘在首行 `#` 前面，于是那条注释被当成命令 `?#` 执行；而 `param(...)` 必须是最靠前的语句，首行一坏它就不再被当成参数块，整块被当函数调用执行，`[int]$ReadyTimeoutSec = 300` 里的 `300` 作为位置参数去绑 `[switch]$KeepRunning`——那条类型转换错误就是这么来的。另一个叠加因素是 `.cmd` 包原本是 LF + 中文 `rem`，`chcp 65001` 下 cmd.exe 会把中文行读成乱码行去执行。
-- **处理**：ps1 只留一个 BOM（读字节、循环剥到只剩一个再写回）；`.cmd` 包改成**纯 ASCII + CRLF**，中文文档只留在 ps1 头部，并加 `exit /b %ERRORLEVEL%` 透传退出码。实测 `start-desktop.cmd -ListOnly` 输出「没有正在运行的 LCoder 桌面实例。」、退出码 0。
+- **处理**：ps1 只留一个 BOM（读字节、循环剥到只剩一个再写回）；`.cmd` 包改成**纯 ASCII + CRLF**，中文文档只留在 ps1 头部，并加 `exit /b %ERRORLEVEL%` 透传退出码。实测 `start-desktop.cmd -ListOnly` 输出「没有正在运行的 Maniu 桌面实例。」、退出码 0。
 - **预防**：写带 BOM 的文件前先读字节判断，写盘工具可能给已有 BOM 的文件**再加一个**。一行判据：`head -c 6 file | od -An -tx1`，出现两次 `ef bb bf` 就是双 BOM。cmd 包装层一律不写中文、不用 LF。见到「注释行被当命令」或「300 绑不进 switch」这类怪错，先查 BOM 再查语法。
 
 ## W-14 新 worktree 的 electron 包没有二进制，桌面实例要么失败要么联网重下
 
 - **现象**：新 worktree 跑完 `pnpm install`（含 `--force`）后，`node_modules/.pnpm/electron@44.7.0_*/node_modules/electron/` 里只有 `package.json`、`index.js` 这类源码文件，没有 `dist/` 与 `path.txt`。
-- **原因**：pnpm 未批准 electron 的 install 脚本（与 W-06 第四层同一件事），`pnpm install` 不会替它跑 postinstall。`index.js` 的 `getElectronPath()` 读不到 `path.txt` 时会调 `install.js`，即联网重下；下载失败就抛 `Electron failed to install correctly`。桌面入口 `dev.ts` 用 `createRequire(import.meta.url)('electron')` 取可执行文件，所以这一步缺失会表现成「桌面实例起不来」，与 LCoder 源码无关。
+- **原因**：pnpm 未批准 electron 的 install 脚本（与 W-06 第四层同一件事），`pnpm install` 不会替它跑 postinstall。`index.js` 的 `getElectronPath()` 读不到 `path.txt` 时会调 `install.js`，即联网重下；下载失败就抛 `Electron failed to install correctly`。桌面入口 `dev.ts` 用 `createRequire(import.meta.url)('electron')` 取可执行文件，所以这一步缺失会表现成「桌面实例起不来」，与 Maniu 源码无关。
 - **处理**：从已有检出对拷同版本的 `dist/` 与 `path.txt` 到本 worktree 的 electron 目录（T-49 线按 44.7.0 这么做过，`dist/electron.exe` 与 `path.txt` 两件齐了才继续），或在本 tree 批准 electron 构建脚本后重装。不要把这件事记成上游缺陷，也不要手改 `path.txt` 内容以外的任何东西。
 - **预防**：新 worktree 起桌面实例前三件一起核——`node_modules/.pnpm/electron@*/node_modules/electron/path.txt` 存在、`dist/electron.exe` 存在、`pnpm install` 后的 `InstallationProbe` 带 `options?`（W-09）。缺电子二进制时直接对拷，比等联网下载快得多；对拷后核对版本号与本 tree 的 lockfile 一致。
 
 ## W-15 preset 直接挂 compaction-basic 报 isolate realms
 
 - **现象**：桌面里打开仓库或新建会话失败，回执是 `session create failed: agent-preset/invalid: Preset services require isolate realms: compaction`；已存在的会话列表还在，但新建不出会话。
-- **原因**：web-app 在宿主面把 `compaction-basic` 禁用了，只有 preset 自己挂；而 `compaction` 是 isolate 服务，直接作为 preset 的普通插件子项会被拒绝。原 LCoder 七个 preset 都没有挂它，所以长会话根本没有压缩。
+- **原因**：web-app 在宿主面把 `compaction-basic` 禁用了，只有 preset 自己挂；而 `compaction` 是 isolate 服务，直接作为 preset 的普通插件子项会被拒绝。原 Maniu 七个 preset 都没有挂它，所以长会话根本没有压缩。
 - **处理**：按上游 `standard` preset 的写法放进隔离组——`id: compaction`、`name: cordis:group`、`group: true`、`isolate: { compaction: true }`，再在 `config` 下挂 `compaction-basic` 与阈值。九个 preset 都要挂。
 - **预防**：改完装配源先读 preset 声明原文，确认里面有 isolate 组；重拷运行副本后必须重启实例，旧进程不会热读这份 patch。
 

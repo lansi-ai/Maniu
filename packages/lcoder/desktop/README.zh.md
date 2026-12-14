@@ -1,5 +1,5 @@
 ---
-description: "LCoder 自研 Electron 壳的 T-187 S1、T-190 M3 与 T-191 M1 骨架：带最大化状态同步与拖拽区的 frameless 窗口、受监督的宿主 profile 子进程、自写的 token→cookie/一元 POST/WS mux/$events 与 waterfall 回执适配层、本地化菜单与托盘，以及渲染端的窄 IPC 面。"
+description: "Maniu 自研 Electron 壳的 T-187 S1、T-190 M3 与 T-191 M1 骨架：带最大化状态同步与拖拽区的 frameless 窗口、受监督的宿主 profile 子进程、自写的 token→cookie/一元 POST/WS mux/$events 与 waterfall 回执适配层、本地化菜单与托盘，以及渲染端的窄 IPC 面。"
 kind: "package-reference"
 ---
 

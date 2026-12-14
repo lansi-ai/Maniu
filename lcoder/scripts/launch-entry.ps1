@@ -1,4 +1,4 @@
-﻿# Windows double-click entry points for the LCoder development checkout.
+﻿# Windows double-click entry points for the Maniu development checkout.
 param(
   [Parameter(Mandatory)]
   [ValidateSet('Start', 'Stop', 'ResetSeed')]
@@ -12,24 +12,24 @@ Set-Location -LiteralPath (Join-Path $PSScriptRoot '..\..')
 
 switch ($Action) {
   'Start' {
-    $Host.UI.RawUI.WindowTitle = 'LCoder 快速重启（Fast + 慢牛云测试服）'
+    $Host.UI.RawUI.WindowTitle = 'Maniu 快速重启（Fast + 慢牛云测试服）'
     $failure = '启动失败，请查看上方日志。'
-    $success = 'LCoder 已启动，窗口将在 3 秒后自动关闭...'
+    $success = 'Maniu 已启动，窗口将在 3 秒后自动关闭...'
     $delay = 3
   }
   'Stop' {
-    $Host.UI.RawUI.WindowTitle = '停止 LCoder'
+    $Host.UI.RawUI.WindowTitle = '停止 Maniu'
     $failure = '停止出错，请查看上方日志。'
     $success = '已停止，窗口将在 2 秒后自动关闭...'
     $delay = 2
-    Write-Host '正在停止 LCoder 所有实例并释放端口...' -ForegroundColor Cyan
+    Write-Host '正在停止 Maniu 所有实例并释放端口...' -ForegroundColor Cyan
   }
   'ResetSeed' {
-    $Host.UI.RawUI.WindowTitle = '重置 LCoder 测试种子仓'
+    $Host.UI.RawUI.WindowTitle = '重置 Maniu 测试种子仓'
     $failure = '种子仓重置失败，请查看上方日志。'
     $success = '按任意键关闭窗口...'
     $delay = 0
-    Write-Host '正在重建并还原 LCoder 测试种子仓...' -ForegroundColor Cyan
+    Write-Host '正在重建并还原 Maniu 测试种子仓...' -ForegroundColor Cyan
   }
 }
 

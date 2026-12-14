@@ -13,7 +13,7 @@
     provider: lcoder-cloud
     model: hy4-flash-free
 
-# 首个默认角色切到慢牛自有默认角色 maniu（实施），十个 LCoder 角色作为可选 preset 保留。
+# 首个默认角色切到慢牛自有默认角色 maniu（实施），十个 Maniu 角色作为可选 preset 保留。
 - id: agent-preset-registry
   config:
     default: maniu
@@ -27,7 +27,7 @@
   config:
     includeHarnessIdentity: false
     personaPrefix: >-
-      你是慢牛 Maniu（LCoder）AI 软件工程助手，当前运行模型为 {{model}}。
+      你是慢牛 Maniu AI 软件工程助手，当前运行模型为 {{model}}。
 
 - insert:
     # 工作台作用域会话：只用来提供 `.spec` 基准与承托人机命令面。

@@ -1,5 +1,5 @@
 /**
- * LCoder 云端的数据面：跨 Host/Client 的公开形状。
+ * Maniu 云端的数据面：跨 Host/Client 的公开形状。
  *
  * 这里只放能过 JSON round trip 的事实；访问令牌、刷新令牌、密码与验证码
  * 从不出现在任何返回值里。错误统一带 `code`，界面按码分支，不解析 `message`。

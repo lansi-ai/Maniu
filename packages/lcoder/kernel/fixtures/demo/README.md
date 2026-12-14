@@ -12,7 +12,7 @@ Minimal, but every part can falsify something:
 | `.spec/tasks/T-01.yaml` | Starts in `drafting` — with no signed contract, the model must not touch `src/` |
 | `.spec/env.yaml` | `build`/`test` are `ai-auto`; `deploy-prod` is `human` (the model must be rejected) |
 
-Point the LCoder preset at the `.spec` directory (not the repository root).
+Point the Maniu preset at the `.spec` directory (not the repository root).
 
 Expected:
 

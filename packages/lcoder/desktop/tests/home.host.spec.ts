@@ -8,8 +8,8 @@ const repoRoot = join('E:', 'Projects', 'probe-repo')
 const appData = join('C:', 'Users', 'probe-user', 'AppData', 'Roaming')
 
 describe('releasedUserDataPath', () => {
-  it('发布态用户数据目录保持改名前的 LCoder，不随产品名迁移', () => {
-    expect(releasedUserDataPath(appData)).toBe(join(appData, 'LCoder'))
+  it('发布态用户数据目录跟随产品名落在 Maniu', () => {
+    expect(releasedUserDataPath(appData)).toBe(join(appData, 'Maniu'))
   })
 })
 

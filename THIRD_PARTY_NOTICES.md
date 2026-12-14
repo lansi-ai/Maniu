@@ -27,7 +27,7 @@ The Cordis framework and its foundation libraries are source-vendored into this 
 
 ## Bundled font assets
 
-LCoder distributes the following font with its desktop shell; no font is fetched from a network at runtime.
+Maniu distributes the following font with its desktop shell; no font is fetched from a network at runtime.
 
 | Asset | Version | License | Source | License file |
 | --- | --- | --- | --- | --- |
