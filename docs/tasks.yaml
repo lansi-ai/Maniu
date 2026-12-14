@@ -5321,6 +5321,17 @@ tracks:
       dep: [T-467]
       inferred: false
       note: "改了什么：lcoder/ 目录 git mv 为 maniu/（86 文件，含启动Maniu.cmd、停止Maniu.cmd 与重置测试种子仓.cmd），packages/lcoder/{client,desktop,kernel,workspace} 改名为 packages/maniu/...（566 文件）；同步 pnpm-workspace、根与包 tsconfig 的 paths/references、根 package.json 脚本、Makefile、CI、gitignore、vitest 配置、脚本与文档路径，启动入口变成 maniu\\启动Maniu.cmd；手工补了 profile 装配源目录与 package-win 打包拷贝两处 join(...,'lcoder',变量)。pnpm-lock.yaml 的 importers 由 pnpm install --no-frozen-lockfile 自然更新（474/474 行映射，无依赖变动）；双语配对重录 6 对。实际命令与结果：实现线两条 git grep 清理（packages/lcoder 为零；lcoder/ 残留 97 行均属明确不动类别——lcoder/* 错误码、~/.lcoder 缓存、分支名、历史证据），pnpm install 成功（222 projects；首次因三个旧 junction 报 EPERM，删除后重跑成功），三包 tsc -b exit 0，profile/home/plugin 三份 spec 48 passed，棘轮 207/218 与 58/58，git diff check 干净、pre-commit 全绿。未验项：未跑 build/build:artifacts/build:check/根 typecheck/全量 vitest/test:docs；未实机重启桌面端与新启动脚本；.dsh-home 与 profiles/lcoder、lcoder:user-overrides 横幅、data-lcoder-*、.lcoder-*、localStorage 键、lcoder-cloud provider id、LcoderApi 类型名均未改，留后续任务（涉及已保存原型与用户设置的需双读兼容）。未 push。"
+    - id: T-469
+      title: 清理剪枝后的失效脚本与门禁引用
+      status: done
+      face: 工程
+      type: 修复
+      owner: lance
+      created: '2026-12-15'
+      date: '2026-12-15'
+      dep: [T-468]
+      inferred: false
+      note: "改了什么：删除目标已随剪枝消失的校验脚本与测试（project-doc-site 与 verify-doc-site-fragments、shipped-locales、session-query-spill-command、optional-bundles、web-product-bundle-isolation、verify-client-packages、scripts/ssh-helper/* 与 build-exe-for-ssh-helper 相关、scripts/cua-helper/*）及对应 CI 工作流与 gate 注册、package.json 失效脚本；新增 scripts/package-asset-policy.ts 承接仍被门禁使用的 asset 常量与媒体类型，verify-package-dependencies/check-workspace-constraints 等改用它；verify-product-use 与 verify-default-product-isolation 改为直接从 source-parse-uses 导入；gen-tool-catalog 删除 13 个已剪枝工具包条目；同步修复删除脚本留下的文档悬空链接与 tsconfig 聚合排除项，并最小修正几处使聚合测试编译通过的既有测试类型问题（maniu client/desktop 若干 spec 与 tool-jobs.spec）。实际命令与结果：实现线 pnpm run typecheck 由 3/5 通过（409 行错误）变为 5 passed 0 failed，pnpm run build:check 2 passed 0 failed，git diff check 0，棘轮 207/218 与 58/58，相关 scripts spec 11 份通过；主检出 ff 合入后复跑 typecheck 5 passed（143s）与 build:check 2 passed（11s）。未验项：scripts/gen-third-party-notices.spec 与 check-workspace-constraints.spec 仍有剪枝前既有失败未处理；未跑 build:artifacts；未 push。"
 
 milestones:
 - name: MVP-0 工作台本地跑通
