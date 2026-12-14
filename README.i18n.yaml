@@ -2,27 +2,30 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
-/lcoder:
-  en: e5ebcc416748a9f2
-  zh: ae013c1f47724862
-/lcoder/relationship-to-upstream:
-  en: 43b8f8c813fd9390
-  zh: abedfd0f633eba99
-/lcoder/run-and-build:
-  en: 4f6eb53f04608257
-  zh: a34b9c16b92ec615
-/lcoder/repository-layout:
-  en: dde05e6870ad8456
-  zh: d3a56b27dfff70f1
-/lcoder/identity-and-updates:
-  en: 2c61f5009e511af5
-  zh: f06116a5bc7d6865
-/lcoder/development-discipline:
-  en: a5663cc4ef212b7f
-  zh: dcc25c0999343e9b
-/lcoder/platform-scope:
-  en: 394ea00a108efdc5
-  zh: 991f541cb3c1a51d
-/lcoder/license:
-  en: 37c63b3019fc0406
-  zh: e93bb4ff19f6f6c1
+/maniu:
+  en: bbd40ae35f60230d
+  zh: 70e4658643739a91
+/maniu/why-maniu:
+  en: b3c5361532cd77af
+  zh: 66310f01b33e5743
+/maniu/what-you-can-do:
+  en: 894a976fb7352554
+  zh: 89df40810b3654eb
+/maniu/how-it-works:
+  en: 23371e4b2fd63af0
+  zh: 1f180ca4759abd3f
+/maniu/quick-start:
+  en: a46fbcb071a4666e
+  zh: b2ef3238129f338a
+/maniu/repository-layout:
+  en: 36a4a1c3959c8cf0
+  zh: d28539668a64c90e
+/maniu/relationship-to-upstream:
+  en: 713428b34c60a458
+  zh: 50e4ee440ea7b411
+/maniu/platform-and-release-status:
+  en: 1f7b61ce8d7a628f
+  zh: 5e61709ad3c2722b
+/maniu/license:
+  en: 1f420e16ec599f7b
+  zh: f9c0f47e0b2d0a39

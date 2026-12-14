@@ -1,70 +1,75 @@
-# LCoder
+# Maniu · 慢牛
 
 English | [中文](README.zh.md)
 
-LCoder is a specification-driven development workbench for Windows and macOS: it puts a five-state task flow and the repository's `.spec` specification library in front of the agent, so every change is driven by a task, a signed contract, and recorded evidence.
+Maniu is an AI-native product delivery workbench for small teams. You describe a requirement, the agent drafts a specification and a signed contract, a prototype studio renders the pages it will build, and every task closes with binding evidence and a recorded session log — so the work is visible while it happens and auditable after it ships.
 
-## Relationship to upstream
+## Why Maniu
 
-LCoder is a desktop second-development build of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), tracked at upstream `0.2.2-alpha.2` (2026-10-30). The baseline commit, branch rules, and the upgrade drill are recorded in [UPSTREAM-BASELINE.md](lcoder/UPSTREAM-BASELINE.md).
+- **Design and delivery in one place.** Requirements, prototypes, tasks, execution history, talent roles, and a shared resource library live in one desktop app instead of five browser tabs and a chat window.
+- **Prototypes you can hand to a client.** The studio renders real pages on an infinite canvas, refines them in place while you refine requirements, and pushes the current page to a phone by QR code — over the local network or a cloud link — without rescanning after each change.
+- **The agent cannot overstep.** The model only sees the tools its task state and role allow; contract signing is a human command that never enters the model tool surface.
+- **Your design system compounds.** Point the agent at a frontend source directory or drop screenshots and it distills a design system, a page template, or both directly into the resource library.
+- **Works offline, upgrades with the cloud.** Built-in resources and local sessions keep the workbench usable without an account; signing in to Maniu Cloud adds model routing, quotas, published resources, and shareable preview links.
 
-Changes stay in the assembly layer (patch layer, desktop profile, packaging configuration) and the plugin layer (`packages/lcoder/*`); upstream component internals are not modified in principle, and the few upstream files that cannot be avoided are registered in [contact-surface.txt](lcoder/contact-surface.txt) and UPSTREAM-BASELINE.md §3 before landing. Upstream releases are developer previews with pre-stable APIs, so syncing a new upstream version can reach the plugin layer; run the drill in the baseline record and merge only with every gate green.
+## What you can do
 
-<a id="run"></a> <a id="run-from-source"></a>
+| Surface | What it gives you |
+|---|---|
+| **Dashboard** | Start from a requirement or a prototype; the first screen is the project's front door, not a chat box. |
+| **Requirements** | Version every requirement, land changes as proposals, and compare a proposal against the current body before a human approves or rejects it. |
+| **Prototype studio** | Multi-page templates on an infinite canvas with real device frames. Refine any page in place, pick elements with `Alt + click`, step out to parent containers with `Alt + ↑ / ↓`, and see exactly which targets the running turn is editing. |
+| **Phone preview** | Scan a QR code to open the current prototype on a real phone, over the LAN or a cloud short link; edits hot-sync within seconds, and stopping the preview destroys the link. |
+| **Tasks** | A five-state flow — drafting, contracted, implementing, verifying, closed — where tool access follows the state and closing requires a contract and evidence. |
+| **Execution history** | Replay what each session did: turns, tool calls, failures, and the evidence each task left behind. |
+| **Resource library** | Design systems, page patterns, and prototype templates, built in or published from the cloud, with AI distillation into new entries. |
+| **Talent pool and office** | Project-defined roles with assignment rules and signals, plus the resident scheduling sessions that keep the flow moving. |
+| **Settings** | Accounts and quota, cloud model catalogs, appearance, language, and chat typography. |
 
-## Run and build
+## How it works
 
-Requirements are Node `>=24.9.0` (`engines` in `package.json`) and pnpm. Install dependencies once and build the artifacts before the first launch:
+Product data lives in `.spec`: specification entries, the task state machine, tasks, contracts, and evidence, all as YAML in the working repository. The kernel reads it, decides which tools the model may call, and keeps the human-only commands — contract signing, task binding, approval — outside the model's reach. The desktop host runs the windows, the prototype studio, and the phone preview service; the client is the workbench itself.
+
+The development ledger for building Maniu is `docs/tasks.yaml`, which is separate from the product's own `.spec` data in a customer repository.
+
+## Quick start
+
+Requirements are Node `>=24.9.0` and pnpm.
 
 ```sh
 pnpm install
 pnpm run build:artifacts
+lcoder\启动LCoder.cmd
 ```
 
-Launch the desktop application through the repository launcher; it stops previous instances of this checkout, builds, starts the application, and prints the tokenized address when it is ready:
+The launcher stops previous instances of this checkout, reuses the current build, starts the desktop app, and prints the tokenized address when it is ready. It injects `LCODER_CLOUD_BASE_URL` into the web and desktop processes; point it at your Maniu Cloud deployment (for example `https://<host>/v1`) when you are not using the configured default. After a source change, rebuild only the affected layer with `lcoder\scripts\rebuild.cmd` (`client`, `kernel`, `desktop`, `profile`, or `all`) and restart or refresh as its output suggests.
 
-```bat
-lcoder\scripts\start-desktop.cmd
-```
+The full procedure — repository-local `DSH_HOME`, linking `@maniu/*` into the profile, model credentials, readiness checks, and the Web UI debugging entry `pnpm dsh web --patch lcoder/cordis.patch.yml` — is in [RUN.md](lcoder/RUN.md). Read the [safety notice](SAFETY.md) before running the harness.
 
-After a source change, rebuild only the changed layer with `lcoder\scripts\rebuild.cmd` (`workspace`, `kernel`, `desktop`, `profile`, or `all`). The manual [RUN.md](lcoder/RUN.md) owns the full procedure, including the repository-local `DSH_HOME`, linking `@maniu/*` into the profile, the `documentsDirectory` workaround, model credentials, and the readiness checks, and it records the Web UI debugging entry `pnpm dsh web --patch lcoder/cordis.patch.yml`. Review the [safety notice](SAFETY.md) before running the harness.
-
-Root build and gate commands are defined in `package.json`: `pnpm run build` builds every artifact and runs the aggregate checks, `pnpm run build:check` runs those checks alone, and `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run packages/lcoder`, and `pnpm run test:docs` are the completion gates.
+Root commands: `pnpm run build` builds every artifact and runs the aggregate checks, `pnpm run build:check` runs the checks alone, and `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run packages/lcoder`, and `pnpm run test:docs` are the completion gates.
 
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `packages/lcoder/kernel/` | Host plugin: registers the specification and task tools, selects the tool surface from task state, resolves `.spec` from the session workspace, and writes contracts and evidence through human commands that never enter the model tool surface. |
-| `packages/lcoder/workspace/` | Browser-side shell plugin: project switch, five-state task board, project info drawer, floating conversation, and intake and restart entries; it reads product data and leaves writes to the kernel. |
-| `lcoder/` | Second-development assembly: the patch layer, desktop profile, launch and layered-rebuild scripts, upstream baseline and contact-surface records, and the pitfalls notebook. |
-| `docs/` | Project governance and product documents such as `PROJECT-RULES.md`, `active-context.md`, `prd-and-design.md`, and `desktop-release.md`, together with the inherited upstream architecture and contributor guides. |
-| `.spec/` | Product example data: specification entries, the demo task, and evidence. It is product data, not the development ledger. |
-| `packages/` and `apps/` | Upstream DeepSeek Harness component packages and the desktop application shell. |
+| `packages/lcoder/kernel/` | Host plugin: specification and task tools, task-state tool surface, `.spec` resolution, human commands for contracts and evidence, and the cloud client for accounts, models, resources, and temporary previews. |
+| `packages/lcoder/client/` | The workbench UI: dashboard, requirements, prototypes, tasks, execution history, office, talent pool, resource library, projects, settings, the prototype studio, the phone-preview popover, and the AI distillation modal. |
+| `packages/lcoder/desktop/` | Electron host: windows and preload bridges, in-place prototype hot patching, the LAN mobile-preview server, the read-only source scanner, packaging, and the profile materializer. |
+| `lcoder/` | Assembly layer: patch layer, desktop profile, launchers, layered rebuild scripts, upstream baseline and contact-surface records, and the pitfalls notebook. |
+| `docs/` | Governance and product documents, including [PROJECT-RULES.md](docs/PROJECT-RULES.md), [tasks.yaml](docs/tasks.yaml), `active-context.md`, and `desktop-release.md`. |
+| `.spec/` | Product example data: specification entries, demo tasks, and evidence. Product data, not the development ledger. |
+| `packages/` and `apps/` | Upstream DeepSeek Harness component packages and the application shell. |
 
-## Identity and updates
+## Relationship to upstream
 
-The packaging configuration produces the `LCoder` application (`LCoder.exe` on Windows, `LCoder.app` on macOS) with application identifier `ai.lansi.lcoder`, the `lcoder` URL scheme, and a per-user install. The installed package registers the `lcoder` scheme, but application-side protocol routing is not implemented: an `lcoder://` address only launches or focuses an existing window without parsing its path, and the macOS `open-url` handler still matches only the upstream `dsh://open`. [desktop-release.md](docs/desktop-release.md) is the authority for identity, data and log directories, versioning, channels, and the upstream contact surface. The packaged artifact and the installed identity are not verified yet.
+Maniu is a desktop second-development build of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), tracked at upstream `0.2.2-alpha.2` (2026-10-30); the baseline commit, branch rules, and upgrade drill are in [UPSTREAM-BASELINE.md](lcoder/UPSTREAM-BASELINE.md). Changes stay in the assembly layer and the plugin layer (`packages/lcoder/*`); the few upstream files that cannot be avoided are registered in [contact-surface.txt](lcoder/contact-surface.txt) before landing.
 
-The update source is designed as a private COS bucket behind a public CDN origin, with per-target `latest` and `nightly` feeds and fixed downloads; clients read the CDN origin, never the bucket, and every public origin, bucket name, and credential is release configuration that never enters this repository. Real upload, CDN purge, the update settings surface, and the automatic check are not implemented or verified yet, so automatic updates are not available.
+## Platform and release status
 
-Every first-phase build is an unsigned internal test artifact. Windows shows an unknown-publisher SmartScreen warning; macOS uses an ad-hoc signature, so Gatekeeper and the quarantine attribute block the first launch until the user explicitly allows it, and opening from a DMG can run the application translocated. macOS packaging, signing, and notarization, and updating an unsigned build, are pending and unverified. Do not present any build as publicly distributable or as notarized.
+The desktop targets are Windows x64 and macOS arm64 and x64; Windows installs per user without elevation. Data and log directories, versioning, and channels are defined in `docs/desktop-release.md`.
 
-## Development discipline
-
-- [PROJECT-RULES.md](docs/PROJECT-RULES.md): red lines, task grading, directory placement, and completion gates.
-- [active-context.md](docs/active-context.md): the current board and the next action.
-- [docs/tasks.yaml](docs/tasks.yaml): the development ledger and the single source of development progress; the offline board is generated from it.
-- [PITFALLS.md](lcoder/PITFALLS.md): numbered troubleshooting entries for this checkout (Chinese).
-- [UPSTREAM-BASELINE.md](lcoder/UPSTREAM-BASELINE.md): the tracked upstream version, contact surface, and upgrade drill.
-- [AGENTS.md](AGENTS.md): repository instructions for agents.
-
-## Platform scope
-
-The desktop targets are Windows x64 and macOS arm64 and x64. Windows is designed as a per-user install without elevation. macOS builds in the first phase are unsigned and remain internal test artifacts; the adaptation and packaging matrix is in §6 of `docs/desktop-release.md`, and the macOS development launcher and packaging are pending.
-
-Development and verification use the repository-local `DSH_HOME` and Electron userData directories; writing the installed application's data, `AppData`, or the registry is out of scope.
+Every first-phase build is an unsigned internal test artifact. Windows shows an unknown-publisher SmartScreen warning; macOS uses an ad-hoc signature and Gatekeeper blocks the first launch until the user allows it. Automatic updates are not implemented: do not present any build as publicly distributable or notarized. Development and verification use the repository-local `DSH_HOME` and Electron userData directories, never the installed app's data or the registry.
 
 ## License
 
-LCoder is distributed under the [MIT](LICENSE) license. Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); upstream copyright and license notices are retained.
+Maniu is distributed under the [MIT](LICENSE) license. Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); upstream copyright and license notices are retained.
