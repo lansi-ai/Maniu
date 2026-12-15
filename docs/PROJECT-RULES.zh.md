@@ -84,7 +84,7 @@
 | B | 新 worktree + 新窗口 | build:artifacts、build:check、typecheck、packages/maniu vitest、i18n、文档变更时文档检查 | build:check + 定向 vitest |
 | C | 复用热修复窗口，或树干净时的主检出 | 触及包的定向 spec + typecheck；消费构建产物时加 build:check | 仅定向 spec |
 
-- C 级意味着最多两个文件，且不涉及契约、持久化、包边界、宿主面、profile 或云端改动。拿不准就升档。
+- C 级意味着最多三个文件，且不涉及契约、架构、持久化、包边界、宿主面、profile 或云端改动。文件数只是必要条件：即使只改一个文件，只要触及上述任一面，就不能归为 C 级。拿不准就升档。
 - 同一条用户消息里的 C 级修复合并成一个任务、一次构建、一次合并；不要逐项开窗口。
 - 永不跳过 typecheck、定向 spec 或触及面的检查。只砍重复的全量运行、与改动无关的产物重建，以及 M3/C4。
 - **Maniu 单包快车道（未碰上游文件）：** C 级（≤3 文件，局限单包）运行 `maniu\scripts\fast-check.cmd -Specs <触及的 spec>`——单包 typecheck、`oxlint packages/maniu`、定向 spec 与单包重建；禁止全仓 build:artifacts、整仓 `pnpm typecheck`、整仓 `pnpm lint` 与全量 vitest。B 级（仅 `packages/maniu/*`，无跨包公共契约变更）运行 `maniu\scripts\fast-check.cmd`——触及包 typecheck、oxlint、触及包 vitest、单包重建；client 词典变更时加跑 `verify-client-ui-i18n`。
