@@ -877,7 +877,7 @@ tracks:
       date: '2026-11-06'
       dep: [T-78]
       inferred: false
-      note: "B 级。实施 T-77 的更新体验。范围：LCoder 设置页新增「版本与更新」区，显示已安装版本、上游基线、打包提交、通道与上次检查结果；首窗可见且工作区就绪后延迟 20 秒加 0 到 10 秒抖动再自动检查，周期 6 小时、失败退避到 1 小时；设置页与菜单手动检查；复用 DesktopUpdateCoordinator 与 updates.status/open/subscribe，不新增安装授权通道；更新呈现增加 currentVersion 与 channel；覆盖 idle、checking、available、downloading、verifying、ready、error、unsupported 八态；未签名包显示自动更新不可用并给手动下载说明；不静默安装。验收：桌面真窗口深浅两套截图覆盖八态；日志证明启动延迟检查；手动检查可用；下载与重启都要确认；离线显示离线而非包损坏；中英文案齐全；相关测试与 i18n 门禁全绿。未验：真实 feed 的完整下载与安装（等 T-81）、macOS 窗口、未签名自动更新。"
+      note: "B 级。实施 T-77 的更新体验。范围：LCoder 设置页新增「版本与更新」区，显示已安装版本、上游基线、打包提交、通道与上次检查结果；首窗可见且工作区就绪后延迟 20 秒加 0 到 10 秒抖动再自动检查，周期 6 小时、失败退避到 1 小时；设置页与菜单手动检查；复用 DesktopUpdateCoordinator 与 updates.status/open/subscribe，不新增安装授权通道；更新呈现增加 currentVersion 与 channel；覆盖 idle、checking、available、downloading、verifying、ready、error、unsupported 八态；未签名包显示自动更新不可用并给手动下载说明；不静默安装。验收：桌面真窗口深浅两套截图覆盖八态；日志证明启动延迟检查；手动检查可用；下载与重启都要确认；离线显示离线而非包损坏；中英文案齐全；相关测试与 i18n 门禁全绿。未验：真实 feed 的完整下载与安装（等 T-81）、macOS 窗口、未签名自动更新。补充来源与验收要求（2026-12-15）：来源为归档方案 maniu/docs/archive/client/client-cutover-plan.md §1.4 #52 与 §6.3；原方案要求迁入 electron-updater 与 feed 后加探针，并覆盖检查中、已最新、下载进度、安装待重启与失败原因五态；安装期锁见 T-480。"
     - id: T-80
       title: macOS 适配与 unsigned 打包——arm64 与 x64
       status: todo
@@ -888,7 +888,7 @@ tracks:
       date: '2026-11-06'
       dep: [T-78]
       inferred: false
-      note: "A 级。实施 T-77 的 macOS 适配与未签名打包。范围：保留 hiddenInset 红绿灯并在 LCoder 顶栏留位、隐藏 Windows 窗口按钮组；macOS 应用菜单、Dock 与无托盘、Cmd 快捷键、原生目录 sheet；路径 realpath 归一与分隔符；cmd_run 超时杀进程组；git 工具去掉 Windows 假设；字体平台中立栈；profile 的 documentsDirectory 改为 LCODER_DOCUMENTS_DIR 并提供 start-desktop.sh 与 prepare-profile.mjs；lcoder 协议与单实例；数据与日志目录。用 package:mac:arm64:unsigned 与 package:mac:x64:unsigned 打出 DMG/ZIP，记录各架构覆盖。验收在用户的 Mac 真机：两个架构都能启动、打开仓库、跑一次对话与一条登记命令；红绿灯不挡品牌；Cmd+C/V/A/Z/W/Q 可用；关闭窗口应用仍运行；数据落 ~/Library/Application Support/LCoder；quarantine 首次启动步骤写入文档。未验：Intel 真机（若只有 Apple Silicon）、未签名自动更新、公证与公开分发、麦克风与录屏权限。"
+      note: "A 级。实施 T-77 的 macOS 适配与未签名打包。范围：保留 hiddenInset 红绿灯并在 LCoder 顶栏留位、隐藏 Windows 窗口按钮组；macOS 应用菜单、Dock 与无托盘、Cmd 快捷键、原生目录 sheet；路径 realpath 归一与分隔符；cmd_run 超时杀进程组；git 工具去掉 Windows 假设；字体平台中立栈；profile 的 documentsDirectory 改为 LCODER_DOCUMENTS_DIR 并提供 start-desktop.sh 与 prepare-profile.mjs；lcoder 协议与单实例；数据与日志目录。用 package:mac:arm64:unsigned 与 package:mac:x64:unsigned 打出 DMG/ZIP，记录各架构覆盖。验收在用户的 Mac 真机：两个架构都能启动、打开仓库、跑一次对话与一条登记命令；红绿灯不挡品牌；Cmd+C/V/A/Z/W/Q 可用；关闭窗口应用仍运行；数据落 ~/Library/Application Support/LCoder；quarantine 首次启动步骤写入文档。未验：Intel 真机（若只有 Apple Silicon）、未签名自动更新、公证与公开分发、麦克风与录屏权限。补充来源与验收要求（2026-12-15）：来源为归档方案 §7.1 的 macOS 未验与 §8 拍板项 7；原方案要求在发布前明确本轮是否只发 Windows。"
     - id: T-81
       title: COS 与 CDN 发布回滚流水线
       status: todo
@@ -899,7 +899,7 @@ tracks:
       date: '2026-11-06'
       dep: [T-78]
       inferred: false
-      note: "A 级。把上游 upload 脚本适配到 LCoder 桶、路径、域名与 feeds。范围：LCODER_* 环境别名与 test/production 凭据分离；lcoder-desk/feeds|bin/<target> 与 lcoder-desk/latest/ 固定下载；win-x64、mac-arm64、mac-x64；先传二进制与 blockmap 再传 YAML；固定下载替换与 EdgeOne 刷新；回滚重发上一版 YAML 与重指固定下载；测试 release ID；dry-run、本地单测与上传记录；真实值只用占位。验收：本地校验与 dry-run 全过；测试桶真实上传、公开读回 feed/hash/blockmap、固定下载与一次回滚演练通过；生产刷新有任务号记录。未验：真实 DNS/TLS/CDN 缓存与权限、生产桶、CI 发布路径（首期不走上游工作流）。"
+      note: "A 级。把上游 upload 脚本适配到 LCoder 桶、路径、域名与 feeds。范围：LCODER_* 环境别名与 test/production 凭据分离；lcoder-desk/feeds|bin/<target> 与 lcoder-desk/latest/ 固定下载；win-x64、mac-arm64、mac-x64；先传二进制与 blockmap 再传 YAML；固定下载替换与 EdgeOne 刷新；回滚重发上一版 YAML 与重指固定下载；测试 release ID；dry-run、本地单测与上传记录；真实值只用占位。验收：本地校验与 dry-run 全过；测试桶真实上传、公开读回 feed/hash/blockmap、固定下载与一次回滚演练通过；生产刷新有任务号记录。未验：真实 DNS/TLS/CDN 缓存与权限、生产桶、CI 发布路径（首期不走上游工作流）。补充来源与验收要求（2026-12-15）：来源为归档方案 §3.1 的回退演练硬闸与 §4.4；回退演练五步（干净目录装旧版、覆盖装新版 RC、手动重装旧版、复核安装目录与协议注册与托盘图标与更新缓存、记录演练）必须完成并写入发布记录，未完成不允许进入发布。"
     - id: T-82
       title: Windows 与 macOS 正式签名与公证
       status: todo
@@ -910,7 +910,7 @@ tracks:
       date: '2026-11-06'
       dep: [T-80, T-81]
       inferred: false
-      note: "A 级，证书阻塞。范围：Windows 代码签名证书与 Authenticode；Apple Developer ID Application、强化运行时、公证与 stapling；签名后启用默认更新源并去掉未签名提示；从上一签名版本升级。验收：codesign --verify --deep --strict、spctl -a -vv、xcrun stapler validate 全过；带 quarantine 的干净 macOS 首次启动成功；Windows SmartScreen 不再报未知发布者；两端从 N-1 升级到 N；更新元数据 publisherName 可验证。未验直到证书就绪：证书申请周期、SmartScreen 声誉、公证时长、公开分发。"
+      note: "A 级，证书阻塞。范围：Windows 代码签名证书与 Authenticode；Apple Developer ID Application、强化运行时、公证与 stapling；签名后启用默认更新源并去掉未签名提示；从上一签名版本升级。验收：codesign --verify --deep --strict、spctl -a -vv、xcrun stapler validate 全过；带 quarantine 的干净 macOS 首次启动成功；Windows SmartScreen 不再报未知发布者；两端从 N-1 升级到 N；更新元数据 publisherName 可验证。未验直到证书就绪：证书申请周期、SmartScreen 声誉、公证时长、公开分发。补充来源与验收要求（2026-12-15）：来源为归档方案 §6.4 与 §6.5 的人工环节；签名后需启用默认更新源并去掉未签名提示，并验证从 N-1 升级到 N。"
     - id: T-83
       title: 个人中心——账号信息、积分余额与可用 token 预估
       status: done
@@ -5444,6 +5444,172 @@ tracks:
       dep: []
       inferred: false
       note: "A 级（规则文本与多文件文档变更）。改了什么：角色提示词去掉独立门禁、测试复用与台账批量口径，全部改为引用 PROJECT-RULES.zh.md §3 与 task-flow；AI 默认阅读入口统一为中文权威（supervisor-prompt、design-window-prompt、maniu/docs/README 双语、PROJECT-RULES 与 prd-and-design.zh 的文档地图指向）；归档索引补「文档名称」「历史背景 / 原始状态」两列并归档设计窗口提示词原文；双语配对重录。命令与结果：git diff --check 通过；pnpm exec tsx scripts/run-gates.ts doc-quick 前后均 10 passed / 11 failed，失败项集合与逐项输出行数一致（translation pairing 681、markdown links 20、doc refs 31、repository references 11、type equivalence 606）；verify-translation-pairing 命名对一致；相对链接自查 203 条 0 缺失。未验项与待用户决策：C 级文件数口径（≤3 与最多两个文件）、定向结果复用条件是否写入规则、AGENTS.md 指向英文镜像、design-window-prompt 复述 §1.1、云资源契约双写与工单台账缺口、client-cutover/rewrite 归档口径、棘轮 218/58 与实测差异、文档门禁口径授权记录、Drive 归档分卷未生成（本地钩子待授权）。2026-12-15 追加执行用户四项决策：C 级文件数统一为最多三个文件并写明文件数只是必要条件（中英文规则同步，未降低门禁）；根 AGENTS.md 的 Maniu 段三个指针改指中文权威版本并在 UPSTREAM-BASELINE §3 登记（含上游升级注意事项，contact-surface 已含 AGENTS.md）；归档索引两行标注历史方案尚有未闭环事项、不作为当前实施依据，并写明进度以 docs/tasks.yaml 为准；本机 repomix 钩子改为 05-md 不含 maniu/docs、06-maniu-docs 正式文档、07-maniu-archive 归档，并新增可复用安装与恢复脚本 maniu/scripts/repomix-sync-hook-install.sh。追加验证：doc-quick 仍 10 passed / 11 failed，失败项集合与逐项输出行数一致（package README limitations 与 repository references 的行数差为日志空行，违规清单逐条相同）；Drive 实跑一次：05-md 37 路径不含 maniu/docs、06-maniu-docs 24 路径与仓库非归档集合一致、07-maniu-archive 23 路径与归档集合一致、05 与 06 无重复、归档未进入默认分卷、无过期分卷。待用户确认：cutover 方案 6 项阻塞与 25 项未验的台账缺口清单（附件探针 t191-m1-probe 复跑、会话内模型切换、安装期锁、深链协议注册、窗口 attention、打开失败提示、语言切换同步菜单、云端不可用态与令牌续期等），未登记为完成；01-docs 与 00-overview 的 DOCS_INC 仍只含英文镜像，是否改为中文权威待定。"
+
+    - id: T-480
+      title: 缺口整改：安装期锁未移植（切换方案 #53）
+      status: todo
+      face: 工程
+      type: 开发
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "缺口整改任务。来源：归档方案 maniu/docs/archive/client/client-cutover-plan.md §1.4 #53 与 §6.3（安装期锁）。当前状态：2026-12-15 代码核对 packages/maniu/desktop 没有 update-tasks 与 quit-inspection 移植，host-entry 未安装；T-197 把安装期锁列为未验。预期结果：安装期新 HTTP 返回 503、安装前停宿主，不再出现安装时仍在写会话。验收方式：与自动更新同批移植后，探针断言安装期 503 与宿主停止，打包态再验一次。登记为 todo 不代表立即实施。"
+    - id: T-481
+      title: 缺口整改：深链 maniu:// 协议注册与参数转交（#56）
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "缺口整改任务。来源：归档方案 §1.4 #56 与 §7.2（深链）。当前状态：2026-12-15 代码核对 packages/maniu/desktop/scripts/package-config.mjs 已声明 protocols，main.ts 没有 setAsDefaultProtocolClient，也没有 open-url 与 argv 参数处理；T-196 首版不做深链，T-466 已把协议名改为 maniu，协议注册实机未验。预期结果：安装后协议可唤起应用并把参数转交给客户端。验收方式：打包态人工一次加探针一次。"
+    - id: T-482
+      title: 缺口整改：模型路由配置面的手动 baseURL 与模型 id 编辑（#21）
+      status: todo
+      face: 用户端
+      type: 开发
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "缺口整改任务。来源：归档方案 §1.1 #21 与 §8 拍板项 4（模型路由配置面）。当前状态：2026-12-15 代码核对模型面板仍为只读，云端模型列表已由 T-341、T-342、T-374、T-401 动态化；客户端没有手动 baseURL 与模型 id 编辑，baseUrl 只出现在云同步脚本里。T-196 的首版只读是已拍板口径。预期结果：补发现模型与 baseURL 及模型 id 编辑，或由用户明确按产品降级关闭该项。验收方式：探针断言保存后下一回合按新路由生效；未拍板前不视为已闭环。"
+    - id: T-483
+      title: 待验证：审批与提问的真实 provider 回环（#31、#32）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: [T-195]
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.2 #31 与 #32、§7.1 高危项。当前状态：T-195 用扩 mock 验过审批通过、审批拒绝与提问回答三轮，真实 provider 的 tool_calls 格式差异未验。预期结果：真实模型下审批卡与提问卡的事件送达、回执被宿主接受、工具继续或中止均可查。验收方式：用真钥匙跑一条受控会话并断言事件与回执，不新增兼容猜测。"
+    - id: T-484
+      title: 待验证：附件探针复跑与 durable 图片预览（#33）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: [T-191]
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.2 #33 与 §1.5。当前状态：packages/maniu/desktop/scripts/t191-m1-probe.mjs 存在，台账没有复跑记录；T-199 冒烟第 11 项含附件预览并 PASS；durable 图片预览未验。预期结果：附件选择、拖放、上传、回显与失败重试在本树有 PASS 记录，durable 图片预览有断言。验收方式：复跑 t191-m1-probe.mjs 并补 durable 图片预览断言。"
+    - id: T-485
+      title: 待验证：会话内模型切换与停止截断（#35、#37）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: [T-191]
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.2 #35 与 #37、§1.5。当前状态：2026-12-15 代码核对 packages/maniu/client/src/app.tsx 已接 session selectModel；T-199 冒烟第 11 与第 12 项覆盖用量、停止与改名并 PASS；切换后下一回合请求的模型与停止后无追加文本没有断言。预期结果：会话内切换模型后下一回合按新模型请求，停止后流结束且无追加文本。验收方式：扩探针断言下一回合模型与停止后的流结束。"
+    - id: T-486
+      title: 待验证：项目打开失败提示、云端不可用态与令牌续期（#16、#43、#44）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.1 #16、§1.3 #43 与 #44。当前状态：2026-12-15 代码核对 client 已有 projects.openFailed 提示与 gateKind 的 cloud-error 态，kernel cloud 已有 refresh 与 401 映射，三条都没有探针证据。预期结果：不存在路径与无权限路径各报一次失败提示；云端不可用显示独立态而不冒充未登录；令牌过期可自动续期。验收方式：探针用不存在路径与无权限路径各断言一次，停 mock 或返回 5xx 断言 cloud-error，控制令牌过期断言自动续期。"
+    - id: T-487
+      title: 待验证：语言切换即时同步主进程菜单（#25）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.1 #25。当前状态：2026-12-15 代码核对 client 只写偏好 prefs.setLocale，没有调用 desktop 的 setLocale IPC；菜单与托盘语言重启后才同步。预期结果：切换语言后主进程菜单与托盘文案立即变化。验收方式：探针切换语言后断言菜单文案立即变化；若维持现状需用户确认作为产品降级。"
+    - id: T-488
+      title: 待验证：需求上线关闭命令与拆分提案审批回执（#4、#5）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.1 #4 与 #5。当前状态：2026-12-15 代码核对 client 已接 requirement_release 与 requirement_close 命令并消费 projection.proposals；探针没有断言回执与提案落盘。预期结果：上线、关闭与拆分提案审批的命令回执可查，提案落盘到 .spec/proposals。验收方式：扩探针断言三条命令回执与拆分后提案落盘。"
+    - id: T-489
+      title: 待验证：任务列筛选与立项向导档位（#9、#7）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.1 #9 与 #7。当前状态：2026-12-15 代码核对 packages/maniu/client/src/pages/tasks.tsx 已有 filter、stageFilter 与 requirementFilter，立项向导已有档位选择；原方案要求补列筛选控件与三档向导加 maniu-intake 专用会话，是否已覆盖未逐项确认。预期结果：确认列筛选与立项档位是否满足原方案口径，缺项再补。验收方式：逐项对照原方案条目给出结论，缺项另立整改任务。"
+    - id: T-490
+      title: 待验证：窗口拖拽缩放、窄窗、托盘、单实例与快捷键（#46 至 #50）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.4 #46 至 #50 与 §7.2 的人工项。当前状态：2026-12-15 代码核对 main.ts 已有 requestSingleInstanceLock 与 second-instance 聚焦；窗口拖拽缩放、窄窗塌单栏、托盘点击与 F11 及缩放快捷键没有自动化证据。预期结果：人工逐项确认可用，单实例不新增窗口。验收方式：人工拖拽与拖边缩放各一次，缩到 520 与 900 两档检查，点托盘与退出，按 F11 与缩放菜单项，起第二个实例断言不新增窗口，结果写入发布记录。"
+    - id: T-491
+      title: 待验证：窗口 attention（#57）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.4 #57。当前状态：2026-12-15 代码核对 packages/maniu/desktop 没有 flashFrame 与 window attention 实现。预期结果：等待用户时任务栏闪烁。验收方式：实现后人工观察一次；若不做需用户确认作为产品降级。"
+    - id: T-492
+      title: 待验证：改名后打包态重验（T-466、T-467 未验项）
+      status: todo
+      face: 工程
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: [T-466, T-467]
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：T-466 与 T-467 的未验项，以及归档方案 §3.1 的打包态冒烟硬闸。当前状态：改名后未打包，EXE、安装器、协议注册与 %APPDATA% 下的 Maniu 目录实机未验；T-197 的打包态证据在改名前。预期结果：改名后的安装包可装可起，登录、发一条回合、重启读历史均通过。验收方式：重新打包并做安装、起窗、登录、发一条、重启读历史五步冒烟，记录产物字节。"
+    - id: T-493
+      title: 待验证：依赖移除 R4 至 R7 与接触面撤销状态核验
+      status: todo
+      face: 工程
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §5 依赖移除顺序 R4 至 R7 与 §5.3 接触面撤销清单。当前状态：2026-12-15 核对 maniu/contact-surface.txt 仍有 114 条 apps/desktop 条目，接触面未撤销；R4 与 R5 的完成度未逐项核验。预期结果：给出 R4 至 R7 的逐项状态结论与前置条件，缺项另立整改任务。验收方式：逐项对照 §5.1 与 §5.3 出结论并附 upstream-diff.sh 输出的对应关系，不擅自撤销接触面。"
+    - id: T-494
+      title: 待验证：项目密码揭示的探针与打包态验证（#18）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: [T-196]
+      inferred: false
+      note: "待验证任务，不直接认定为功能缺陷。来源：归档方案 §1.1 #18 与 §7.3 安全边界。当前状态：2026-12-15 代码核对 packages/maniu/client/src/pages/project-info.tsx 已按 passwordRef 从 projection.secrets 揭示本机值，T-196 已实现，但没有专门探针，打包态未验。预期结果：揭示只在内存发生，不写日志、不进模型、不落渲染端持久存储。验收方式：探针断言揭示值可见且日志与会话事件中不出现该值，打包态再验一次。"
 
 milestones:
 - name: MVP-0 工作台本地跑通
