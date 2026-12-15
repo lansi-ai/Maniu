@@ -13,7 +13,7 @@
 - **Offline board**: `docs/tasks-html/index.html` (double-click to open; contains overview, status board, hierarchy tree, matrix, and filters).
 - **Regeneration command**: `python scripts/build-tasks-html.py`.
 
-- **Current focus** — Upgrade the DSH engine without restoring pruned workspaces. T-470 adds monitoring and footprint checks. T-471 routes catalog queries through the desktop and verifies a new session across host restarts. The [upgrade procedure](../maniu/UPSTREAM-BASELINE.md) owns the version policy.
+- **Current focus** — DSH engine independently upgraded to `0.3.0-rc.2` (`3c8592f5`) on `lcoder/main` with zero upstream source patches and zero restored pruned workspaces; previous `0.2.2-alpha.2` code preserved on `lcoder/engine-0.2.2-alpha.2`. Repeatable upgrades run via `maniu/scripts/engine-sync.mjs`. See [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md).
 - **Completed**: T-01 file projection; T-02 host mount; T-04 specification root and documentation gates; T-05 Maniu shell; T-06 real `.spec`/`project.yaml`/workspace-session data; T-07 project info drawer and the `.spec/project.yaml` schema; T-08 real floating conversation; T-09 README, tests, and old preset cleanup; T-56/T-57/T-58 flow engine, automation policy, and AI self-sign gates; T-59/T-60/T-61 flow UI, singleton sessions, and compaction visibility; T-66/T-67 session model switching and image/file attachments; T-73 task-detail trimming and T-74 intake result page and restart; T-89 roster assignment data plane, T-90 decision-model spike, T-91 roster signals with the local suggestion function, and T-92 task-detail suggestion card. T-03 is superseded by the shell and closed.
 - **Next step**: see §04.
 
@@ -44,8 +44,8 @@
 
 ## 04. Next immediate actions (Next Immediate Actions)
 
-- **Currently working on** — T-472 is queued for isolated candidate validation. The current engine stays pinned.
-- **Next candidate work** — Adapt the account service, talent scope lookup and model catalog on the candidate branch. Validate on a fresh session store. Keep the previous engine and its data separate. See the [ledger](tasks.yaml) for the other open work.
+- **Currently working on** — T-472 completed and switched to DSH `0.3.0-rc.2` after human confirmation. Future upstream upgrades run via `maniu/scripts/engine-watch.mjs` and `maniu/scripts/engine-sync.mjs`.
+- **Next candidate work** — Monitor upstream DSH releases for `0.3.0` GA and verify in an isolated worktree before switching. See the [ledger](tasks.yaml) for the other open work.
 - **Open decisions**: whether product tasks should gain a `type` field so the suggestion layer can distinguish read-only tasks; the production SMS provider, the exact opencode rates behind the 20-dollar grant, the deployment domain and host, and whether to add an application-level anonymous kill switch and a `/health` endpoint.
 - **Development evidence**: gate output is recorded in the task note in `docs/tasks.yaml` or the commit message; `.spec/evidence` serves product tasks only.
 - **Board regeneration**: after a development status change, edit `docs/tasks.yaml` first, then run `python scripts/build-tasks-html.py`.

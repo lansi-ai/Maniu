@@ -7,11 +7,11 @@
 | 项 | 值 |
 |---|---|
 | 上游仓库 | `https://github.com/deepseek-ai/deepseek-harness` |
-| 版本 | `0.2.2-alpha.2` |
-| 提交时间 | 2026-10-30 00:13:15 +0800 |
-| 提交标题 | `Merge pull request #7552 from deepseek-harness/fix/webworker-live-import-bindings` |
+| 版本 | `0.3.0-rc.2` |
+| 上游提交 | `3c8592f5417a5cb74e52832ac656260f3a3b58ee` |
+| 旧版保留分支 | `lcoder/engine-0.2.2-alpha.2`（`8bcbecaac8`） |
 | Node 要求 | `>=24.9.0` |
-| 登记日期 | 2026-11-02 |
+| 登记日期 | `2026-12-15` |
 
 [引擎配置](../packages/maniu/desktop/src/engine.ts)记录上游共同祖先、包版本和模型目录接口。包版本只标识发布系列，同版本的慢牛代码还包含本地修改。[依赖审计](scripts/engine-audit.mjs)另外输出慢牛 HEAD、工作区修改标记、依赖锁及 profile 的 SHA-256 摘要。工作区有修改时不能只靠提交号复现构建。
 
@@ -197,6 +197,7 @@ T-81 的真实上传、CDN 刷新与 T-82 的签名公证都只改发布配置�
 | 日期 | 从 → 到 | 上游动了几个我们碰过的文件 | 冲突 | 处理 |
 |---|---|---|---|---|
 | 2026-11-02 | — | — | — | 初始化，尚未同步过 |
+| 2026-12-15 | `0.2.2-alpha.2` → `0.3.0-rc.2` | 0（按最小闭包独立同步，未整仓合并） | 0 | `engine-sync.mjs` 独立同步；移除 `dsh-api-account-controller`；人才插件改用 `acquireScope` + `readDocument` 去补丁；模型目录切至 `models/catalog`；宿主认证适配 `authentication.register`；旧版保留于 `lcoder/engine-0.2.2-alpha.2` |
 
 ---
 

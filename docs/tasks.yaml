@@ -5357,14 +5357,15 @@ tracks:
       note: "四处界面使用慢牛模型目录操作。修复干净构建的桌面契约、旧宿主与 Gateway 入口，关停后清理升级信号计时器。build:artifacts、build:check、typecheck、改动文件 oxlint 通过。慢牛全包首次 2835 通过、1 跳过、8 失败。4 个超时用例所在三文件改用 30 秒重跑 64 项通过，4 个旧提问夹具在基线复现，改用真实广播语义后相关 12 文件 207 项通过。仓库 lint 仍在未改动文件报错。当前引擎隔离验证可读取目录、创建会话、选择模型、重启读回。两版目录函数各验证三种结果，未切换候选引擎，未迁移历史。"
     - id: T-472
       title: 独立候选分支接入新版账号服务与人才角色并验证完整引擎
-      status: todo
+      status: done
       face: 工程
       type: 重构
       owner: lance
       created: '2026-12-15'
+      date: '2026-12-15'
       dep: [T-471]
       inferred: false
-      note: "候选仅用新接口和空白会话目录，保持当前主线与原会话不动。验证模型、权限、问答、人才、原型、工具及分发体积后再评审切换。"
+      note: "已通过 maniu/scripts/engine-sync.mjs 独立升级 DSH 引擎至 0.3.0-rc.2（3c8592f5），旧版保留于分支 lcoder/engine-0.2.2-alpha.2，未做整仓合并、未恢复任何已裁剪工作区（restored=0、extensions=0）。移除 dsh-api-account-controller，人才插件改用公开 acquireScope+readDocument+parseEntryYaml+tools.getAll 去补丁，模型目录切换 models/catalog，宿主适配 0.3.0-rc.2 authentication.register。build:artifacts 7/7、client 聚合类型检查、慢牛三包 231 文件 2846 项测试全绿，空白目录真实宿主冒烟与重启恢复通过。Windows 实际安装包 173.0 MiB（win-unpacked 620.7 MiB、app.asar 16.4 MiB、dsh 232.8 MiB）通过 verifyPackagedEngine 裁剪校验，临时工作树已清理。"
 
 milestones:
 - name: MVP-0 工作台本地跑通
