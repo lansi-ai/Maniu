@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-15-maniu-engine-upgrades.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-12-15-maniu-engine-upgrades.md
+/agent-note-upgrade-the-deepseek-harness-engine-independently-of-maniu:
+  en: a3df73d43ebf0188
+  zh: 292990f3dfd218a7
+/agent-note-upgrade-the-deepseek-harness-engine-independently-of-maniu/problem:
+  en: ddb6005924453480
+  zh: d353607074876d00
+/agent-note-upgrade-the-deepseek-harness-engine-independently-of-maniu/proposal:
+  en: b3f416c69cb7d16c
+  zh: ebd115fe723e7d99
+/agent-note-upgrade-the-deepseek-harness-engine-independently-of-maniu/first-migration:
+  en: 8b932dd016c1d92b
+  zh: 1543f74d29976150
+/agent-note-upgrade-the-deepseek-harness-engine-independently-of-maniu/alternatives-considered:
+  en: a66afbcf974915cf
+  zh: 0a304d185272b35d
+/agent-note-upgrade-the-deepseek-harness-engine-independently-of-maniu/acceptance-criteria:
+  en: ce647142c3cf6cfe
+  zh: 8eed20fe0236407f
+/agent-note-upgrade-the-deepseek-harness-engine-independently-of-maniu/risks:
+  en: fd042964432fa55e
+  zh: 6d1c8191ffdcd184
