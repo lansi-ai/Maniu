@@ -1,5 +1,6 @@
 /** 设置页的模型数据面：provider 目录、设置命名空间、密钥三态与模型目录。 */
 
+import { listModels } from '../engine/models.ts'
 import { cloudFace, type CloudModel } from '../account/cloud.ts'
 import type { MessageKey } from '../locale.ts'
 
@@ -195,7 +196,7 @@ export async function loadModelSettings(): Promise<ModelSnapshot> {
     call<unknown>('settings', 'describe', {}),
     call<unknown>('llm', 'listConfigurableProviders', {}),
     call<unknown>('llm', 'listProviders', {}),
-    call<unknown>('session', 'modelCatalog', {}),
+    listModels(call),
     cloudModels(),
   ])
   if (!described.ok) {

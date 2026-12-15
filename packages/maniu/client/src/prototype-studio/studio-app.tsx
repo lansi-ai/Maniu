@@ -3,6 +3,7 @@
  * 暂存落盘、丢弃、快照恢复全部走 prototype/* Remote，渲染端不直写任何文件。
  */
 
+import { listModels } from '../engine/models.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '@heroui/react'
@@ -385,11 +386,11 @@ async function selectStudioSessionModel(
 /**
  * 读一次模型目录；目录这次没读出来时先请云端刷新目录，再读一次。
  * @param invoke - 一元调用。
- * @returns `session/modelCatalog` 的原始返回值；两次都读不到时 undefined。
+ * @returns 模型目录 的原始返回值；两次都读不到时 undefined。
  */
 async function readStudioModelCatalog(invoke: UnaryCall): Promise<unknown> {
   try {
-    const answer = await invoke('session', 'modelCatalog', {})
+    const answer = await listModels(invoke)
     if (answer.ok) return answer.value
   } catch (error: unknown) {
     void error
@@ -400,7 +401,7 @@ async function readStudioModelCatalog(invoke: UnaryCall): Promise<unknown> {
     void error
   }
   try {
-    const retried = await invoke('session', 'modelCatalog', {})
+    const retried = await listModels(invoke)
     return retried.ok ? retried.value : undefined
   } catch (error: unknown) {
     void error

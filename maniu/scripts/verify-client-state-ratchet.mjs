@@ -28,6 +28,7 @@ const HOOK_PATTERNS = {
 
 const PENDING_BRIDGE_PATTERN = /\b(onPendingInteractions|getPendingInteractions)\s*\(/
 const SESSION_CHANGE_PATTERN = /\bonSessionsChanged\s*\(/
+const CATALOG_CALL = /['"`](?:session['"`]\s*,\s*['"`]modelCatalog|models['"`]\s*,\s*['"`]catalog|session\/modelCatalog|models\/catalog)['"`]/
 
 function countMatches(text, pattern) {
   return (text.match(pattern) ?? []).length
@@ -45,6 +46,9 @@ export function checkClientStateRatchet(files, options = {}) {
   const errors = []
 
   for (const file of files) {
+    if (CATALOG_CALL.test(file.text)) {
+      errors.push(`${file.path}: 模型目录必须通过 engine/models.ts 的 listModels 查询`)
+    }
     counts.useEffect += countMatches(file.text, HOOK_PATTERNS.useEffect)
     counts.useRef += countMatches(file.text, HOOK_PATTERNS.useRef)
 

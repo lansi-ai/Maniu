@@ -18,6 +18,14 @@ const repeat = (snippet: string, times: number): string =>
   Array.from({ length: times }, () => snippet).join('\n')
 
 describe('checkClientStateRatchet', () => {
+  it.each(["call('session', 'modelCatalog', {})", 'invoke("models",\n "catalog", {})', "post('models/catalog')"])(
+    '拒绝业务层直接请求引擎目录 %s',
+    (text) => {
+      expect(checkClientStateRatchet([file('screen.ts', text)]).ok).toBe(false)
+      expect(checkClientStateRatchet([file('screen.ts', 'listModels(call)')]).ok).toBe(true)
+    },
+  )
+
   it('合法输入：计数正确且白名单文件放行订阅调用', () => {
     const result = checkClientStateRatchet([
       file('packages/maniu/client/src/state/pending-store.ts', 'bridge.onPendingInteractions(() => {})'),

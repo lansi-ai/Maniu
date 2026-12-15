@@ -57,11 +57,11 @@ beforeEach(() => {
     configurable: true,
     value: {
       call: vi.fn(async (namespace: string, method: string) => {
-        if (namespace === 'session' && method === 'modelCatalog') catalogLoads += 1
+        if (namespace === 'maniuModels' && method === 'list') catalogLoads += 1
         if (namespace === 'settings' && method === 'describe') return { ok: true, value: { namespaces: [], writable: false } }
         if (namespace === 'llm' && method === 'listConfigurableProviders') return { ok: true, value: directoryAnswer }
         if (namespace === 'llm' && method === 'listProviders') return { ok: true, value: registeredAnswer }
-        if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: catalogAnswer }
+        if (namespace === 'maniuModels' && method === 'list') return { ok: true, value: catalogAnswer }
         if (namespace === 'credentials' && method === 'describe') return { ok: true, value: {} }
         if (namespace === 'lcoderCloud' && method === 'models') return cloudAnswer
         return { ok: false, error: { code: 'unexpected', message: `${namespace}.${method}` } }
@@ -165,7 +165,7 @@ describe('模型服务卡刷新', () => {
     const releases: Array<() => void> = []
     let catalogRequests = 0
     window.maniu.call = vi.fn(async (namespace: string, method: string, args: object) => {
-      if (namespace === 'session' && method === 'modelCatalog') {
+      if (namespace === 'maniuModels' && method === 'list') {
         catalogRequests += 1
         await new Promise<void>((resolve) => { releases.push(resolve) })
       }
@@ -357,7 +357,7 @@ describe('切换默认模型', () => {
         revision += 1
         return { ok: true, value: undefined }
       }
-      if (namespace === 'session' && method === 'modelCatalog') {
+      if (namespace === 'maniuModels' && method === 'list') {
         reloads += 1
         const answer = { ok: true as const, value: reloads === 1 ? oldCatalog : newCatalog }
         if (reloads === 1) await new Promise<void>((resolve) => { releaseOldSnapshot = resolve })

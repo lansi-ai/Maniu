@@ -1,6 +1,7 @@
 /** 主进程内的宿主协议薄适配层：token→cookie、一元 POST、WS mux、`$events`。 */
 
 import WebSocket, { type RawData } from 'ws'
+import { engine } from './engine.ts'
 import type {
   EventOutcome, HostEvent, HostWaterfall, HostWaterfallCancel, RemoteFailure, RemoteResult, StreamFrame,
 } from './contract.ts'
@@ -40,7 +41,7 @@ const UNARY_ALLOWED = new Set([
   'session/rename',
   'session/events',
   'session/attachment',
-  'session/modelCatalog',
+  'maniuModels/list',
   'session/selectModel',
   'fileUploads/upload',
   'prototype/prefetch',
@@ -332,6 +333,7 @@ export class HostLink {
     if (!UNARY_ALLOWED.has(endpoint)) {
       return { ok: false, error: { code: 'lcoder/not-allowed', message: `未开放 ${endpoint}` } }
     }
+    if (endpoint === 'maniuModels/list') return this.post(engine.catalog, {})
     if (endpoint === 'commands/execute') {
       const name = commandNameOf(args)
       if (!COMMAND_ALLOWED.has(name)) {

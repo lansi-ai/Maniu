@@ -68,7 +68,7 @@ function fakeCall(namespace: string, method: string): Promise<unknown> {
   if (namespace === 'llm' && method === 'listProviders') {
     return Promise.resolve({ ok: true, value: [{ id: 'deepseek-account', name: 'DeepSeek' }] })
   }
-  if (namespace === 'session' && method === 'modelCatalog') {
+  if (namespace === 'maniuModels' && method === 'list') {
     return Promise.resolve({
       ok: true,
       value: {

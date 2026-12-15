@@ -10,6 +10,7 @@ import { releasedUserDataPath, resolveDesktopHome } from './home.ts'
 import { HostSupervisor, type HostLaunch } from './host-supervisor.ts'
 import { createStatePublisher, createWindowStatePublisher, registerIpc, STUDIO_BROADCAST_CHANNELS, type StudioUiReader } from './ipc.ts'
 import { HostLink } from './link.ts'
+import { verifyEngine } from './engine.ts'
 import { mobilePreviewServer } from './mobile-preview-server.ts'
 import { createModelDebugLog } from './model-debug.ts'
 import { installMenu } from './menu.ts'
@@ -174,10 +175,12 @@ function trayIconPath(): string {
 
 async function boot(): Promise<void> {
   supervisor = new HostSupervisor()
-  const link_ = new HostLink()
   try {
+    const launch = hostLaunch()
+    verifyEngine(launch.entry)
+    const link_ = new HostLink()
     const sourceDir = releaseProfileSourceDir(app.isPackaged, process.resourcesPath)
-    const url = await supervisor.start(home, sourceDir, hostInspectPort(), hostLaunch())
+    const url = await supervisor.start(home, sourceDir, hostInspectPort(), launch)
     console.log('lcoder desktop: 宿主已就绪', url.replace(/token=[^&]+/u, 'token=<redacted>'))
     await link_.connect(url, {
       onEvent: (event) => {

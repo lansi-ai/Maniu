@@ -136,7 +136,7 @@ export interface ChatModelOption extends ChatModelChoice {
 
 /**
  * 读目录里的模型思考等级声明；结构不完整时按不支持处理。
- * @param value - `session/modelCatalog` 里的 `reasoning` 字段。
+ * @param value - 模型目录 里的 `reasoning` 字段。
  * @returns 思考等级声明；没有可用档位时为 undefined。
  */
 function reasoningOf(value: unknown): ChatModelReasoning | undefined {
@@ -261,7 +261,7 @@ export function reconcileChatModel(
   return { selection: { ...first, source: 'default' }, dropped: recorded, select: first }
 }
 
-/** `session/modelCatalog` 里本页用到的部分。 */
+/** 模型目录 里本页用到的部分。 */
 export interface ChatModelCatalog {
   readonly defaultChoice?: ChatModelChoice
   readonly options: readonly ChatModelOption[]
@@ -270,7 +270,7 @@ export interface ChatModelCatalog {
 
 /**
  * 折成模型 chip 的选项；只列有模型的路线。
- * @param value - `session/modelCatalog` 返回值。
+ * @param value - 模型目录 返回值。
  * @returns 默认选择、选项与失败说明。
  */
 export function modelCatalogOf(value: unknown): ChatModelCatalog {
@@ -325,7 +325,7 @@ export type ChatModelAvailability =
 
 /**
  * 目录是否还有能跑的模型；`routableProviders` 与分组任一有内容即可。
- * @param value - `session/modelCatalog` 返回值。
+ * @param value - 模型目录 返回值。
  * @returns 三态之一；查询本身失败由调用方另给 `unknown`。
  */
 export function modelAvailabilityOf(value: unknown): ChatModelAvailability {

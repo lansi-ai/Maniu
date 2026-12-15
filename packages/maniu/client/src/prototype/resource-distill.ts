@@ -4,6 +4,7 @@
  * 沉淀会话固定走若汐岗位与工具任务前缀，既不写 `.spec/tasks/`，也不进入业务项目看板。
  */
 
+import { listModels } from '../engine/models.ts'
 import type { RemoteResult, StreamFrame } from '@maniu/desktop/contract'
 import { buildPromptContent, modelCatalogOf, type ChatImageMediaType, type ChatPendingImage } from '../chat/composer.ts'
 import { messagesOf } from '../discussion/history.ts'
@@ -431,7 +432,6 @@ function waitForAssistant(
         finish()
         return
       }
-      if (frame.kind !== 'item') return
       const delta = assistantFrameOf(frame.value)
       if (delta === undefined) return
       if (delta.chunk !== '') {
@@ -448,7 +448,7 @@ function waitForAssistant(
       options.signal.addEventListener('abort', onAbort, { once: true })
       state.offAbort = () => { options.signal?.removeEventListener('abort', onAbort) }
     }
-    state.timer = setTimeout(() => finish(), 5 * 60_000)
+    state.timer = setTimeout(() => { finish() }, 5 * 60_000)
   })
 }
 
@@ -472,7 +472,7 @@ function defaultBridge(): DistillBridge {
 
 /** 岗位未绑定模型时，按目录默认项（或第一项）对齐原型工作室的有效模型。 */
 async function selectCatalogModel(bridge: DistillBridge, sessionId: string): Promise<void> {
-  const answer = await bridge.call('session', 'modelCatalog', {}).catch(() => undefined)
+  const answer = await listModels(bridge.call).catch(() => undefined)
   if (answer === undefined || !answer.ok) return
   const catalog = modelCatalogOf(answer.value)
   const choice = catalog.defaultChoice

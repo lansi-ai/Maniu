@@ -3,7 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HostEvent, HostWaterfall, HostWaterfallCancel } from '@maniu/desktop/contract'
+import type { HostEvent, HostWaterfall, HostWaterfallCancel, PendingInteractionSnapshot } from '@maniu/desktop/contract'
 import { App } from '../src/app.tsx'
 import { ROLE_MODELS_STORAGE_KEY } from '../src/talents/role-models.ts'
 
@@ -41,6 +41,7 @@ let selectModelFails = false
 let eventListener: ((event: HostEvent) => void) | null = null
 let waterfallListener: ((event: HostWaterfall) => void) | null = null
 let waterfallCancelListener: ((event: HostWaterfallCancel) => void) | null = null
+let pendingListener: ((items: readonly PendingInteractionSnapshot[]) => void) | null = null
 let eventResultMock: ReturnType<typeof vi.fn>
 
 async function fakeCall(namespace: string, method: string, args: Record<string, unknown>): Promise<unknown> {
@@ -95,6 +96,7 @@ beforeEach(() => {
   eventListener = null
   waterfallListener = null
   waterfallCancelListener = null
+  pendingListener = null
   localStorage.clear()
   localStorage.setItem(PROJECT_KEY, JSON.stringify(PROJECT))
   let streamSeq = 0
@@ -123,11 +125,14 @@ beforeEach(() => {
         waterfallCancelListener = listener
         return () => {}
       },
-      onPendingInteractions: () => () => {},
+      onPendingInteractions: (listener: (items: readonly PendingInteractionSnapshot[]) => void) => {
+        pendingListener = listener
+        return () => { pendingListener = null }
+      },
       getPendingInteractions: async () => [],
       clearSessionPending: async () => {},
       onSessionsChanged: () => () => {},
-      eventResult: eventResultMock = vi.fn(async () => {}),
+      eventResult: eventResultMock = vi.fn(async () => { pendingListener?.([]) }),
       window: async () => {},
       onCloseRequest: () => () => {},
       onFocusSession: () => () => {},
@@ -394,13 +399,15 @@ describe('操作浮卡跨页存活', () => {
 describe('任务卡里的待回答入口', () => {
   const pushWaterfall = (eventId = 'wf-1', agentId = 'session-without-card'): void => {
     act(() => {
-      waterfallListener?.({
+      const event: HostWaterfall = {
         name: 'user-questions/request',
         clientId: 'client-1',
         eventId,
         agentId,
         request: { questions: [{ id: 'q1', question: '选一个', options: [{ label: 'A' }] }] },
-      })
+      }
+      waterfallListener?.(event)
+      pendingListener?.([event])
     })
   }
 
@@ -457,7 +464,10 @@ describe('任务卡里的待回答入口', () => {
     await press('requirement-op-review')
     pushWaterfall('wf-a', createdSessions[0])
     expect(element('op-answer-pending')).not.toBeNull()
-    act(() => { waterfallCancelListener?.({ eventId: 'wf-a' }) })
+    act(() => {
+      waterfallCancelListener?.({ eventId: 'wf-a' })
+      pendingListener?.([])
+    })
     await flush()
     expect(document.querySelector('[data-testid="op-pending-count"]')).toBeNull()
     expect(document.querySelector('[data-testid="op-answer-pending"]')).toBeNull()

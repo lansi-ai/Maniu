@@ -1,5 +1,6 @@
 /** 新客户端根：登录门禁、会话聊天与工作台五页。 */
 
+import { listModels } from './engine/models.ts'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -227,7 +228,7 @@ function AppInner(): JSX.Element {
     enabled: host.kind === 'ready',
     queryFn: async (): Promise<{ readonly value: unknown; readonly error: string | null }> => {
       try {
-        const answer = await window.maniu.call('session', 'modelCatalog', {})
+        const answer = await listModels()
         if (!answer.ok) return { value: null, error: `${answer.error.code}: ${answer.error.message}` }
         const value: unknown = answer.value
         return { value, error: null }
@@ -623,7 +624,7 @@ function AppInner(): JSX.Element {
       let model = binding.model
       if (provider === '' || model === '') {
         if (effort === undefined) return false
-        const answer = await window.maniu.call('session', 'modelCatalog', {}).catch(() => null)
+        const answer = await listModels().catch(() => null)
         const view = modelCatalogOf(answer?.ok === true ? answer.value : undefined)
         const target = view.defaultChoice ?? view.options[0]
         if (target === undefined) return false
@@ -668,7 +669,7 @@ function AppInner(): JSX.Element {
       }).catch(() => null)
       if (accepted?.ok === true) return
     }
-    const answer = await window.maniu.call('session', 'modelCatalog', {}).catch(() => null)
+    const answer = await listModels().catch(() => null)
     const view = modelCatalogOf(answer?.ok === true ? answer.value : catalog.value)
     const target = reconcileChatModel(view.defaultChoice ?? null, view.options).select
     if (target === null) return

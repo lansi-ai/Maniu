@@ -56,7 +56,7 @@ beforeEach(() => {
             value: { items: [{ sessionId: 's1', updatedAt: 1, running: false, cwd: 'E:/repo', agentPreset: 'maniu-workbench' }] },
           }
         }
-        if (namespace === 'session' && method === 'modelCatalog') {
+        if (namespace === 'maniuModels' && method === 'list') {
           return {
             ok: true,
             value: {

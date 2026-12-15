@@ -134,7 +134,7 @@ let frameListeners: Array<(streamId: string, frame: StreamFrame) => void>
 let eventListeners: Array<(event: HostEvent) => void>
 /** 岗位绑定后的 selectModel 是否失败，用于验证失败不阻断发送。 */
 let selectModelFails: boolean
-/** `session/modelCatalog` 的返回值；默认读不到任何可选模型。 */
+/** `maniuModels/list` 的返回值；默认读不到任何可选模型。 */
 let modelCatalogValue: unknown
 /** 新建会话依次返回 chat-1、chat-2……，便于区分「复用」与「新建」。 */
 let createCount: number
@@ -180,7 +180,7 @@ async function fakeCall(namespace: string, method: string, args: object): Promis
     createCount += 1
     return { ok: true, value: { sessionId: `chat-${String(createCount)}` } }
   }
-  if (namespace === 'session' && method === 'modelCatalog') return { ok: true, value: modelCatalogValue }
+  if (namespace === 'maniuModels' && method === 'list') return { ok: true, value: modelCatalogValue }
   if (namespace === 'session' && method === 'selectModel') {
     if (selectModelFails) return { ok: false, error: { code: 'session/no-model', message: '模型不可用' } }
     const request = isRecord(args) && isRecord(args.request) ? args.request : {}
@@ -3008,7 +3008,7 @@ describe('发送时序', () => {
     const order: string[] = []
     const bridge = makeStreamBridge(order)
     const call = async (namespace: string, method: string, args: object) => {
-      if (namespace === 'session') order.push(`${namespace}/${method}`)
+      if (namespace === 'session' || namespace === 'maniuModels') order.push(`${namespace}/${method}`)
       return fakeCall(namespace, method, args)
     }
     await render(<PrototypeStudioApp requirementId="REQ-01" t={t} bridge={bridge} call={call} />)
@@ -3018,7 +3018,7 @@ describe('发送时序', () => {
 
     // 会话、模型对齐与跟随流都先于 prompt 就绪，宿主那次 running=true 才不会被漏掉。
     // 挂载时先读一次目录供模型芯片展示；发送时目录已空，只能在建会话后复用这份快照。
-    expect(order).toEqual(['session/modelCatalog', 'session/create', 'openStream', 'session/prompt'])
+    expect(order).toEqual(['maniuModels/list', 'session/create', 'openStream', 'session/prompt'])
     expect(element('studio-turn-running')).not.toBeNull()
   })
 })
