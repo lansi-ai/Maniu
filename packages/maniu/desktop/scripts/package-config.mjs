@@ -8,6 +8,7 @@
 
 import { cpSync } from 'node:fs'
 import { join } from 'node:path'
+import { verifyPackagedEngine } from '../../../../maniu/scripts/engine-footprint.mjs'
 
 /** 包目录：`packages/maniu/desktop`。 */
 export const PACKAGE_ROOT = join(import.meta.dirname, '..')
@@ -83,7 +84,9 @@ export function createWindowsConfig(options) {
     // electron-builder 的 extraResources 会跳过任何 node_modules 目录；宿主依赖树
     // 改在 afterPack 里整体复制。NSIS 的 7z 不接受链接，这里展开成实体目录。
     afterPack: async context => {
-      cpSync(deployDir, join(context.appOutDir, 'resources', 'dsh'), { recursive: true, dereference: true })
+      const resources = join(context.appOutDir, 'resources')
+      cpSync(deployDir, join(resources, 'dsh'), { recursive: true, dereference: true })
+      verifyPackagedEngine(resources)
     },
     // 首版不接更新 feed；electron-updater 不在依赖里。
     publish: null,

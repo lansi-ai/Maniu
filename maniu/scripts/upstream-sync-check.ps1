@@ -108,6 +108,5 @@ if ($collisions.Count -eq 0) {
 }
 
 Write-Host ''
-Write-Host '下一步：git checkout -b sync/upstream-<版本> lcoder/main && git merge upstream/master' -ForegroundColor Cyan
-Write-Host '冲突只保留 lcoder: 标记段，其余接受上游；跑 pnpm install + pnpm build + vitest packages/maniu + upstream-diff.sh，全绿再合回。' -ForegroundColor DarkGray
+Write-Host '请在隔离分支按 maniu/UPSTREAM-BASELINE.md 第 4 节验证候选版本，不要整仓合并上游。' -ForegroundColor Cyan
 exit 1

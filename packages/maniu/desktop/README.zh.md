@@ -59,6 +59,8 @@ kind: "package-reference"
 
 <a id="dev-note"></a>
 
+启动前从宿主入口解析 DSH 版本并核对[引擎配置](src/engine.ts)。版本不符时停止启动。渲染端只能用 `maniuModels/list` 查询目录，主进程固定调用本版接口。Windows 打包在复制宿主后[检查裁剪结果](../../../maniu/scripts/engine-footprint.mjs)。
+
 构建与启动见 [maniu/s1.md](../../../maniu/s1.md)；Windows 打包见 [maniu/windows-packaging.md](../../../maniu/windows-packaging.md)。
 
 浏览按钮的目录选择走主进程 `maniu:pick-directory` 与 `dialog.showOpenDialog`（取消返回 null，打不开回带原因）；起始目录优先用当前项目路径，不可用时退到最近的已存在祖先，再退到上次成功选择的目录，成功选择写进桌面偏好。宿主 `directory-picker` 在发布 profile 中保持禁用，两者不要混用。

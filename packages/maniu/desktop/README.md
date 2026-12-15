@@ -55,6 +55,8 @@ One follow stream per selected session leaves the Host's request prefix reusable
 
 ### Dev Note
 
+Before launch the desktop checks the DSH version resolved from the host entry against the [engine configuration](src/engine.ts). A mismatch stops startup. The renderer requests the catalog through `maniuModels/list` and the main process selects the pinned route. Windows packaging [checks the distribution](../../../maniu/scripts/engine-footprint.mjs) after copying the host.
+
 构建与启动见 [maniu/s1.md](../../../maniu/s1.md)；Windows 打包见 [maniu/windows-packaging.md](../../../maniu/windows-packaging.md)。
 
 The browse button's directory picker goes through the main process `maniu:pick-directory` and `dialog.showOpenDialog` (cancel returns null, failures report the reason); it starts at the current project path, falls back to the nearest existing ancestor and then the last successful pick, and persists successful picks in desktop preferences. The host `directory-picker` stays disabled in the release profile; do not mix the two.
