@@ -53,3 +53,14 @@ native/system/test/bin/
 
 # Generated company-signed CUA release record.
 /packages/experimental/cua-macos/cua-helper.json
+
+# Sensitive credentials and keys (excluded from git and repomix sync)
+*.key
+*.pem
+.env.*
+!.env.*.example
+.spec/local.yaml
+
+# Local hook override and legacy untracked folder
+lefthook-local.yml
+lcoder/
