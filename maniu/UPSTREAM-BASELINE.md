@@ -188,6 +188,8 @@ T-81 的真实上传、CDN 刷新与 T-82 的签名公证都只改发布配置�
 
 静态检查结果 `blocked` 列出已发现的阻塞项。`needs-runtime-tests` 仍需运行时验证。新工作树先按项目规则执行 `worktree.cmd -Action provision` 和 `-Action build -Full`，再执行 `pnpm run build:check`、慢牛测试、上述检查和真实安装包验证。验收还需覆盖流式响应、取消、权限、提问、工具、原型及角色配置。正式切换需人工确认。
 
+监测会比对人才服务和策略直接调用的 `agentPresets` 方法与候选版注册表的公开实例方法。以 `0.3.0-rc.2` 为例，人才插件读取预设声明的 `definitionPlugins` 和检查工具权限的 `definitionScope` 都是慢牛本地扩展。候选版可用 `acquireScope` 在读取工具期间持有作用域，读取结束后必须释放。继承预设的插件配置仍需另行接入。
+
 日常监测不运行 `git fetch`，也不自动安装或切换引擎。旧的 `upstream-sync-check.cmd` 仅用于检查分支提交和文件交集。
 
 ## 5. 演练记录

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { preProcessFile } from 'typescript'
+import ts from 'typescript'
 import { engine } from '../../packages/maniu/desktop/src/engine.ts'
 import { RELEASE_PROFILE_SOURCES } from '../../packages/maniu/desktop/src/profile.ts'
 import { restoredRoots } from './engine-footprint.mjs'
@@ -30,7 +30,7 @@ export function auditEngine() {
     manifests[name] = sorted(Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.devDependencies })
       .filter(key => key.startsWith('@deepseek-ai/')))
     const paths = files.filter(path => path.startsWith(dir + '/src/') && /\.tsx?$/u.test(path))
-    imports[name] = sorted(paths.flatMap(path => preProcessFile(read(path)).importedFiles
+    imports[name] = sorted(paths.flatMap(path => ts.preProcessFile(read(path)).importedFiles
       .map(file => file.fileName).filter(key => key.startsWith('@deepseek-ai/'))))
   }
   const profiles = RELEASE_PROFILE_SOURCES.map(name => {
@@ -57,6 +57,36 @@ export function auditEngine() {
 }
 
 /**
+ * @param {string[]} consumers 人才插件中直接调用 agentPresets 的源码。
+ * @param {string} registry 候选版预设注册表源码。
+ * @returns 找不到对应公开实例方法的调用名。签名和行为仍需构建与运行验证。
+ */
+export function missingPresetMethods(consumers, registry) {
+  const parse = text => ts.createSourceFile('input.ts', text, ts.ScriptTarget.Latest)
+  const required = new Set()
+  function visit(node) {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const owner = node.expression.expression
+      if (ts.isPropertyAccessExpression(owner) && owner.name.text === 'agentPresets') {
+        required.add(node.expression.name.text)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  for (const consumer of consumers) visit(parse(consumer))
+  const service = parse(registry).statements.find(node =>
+    ts.isClassDeclaration(node) && node.name?.text === 'AgentPresetRegistry')
+  if (!service) throw new Error('未找到候选版 AgentPresetRegistry 类声明')
+  const hidden = ts.ModifierFlags.Private | ts.ModifierFlags.Protected | ts.ModifierFlags.Static
+  for (const member of service.members) {
+    if (ts.isMethodDeclaration(member) && !(ts.getCombinedModifierFlags(member) & hidden)) {
+      required.delete(member.name.text)
+    }
+  }
+  return [...required].sort()
+}
+
+/**
  * @param {string} commit GitHub 标签指向的提交。
  * @param {ReturnType<typeof auditEngine>} audit 本地依赖盘点。
  * @returns 缓存候选的静态阻塞项。远程标签不触发源码下载。
@@ -74,9 +104,9 @@ export function inspectCandidate(commit, audit) {
   const missingPackages = required.filter(name => !available.has(name))
   const registry = source('packages/preset/agent-preset-registry/src/index.ts')
   const blockers = missingPackages.map(name => '缺少宿主包 ' + name)
-  if (!registry.includes('definitionScope(') && read('packages/maniu/kernel/src/talents/service.ts').includes('.definitionScope(')) {
-    blockers.push('人才插件依赖的 definitionScope 缺失')
-  }
+  const consumers = ['service', 'policy'].map(name => read('packages/maniu/kernel/src/talents/' + name + '.ts'))
+  const missing = missingPresetMethods(consumers, registry)
+  if (missing.length) blockers.push('人才插件缺少公开方法 ' + missing.join('、'))
   const controller = source('packages/api/session-controller/src/index.ts')
   if (audit.engine.catalog === 'session/modelCatalog' && !controller.includes('modelCatalog(')) {
     blockers.push('模型目录需要迁移到新接口')

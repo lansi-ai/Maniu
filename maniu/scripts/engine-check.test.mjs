@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { auditEngine } from './engine-audit.mjs'
+import { auditEngine, missingPresetMethods } from './engine-audit.mjs'
 import { restoredRoots, verifyPackagedEngine } from './engine-footprint.mjs'
 import { releases, transition } from './engine-watch.mjs'
 
@@ -48,6 +48,20 @@ test('源码检查区分已裁剪的桌面和仍需保留的宿主目录', () =>
   assert.ok(!audit.operations.UNARY_ALLOWED.includes(audit.engine.catalog))
   assert.ok(audit.profiles.some(profile => profile.plugins.includes('@deepseek-ai/dsh-api-settings-controller')))
   assert.ok(audit.imports.desktop.includes('@deepseek-ai/dsh/profile-boot'))
+})
+
+test('人才插件按实际调用检查预设方法，排除注释、私有和静态方法', () => {
+  const callers = [
+    'this.owner.agentPresets.definitionPlugins(id); ctx.agentPresets.definitionScope(id)',
+    'ctx.agentPresets.composedPreset(agent.ctx); // ctx.agentPresets.unused()',
+  ]
+  const registry = (methods) => 'class AgentPresetRegistry { composedPreset() {} ' + methods + ' }'
+  assert.deepEqual(missingPresetMethods(callers, registry('/* definitionScope() */ private definitionPlugins() {}')),
+    ['definitionPlugins', 'definitionScope'])
+  assert.deepEqual(missingPresetMethods(callers, registry('static definitionPlugins() {} definitionScope() {}')),
+    ['definitionPlugins'])
+  assert.deepEqual(missingPresetMethods(callers, registry('definitionPlugins() {} definitionScope() {}')), [])
+  assert.throws(() => missingPresetMethods(callers, ''), /AgentPresetRegistry/u)
 })
 
 test('检查最终复制出的运行时，能拦截嵌套作用域包及独立运行时中的 Python 和 Office', t => {
