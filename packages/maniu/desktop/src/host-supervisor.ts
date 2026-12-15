@@ -135,24 +135,23 @@ export class HostSupervisor {
     const exited = new Promise<void>((resolve) => { child.once('close', () => { resolve() }) })
     console.log(`lcoder desktop: 宿主 ${String(child.pid)} 收到关停请求（通道=${child.connected ? '在' : '断'}）`)
     if (child.connected) child.send({ type: 'shutdown' })
-    const graceful = await Promise.race([
-      exited.then(() => true),
-      new Promise<false>((resolve) => { setTimeout(() => { resolve(false) }, GRACEFUL_STOP_MS).unref() }),
-    ])
-    if (!graceful) {
-      console.warn(`lcoder desktop: 宿主 ${String(child.pid)} 优雅关停超时，发送 SIGTERM`)
-      child.kill('SIGTERM')
+    const closedWithin = async (ms: number): Promise<boolean> => {
+      let timer: NodeJS.Timeout | undefined
+      const timeout = new Promise<false>((resolve) => {
+        timer = setTimeout(() => { resolve(false) }, ms).unref()
+      })
+      try {
+        return await Promise.race([exited.then(() => true), timeout])
+      } finally {
+        clearTimeout(timer)
+      }
     }
-    await Promise.race([
-      exited,
-      new Promise<void>((resolve) => {
-        setTimeout(() => {
-          console.error(`lcoder desktop: 宿主 ${String(child.pid)} SIGTERM 后仍未退出，发送 SIGKILL`)
-          child.kill('SIGKILL')
-          resolve()
-        }, TERM_WAIT_MS).unref()
-      }),
-    ])
+    if (await closedWithin(GRACEFUL_STOP_MS)) return
+    console.warn(`lcoder desktop: 宿主 ${String(child.pid)} 优雅关停超时，发送 SIGTERM`)
+    child.kill('SIGTERM')
+    if (await closedWithin(TERM_WAIT_MS)) return
+    console.error(`lcoder desktop: 宿主 ${String(child.pid)} SIGTERM 后仍未退出，发送 SIGKILL`)
+    child.kill('SIGKILL')
   }
 
   /** 关停超时的最后手段：直接杀掉宿主，避免孤儿进程继续占住会话库与端口。 */
