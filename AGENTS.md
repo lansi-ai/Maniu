@@ -4,7 +4,7 @@ DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.
 
 ## Maniu 二次开发入口
 
-- 规则与红线：`docs/PROJECT-RULES.md`；当前看板：`docs/active-context.md`；产品与方案：`docs/prd-and-design.md`。
+- 规则与红线：`docs/PROJECT-RULES.zh.md`；当前看板：`docs/active-context.zh.md`；产品与方案：`docs/prd-and-design.zh.md`。
 - 定位：Maniu 是 DeepSeek Harness 的 Windows 桌面端二开；`.spec` 是产品数据源，开发台账在 `docs/tasks.yaml`。
 
 ## Pre-stable APIs and released Session data
