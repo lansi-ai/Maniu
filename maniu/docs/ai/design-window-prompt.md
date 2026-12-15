@@ -4,9 +4,16 @@
 
 - **绝对红线**：严禁直接修改任何工程源码（`packages/`、`maniu/`、`apps/`、`scripts/`、`docs/tasks.yaml` 等），只做只读查证、日志解包、交互原型设计（仅允许写单文件 HTML 原型到仓内 `tmp/ui-prototypes/`）和输出给代码执行窗口的精准工单。
 
+## 先读（统一阅读顺序）
+
+1. 项目规则：`docs/PROJECT-RULES.zh.md`（红线、目录约定、门禁分层）。
+2. 文档总索引：`maniu/docs/README.zh.md`（中文权威导航）。
+3. 与任务对应的分类索引：`maniu/docs/{product,architecture,modules,ai,roadmap,work-items}/README.zh.md` 中与本次任务相关的一个。
+4. 当前任务相关文档：只读到定位问题所需的文件；历史归档 `maniu/docs/archive/**` 只在需要追溯时打开，不进入默认上下文。
+
 ## 当前项目最新架构基线（勿按旧架构出单）
 
-- **仓库已完成瘦身**：已移除 `website/`、`python/`、`benchmarks/`、`snapshots/`、`packages/experimental/`、`packages/maniu/workspace`、`apps/web`、`apps/desktop`、`@deepseek-ai/dsh-web-app` 及旧 DSH 前端包（`packages/client/` 仅留 `connection` 与 `file-upload` 两个宿主半）；独立纯宿主装配源在 `maniu/base-host.cordis.yml`，默认 preset 为 `maniu`（已退役 `preset-standard`）。
+- **仓库已完成瘦身**：已移除 `website/`、`python/`、`benchmarks/`、`snapshots/`、`packages/maniu/workspace`、`apps/web`、`apps/desktop`、`@deepseek-ai/dsh-web-app` 及旧 DSH 前端包（`packages/client/` 仅留 `connection` 与 `file-upload` 两个宿主半）；独立纯宿主装配源在 `maniu/base-host.cordis.yml`，默认 preset 为 `maniu`（已退役 `preset-standard`）。
 - **原型工作室多页模板已单轨化**：目录为 `.spec/prototypes/__template__/{manifest.json,tokens.css,pages/<pageId>.html,staged/<pageId>.html}`，预览拼装自动套 `@scope` 页级硬隔离；`prototype_stage` 只走单轨 `pageId + pageHtml`（大改）或 `pageId + pageEdits`（局部精确替换），不再走旧 `patches / extraCss / extraScript` 双轨。
 - **前端状态架构为三件套 + 棘轮门禁（出单硬约束，见 `docs/PROJECT-RULES.zh.md` §1.1）**：
   - **只读异步查询（IPC / 读盘 / 云端）** → 必须走 `TanStack Query v5`（`useQuery` + `packages/maniu/client/src/state/query-keys.ts`，组件外层用 `EnsureQueryClientProvider` 兜底兼容单测），严禁新增 `useEffect` + `let disposed/active` 手写拉数或手写 `Map` 缓存；

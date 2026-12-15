@@ -6,9 +6,10 @@ This file is the global navigation entry for Maniu-owned documentation. It only 
 
 ## Reading order
 
-1. Read applicable project rules and directory-scope rules first: [AGENTS.md](../../AGENTS.md), [PROJECT-RULES.md](../../docs/PROJECT-RULES.md), and the `AGENTS.md` in the current directory.
-2. Use this file to locate a category README, then enter the category relevant to the task.
-3. Read only documents directly relevant to the task. Archived documents are never part of the default reading list.
+1. Project rules: [PROJECT-RULES.md](../../docs/PROJECT-RULES.md) (red lines, directory conventions, gate tiers) and the root [AGENTS.md](../../AGENTS.md).
+2. Documentation map: this file.
+3. Category index for the task: the one README in the category table below that matches the task.
+4. Task-relevant documents only: read only what the current task needs; never default to all formal documents, all module designs, or the archive, and open archived documents only for traceability.
 
 ## Categories
 
@@ -55,3 +56,4 @@ This file is the global navigation entry for Maniu-owned documentation. It only 
 - Adding, moving, merging, or archiving a document requires updating the matching category README and this map in the same change; archive changes also update [archive/README.md](archive/README.md).
 - This file and category READMEs only navigate; they never create a new source of truth.
 - Upstream and shared engineering references stay in place; their bodies and bilingual pairing are not rewritten.
+- The `README.md` / `README.zh.md` / `README.i18n.yaml` trio in this directory and every category directory is required by the repository bilingual gate: `README_ARTIFACT` in `scripts/translation-pairing.ts` matches `readme.md`, `readme.zh.md`, and `readme.i18n.yaml` under any directory, and an in-scope document must ship both languages plus its consistency record, so a missing member fails the gate. The gate and its manifest may not be changed to reduce document count, so the bilingual structure stays: the Chinese `README.zh.md` is the authoritative navigation entry and the English `README.md` is its synchronized mirror; re-record after edits with `pnpm exec tsx scripts/verify-translation-pairing.ts --write <english anchor path>`.

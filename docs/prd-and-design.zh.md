@@ -84,7 +84,7 @@ kernel 的规格根跟随会话工作区：一次工具调用取 `session.header
 
 ## 8. MVP 范围（MVP-0）
 
-本节记录 MVP-0 的历史基线；当前客户端、打包与发布事实以 `maniu/docs/README.md` 与 [desktop-release.zh.md](desktop-release.zh.md) 为准。
+本节记录 MVP-0 的历史基线；当前客户端、打包与发布事实以 `maniu/docs/README.zh.md` 与 [desktop-release.zh.md](desktop-release.zh.md) 为准。
 
 本阶段交付：宿主挂载 kernel，注册的工具按状态收放；右栏出现「工作台」页签；三栏骨架接上文件投影；人在工作台里签署契约、由宿主写签名；本地一条命令可启动。
 

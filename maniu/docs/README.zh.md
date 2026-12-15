@@ -6,9 +6,10 @@
 
 ## 按需阅读顺序
 
-1. 先读适用的项目规则与目录作用域规则：[AGENTS.md](../../AGENTS.md)、[PROJECT-RULES.zh.md](../../docs/PROJECT-RULES.zh.md) 及所在目录的 `AGENTS.md`。
-2. 需要定位时读本文件，再进入与任务对应的分类 README。
-3. 只读取与当前任务直接相关的文档；历史归档只在需要追溯时读取，不得把归档或全部正式文档当成默认阅读清单。
+1. 项目规则：[PROJECT-RULES.zh.md](../../docs/PROJECT-RULES.zh.md)（红线、目录约定、门禁分层）与根 [AGENTS.md](../../AGENTS.md)。
+2. 文档总索引：本文件。
+3. 与任务对应的分类索引：下表分类目录中与本次任务相关的一个 README。
+4. 当前任务相关文档：只读取与当前任务直接相关的文档；不默认读取全部正式文档、全部模块设计或历史归档，归档只在需要追溯时读取。
 
 ## 分类目录
 
@@ -55,3 +56,4 @@
 - 新增、移动、合并或归档文档时，必须在同一变更中更新对应分类 README 与本索引；归档条目同时更新 [archive/README.zh.md](archive/README.zh.md)。
 - 本文件与各分类 README 只做导航与说明，不形成新的事实来源；同一事实只保留一个权威归属。
 - 上游与共享工程参考文档保持原位，不改写其内容与双语配对关系。
+- 本目录与各分类目录的 `README.md` / `README.zh.md` / `README.i18n.yaml` 三件套由仓库双语门禁强制：`scripts/translation-pairing.ts` 的 `README_ARTIFACT` 匹配任意目录下的 `readme.md`、`readme.zh.md` 与 `readme.i18n.yaml`，在范围内的文档必须同时具备两种语言与一致性记录，缺任一件即报错；按治理工单不得为减少文档数量而修改门禁或清单，因此保留双语结构——中文 `README.zh.md` 是权威导航入口，英文 `README.md` 是同步镜像，改动后用 `pnpm exec tsx scripts/verify-translation-pairing.ts --write <英文锚点路径>` 重录。

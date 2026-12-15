@@ -55,7 +55,7 @@ English | [中文](PROJECT-RULES.zh.md)
 | Browser-side plugin (workbench UI) | `packages/maniu/workspace/src/client/` |
 | Second-development assembly, baseline, and scripts | `maniu/` |
 | Role presets (committed assembly source) | `maniu/desktop-profile.patch.yml`; the running copy lives in the gitignored desktop home |
-| Repository governance documents | `docs/PROJECT-RULES.zh.md` (authoritative), `docs/PROJECT-RULES.md` (mirror), `docs/prd-and-design.md` (in place), `docs/active-context.md` (in place), `maniu/docs/README.md` (document map) |
+| Repository governance documents | `docs/PROJECT-RULES.zh.md` (authoritative), `docs/PROJECT-RULES.md` (mirror), `docs/prd-and-design.md` (in place), `docs/active-context.md` (in place), `maniu/docs/README.zh.md` (authoritative document map; English mirror `maniu/docs/README.md`) |
 | Development ledger (dev-flow) | `docs/tasks.yaml` (human-maintained, the single source of development progress) |
 | Offline task board | `docs/tasks-html/index.html` (generated from `docs/tasks.yaml`, never edited by hand) |
 | Package tests | `packages/maniu/<package>/tests/` |

@@ -55,7 +55,7 @@
 | 浏览器侧插件（工作台 UI） | `packages/maniu/workspace/src/client/` |
 | 二开装配、基线、脚本 | `maniu/` |
 | 角色预设（提交的装配源） | `maniu/desktop-profile.patch.yml`；运行副本位于 gitignore 的桌面 home |
-| 仓库治理文档 | `docs/PROJECT-RULES.zh.md`（权威）、`docs/PROJECT-RULES.md`（镜像）、`docs/prd-and-design.md`（原位）、`docs/active-context.md`（原位）、`maniu/docs/README.md`（文档地图） |
+| 仓库治理文档 | `docs/PROJECT-RULES.zh.md`（权威）、`docs/PROJECT-RULES.md`（镜像）、`docs/prd-and-design.md`（原位）、`docs/active-context.md`（原位）、`maniu/docs/README.zh.md`（文档地图，中文权威入口） |
 | 开发账本（dev-flow） | `docs/tasks.yaml`（人维护，开发进度的唯一事实源） |
 | 离线任务板 | `docs/tasks-html/index.html`（由 `docs/tasks.yaml` 生成，永不手改） |
 | 包测试 | `packages/maniu/<package>/tests/` |
