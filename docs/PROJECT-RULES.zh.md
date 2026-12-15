@@ -4,7 +4,7 @@
 
 > 本文件是 Maniu 项目规则的唯一权威正文。`docs/PROJECT-RULES.md` 是保留原路径的同步英文镜像与兼容入口，非权威；两者不一致时以本文件为准。变更前的英文原文见 `maniu/docs/archive/engineering/PROJECT-RULES.en-original.md`。
 
-> 本文件是项目规则的唯一入口。通用纪律（红线、任务分级、提交纪律）由 dev-flow 的 `task-flow` 技能定义；本文只记录项目自有约束及其落点。
+> 本文件记录慢牛项目自有约束及其落点。通用纪律（红线、任务分级、提交纪律）由 dev-flow 的 `task-flow` 技能定义；本文只记录项目自有约束及其落点。
 
 ## 0. 项目快照（动工前先读）
 

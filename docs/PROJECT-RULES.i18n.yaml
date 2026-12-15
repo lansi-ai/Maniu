@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/PROJECT-RULES.md
 /maniu-project-rules-project-rules:
-  en: 92d857dc3b2a13cf
-  zh: e1d140e23d5a4301
+  en: 67f1779361a481e1
+  zh: 20b738f8bfbb40cc
 /maniu-project-rules-project-rules/0-project-snapshot-read-before-starting:
   en: d3d0224f46090e7c
   zh: dfff46d2dc3e45d8

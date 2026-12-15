@@ -4,7 +4,7 @@ English | [中文](PROJECT-RULES.zh.md)
 
 > English mirror kept at the original path as a compatibility entry; it is not authoritative. The sole authoritative body is `docs/PROJECT-RULES.zh.md`; where the two differ, the Chinese text governs. The pre-change English original is archived at `maniu/docs/archive/engineering/PROJECT-RULES.en-original.md`.
 
-> This file is the single entry point for project rules. The generic discipline (red lines, task grading, commit discipline) is defined by the `task-flow` skill from dev-flow; this document records only project-specific constraints and where they land.
+> This compatibility mirror records project-specific constraints and where they land. The generic discipline (red lines, task grading, commit discipline) is defined by the `task-flow` skill from dev-flow; this document records only project-specific constraints and where they land.
 
 ## 0. Project snapshot (read before starting)
 
