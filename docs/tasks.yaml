@@ -5433,6 +5433,17 @@ tracks:
       dep: []
       inferred: false
       note: "来源 docs/active-context.md 待定决策（2026-12-15 迁入台账）。评估是否增加应用层匿名总开关与 /health 健康检查端点，先出调研结论再由用户拍板。"
+    - id: T-479
+      title: 文档治理收尾与最终验收（V2.1 遗留项）
+      status: done
+      face: 工程
+      type: 文档
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "A 级（规则文本与多文件文档变更）。改了什么：角色提示词去掉独立门禁、测试复用与台账批量口径，全部改为引用 PROJECT-RULES.zh.md §3 与 task-flow；AI 默认阅读入口统一为中文权威（supervisor-prompt、design-window-prompt、maniu/docs/README 双语、PROJECT-RULES 与 prd-and-design.zh 的文档地图指向）；归档索引补「文档名称」「历史背景 / 原始状态」两列并归档设计窗口提示词原文；双语配对重录。命令与结果：git diff --check 通过；pnpm exec tsx scripts/run-gates.ts doc-quick 前后均 10 passed / 11 failed，失败项集合与逐项输出行数一致（translation pairing 681、markdown links 20、doc refs 31、repository references 11、type equivalence 606）；verify-translation-pairing 命名对一致；相对链接自查 203 条 0 缺失。未验项与待用户决策：C 级文件数口径（≤3 与最多两个文件）、定向结果复用条件是否写入规则、AGENTS.md 指向英文镜像、design-window-prompt 复述 §1.1、云资源契约双写与工单台账缺口、client-cutover/rewrite 归档口径、棘轮 218/58 与实测差异、文档门禁口径授权记录、Drive 归档分卷未生成（本地钩子待授权）。"
 
 milestones:
 - name: MVP-0 工作台本地跑通
