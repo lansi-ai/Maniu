@@ -1,12 +1,6 @@
 # 上游基线
 
-Maniu 是 **DeepSeek Harness（DSH）的二开**。本文件记录我们跟踪的基线，以及我们改动了上游的哪些地方。
-
-跟踪上游的唯一目的：任何时候都能回答两个问题——
-1. 我们现在基于上游哪个版本？
-2. 上游升级时，会不会撞到我们改过的地方？
-
----
+慢牛负责工作台、角色权限与 `.spec`。DeepSeek Harness（DSH）负责执行。当前源码仍在同一个仓库里，主线每次只维护一个引擎版本。模型目录是第一项通过慢牛接口隔离的能力。
 
 ## 1. 当前基线
 
@@ -19,37 +13,28 @@ Maniu 是 **DeepSeek Harness（DSH）的二开**。本文件记录我们跟踪�
 | Node 要求 | `>=24.9.0` |
 | 登记日期 | 2026-11-02 |
 
-升级基线 = 改这张表 + 走一遍第 4 节的演练。不写「大概」「差不多」，只写可复核的版本标识。
+[引擎配置](../packages/maniu/desktop/src/engine.ts)记录上游共同祖先、包版本和模型目录接口。包版本只标识发布系列，同版本的慢牛代码还包含本地修改。[依赖审计](scripts/engine-audit.mjs)另外输出慢牛 HEAD、工作区修改标记、依赖锁及 profile 的 SHA-256 摘要。工作区有修改时不能只靠提交号复现构建。
 
----
+## 2. 版本和分支
 
-## 2. 远端与分支
-
-```
-origin   = 我们自己的仓库（暂未配置，等第一个可运行产物出现后再建）
-upstream = deepseek-ai/deepseek-harness
-```
-
-| 分支 | 用途 | 规则 |
-|---|---|---|
-| `master` | 上游镜像，只读 | 只允许 `git pull upstream master`，永不提交 |
-| `lcoder/main` | 我们的主线 | 所有工作在这里；永不 rebase，保证历史可追溯 |
-| `sync/upstream-<版本>` | 同步上游时的临时分支 | 合并、解决冲突、跑门禁，然后合回 `lcoder/main` |
-
----
+- `origin/main` 对应本地 `lcoder/main`。主线只运行已验收的版本。
+- `upstream` 指向官方仓库。检查更新只读官方版本标签，候选验证在隔离的开发分支进行。不要把上游整棵源码树合回慢牛。
+- 切换前从旧主线保留版本分支。新主线仅保留新接口。旧分支保留代码，不包含聊天数据。此次升级从空白会话目录开始，原目录单独保留，不导入、覆盖或删除。
+- [裁剪清单](pruned-packages.json)记录剪枝后已移除的包路径与名称。候选版本如需其中的依赖，应先评审其用途和体积。包装阶段拒绝重新引入清单内的组件。
 
 ## 3. 接触面清单
 
-规则：**能新增就不修改。** 新增包永不冲突；每改一个上游文件，都要在这里登记一行，并说明为什么非改不可。
+已有登记包含早期裁剪前的历史路径。当前实际依赖由第 4 节的审计列出。每个新接触点需登记并经人工评审。
 
-### 新增物（不冲突）
+### 慢牛自有目录
 
 | 路径 | 内容 |
 |---|---|
 | `maniu/` | 本目录：基线登记、接触面清单、脚本、我们自己的说明 |
 | `maniu/cordis.patch.yml` | 我们的 patch 层：只往浏览器插件清单里插一行工作台，不改上游 patch |
 | `packages/maniu/kernel/` | 规格库、任务状态机、检查器、工具实现（原 Maniu 项目迁入） |
-| `packages/maniu/workspace/` | 三栏工作台的 client UI 插件 |
+| `packages/maniu/client/` | 自研工作台与模型目录查询 |
+| `packages/maniu/desktop/` | 自研桌面壳、宿主装配和运行时版本校验 |
 
 > 目录必须放在 `packages/<组>/<包>` 两级下——`pnpm-workspace.yaml` 的 glob 是 `packages/*/*`。
 
@@ -57,6 +42,7 @@ upstream = deepseek-ai/deepseek-harness
 
 | 文件 | 改什么 | 为什么必须改 |
 |---|---|---|
+| `tsdown.config.ts`、`tsconfig.client.json` | 延续客户端裁剪清单，移除旧 `apps/desktop-host` 打包入口，补上现有 API Gateway 的编译引用 | 旧入口依赖已裁掉的 Office 包。Gateway 在客户端打包阶段同时生成服务端入口，缺少编译引用时干净检出无法提供 RPC |
 | `pnpm-lock.yaml` | 加依赖后由 `pnpm install` 重写 | 引入 workspace 外的包（`yaml`）必然改动 lock；不提交 lock 会让安装不可复现 |
 | `tsconfig.client.json` | 两行：`references` 里加 `./packages/maniu/workspace`，`include` 里加 `packages/maniu/*/src/css-modules.d.ts` | client 聚合编译只扫被 reference 的工程。不加这两行，`pnpm typecheck` 根本看不到我们的 client 代码和测试，等于把验收门禁关掉一半；CSS 的模块声明也必须显式进 include，否则聚合程序读我们的 `.module.css` 导入会报错 |
 | `tsconfig.host.json` | 一行：`references` 里加 `./packages/maniu/kernel` | 同理，host 聚合编译靠 references 把包划进工程边界。kernel 的测试被 `packages/*/*/tests/**/*.ts` 收进了 host 聚合，但 kernel 的 src 不在任何工程里，编译直接报 TS6307 |
@@ -188,38 +174,21 @@ T-81 的真实上传、CDN 刷新与 T-82 的签名公证都只改发布配置�
 
 ---
 
-## 4. 升级演练（每次上游有新版本时执行）
+## 4. 检查和验证
 
-先跑体检，拿到「多少新提交、撞哪些接触面、哪几个是高危」再动手（退出码 0 表示没有新提交，1 表示有）：
+从仓库根目录执行。检查依赖已安装的 Node 和 pnpm 工作区，不需要模型密钥。
 
-```powershell
-maniu/scripts/upstream-sync-check.cmd
-```
+| 命令 | 结果 |
+|---|---|
+| `node maniu/scripts/engine-audit.mjs` | 读取 Git 跟踪及未忽略的文件，列出导入、包声明、profile 插件、桌面白名单、上游源码改动和恢复的目录。发现恢复目录时退出码为 1 |
+| `node maniu/scripts/engine-watch.mjs` | 查询官方 GitHub 标签，按语义版本比较，包含预发布。候选已缓存在本地时检查包和接口。未缓存时返回 `uncached`，不下载源码 |
+| `node maniu/scripts/engine-watch.mjs --watch` | 在忽略的 `maniu/logs/engine-watch.json` 中覆盖最近一次状态。首次、状态变化、48 小时无成功检查后的下次执行才输出。失败为 `unknown`，退出码 2，不更新上次成功时间 |
+| `node --test maniu/scripts/engine-check.test.mjs` | 离线验证版本排序、去重、过期、目录和安装包拦截 |
+| `node maniu/scripts/engine-smoke.mjs` | 在构建产物上使用临时目录和测试凭据，启动实际 profile，读取模型、创建会话、选定模型、重启并读回会话。结束后删除本次临时目录 |
 
-```sh
-git fetch upstream
-git checkout -b sync/upstream-<新版本> lcoder/main
-git merge upstream/master
-```
+静态检查结果 `blocked` 列出已发现的阻塞项。`needs-runtime-tests` 仍需运行时验证。新工作树先按项目规则执行 `worktree.cmd -Action provision` 和 `-Action build -Full`，再执行 `pnpm run build:check`、慢牛测试、上述检查和真实安装包验证。验收还需覆盖流式响应、取消、权限、提问、工具、原型及角色配置。正式切换需人工确认。
 
-冲突处理顺序：
-
-1. 先看冲突是否落在外面的接触面清单里。**不在清单里的冲突 = 有人偷偷改了上游，必须先评审再加进清单。**
-2. 只保留我们那段（`lcoder:` 注释标记过的），其余全部接受上游。
-3. 解决完跑门禁：
-
-```sh
-pnpm install
-pnpm build
-pnpm exec vitest run packages/maniu
-./maniu/scripts/upstream-diff.sh
-```
-
-4. 全绿后合回 `lcoder/main`，更新第 1 节的基线与第 5 节的演练记录。
-
-门禁没全绿，不许合并。半绿的合并会让"我们改了哪"这件事从此说不清。
-
----
+日常监测不运行 `git fetch`，也不自动安装或切换引擎。旧的 `upstream-sync-check.cmd` 仅用于检查分支提交和文件交集。
 
 ## 5. 演练记录
 

@@ -59,6 +59,7 @@
     // rules make that path depend on this project reference.
     { "path": "./packages/compaction/compaction" },
     { "path": "./packages/client/connection/tsconfig.client.json" },
+    { "path": "./packages/api/gateway/tsconfig.client.json" },
     { "path": "./packages/client/file-upload/tsconfig.client.json" },
     { "path": "./packages/typert/registry" },
     { "path": "./packages/test-support/tool-testkit" },

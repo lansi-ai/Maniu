@@ -8,6 +8,7 @@
 pnpm-lock.yaml
 tsconfig.client.json
 tsconfig.host.json
+tsdown.config.ts
 AGENTS.md
 apps/desktop/src/locale.ts
 apps/desktop/src/main.ts

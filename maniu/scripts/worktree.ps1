@@ -27,8 +27,8 @@
 #   worktree.cmd -Action provision -Path <工作树> [-TimeoutSec 1800]
 #       持机器级锁，在目标工作树跑 pnpm install --offline --frozen-lockfile。
 #       目标必须是 git worktree list 里的树；也可用 -Name <名字> 指向 .worktrees\<名字>。
-#   worktree.cmd -Action build -Path <工作树> [-TimeoutSec 1800] [-DryRun]
-#       持同一把锁做分层重建：优先 maniu\scripts\rebuild.cmd，缺它才 pnpm run build:artifacts。
+#   worktree.cmd -Action build -Path <工作树> [-Full] [-TimeoutSec 1800] [-DryRun]
+#       持同一把锁做分层重建；新检出用 -Full 执行 pnpm run build:artifacts。
 #       pnpm/rebuild 的非零退出码原样透传。
 #   worktree.cmd -Action lock -Seconds <秒> [-Name Maniu-Heavy]
 #       持锁睡眠后释放，用于并发演示。
@@ -65,6 +65,7 @@ param(
   [switch]$Remove,
   [switch]$Force,
   [switch]$ForceInstall,
+  [switch]$Full,
   [switch]$StopInstances,
   [switch]$Deep,
   [switch]$DryRun,
@@ -383,9 +384,9 @@ function Invoke-Build {
   $target = Resolve-TargetPath -MustExist
   Assert-TargetAllowed $target
   Assert-RegisteredWorktree $target
-  # 分层重建优先用树内 rebuild.cmd（只重出过期的那几层）；树里没有脚本才退回全量 artifacts。
+  # 新检出还没有被分层构建引用的上游产物。
   $rebuild = Join-Path $target 'maniu\scripts\rebuild.cmd'
-  if (Test-Path -LiteralPath $rebuild) {
+  if (-not $Full -and (Test-Path -LiteralPath $rebuild)) {
     $label = 'rebuild.cmd 分层重建（auto）'
     $file = 'cmd.exe'
     $arguments = @('/d', '/c', $rebuild)
@@ -1353,9 +1354,9 @@ function Show-Help {
   Write-Host '      目标必须是 git worktree list 里的树；-Name <名字> 等价于 .worktrees\<名字>。'
   Write-Host '      打印等锁时长、退出码、耗时；pnpm 非零退出码原样透传。'
   Write-Host ''
-  Write-Host '  worktree.cmd -Action build -Path <工作树> [-TimeoutSec 1800] [-DryRun]'
+  Write-Host '  worktree.cmd -Action build -Path <工作树> [-Full] [-TimeoutSec 1800] [-DryRun]'
   Write-Host '      持同一把锁做分层重建：优先 <树>\maniu\scripts\rebuild.cmd（只重出过期层）；'
-  Write-Host '      树里没有该脚本才 pnpm run build:artifacts。-DryRun 只打印将要执行的命令。'
+  Write-Host '      指定 -Full 或树里没有该脚本时执行 pnpm run build:artifacts。-DryRun 只打印将要执行的命令。'
   Write-Host '      目标同样必须是 git worktree list 里的树；非零退出码原样透传。'
   Write-Host ''
   Write-Host '  worktree.cmd -Action lock -Seconds <秒> [-Name Maniu-Heavy]'
