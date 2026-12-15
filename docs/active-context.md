@@ -1,7 +1,5 @@
 # Activation context and task board (active-context.md)
 
-English | [中文](active-context.zh.md)
-
 ## 01. Current sprint goal (Current Sprint Goal)
 
 - **Version stage**: MVP-0 — get the workbench running locally.
@@ -15,7 +13,7 @@ English | [中文](active-context.zh.md)
 - **Offline board**: `docs/tasks-html/index.html` (double-click to open; contains overview, status board, hierarchy tree, matrix, and filters).
 - **Regeneration command**: `python scripts/build-tasks-html.py`.
 
-- **Current focus**: the upstream slimming line. T-177 measured profile slicing (client transfer −31.6%, browser roster 73→42) and closed; T-178 wires the three waves into the release profile, T-179 audits the core package set, T-180 and T-181 are queued, and T-182 repairs ledger evidence. Parked: two tracks. Cloud program: A2–A10 stay code-complete on branches with real Postgres, opencode, Docker and Caddy acceptance (A2b, A3b, A5c, A9d) parked; A9b, A11 and A9f remain registered. Desktop: T-89 roster roles, the assignment command and the strict role gate, T-90 decision-model spike, T-91 machine-readable roster signals with the local suggestion function, and T-92 task-detail suggestion card are closed on `lcoder/main` with gates green and their worktrees removed; T-93 localizes suggestion reasons and is not dispatched. T-78 closed without packaging and T-83's personal center stays synthetically verified, so installed identity, signing and the real cloud remain open; T-79, T-80, T-81 and T-82 follow, where T-80 needs the user's Mac and T-82 needs certificates.
+- **Current focus** — Upgrade the DSH engine without restoring pruned workspaces. T-470 adds monitoring and footprint checks. T-471 routes catalog queries through the desktop and verifies a new session across host restarts. The [upgrade procedure](../maniu/UPSTREAM-BASELINE.md) owns the version policy.
 - **Completed**: T-01 file projection; T-02 host mount; T-04 specification root and documentation gates; T-05 Maniu shell; T-06 real `.spec`/`project.yaml`/workspace-session data; T-07 project info drawer and the `.spec/project.yaml` schema; T-08 real floating conversation; T-09 README, tests, and old preset cleanup; T-56/T-57/T-58 flow engine, automation policy, and AI self-sign gates; T-59/T-60/T-61 flow UI, singleton sessions, and compaction visibility; T-66/T-67 session model switching and image/file attachments; T-73 task-detail trimming and T-74 intake result page and restart; T-89 roster assignment data plane, T-90 decision-model spike, T-91 roster signals with the local suggestion function, and T-92 task-detail suggestion card. T-03 is superseded by the shell and closed.
 - **Next step**: see §04.
 
@@ -46,8 +44,8 @@ English | [中文](active-context.zh.md)
 
 ## 04. Next immediate actions (Next Immediate Actions)
 
-- **Currently working on**: the upstream slimming line. T-177 closed with measured profile slicing; T-178 and T-179 run in the pool worktrees, T-180 and T-181 are queued, and T-182 repairs ledger evidence in this window. T-109 closed the upstream package-closure audit: zero packages are safe to delete because the shipped app already uses a 333-package core set and the 59 non-shipped packages remain reachable from build or tests. Use sparse checkout for disk and prune the packaged core set for installer size.
-- **About to execute**: the cloud admin and site acceptance plus the desktop release chain T-79 to T-82 remain; the merge and push decision for the local commits stays with the user.
+- **Currently working on** — T-472 is queued for isolated candidate validation. The current engine stays pinned.
+- **Next candidate work** — Adapt the account service, talent scope lookup and model catalog on the candidate branch. Validate on a fresh session store. Keep the previous engine and its data separate. See the [ledger](tasks.yaml) for the other open work.
 - **Open decisions**: whether product tasks should gain a `type` field so the suggestion layer can distinguish read-only tasks; the production SMS provider, the exact opencode rates behind the 20-dollar grant, the deployment domain and host, and whether to add an application-level anonymous kill switch and a `/health` endpoint.
 - **Development evidence**: gate output is recorded in the task note in `docs/tasks.yaml` or the commit message; `.spec/evidence` serves product tasks only.
 - **Board regeneration**: after a development status change, edit `docs/tasks.yaml` first, then run `python scripts/build-tasks-html.py`.

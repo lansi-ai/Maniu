@@ -8,9 +8,9 @@ English | [中文](PROJECT-RULES.zh.md)
 
 - **Product**: Maniu, a specification-driven development workbench for Windows and macOS desktop, packaging the `.spec` specification library, task state machine, and agent tool-surface control as a DeepSeek Harness plugin layer.
 - **Stack**: TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 19 · XState v5 · Zustand v5 · TanStack Query v5
-- **Baseline**: DeepSeek Harness `0.2.2-alpha.2`, released 2026-10-30
+- **Baseline** — [Pinned DSH package and revision](../packages/maniu/desktop/src/engine.ts).
 - **Current main line**: MVP-0, getting the workbench running locally and closing T-02
-- **Naming**: packages `@maniu/kernel` and `@maniu/workspace`; main branch `lcoder/main`
+- **Naming** — `@maniu/kernel`, `@maniu/client` and `@maniu/desktop` on `lcoder/main`.
 - **Architecture**: [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) (upstream relationship and contact surface), [architecture.md](architecture.md) (upstream architecture)
 
 ## 1. Hard red lines (project-specific · never violate)
@@ -111,7 +111,7 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 
 ### Special cases
 
-- Upstream new release: rehearse according to [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) §4 — `pnpm install`, `pnpm build`, `pnpm exec vitest run packages/maniu`, `./maniu/scripts/upstream-diff.sh`; merge back to `lcoder/main` only when everything is green.
+- Follow [engine verification](../maniu/UPSTREAM-BASELINE.md) §4 for upstream releases. Keep one engine per branch, retain the previous code on a separate branch and keep pruned modules out of source and distribution. Use a fresh session directory for this migration. Leave earlier sessions untouched. Only a person approves a release switch.
 - Rule evolution: stack, directory, or process changes update the matching section of this file.
 - Board growth: when `docs/active-context.md` exceeds 100 lines, archive completed history first, then consider splitting tracks.
 

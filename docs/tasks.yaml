@@ -2,7 +2,7 @@
 # 旧版 .spec 任务原文归档在 lcoder/archive/spec-dev-2026-11-03/。
 project: LCoder
 iteration: MVP-0 工作台本地跑通
-updated: '2026-11-22'
+updated: '2026-12-15'
 generator: scripts/build-tasks-html.py
 tracks:
 - id: lcoder
@@ -5332,6 +5332,39 @@ tracks:
       dep: [T-468]
       inferred: false
       note: "改了什么：删除目标已随剪枝消失的校验脚本与测试（project-doc-site 与 verify-doc-site-fragments、shipped-locales、session-query-spill-command、optional-bundles、web-product-bundle-isolation、verify-client-packages、scripts/ssh-helper/* 与 build-exe-for-ssh-helper 相关、scripts/cua-helper/*）及对应 CI 工作流与 gate 注册、package.json 失效脚本；新增 scripts/package-asset-policy.ts 承接仍被门禁使用的 asset 常量与媒体类型，verify-package-dependencies/check-workspace-constraints 等改用它；verify-product-use 与 verify-default-product-isolation 改为直接从 source-parse-uses 导入；gen-tool-catalog 删除 13 个已剪枝工具包条目；同步修复删除脚本留下的文档悬空链接与 tsconfig 聚合排除项，并最小修正几处使聚合测试编译通过的既有测试类型问题（maniu client/desktop 若干 spec 与 tool-jobs.spec）。实际命令与结果：实现线 pnpm run typecheck 由 3/5 通过（409 行错误）变为 5 passed 0 failed，pnpm run build:check 2 passed 0 failed，git diff check 0，棘轮 207/218 与 58/58，相关 scripts spec 11 份通过；主检出 ff 合入后复跑 typecheck 5 passed（143s）与 build:check 2 passed（11s）。未验项：scripts/gen-third-party-notices.spec 与 check-workspace-constraints.spec 仍有剪枝前既有失败未处理；未跑 build:artifacts；未 push。"
+
+    - id: T-470
+      title: 监测 DSH 上游标签与防止裁剪组件回流
+      status: done
+      face: 工程
+      type: 功能
+      owner: lance
+      created: '2026-12-15'
+      date: '2026-12-15'
+      dep: [T-469]
+      inferred: false
+      note: "引擎审计列出源码依赖、profile、允许的远程调用及版本摘要。只读标签检查识别 0.3.0-rc.2，相同结果第二次无输出。本地静态对比发现账号包、人才作用域和目录接口三处阻塞。已裁掉的 174 个工作区路径和包名进入源码与 Windows 分发检查。node --test maniu/scripts/engine-check.test.mjs 的 4 项通过。未制作安装包。"
+    - id: T-471
+      title: 单版本模型目录适配与空白会话重启验证
+      status: done
+      face: 工程
+      type: 重构
+      owner: lance
+      created: '2026-12-15'
+      date: '2026-12-15'
+      dep: [T-470]
+      inferred: false
+      note: "四处界面使用慢牛模型目录操作。修复干净构建的桌面契约、旧宿主与 Gateway 入口，关停后清理升级信号计时器。build:artifacts、build:check、typecheck、改动文件 oxlint 通过。慢牛全包首次 2835 通过、1 跳过、8 失败。4 个超时用例所在三文件改用 30 秒重跑 64 项通过，4 个旧提问夹具在基线复现，改用真实广播语义后相关 12 文件 207 项通过。仓库 lint 仍在未改动文件报错。当前引擎隔离验证可读取目录、创建会话、选择模型、重启读回。两版目录函数各验证三种结果，未切换候选引擎，未迁移历史。"
+    - id: T-472
+      title: 独立候选分支接入新版账号服务与人才角色并验证完整引擎
+      status: todo
+      face: 工程
+      type: 重构
+      owner: lance
+      created: '2026-12-15'
+      dep: [T-471]
+      inferred: false
+      note: "候选仅用新接口和空白会话目录，保持当前主线与原会话不动。验证模型、权限、问答、人才、原型、工具及分发体积后再评审切换。"
 
 milestones:
 - name: MVP-0 工作台本地跑通

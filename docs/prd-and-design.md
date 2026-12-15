@@ -1,7 +1,5 @@
 # Maniu product and design document (PRD)
 
-English | [中文](prd-and-design.zh.md)
-
 ## 0. Document scope
 
 This document collects Maniu's business consensus and design. It is the source of the decisions recorded in [PROJECT-RULES.md](PROJECT-RULES.md). Product runtime task and specification data is not written here; the single source of Maniu product data is the `.spec/` directory in the working repository. This document is the MVP-0 baseline; later capabilities are recorded in [tasks.yaml](tasks.yaml) and [desktop-release.md](desktop-release.md), which govern current scope.
@@ -18,7 +16,7 @@ One-sentence positioning: Maniu is a specification-driven development workbench 
 
 ## 3. Relationship with upstream
 
-Maniu is a second development of DeepSeek Harness: it does not fork business implementations and does not import upstream internal paths. The current baseline is `0.2.2-alpha.2` (2026-10-30). Branch model: `master` is a read-only upstream mirror; `lcoder/main` is the main line; upstream sync uses a temporary `sync/upstream-<version>` branch and merges back only when everything is green. Mounting principles live in [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md): prefer adding over modifying; upstream changes touch only the assembly layer; every contact point is registered and reviewed by a human.
+Maniu owns the workbench, role permissions and `.spec` rules. Each branch targets one [pinned DeepSeek Harness engine](../packages/maniu/desktop/src/engine.ts). The first isolated operation is the model catalog. The [upgrade procedure](../maniu/UPSTREAM-BASELINE.md) covers candidate checks, retained branches and distribution limits. This migration starts with an empty session store and leaves the previous store untouched.
 
 ## 4. Core concepts
 

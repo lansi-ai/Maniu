@@ -8,9 +8,9 @@
 
 - **产品**：Maniu，面向 Windows 与 macOS 桌面的规格驱动开发工作台，把 `.spec` 规格库、任务状态机与 agent 工具面控制打包成 DeepSeek Harness 插件层。
 - **技术栈**：TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 19 · XState v5 · Zustand v5 · TanStack Query v5
-- **基线**：DeepSeek Harness `0.2.2-alpha.2`，发布于 2026-10-30
+- **基线**见[锁定的 DSH 包版本与上游提交](../packages/maniu/desktop/src/engine.ts)。
 - **当前主线**：MVP-0，把工作台在本地跑起来并收口 T-02
-- **命名**：包名 `@maniu/kernel` 与 `@maniu/workspace`；主分支 `lcoder/main`
+- **命名**采用 `@maniu/kernel`、`@maniu/client` 和 `@maniu/desktop`，主分支为 `lcoder/main`。
 - **架构**：[UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md)（上游关系与接触面）、[architecture.md](architecture.md)（上游架构）
 
 ## 1. 硬红线（项目自有 · 永不可违）
@@ -112,7 +112,7 @@
 
 ### 特例
 
-- 上游新版本：按 [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) §4 演练——`pnpm install`、`pnpm build`、`pnpm exec vitest run packages/maniu`、`./maniu/scripts/upstream-diff.sh`；全绿后才合回 `lcoder/main`。
+- 上游发布后按[引擎验证流程](../maniu/UPSTREAM-BASELINE.md)第 4 节执行。每个分支只维护一版引擎，旧代码保留在独立分支。源码和分发包都不能恢复已裁剪模块。此次升级使用空白会话目录，原有会话保持不动。正式切换由人工确认。
 - 规则演进：技术栈、目录或流程变化时更新本文件的对应小节。
 - 任务板增长：`docs/active-context.md` 超过 100 行时，先归档已完成历史，再考虑拆分轨道。
 
