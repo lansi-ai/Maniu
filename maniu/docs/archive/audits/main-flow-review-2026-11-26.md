@@ -281,7 +281,7 @@ closed       → （终态）
 - `drafting → closed` 图上有边，没有命令。
 - 需求没有 reopen 路径。`confirmed`、`released`、`closed` 都不能回到 `draft`；误确认只能靠手改或新开需求。
 - `requirement_close` 不检查在途任务。已确认需求可以在任务未收口时关闭，留下孤儿任务。
-- 文档声称有 `blocked / cancelled` 任务态，代码只有 5 态。`maniu/product-report-current.md:20` 与 `schema/spec.ts:105-112` 不一致。
+- 文档声称有 `blocked / cancelled` 任务态，代码只有 5 态。`maniu/docs/archive/product/product-report-current.md:20` 与 `schema/spec.ts:105-112` 不一致。
 
 ### 4.3 顺序与依赖：有风险
 

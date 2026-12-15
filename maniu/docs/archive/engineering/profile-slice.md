@@ -9,7 +9,7 @@
 - 三波切片共关 51 行：第一波 26、第二波 9、第三波 16（另有一行只改 preset 默认值）。实测：浏览器 roster 73→42，组合 URL 未压缩 10,866,318→7,758,357 字节（−2.96 MiB，−28.6%），gzip 传输 2,368,669→1,620,622 字节（−730.5 KiB，−31.6%）；基线三次启动中位数 5 秒，三波各 5/4/5 秒（第三波取修正版 w3b 样本；含 input-trigger 的首版停在 Loading plugins，其 4 秒作废），1 秒分辨率下看不出差异。
 - 每波重启后都跑了同一组 7 条 DOM 断言（登录态、外壳根、打开仓库、外壳五页切换、任务详情、设置页、会话发一条消息）。第一、二波全绿；第三波首版触发断点（浏览器停在 Loading plugins），回滚后把输入触发链移出该波，修正版全绿。
 - 有一条反直觉的承重项：`config-editor` 是 `settings` 服务的硬注入依赖（`packages/settings/settings/src/index.ts:224`），按"插件配置编辑器"直觉关掉会断 Maniu 设置页的保存。同类的还有 `workspace-files`、`ui-workspace`、`ui-settings`、`ui-sidebar-right`、`ui-context-menu`，都在切片的"明确不关"清单里。
-- 安装包体积这一维 profile 改不了：发布物走 core package set，333 个包 / 68.17 MiB（`maniu/closure-audit.md`），与本切片无关，要动得另立 core set 裁剪任务。
+- 安装包体积这一维 profile 改不了：发布物走 core package set，333 个包 / 68.17 MiB（`maniu/docs/archive/engineering/closure-audit.md`），与本切片无关，要动得另立 core set 裁剪任务。
 
 ## 口径
 

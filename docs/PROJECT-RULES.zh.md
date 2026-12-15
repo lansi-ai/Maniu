@@ -2,6 +2,8 @@
 
 [English](PROJECT-RULES.md) | 中文
 
+> 本文件是 Maniu 项目规则的唯一权威正文。`docs/PROJECT-RULES.md` 是保留原路径的同步英文镜像与兼容入口，非权威；两者不一致时以本文件为准。变更前的英文原文见 `maniu/docs/archive/engineering/PROJECT-RULES.en-original.md`。
+
 > 本文件是项目规则的唯一入口。通用纪律（红线、任务分级、提交纪律）由 dev-flow 的 `task-flow` 技能定义；本文只记录项目自有约束及其落点。
 
 ## 0. 项目快照（动工前先读）
@@ -9,9 +11,9 @@
 - **产品**：Maniu，面向 Windows 与 macOS 桌面的规格驱动开发工作台，把 `.spec` 规格库、任务状态机与 agent 工具面控制打包成 DeepSeek Harness 插件层。
 - **技术栈**：TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 19 · XState v5 · Zustand v5 · TanStack Query v5
 - **基线**见[锁定的 DSH 包版本与上游提交](../packages/maniu/desktop/src/engine.ts)。
-- **当前主线**：MVP-0，把工作台在本地跑起来并收口 T-02
+- **当前主线**：`lcoder/main` 上的桌面客户端与 Maniu 插件层；当前引擎基线与待办见 [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) 与 `docs/tasks.yaml`
 - **命名**采用 `@maniu/kernel`、`@maniu/client` 和 `@maniu/desktop`，主分支为 `lcoder/main`。
-- **架构**：[UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md)（上游关系与接触面）、[architecture.md](architecture.md)（上游架构）
+- **架构**：[UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md)（上游关系与接触面）、`docs/architecture.md`（上游架构）
 
 ## 1. 硬红线（项目自有 · 永不可违）
 
@@ -53,7 +55,7 @@
 | 浏览器侧插件（工作台 UI） | `packages/maniu/workspace/src/client/` |
 | 二开装配、基线、脚本 | `maniu/` |
 | 角色预设（提交的装配源） | `maniu/desktop-profile.patch.yml`；运行副本位于 gitignore 的桌面 home |
-| 仓库治理文档 | `docs/PROJECT-RULES.md`、`docs/active-context.md`、`docs/prd-and-design.md` |
+| 仓库治理文档 | `docs/PROJECT-RULES.zh.md`（权威）、`docs/PROJECT-RULES.md`（镜像）、`docs/prd-and-design.md`（原位）、`docs/active-context.md`（原位）、`maniu/docs/README.md`（文档地图） |
 | 开发账本（dev-flow） | `docs/tasks.yaml`（人维护，开发进度的唯一事实源） |
 | 离线任务板 | `docs/tasks-html/index.html`（由 `docs/tasks.yaml` 生成，永不手改） |
 | 包测试 | `packages/maniu/<package>/tests/` |
@@ -78,8 +80,8 @@
 
 | 等级 | 工作区 / 窗口 | 合并前 | 合并后 |
 |---|---|---|---|
-| A | 新 worktree + 新窗口 | build:artifacts、build:check、typecheck、packages/maniu vitest、i18n、文档变更时 test:docs、M3 43/43、C4 12/12 | build:check + 定向 vitest；发布前跑一次全量 |
-| B | 新 worktree + 新窗口 | build:artifacts、build:check、typecheck、packages/maniu vitest、i18n、文档变更时 test:docs | build:check + 定向 vitest |
+| A | 新 worktree + 新窗口 | build:artifacts、build:check、typecheck、packages/maniu vitest、i18n、文档变更时文档检查、M3 43/43、C4 12/12 | build:check + 定向 vitest；发布前跑一次全量 |
+| B | 新 worktree + 新窗口 | build:artifacts、build:check、typecheck、packages/maniu vitest、i18n、文档变更时文档检查 | build:check + 定向 vitest |
 | C | 复用热修复窗口，或树干净时的主检出 | 触及包的定向 spec + typecheck；消费构建产物时加 build:check | 仅定向 spec |
 
 - C 级意味着最多两个文件，且不涉及契约、持久化、包边界、宿主面、profile 或云端改动。拿不准就升档。
@@ -90,8 +92,8 @@
 
 ### 启动流程（A/B 级）
 
-1. 读 [active-context.md](active-context.md)，确认工作与当前焦点及下一步一致。
-2. 读 `docs/tasks.yaml` 与 `docs/PROJECT-RULES.md`；确认任务等级、范围与所需证据。只有开发 Maniu 的规格库功能时才读 `.spec`；示例任务 `DEMO-01` 不是开发任务。
+1. 读 [active-context.zh.md](active-context.zh.md)，确认工作与当前焦点及下一步一致。
+2. 读 `docs/tasks.yaml` 与 `docs/PROJECT-RULES.zh.md`；确认任务等级、范围与所需证据。只有开发 Maniu 的规格库功能时才读 `.spec`；示例任务 `DEMO-01` 不是开发任务。
 3. 用一句话确认契约：输入/输出、失败边界、MVP 边界；用户已明确授权范围时，降级为内部核对。
 4. 编码：契约先行 → 实现 → 测试；一个任务碰 1–3 个文件；不留 TODO 桩。
 
@@ -102,11 +104,11 @@
 - [ ] `pnpm exec vitest run packages/maniu` 全绿；上游共享面变更时运行全仓 `pnpm test`
 - [ ] 仅 Maniu 的改动走上面的单包快车道（`fast-check.cmd`），不走全仓门禁；全仓门禁只在上述 A 级、上游接触或导出面场景必需
 - [ ] C 级走上面的快车道：定向 spec 取代全量 `packages/maniu` 运行
-- [ ] 文档或包 README 变更时 `pnpm run test:docs` 全绿
+- [ ] 文档或包 README 变更时运行 `pnpm exec tsx scripts/run-gates.ts doc-quick`，并与改动前基线逐项对比，不得新增或加重失败
 - [ ] 开发证据：门禁输出记入 `docs/tasks.yaml` 的任务备注或提交信息；`.spec/evidence` 只服务产品任务
 - [ ] 改动同时触及产品任务（`.spec`）时，通过内核验证 P1/P3/P4；开发任务本身不写 `.spec` 契约
-- [ ] **双源同步**：契约、计数规则、目录约定、失败策略或扫描范围变化时，同时更新 [prd-and-design.md](prd-and-design.md) 与 `docs/PROJECT-RULES.md`；只改一边即漂移
-- [ ] 更新开发账本：先改 `docs/tasks.yaml`，再跑 `python scripts/build-tasks-html.py`；`docs/active-context.md` 只更新当前焦点。产品数据（`.spec`）走产品流程，不进开发账本
+- [ ] **双源同步**：契约、计数规则、目录约定、失败策略或扫描范围变化时，同时更新 [prd-and-design.zh.md](prd-and-design.zh.md) 与 `docs/PROJECT-RULES.zh.md`；只改一边即漂移
+- [ ] 更新开发账本：先改 `docs/tasks.yaml`，再跑 `python scripts/build-tasks-html.py`；`docs/active-context.zh.md` 只更新当前焦点。产品数据（`.spec`）走产品流程，不进开发账本
 - [ ] Bug 修复始终更新问题排查笔记 [PITFALLS.md](../maniu/PITFALLS.md)（四段式，编号顺延）
 - [ ] 最终报告：改动清单加提交说明
 
@@ -114,7 +116,8 @@
 
 - 上游发布后按[引擎验证流程](../maniu/UPSTREAM-BASELINE.md)第 4 节执行。每个分支只维护一版引擎，旧代码保留在独立分支。源码和分发包都不能恢复已裁剪模块。此次升级使用空白会话目录，原有会话保持不动。正式切换由人工确认。
 - 规则演进：技术栈、目录或流程变化时更新本文件的对应小节。
-- 任务板增长：`docs/active-context.md` 超过 100 行时，先归档已完成历史，再考虑拆分轨道。
+- `maniu/docs/ai/` 下的角色提示词只描述角色职责、阅读顺序与操作方式，不得覆盖或降低本文件的硬红线与门禁；速度优化以 §3 的分档与快车道为准，未经批准不得跳过强制检查。
+- 任务板增长：`docs/active-context.zh.md` 超过 100 行时，先归档已完成历史，再考虑拆分轨道。
 
 ## 4. 提交规范
 
@@ -128,9 +131,11 @@
 
 | 文档 | 用途 |
 |---|---|
-| [active-context.md](active-context.md) | 当前任务板（开工先读） |
-| [prd-and-design.md](prd-and-design.md) | 产品与设计决策 |
-| [desktop-release.md](desktop-release.md) | 桌面发布标识、更新源、签名缺口与 macOS 适配 |
+| [maniu/docs/README.zh.md](../maniu/docs/README.zh.md) | 文档地图与按需阅读入口 |
+| [maniu/docs/archive/README.zh.md](../maniu/docs/archive/README.zh.md) | 历史归档索引（仅追溯） |
+| [active-context.zh.md](active-context.zh.md) | 历史看板快照，原位保留；当前进度以 `docs/tasks.yaml` 为准 |
+| [prd-and-design.zh.md](prd-and-design.zh.md) | 产品与设计决策（原位；中文正文；英文镜像见 prd-and-design.md） |
+| [desktop-release.zh.md](desktop-release.zh.md) | 桌面发布标识、更新源、签名缺口与 macOS 适配 |
 | `docs/tasks.yaml` | 开发账本（dev-flow，唯一事实源） |
 | `docs/tasks-html/index.html` | 离线任务板（由开发账本生成，永不手改） |
 | `.spec/spec/rules.yaml` | 产品规格条目（Maniu 运行时） |
@@ -145,7 +150,7 @@
 | [contact-surface.txt](../maniu/contact-surface.txt) | 已修改上游文件清单 |
 | [RUN.md](../maniu/RUN.md) | 启动与验证手册 |
 | [PITFALLS.md](../maniu/PITFALLS.md) | 问题排查笔记（按坑位编号 grep） |
-| [architecture.md](architecture.md) | 上游架构（改 `packages/` 前先读） |
+| `docs/architecture.md` | 上游架构（改 `packages/` 前先读） |
 | [AGENTS.md](AGENTS.md) | 上游文档标准 |
 
 ## 6. 环境说明
@@ -164,7 +169,7 @@
 - **共享运行时，隔离会话数据。** `-Action junction` 只共享 `.desktop-build/downloads` 与 `targets`；`electron-user-data` 与仓内 home 仍按 worktree 各自独立。
 - **关闭即清理。** 合并后运行 `worktree.cmd -Action clean -Remove`；不要在工作区留下带 `node_modules` 或构建产物的 worktree。
 - 插件路径是批量组合 URL，不是 `plugins/<name>/client.js`；单条请求会返回 404。
-- 文档门禁：`pnpm run test:docs`；包 README 需要 `kind` / `description` frontmatter 与 `Summary` / `Table of Contents` / `Dev Note` 骨架。
+- 文档门禁：`pnpm exec tsx scripts/run-gates.ts doc-quick`；与已记录基线逐项对比，不得新增或加重失败；包 README 需要 `kind` / `description` frontmatter 与 `Summary` / `Table of Contents` / `Dev Note` 骨架。
 - 任务板：先改 `docs/tasks.yaml`，再跑 `python scripts/build-tasks-html.py`；产物是 `docs/tasks-html/index.html`。`.spec` 不参与任务板生成。
-- macOS 开发使用同样的仓内 home 与仓库本地 Electron user data。未签名的 macOS 构建是内部测试产物；它们的 Gatekeeper 与自动更新限制见 [desktop-release.md](desktop-release.md)。
+- macOS 开发使用同样的仓内 home 与仓库本地 Electron user data。未签名的 macOS 构建是内部测试产物；它们的 Gatekeeper 与自动更新限制见 [desktop-release.zh.md](desktop-release.zh.md)。
 - 上游文档标准要求每段一个物理行（`verify-md-wrap`）；新写的 `docs/` 文档照此办理。

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write maniu/docs/modules/README.md
+/business-module-design-modules:
+  en: 1f807a52a4f859a2
+  zh: f216b40254d6cf35
+/business-module-design-modules/responsibility:
+  en: 38127bf3d1fd4d4e
+  zh: cde1539d9f62d6e4
+/business-module-design-modules/scope-and-exclusions:
+  en: 53409506dacf49b5
+  zh: 6309a2188adbcd77
+/business-module-design-modules/documentation-index:
+  en: 903c27d9a34f8b3f
+  zh: 9f70bb237fe768a7
+/business-module-design-modules/when-to-read:
+  en: 5a8e817f1ab6232b
+  zh: 758ed4fbad6b25f4
+/business-module-design-modules/maintenance-rules:
+  en: baa7b85472a2286e
+  zh: 7e9462ae8008283e

@@ -46,7 +46,7 @@ maniu\启动Maniu.cmd
 
 完整步骤见 [RUN.md](maniu/RUN.md)：仓内 `DSH_HOME`、把 `@maniu/*` 接进 profile、模型凭据、就绪判据，以及 Web UI 调试入口 `pnpm dsh web --patch maniu/cordis.patch.yml`。运行前请阅读[安全说明](SAFETY.zh.md)。
 
-根命令：`pnpm run build` 构建全部产物并跑聚合检查，`pnpm run build:check` 只跑聚合检查；`pnpm run typecheck`、`pnpm run lint`、`pnpm exec vitest run packages/maniu`、`pnpm run test:docs` 为收口门禁。
+根命令：`pnpm run build` 构建全部产物并跑聚合检查，`pnpm run build:check` 只跑聚合检查；`pnpm run typecheck`、`pnpm run lint`、`pnpm exec vitest run packages/maniu`、`pnpm exec tsx scripts/run-gates.ts doc-quick`（与已记录基线逐项对比）为收口门禁。
 
 ## 仓库结构
 
@@ -56,7 +56,7 @@ maniu\启动Maniu.cmd
 | `packages/maniu/client/` | 工作台 UI：总览、需求、原型、任务、执行历史、办公室、人才库、资源库、项目、设置，以及原型工作室、手机预览弹窗与 AI 沉淀弹窗。 |
 | `packages/maniu/desktop/` | Electron 宿主：多窗口与 preload 桥接、原型原地热更新、局域网手机预览服务、只读源码扫描、打包与 profile 物化。 |
 | `maniu/` | 装配层：patch 层、桌面 profile、启动器、分层重建脚本、上游基线与接触面登记、坑档。 |
-| `docs/` | 治理与产品文档，包括 [PROJECT-RULES.zh.md](docs/PROJECT-RULES.zh.md)、`docs/active-context.md`（英文）、[tasks.yaml](docs/tasks.yaml) 与 `docs/desktop-release.md`（英文）。 |
+| `docs/` | 治理与产品文档，包括 [PROJECT-RULES.zh.md](docs/PROJECT-RULES.zh.md)、`docs/active-context.md`（历史快照，中文配对 `docs/active-context.zh.md`）、[tasks.yaml](docs/tasks.yaml) 与 `docs/desktop-release.zh.md`（中文权威，英文镜像 `docs/desktop-release.md`）。 |
 | `.spec/` | 产品示例数据：规格条目、示例任务与证据；属于产品数据，不是开发台账。 |
 | `packages/` 与 `apps/` | 上游 DeepSeek Harness 的组件包与应用外壳。 |
 
@@ -66,7 +66,7 @@ Maniu 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) �
 
 ## 平台与发布状态
 
-桌面目标平台为 Windows x64 与 macOS arm64 和 x64；Windows 按用户安装，不需要提权。数据与日志目录、版本与通道见 `docs/desktop-release.md`（英文）。
+桌面目标平台为 Windows x64 与 macOS arm64 和 x64；Windows 按用户安装，不需要提权。数据与日志目录、版本与通道见 `docs/desktop-release.zh.md`（中文权威，英文镜像 `docs/desktop-release.md`）。
 
 首期所有构建都是未签名的内测产物：Windows 会触发未知发布者的 SmartScreen 警告，macOS 使用 ad-hoc 签名、首次启动被 Gatekeeper 拦下需显式放行；自动更新尚未实现，不要把任何构建说成可公开发布或已公证。开发与验证一律使用仓内的 `DSH_HOME` 与 Electron userData 目录，不写已安装应用的数据与注册表。
 

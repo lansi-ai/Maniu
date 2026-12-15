@@ -5367,6 +5367,73 @@ tracks:
       inferred: false
       note: "已通过 maniu/scripts/engine-sync.mjs 独立升级 DSH 引擎至 0.3.0-rc.2（3c8592f5），旧版保留于分支 lcoder/engine-0.2.2-alpha.2，未做整仓合并、未恢复任何已裁剪工作区（restored=0、extensions=0）。移除 dsh-api-account-controller，人才插件改用公开 acquireScope+readDocument+parseEntryYaml+tools.getAll 去补丁，模型目录切换 models/catalog，宿主适配 0.3.0-rc.2 authentication.register。build:artifacts 7/7、client 聚合类型检查、慢牛三包 231 文件 2846 项测试全绿，空白目录真实宿主冒烟与重启恢复通过。Windows 实际安装包 173.0 MiB（win-unpacked 620.7 MiB、app.asar 16.4 MiB、dsh 232.8 MiB）通过 verifyPackagedEngine 裁剪校验，临时工作树已清理。"
 
+    - id: T-473
+      title: 监控上游 DSH 0.3.0 GA 并在隔离 worktree 验证后切换
+      status: todo
+      face: 工程
+      type: 运维
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: [T-472]
+      inferred: false
+      note: "来源 docs/active-context.md 的下一步（2026-12-15 迁入台账）。T-472 已将主线升至 0.3.0-rc.2；后续用 maniu/scripts/engine-watch.mjs 监测上游正式版标签，候选版本在隔离 worktree 验证后再由人确认切换。"
+    - id: T-474
+      title: 评估产品任务增加 type 字段以区分只读任务（岗位建议层）
+      status: todo
+      face: 用户端
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "来源 docs/active-context.md 待定决策（2026-12-15 迁入台账）。评估产品任务是否补 type 字段，让岗位建议层能区分只读任务；只做调研与建议，不改任务状态。"
+    - id: T-475
+      title: 确定生产短信服务商与接入配置
+      status: todo
+      face: 用户端
+      type: 流程
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "来源 docs/active-context.md 待定决策（2026-12-15 迁入台账）。需要确定生产短信服务商、凭据接入与验证码发送配置；当前未决策。"
+    - id: T-476
+      title: 核实 opencode Go 20 美元额度的实际费率口径
+      status: todo
+      face: 工程
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "来源 docs/active-context.md 待定决策（2026-12-15 迁入台账）。核实 opencode Go 20 美元额度背后的实际单价与计费口径，未核实前不对费率和额度作承诺。"
+    - id: T-477
+      title: 确定部署域名与主机
+      status: todo
+      face: 用户端
+      type: 运维
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "来源 docs/active-context.md 待定决策（2026-12-15 迁入台账）。确定正式部署域名、主机与发布配置；与 T-81 发布流水线相关但不替代其验收。"
+    - id: T-478
+      title: 评估应用级匿名兜底开关与 /health 端点
+      status: todo
+      face: 工程
+      type: 调研
+      owner: lance
+      created: '2026-12-15'
+      date: ''
+      dep: []
+      inferred: false
+      note: "来源 docs/active-context.md 待定决策（2026-12-15 迁入台账）。评估是否增加应用层匿名总开关与 /health 健康检查端点，先出调研结论再由用户拍板。"
+
 milestones:
 - name: MVP-0 工作台本地跑通
   track: lcoder

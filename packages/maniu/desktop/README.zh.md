@@ -53,7 +53,7 @@ kind: "package-reference"
 - 更新尚未接入 `electron-updater`；设置页与菜单只给「当前版本 + 手动下载说明」，安装入口不可用。
 - 托盘只提供打开与退出；关闭窗口仍直接退出，没有「最小化到托盘」。
 - 运行中关窗确认只在渲染端可用时生效；渲染进程异常时关窗被拒绝，需要强制结束进程。
-- Windows 首版只产未签名安装包，不含自动更新、安装期锁与深链处理；签名与 feed 步骤见 [maniu/windows-packaging.md](../../../maniu/windows-packaging.md)。
+- Windows 首版只产未签名安装包，不含自动更新、安装期锁与深链处理；签名与 feed 步骤见 [docs/desktop-release.md](../../../docs/desktop-release.zh.md)。
 
 ### 开发备注
 
@@ -61,6 +61,6 @@ kind: "package-reference"
 
 启动前从宿主入口解析 DSH 版本并核对[引擎配置](src/engine.ts)。版本不符时停止启动。渲染端只能用 `maniuModels/list` 查询目录，主进程固定调用本版接口。Windows 打包在复制宿主后[检查裁剪结果](../../../maniu/scripts/engine-footprint.mjs)。
 
-构建与启动见 [maniu/s1.md](../../../maniu/s1.md)；Windows 打包见 [maniu/windows-packaging.md](../../../maniu/windows-packaging.md)。
+构建与启动见 [maniu/RUN.md](../../../maniu/RUN.md)；Windows 打包见 [docs/desktop-release.md](../../../docs/desktop-release.zh.md)。
 
 浏览按钮的目录选择走主进程 `maniu:pick-directory` 与 `dialog.showOpenDialog`（取消返回 null，打不开回带原因）；起始目录优先用当前项目路径，不可用时退到最近的已存在祖先，再退到上次成功选择的目录，成功选择写进桌面偏好。宿主 `directory-picker` 在发布 profile 中保持禁用，两者不要混用。

@@ -76,7 +76,7 @@ kind: "package-reference"
 
 <a id="dev-note"></a>
 
-构建与启动见 [maniu/s1.md](../../../maniu/s1.md)。
+构建与启动见 [maniu/RUN.md](../../../maniu/RUN.md)。
 
 需求页的新建需求抽屉把描述随首条消息发给后台 `maniu-intake` 会话；新建与改稿都走分析-文档-确认-提案四步，落 `requirement_propose` 提案。起草态 `requirement_change` 提案未确认期间，操作浮卡显示等待文案与「去对比」入口；对比视图经 `workspaceFiles` 读基线快照，用 `src/spec/diff.ts` 列变更的章节与条目，revise 给两栏全文对照、new 给新条目全文。确认走 `/proposal_approve`、拒绝走 `/proposal_reject`，完成后刷新投影。
 

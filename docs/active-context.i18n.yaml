@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for active-context.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/active-context.md
+/activation-context-and-task-board-active-context-md:
+  en: fa3a8ec3dc67581d
+  zh: 63ecb80bbe71819a
+/activation-context-and-task-board-active-context-md/01-current-sprint-goal-current-sprint-goal:
+  en: 05221c4b4a36a978
+  zh: 52d5b0e4238e5f71
+/activation-context-and-task-board-active-context-md/02-task-board-task-board:
+  en: 4d8c396cd8e8674b
+  zh: 7a5693410c8f6282
+/activation-context-and-task-board-active-context-md/03-key-decisions-and-architectural-context-key-decisions-context:
+  en: dfb711ef8994b052
+  zh: 60f58faf47389514
+/activation-context-and-task-board-active-context-md/04-next-immediate-actions-next-immediate-actions:
+  en: 1d232a42c276e799
+  zh: 5b050f0f35919678
+/activation-context-and-task-board-active-context-md/05-rule-self-evolution-maintenance:
+  en: 97712c237791b61c
+  zh: e4d1bb822ffb592b

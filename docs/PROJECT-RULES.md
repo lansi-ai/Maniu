@@ -2,6 +2,8 @@
 
 English | [中文](PROJECT-RULES.zh.md)
 
+> English mirror kept at the original path as a compatibility entry; it is not authoritative. The sole authoritative body is `docs/PROJECT-RULES.zh.md`; where the two differ, the Chinese text governs. The pre-change English original is archived at `maniu/docs/archive/engineering/PROJECT-RULES.en-original.md`.
+
 > This file is the single entry point for project rules. The generic discipline (red lines, task grading, commit discipline) is defined by the `task-flow` skill from dev-flow; this document records only project-specific constraints and where they land.
 
 ## 0. Project snapshot (read before starting)
@@ -9,9 +11,9 @@ English | [中文](PROJECT-RULES.zh.md)
 - **Product**: Maniu, a specification-driven development workbench for Windows and macOS desktop, packaging the `.spec` specification library, task state machine, and agent tool-surface control as a DeepSeek Harness plugin layer.
 - **Stack**: TypeScript (ESM) · Node ≥24.9 · pnpm workspaces · Cordis · React 19 · XState v5 · Zustand v5 · TanStack Query v5
 - **Baseline** — [Pinned DSH package and revision](../packages/maniu/desktop/src/engine.ts).
-- **Current main line**: MVP-0, getting the workbench running locally and closing T-02
+- **Current main line**: desktop client and Maniu plugin layer on `lcoder/main`; the current engine baseline and open work are tracked in [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) and `docs/tasks.yaml`
 - **Naming** — `@maniu/kernel`, `@maniu/client` and `@maniu/desktop` on `lcoder/main`.
-- **Architecture**: [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) (upstream relationship and contact surface), [architecture.md](architecture.md) (upstream architecture)
+- **Architecture**: [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md) (upstream relationship and contact surface), `docs/architecture.md` (upstream architecture)
 
 ## 1. Hard red lines (project-specific · never violate)
 
@@ -32,6 +34,7 @@ English | [中文](PROJECT-RULES.zh.md)
 - **Read-only async queries (IPC / files / cloud) must use TanStack Query v5** (`useQuery` plus the keys in `packages/maniu/client/src/state/query-keys.ts`). Do not add new `useEffect` + `let disposed/active = true` hand-rolled fetch loops or hand-written `Map` caches.
 - **Cross-component shared state and host-event mirrors** (`onEvent` / `onPendingInteractions` and the like) must live in a Zustand v5 store (`packages/maniu/client/src/state/*-store.ts`). Do not add `xxxRef.current = xxx` to bypass a stale closure.
 - **Streaming, multi-stage, or order-sensitive lifecycles** must be modeled as an XState v5 machine (`*-machine.ts`) with DOM-free machine unit tests. Do not assemble a state machine from several boolean `useState` values plus `useEffect`.
+- Ratchet gate: `maniu/scripts/verify-client-state-ratchet.mjs` locks the `useEffect`/`useRef` ceilings in `packages/maniu/client/src` (currently 218/58, ratchet-only) and blocks direct subscriptions that bypass `state/pending-store.ts` and `state/sessions-store.ts`; the `fast-check -Scope client` fast lane runs it after oxlint.
 
 ## 2. Directory placement
 
@@ -52,7 +55,7 @@ English | [中文](PROJECT-RULES.zh.md)
 | Browser-side plugin (workbench UI) | `packages/maniu/workspace/src/client/` |
 | Second-development assembly, baseline, and scripts | `maniu/` |
 | Role presets (committed assembly source) | `maniu/desktop-profile.patch.yml`; the running copy lives in the gitignored desktop home |
-| Repository governance documents | `docs/PROJECT-RULES.md`, `docs/active-context.md`, `docs/prd-and-design.md` |
+| Repository governance documents | `docs/PROJECT-RULES.zh.md` (authoritative), `docs/PROJECT-RULES.md` (mirror), `docs/prd-and-design.md` (in place), `docs/active-context.md` (in place), `maniu/docs/README.md` (document map) |
 | Development ledger (dev-flow) | `docs/tasks.yaml` (human-maintained, the single source of development progress) |
 | Offline task board | `docs/tasks-html/index.html` (generated from `docs/tasks.yaml`, never edited by hand) |
 | Package tests | `packages/maniu/<package>/tests/` |
@@ -77,8 +80,8 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 
 | Grade | Worktree / window | Before merge | After merge |
 |---|---|---|---|
-| A | new worktree + new window | build:artifacts, build:check, typecheck, packages/maniu vitest, i18n, test:docs when docs change, M3 43/43, C4 12/12 | build:check + targeted vitest; full suite once before release |
-| B | new worktree + new window | build:artifacts, build:check, typecheck, packages/maniu vitest, i18n, test:docs when docs change | build:check + targeted vitest |
+| A | new worktree + new window | build:artifacts, build:check, typecheck, packages/maniu vitest, i18n, doc check when docs change, M3 43/43, C4 12/12 | build:check + targeted vitest; full suite once before release |
+| B | new worktree + new window | build:artifacts, build:check, typecheck, packages/maniu vitest, i18n, doc check when docs change | build:check + targeted vitest |
 | C | reuse the warm fix window, or the main checkout when its tree is clean | targeted specs for touched packages + typecheck; build:check when built output is consumed | targeted specs only |
 
 - C grade means at most two files and no contract, persistence, package boundary, host surface, profile, or cloud change. Grade up when in doubt.
@@ -101,7 +104,7 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 - [ ] `pnpm exec vitest run packages/maniu` is green; run the repository-wide `pnpm test` when an upstream shared surface changes
 - [ ] Maniu-only changes follow the single-package fast lane above (`fast-check.cmd`), not the full-repo gates; the full-repo gate is required only for the A-grade, upstream-contact, or export-surface cases listed there
 - [ ] Grade C follows the fast lane above: targeted specs replace the full `packages/maniu` run
-- [ ] `pnpm run test:docs` is green when documents or package READMEs change
+- [ ] When documents or package READMEs change, run `pnpm exec tsx scripts/run-gates.ts doc-quick` and compare item by item with the pre-change baseline; do not add new failures or worsen existing ones
 - [ ] Development evidence: gate output is recorded in the `docs/tasks.yaml` task note or the commit message; `.spec/evidence` serves product tasks only
 - [ ] When the change also touches a product task (`.spec`), verify P1/P3/P4 through the kernel; the development task itself does not write a `.spec` contract
 - [ ] **Dual-source sync**: when a contract, counting rule, directory convention, failure policy, or scan scope changes, update [prd-and-design.md](prd-and-design.md) and `docs/PROJECT-RULES.md` together; changing only one is drift
@@ -113,6 +116,7 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 
 - Follow [engine verification](../maniu/UPSTREAM-BASELINE.md) §4 for upstream releases. Keep one engine per branch, retain the previous code on a separate branch and keep pruned modules out of source and distribution. Use a fresh session directory for this migration. Leave earlier sessions untouched. Only a person approves a release switch.
 - Rule evolution: stack, directory, or process changes update the matching section of this file.
+- Role prompts under `maniu/docs/ai/` describe only role duties, reading order, and operating method; they must not override or lower the red lines and gates in this file. Speed optimizations follow the gate tiers and fast lanes in §3; mandatory checks may not be skipped without approval.
 - Board growth: when `docs/active-context.md` exceeds 100 lines, archive completed history first, then consider splitting tracks.
 
 ## 4. Commit conventions
@@ -127,8 +131,10 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 
 | Document | Purpose |
 |---|---|
-| [active-context.md](active-context.md) | Current board (read first when starting) |
-| [prd-and-design.md](prd-and-design.md) | Product and design decisions |
+| [maniu/docs/README.md](../maniu/docs/README.md) | Document map and on-demand reading entry |
+| [maniu/docs/archive/README.md](../maniu/docs/archive/README.md) | Historical archive index (traceability only) |
+| [active-context.md](active-context.md) | Legacy board snapshot kept in place; current progress is `docs/tasks.yaml` |
+| [prd-and-design.md](prd-and-design.md) | Product and design decisions (in place; English mirror; Chinese body in prd-and-design.zh.md) |
 | [desktop-release.md](desktop-release.md) | Desktop release identity, update source, signing gap, and macOS adaptation |
 | `docs/tasks.yaml` | Development ledger (dev-flow, single source) |
 | `docs/tasks-html/index.html` | Offline task board (generated from the development ledger, never edited by hand) |
@@ -144,7 +150,7 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 | [contact-surface.txt](../maniu/contact-surface.txt) | List of modified upstream files |
 | [RUN.md](../maniu/RUN.md) | Startup and verification manual |
 | [PITFALLS.md](../maniu/PITFALLS.md) | Troubleshooting notebook (grep the pitfall number) |
-| [architecture.md](architecture.md) | Upstream architecture (read before changing `packages/`) |
+| `docs/architecture.md` | Upstream architecture (read before changing `packages/`) |
 | [AGENTS.md](AGENTS.md) | Upstream documentation standard |
 
 ## 6. Environment notes
@@ -163,7 +169,7 @@ The grade matches the `grade` field in the development ledger `docs/tasks.yaml`.
 - **Share runtime, isolate session data.** `-Action junction` shares only `.desktop-build/downloads` and `targets`; `electron-user-data` and the in-repo home stay per worktree.
 - **Clean on close.** After a merge, run `worktree.cmd -Action clean -Remove`; do not leave worktrees with `node_modules` or build outputs under `.worktrees`.
 - Plugin paths are batch combo URLs, not `plugins/<name>/client.js`; a single request returns 404.
-- Documentation gate: `pnpm run test:docs`; package READMEs need the `kind` / `description` frontmatter and the `Summary` / `Table of Contents` / `Dev Note` skeleton.
+- Documentation gate: `pnpm exec tsx scripts/run-gates.ts doc-quick`; compare against the recorded baseline item by item and do not add or worsen failures; package READMEs need the `kind` / `description` frontmatter and the `Summary` / `Table of Contents` / `Dev Note` skeleton.
 - Board: edit `docs/tasks.yaml` first, then run `python scripts/build-tasks-html.py`; the artifact is `docs/tasks-html/index.html`. `.spec` does not participate in board generation.
 - macOS development uses the same in-repo home and repository-local Electron user data. Unsigned macOS builds are internal test artifacts; their Gatekeeper and automatic-update limits live in [desktop-release.md](desktop-release.md).
 - The upstream documentation standard requires one physical line per paragraph (`verify-md-wrap`); write new `docs/` documents the same way.

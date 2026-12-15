@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write maniu/docs/work-items/README.md
+/open-work-items-work-items:
+  en: c0b3d2b13daebb2e
+  zh: 719d3148f2ce66cc
+/open-work-items-work-items/responsibility:
+  en: c8ba3b8c9fbf159c
+  zh: 5dc940fafe17e870
+/open-work-items-work-items/scope-and-exclusions:
+  en: 77edbdc29ae4b7c1
+  zh: 423477ba244741a5
+/open-work-items-work-items/documentation-index:
+  en: ba77737527857455
+  zh: 3a4fe43d6e25e962
+/open-work-items-work-items/when-to-read:
+  en: 6dfb96fb413e5e4a
+  zh: 11e3a7bbfa869552
+/open-work-items-work-items/maintenance-rules:
+  en: b11846219a093bba
+  zh: 114f5dcda63e24c9

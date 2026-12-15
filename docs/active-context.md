@@ -1,5 +1,9 @@
 # Activation context and task board (active-context.md)
 
+English | [中文](active-context.zh.md)
+
+> Governance status (2026-12-15): this is a historical board snapshot kept in place because root `AGENTS.md` still references this path; current progress and next actions are authoritative in [tasks.yaml](tasks.yaml). Valid decisions were checked against [prd-and-design.md](prd-and-design.md) and [PROJECT-RULES.md](PROJECT-RULES.md); open items and next actions were recorded in the ledger as T-473–T-478. Planned archive target: `maniu/docs/archive/active-context.md` (blocked until protected references are released).
+
 ## 01. Current sprint goal (Current Sprint Goal)
 
 - **Version stage**: MVP-0 — get the workbench running locally.
@@ -13,7 +17,7 @@
 - **Offline board**: `docs/tasks-html/index.html` (double-click to open; contains overview, status board, hierarchy tree, matrix, and filters).
 - **Regeneration command**: `python scripts/build-tasks-html.py`.
 
-- **Current focus** — DSH engine independently upgraded to `0.3.0-rc.2` (`3c8592f5`) on `lcoder/main` with zero upstream source patches and zero restored pruned workspaces; previous `0.2.2-alpha.2` code preserved on `lcoder/engine-0.2.2-alpha.2`. Repeatable upgrades run via `maniu/scripts/engine-sync.mjs`. See [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md).
+- **Current focus** — DSH engine independently upgraded to `0.3.0-rc.2` on `lcoder/main` with zero upstream source patches and zero restored pruned workspaces; previous `0.2.2-alpha.2` code preserved on branch `lcoder/engine-0.2.2-alpha.2`. Repeatable upgrades run via `maniu/scripts/engine-sync.mjs`. See [UPSTREAM-BASELINE.md](../maniu/UPSTREAM-BASELINE.md).
 - **Completed**: T-01 file projection; T-02 host mount; T-04 specification root and documentation gates; T-05 Maniu shell; T-06 real `.spec`/`project.yaml`/workspace-session data; T-07 project info drawer and the `.spec/project.yaml` schema; T-08 real floating conversation; T-09 README, tests, and old preset cleanup; T-56/T-57/T-58 flow engine, automation policy, and AI self-sign gates; T-59/T-60/T-61 flow UI, singleton sessions, and compaction visibility; T-66/T-67 session model switching and image/file attachments; T-73 task-detail trimming and T-74 intake result page and restart; T-89 roster assignment data plane, T-90 decision-model spike, T-91 roster signals with the local suggestion function, and T-92 task-detail suggestion card. T-03 is superseded by the shell and closed.
 - **Next step**: see §04.
 
@@ -30,13 +34,13 @@
   - Project info lives in `.spec/project.yaml`; password and token fields store only references (`passwordRef`). The drawer masks them by default and the eye reveals a locally resolved value, never committed and never sent to the model.
   - The shell reads real tasks/rules from the session workspace's `.spec` and project info from `.spec/project.yaml`. The project picker's "Open repository" creates or reuses a workspace and a session so a new repository can be read without leaving the shell.
   - The floating conversation sends the startup prompt through the session controller and renders real user/assistant text from the session event window; the input continues the same session. Kernel `file_read`/`file_edit` use the repository root while `env.yaml` and evidence stay under `.spec`.
-  - The desktop profile's Maniu preset now mounts `@lcoder/kernel`; the old WorkBuddy package link is cleanup in T-09.
+  - The desktop profile's Maniu preset now mounts `@maniu/kernel`; the old WorkBuddy package link is cleanup in T-09.
 - **Risks and technical debt**:
   - Signing is the human command `/contract_sign`: the Host recomputes the contract body hash and writes `sig`, and `/task_contract` re-checks the signature before a task enters `contracted`; an agent signature whose three compensating gates fail is rejected.
   - Task state has no standalone transition tool: `/task_contract` advances a signed task from `drafting` to `contracted`, `task_close` closes it, and `task_transition` does not exist.
   - `DEMO-01` is in `drafting`; `.spec/contracts/DEMO-01.contract.yaml` is tracked with `sig: null`, and the example `env.yaml` is in place.
   - `file_read` and `file_edit` resolve against the repository root; the specification root keeps `env.yaml` and evidence.
-  - The desktop profile has nine role presets, each mounting `@lcoder/kernel` once with no global kernel entry, and contains no reference to `WorkBuddy/Maniu`.
+  - The desktop profile defines role presets that each mount `@maniu/kernel` once with no global kernel entry, and contains no reference to `WorkBuddy/Maniu`.
   - The floating conversation renders streaming text and reasoning with bottom-follow, Markdown, approval, and question cards; tool cards are not rendered.
   - The demo repo has no `.spec/local.yaml`, so the drawer's eye shows 未配置; the local resolution path exists but has no sample file to read.
   - Task cards claim their own session through the `session` field in `.spec/tasks/<ID>.yaml`; an unbound card reads 未开始 instead of borrowing another session's state.
@@ -49,7 +53,7 @@
 - **Open decisions**: whether product tasks should gain a `type` field so the suggestion layer can distinguish read-only tasks; the production SMS provider, the exact opencode rates behind the 20-dollar grant, the deployment domain and host, and whether to add an application-level anonymous kill switch and a `/health` endpoint.
 - **Development evidence**: gate output is recorded in the task note in `docs/tasks.yaml` or the commit message; `.spec/evidence` serves product tasks only.
 - **Board regeneration**: after a development status change, edit `docs/tasks.yaml` first, then run `python scripts/build-tasks-html.py`.
-- **Documentation gates**: green after T-02 and T-04; package READMEs and bilingual pairs must stay green whenever documents change.
+- **Documentation gates**: follow the command in PROJECT-RULES.md §3/§6 and compare with the recorded baseline item by item; package READMEs and bilingual pairs must not add or worsen failures whenever documents change.
 - **AI interaction hint**: later sessions can be told "continue with the next step in active-context.md".
 
 ## 05. Rule self-evolution maintenance

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write maniu/docs/roadmap/README.md
+/roadmap-and-unapproved-plans-roadmap:
+  en: 48dff1c138808bca
+  zh: f078f9cacfc7c712
+/roadmap-and-unapproved-plans-roadmap/responsibility:
+  en: ba87f807daa107d1
+  zh: 07a307fdf2de9fc2
+/roadmap-and-unapproved-plans-roadmap/scope-and-exclusions:
+  en: 7d56c07dd20bfdee
+  zh: 85cf0d25a4312a8f
+/roadmap-and-unapproved-plans-roadmap/documentation-index:
+  en: 41d7d5ba32acf6b3
+  zh: f9ef415f679a8552
+/roadmap-and-unapproved-plans-roadmap/when-to-read:
+  en: 7dae152492e46bb8
+  zh: a80651064231480e
+/roadmap-and-unapproved-plans-roadmap/maintenance-rules:
+  en: 7222ff8b17f13492
+  zh: 0f7ab87e15644a8f

@@ -90,7 +90,7 @@ node maniu/scripts/t189-m2-probe.mjs
 | 5 | GitHub workflow dispatch 与发布审批 | 发布记录 |
 | 6 | 安装 → 起窗 → 登录 → 发一条 → 重启读历史，在**签名包**上重做一次 | 人工验收记录 |
 
-安装器自定义件（`installer.nsh`、8 语言自定义文案、侧边图）尚未迁入新壳；当前 8 种语言走 electron-builder 内置翻译。需要旧壳的安装目录切换与品牌文案时，按 `maniu/client-cutover-plan.md` §6.1 补。
+安装器自定义件（`installer.nsh`、8 语言自定义文案、侧边图）尚未迁入新壳；当前 8 种语言走 electron-builder 内置翻译。需要旧壳的安装目录切换与品牌文案时，按 `maniu/docs/archive/client/client-cutover-plan.md` §6.1 补。
 
 ## 5. 已知限制
 

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write maniu/docs/README.md
+/maniu-documentation-map:
+  en: fdecd13ddc2b8f38
+  zh: 03fcb7ff557e3ec3
+/maniu-documentation-map/reading-order:
+  en: 180e2f892792bfd7
+  zh: 84ae855534059707
+/maniu-documentation-map/categories:
+  en: 3d12b61fbdddb114
+  zh: 8163e076127145ed
+/maniu-documentation-map/core-entries-kept-in-place:
+  en: 031bb40e33936306
+  zh: f54387237951ca09
+/maniu-documentation-map/kept-in-place-for-now-protected-references-not-released:
+  en: 0f3d8742402e2bcb
+  zh: 45a579418411d204
+/maniu-documentation-map/upstream-and-shared-engineering-references-in-place-not-governed-by-maniu:
+  en: 49f479fd8624336b
+  zh: 22c77e19402cf1ca
+/maniu-documentation-map/maintenance-rules:
+  en: 6ca4b5320f3e885c
+  zh: 2f049b168ce18c11

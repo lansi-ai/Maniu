@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for prd-and-design.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/prd-and-design.md
+/maniu-product-and-design-document-prd:
+  en: 3edb55aa38887c51
+  zh: 00c9301871839103
+/maniu-product-and-design-document-prd/0-document-scope:
+  en: 8c4c6a3036553964
+  zh: 3e25fd1a5ff697d4
+/maniu-product-and-design-document-prd/1-background-and-problem:
+  en: 6eb166a48d5b9ab8
+  zh: a29a138059dedca8
+/maniu-product-and-design-document-prd/2-product-positioning:
+  en: b87782928579a34c
+  zh: 6cf25d7fb87f1869
+/maniu-product-and-design-document-prd/3-relationship-with-upstream:
+  en: f9c2f8547d1d9171
+  zh: 9ecabc9a60053d8c
+/maniu-product-and-design-document-prd/4-core-concepts:
+  en: 6408338fcc1c47ff
+  zh: 8629627fbd2e8a8e
+/maniu-product-and-design-document-prd/5-core-flow-five-states:
+  en: b38689852c8af7f7
+  zh: ef560e02745ff702
+/maniu-product-and-design-document-prd/6-tool-surface:
+  en: afd9d6ec1baab19c
+  zh: f4e6d13983c65b8e
+/maniu-product-and-design-document-prd/7-data-plane:
+  en: 346af1a5cbd059df
+  zh: 48754ca3f409dd1a
+/maniu-product-and-design-document-prd/8-mvp-scope-mvp-0:
+  en: 5227ff6a9a8bf6b6
+  zh: f305fc20e0e815d0
+/maniu-product-and-design-document-prd/9-acceptance-criteria:
+  en: ede2de7d7ecb35c4
+  zh: 3940c8999a4061ab
+/maniu-product-and-design-document-prd/10-key-decisions:
+  en: c380a27e4ba877fd
+  zh: ea0d1edd73b8972f
+/maniu-product-and-design-document-prd/11-risks-and-technical-debt:
+  en: 8a03db9aca78e300
+  zh: 43210462da28e70b
+/maniu-product-and-design-document-prd/12-running-entry-points:
+  en: 07a95a192f6c5347
+  zh: 79e75122cb05baec

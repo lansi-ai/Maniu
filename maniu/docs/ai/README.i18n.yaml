@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write maniu/docs/ai/README.md
+/ai-role-prompts-ai:
+  en: b9ae09c97c0f55ee
+  zh: 775b05b236126dff
+/ai-role-prompts-ai/responsibility:
+  en: 7948ec6c2b251505
+  zh: 6c11ba60fb888900
+/ai-role-prompts-ai/scope-and-exclusions:
+  en: 88a5219605e0086d
+  zh: 160b4f392736632c
+/ai-role-prompts-ai/documentation-index:
+  en: 6f42b336b4d65252
+  zh: 1423697803f3343c
+/ai-role-prompts-ai/when-to-read:
+  en: 4c4c8a882542f40f
+  zh: f98f06b9fb662980
+/ai-role-prompts-ai/maintenance-rules:
+  en: a936c5dd3fdb44ea
+  zh: dca222ec95748cc5

@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for PROJECT-RULES.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/PROJECT-RULES.md
+/maniu-project-rules-project-rules:
+  en: 92d857dc3b2a13cf
+  zh: e1d140e23d5a4301
+/maniu-project-rules-project-rules/0-project-snapshot-read-before-starting:
+  en: d3d0224f46090e7c
+  zh: dfff46d2dc3e45d8
+/maniu-project-rules-project-rules/1-hard-red-lines-project-specific-never-violate:
+  en: efe0df57bc5f6ca3
+  zh: 7e1bb226db9b431d
+/maniu-project-rules-project-rules/1-1-front-end-state-layering-hard-rules:
+  en: cf73f34203a6a807
+  zh: 9602aa6915d62086
+/maniu-project-rules-project-rules/2-directory-placement:
+  en: 4822b2213a8b54b2
+  zh: 3deffb90d4eec7b5
+/maniu-project-rules-project-rules/3-workflow-task-grading:
+  en: be379e2efba31425
+  zh: cdb1064974c808e6
+/maniu-project-rules-project-rules/3-workflow-task-grading/task-grading:
+  en: 03000e6e398dc770
+  zh: 8b3078a025527145
+/maniu-project-rules-project-rules/3-workflow-task-grading/gate-tiers-and-fast-lane:
+  en: 5a5f06fb08c43479
+  zh: 1c8c26778812e1dc
+/maniu-project-rules-project-rules/3-workflow-task-grading/start-process-grades-a-b:
+  en: 2e50a9875f638baa
+  zh: c886fb0eb7c7a9e7
+/maniu-project-rules-project-rules/3-workflow-task-grading/completion-gates-must-pass:
+  en: ec96ad64e7b9c0c2
+  zh: 00032258d0aeeaf0
+/maniu-project-rules-project-rules/3-workflow-task-grading/special-cases:
+  en: 92bc7da9c05823f0
+  zh: bafe00773ea6b799
+/maniu-project-rules-project-rules/4-commit-conventions:
+  en: 4a04d920d9f4911a
+  zh: 01b39c83fdce9786
+/maniu-project-rules-project-rules/5-dictionary-index:
+  en: 7f8dfe2d40fe56d9
+  zh: 164def160a7dd5f7
+/maniu-project-rules-project-rules/6-environment-notes:
+  en: f3120cd5f4a9bbc9
+  zh: 2f350f2635fb04d8

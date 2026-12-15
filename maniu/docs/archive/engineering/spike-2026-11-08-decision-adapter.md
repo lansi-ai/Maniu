@@ -2,9 +2,9 @@
 
 > 范围：只回答「某个任务该由哪个岗位来干」这一层能否接决策模型。交付是接口草案、供应商核查、本地规则基线三件；所有产出都是建议，不改产品代码、不写 `.spec`、不提交 git。
 >
-> 权威边界：岗位分配的唯一写入口仍是人机命令 `/task_assign`（[task-assign.ts](../packages/maniu/kernel/src/commands/task-assign.ts) 第 45–52 行与第 93–112 行），调度硬闸仍是 [scheduling.ts](../packages/maniu/workspace/src/client/scheduling.ts) 第 100–106 行与第 289–298 行。本报告设计的适配器只返回候选与理由，不调用命令、不写 `Task.role`、不参与调度判定。
+> 权威边界：岗位分配的唯一写入口仍是人机命令 `/task_assign`（[task-assign.ts](../../../../packages/maniu/kernel/src/commands/task-assign.ts) 第 45–52 行与第 93–112 行），调度硬闸仍是 [scheduling.ts](../../../../packages/maniu/workspace/src/client/scheduling.ts) 第 100–106 行与第 289–298 行。本报告设计的适配器只返回候选与理由，不调用命令、不写 `Task.role`、不参与调度判定。
 >
-> 代码基线：分析对象是工作树 `.worktrees/t90-decision-spike` 的基线提交「feat(lcoder): 岗位名册与任务分配数据面」（2026-11-08，T-89 数据面）。主检出在 T-89 合入时另有一个收口提交，只把 [scheduling.ts](../packages/maniu/workspace/src/client/scheduling.ts) 第 90 行注释里的「兑底」改成「兜底」，并修了详情弹窗刷新与两条回归测，与本报告结论无关。
+> 代码基线：分析对象是工作树 `.worktrees/t90-decision-spike` 的基线提交「feat(lcoder): 岗位名册与任务分配数据面」（2026-11-08，T-89 数据面）。主检出在 T-89 合入时另有一个收口提交，只把 [scheduling.ts](../../../../packages/maniu/workspace/src/client/scheduling.ts) 第 90 行注释里的「兑底」改成「兜底」，并修了详情弹窗刷新与两条回归测，与本报告结论无关。
 >
 > 结论逐条标「已证」或「未验」；只有官方页、包登记表与本机探测算证据，转载文章一律不采信。
 
@@ -32,12 +32,12 @@
 
 岗位从声明到生效一共四处，缺一处就会退化成显示字段：
 
-1. 名册声明：[.spec/roles.yaml](../.spec/roles.yaml) 第 3–19 行，四个岗位 `.NET`、`Vue`、`Python`、`Android`，都 `inherits: dev`；schema 在 [spec.ts](../packages/maniu/kernel/src/schema/spec.ts) 第 349–360 行，写入与解析在 [role-store.ts](../packages/maniu/kernel/src/kernel/role-store.ts) 第 39–45 行与第 76–82 行。
-2. 任务落岗位：[spec.ts](../packages/maniu/kernel/src/schema/spec.ts) 第 154 行 `role: z.string().min(1).optional()`。
-3. 人机命令写盘：[task-assign.ts](../packages/maniu/kernel/src/commands/task-assign.ts) 第 45–52 行注册、第 93–104 行解析岗位（名册优先、内置角色兜底、都不认识就拒绝）、第 106–112 行幂等判断与 `saveTask`。它按 [PROJECT-RULES.md](PROJECT-RULES.md) 第 21 行永不注册为模型工具。
-4. 调度硬闸比对：[scheduling.ts](../packages/maniu/workspace/src/client/scheduling.ts) 第 100–106 行 `roleGatePasses`（严格岗位、实施兜底）、第 289–298 行在候选打分前否决岗位不匹配的会话；会话有效岗位的推导在第 57–66 行。
+1. 名册声明：[.spec/roles.yaml](../../../../.spec/roles.yaml) 第 3–19 行，四个岗位 `.NET`、`Vue`、`Python`、`Android`，都 `inherits: dev`；schema 在 [spec.ts](../../../../packages/maniu/kernel/src/schema/spec.ts) 第 349–360 行，写入与解析在 [role-store.ts](../../../../packages/maniu/kernel/src/kernel/role-store.ts) 第 39–45 行与第 76–82 行。
+2. 任务落岗位：[spec.ts](../../../../packages/maniu/kernel/src/schema/spec.ts) 第 154 行 `role: z.string().min(1).optional()`。
+3. 人机命令写盘：[task-assign.ts](../../../../packages/maniu/kernel/src/commands/task-assign.ts) 第 45–52 行注册、第 93–104 行解析岗位（名册优先、内置角色兜底、都不认识就拒绝）、第 106–112 行幂等判断与 `saveTask`。它按 [PROJECT-RULES.md](../../../../docs/PROJECT-RULES.md) 第 21 行永不注册为模型工具。
+4. 调度硬闸比对：[scheduling.ts](../../../../packages/maniu/workspace/src/client/scheduling.ts) 第 100–106 行 `roleGatePasses`（严格岗位、实施兜底）、第 289–298 行在候选打分前否决岗位不匹配的会话；会话有效岗位的推导在第 57–66 行。
 
-角色天花板决定「能不能干」：[surface.ts](../packages/maniu/kernel/src/kernel/surface.ts) 第 144–193 行，只有 `dev` 与 `ops` 带 `file_edit`，`intake`、`architect`、`pm`、`git`、`review`、`scheduler`、`flow`、`manager` 都没有写盘能力；内置角色集合在 [roles.ts](../packages/maniu/kernel/src/schema/roles.ts) 第 11–22 行，共十个。这一条是第 5 节能力过滤的依据：把实施任务建议给只读角色，即使理由写得通，执行时也拿不到写盘工具。
+角色天花板决定「能不能干」：[surface.ts](../../../../packages/maniu/kernel/src/kernel/surface.ts) 第 144–193 行，只有 `dev` 与 `ops` 带 `file_edit`，`intake`、`architect`、`pm`、`git`、`review`、`scheduler`、`flow`、`manager` 都没有写盘能力；内置角色集合在 [roles.ts](../../../../packages/maniu/kernel/src/schema/roles.ts) 第 11–22 行，共十个。这一条是第 5 节能力过滤的依据：把实施任务建议给只读角色，即使理由写得通，执行时也拿不到写盘工具。
 
 因此适配器的正确位置是「命令之前的建议卡片」：输入是任务事实与名册，输出是排序候选与理由，人看过再执行 `/task_assign`。它不能成为 `decideScheduling` 的输入，否则等于让建议层改写硬闸。
 
@@ -102,14 +102,14 @@ type AssignSuggestion = {
 
 1. 只返回建议：不写 `Task.role`、不调用 `/task_assign`、不进入 `decideScheduling` 的输入，也不触碰 `.spec/evidence`。
 2. 能力先于语义：候选必须按 `roster.ceiling` 过滤。任务需要写盘（`fileSurface` 非空，或类型属开发、缺陷、变更、文档、流程）时，只保留带 `file_edit` 的角色；只读复核、纯设计、提案这类任务才允许 `architect`、`review`、`pm`。
-3. 不可逆任务不自动建议：`contract.irreversible` 非空时 `decision` 恒为 `needs_human`，与三道人签闸同口径（[PROJECT-RULES.md](PROJECT-RULES.md) 第 21 行）。
+3. 不可逆任务不自动建议：`contract.irreversible` 非空时 `decision` 恒为 `needs_human`，与三道人签闸同口径（[PROJECT-RULES.md](../../../../docs/PROJECT-RULES.md) 第 21 行）。
 4. 理由必须是适配器自己算出来的命中信号，不能把外部模型返回的概率当理由；外部模型只提供排序与概率，理由由本地信号补。
 
 阈值策略：
 
 - 外部校准模型：`confidence ≥ 0.8` 且相对第二名 `margin ≥ 0.2` 才进 `suggest`；不满足转 `needs_human`。
 - 本地规则：`confidence ≥ 0.6` 且分差 ≥ 1 才进 `suggest`；本地 confidence 是分数占比，没有校准语义，阈值只能当排序门槛，不能当准确率承诺。
-- 两条都要求名册岗位可解析；未知岗位 id 不进候选，读侧按「缺信息」处理，与 [scheduling.ts](../packages/maniu/workspace/src/client/scheduling.ts) 第 75–87 行的口径一致。
+- 两条都要求名册岗位可解析；未知岗位 id 不进候选，读侧按「缺信息」处理，与 [scheduling.ts](../../../../packages/maniu/workspace/src/client/scheduling.ts) 第 75–87 行的口径一致。
 
 离线退化路径：
 
@@ -160,10 +160,10 @@ type AssignSuggestion = {
 
 ### 5.1 样本来源与口径
 
-- 真实样本 40 条，取自本仓开发台账 [docs/tasks.yaml](tasks.yaml) 的 T-49 至 T-88（第 536 行到第 969 行），逐条抄录 `title`、`type`、`face`、`module`、`dep`，摘要取 `note` 首句前 160 字。样本文件是 [samples.real.json](../maniu/spikes/decision-adapter/samples.real.json)，每条带 `source.line` 指回台账行号。
+- 真实样本 40 条，取自本仓开发台账 [docs/tasks.yaml](../../../../docs/tasks.yaml) 的 T-49 至 T-88（第 536 行到第 969 行），逐条抄录 `title`、`type`、`face`、`module`、`dep`，摘要取 `note` 首句前 160 字。样本文件是 [samples.real.json](../../../spikes/decision-adapter/samples.real.json)，每条带 `source.line` 指回台账行号。
 - 期望岗位是人工弱标签，不是事实。判定只用三件事：任务是否写文件、写的是业务代码还是设计/审计产物、任务类型是否属流程。四条规则：写产品或源码文件的归 `dev`；类型为流程且是脚本、发布、签名一类的归 `ops`；只出设计包、ADR、OpenAPI、DDL 且明确不改业务代码的归 `architect`；只读审计、按章程不改代码与台账的归 `review`。
 - 名册里四个岗位（.NET、Vue、Python、Android）在 T-49 至 T-88 中一条也没命中：这段台账全是 TypeScript 桌面端、云端接入与文档，没有 C#、Vue、Python 或安卓任务。所以真实样本只覆盖内置角色；岗位路径由合成样本覆盖。
-- 合成样本 20 条，见 [samples.synthetic.json](../maniu/spikes/decision-adapter/samples.synthetic.json)，按接口草案的完整输入构造（标题、描述、契约摘要、规则、文件面、依赖），只为验证接口形状与打分路径。合成与真实分开统计，禁止相加或平均，合成上的 100% 不构成准确率证据。
+- 合成样本 20 条，见 [samples.synthetic.json](../../../spikes/decision-adapter/samples.synthetic.json)，按接口草案的完整输入构造（标题、描述、契约摘要、规则、文件面、依赖），只为验证接口形状与打分路径。合成与真实分开统计，禁止相加或平均，合成上的 100% 不构成准确率证据。
 
 ### 5.2 两种规则口径
 
@@ -325,9 +325,9 @@ type AssignSuggestion = {
 | 文件 | 作用 |
 |---|---|
 | [docs/spike-2026-11-08-decision-adapter.md](spike-2026-11-08-decision-adapter.md) | 本报告 |
-| [maniu/spikes/decision-adapter/evaluate.ts](../maniu/spikes/decision-adapter/evaluate.ts) | 只读评估脚本，读名册与两份样本，输出两种口径的 hit@1、兜底数、阈值覆盖与 miss 清单 |
-| [maniu/spikes/decision-adapter/samples.real.json](../maniu/spikes/decision-adapter/samples.real.json) | 40 条真实任务弱标签，每条带台账行号与判定依据 |
-| [maniu/spikes/decision-adapter/samples.synthetic.json](../maniu/spikes/decision-adapter/samples.synthetic.json) | 20 条合成样本，只覆盖名册岗位与内置角色的接口形状 |
+| [maniu/spikes/decision-adapter/evaluate.ts](../../../spikes/decision-adapter/evaluate.ts) | 只读评估脚本，读名册与两份样本，输出两种口径的 hit@1、兜底数、阈值覆盖与 miss 清单 |
+| [maniu/spikes/decision-adapter/samples.real.json](../../../spikes/decision-adapter/samples.real.json) | 40 条真实任务弱标签，每条带台账行号与判定依据 |
+| [maniu/spikes/decision-adapter/samples.synthetic.json](../../../spikes/decision-adapter/samples.synthetic.json) | 20 条合成样本，只覆盖名册岗位与内置角色的接口形状 |
 
 门禁结果：
 
@@ -335,7 +335,7 @@ type AssignSuggestion = {
 - **文档门禁**：`pnpm run test:docs` 退出 0，原文为 `run-gates: 21 passed, 0 failed, 0 skipped`；21 项含 markdown wrap、markdown links、translation pairing、repository references、doc budgets 等全部 PASS。
 - **脚本静态检查**：`pnpm exec oxlint maniu/spikes/decision-adapter/evaluate.ts` 退出 0，原文为 `Found 0 warnings and 0 errors.`（1 个文件、90 条规则）。脚本用 `.ts` 而不是 `.mjs`，因为仓内 `.oxlintrc.json` 的 `ignorePatterns` 含 `**/*.mjs`，用 `.mjs` 跑 oxlint 会得到 `No files found to lint`，那样的门禁是空的。
 - **评估可复现**：`pnpm exec tsx maniu/spikes/decision-adapter/evaluate.ts --out <file> --json <file>` 退出 0；不传输出参数时打印同一份报告。脚本只读仓内文件，不联网、不写产品数据。
-- **配对清单**：新增报告落在 `docs/` 扫描范围内，门禁要求中英配对与 `.i18n.yaml`。按 T-86 先例，在 [translation-pairing.manifest.json](../scripts/translation-pairing.manifest.json) 的 `excluded` 里只加了本报告一行，理由是这是一次性中文单语 spike 报告，补一份翻译配对等于伪造维护承诺；没有改动其他行。
+- **配对清单**：新增报告落在 `docs/` 扫描范围内，门禁要求中英配对与 `.i18n.yaml`。按 T-86 先例，在 [translation-pairing.manifest.json](../../../../scripts/translation-pairing.manifest.json) 的 `excluded` 里只加了本报告一行，理由是这是一次性中文单语 spike 报告，补一份翻译配对等于伪造维护承诺；没有改动其他行。
 
 复现命令：
 

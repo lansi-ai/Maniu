@@ -51,12 +51,12 @@ One follow stream per selected session leaves the Host's request prefix reusable
 - 更新尚未接入 `electron-updater`；设置页与菜单只给「当前版本 + 手动下载说明」，安装入口不可用。
 - 托盘只提供打开与退出；关闭窗口仍直接退出，没有「最小化到托盘」。
 - 运行中关窗确认只在渲染端可用时生效；渲染进程异常时关窗被拒绝，需要强制结束进程。
-- Windows 首版只产未签名安装包，不含自动更新、安装期锁与深链处理；签名与 feed 步骤见 [maniu/windows-packaging.md](../../../maniu/windows-packaging.md)。
+- Windows 首版只产未签名安装包，不含自动更新、安装期锁与深链处理；签名与 feed 步骤见 [docs/desktop-release.md](../../../docs/desktop-release.md)。
 
 ### Dev Note
 
 Before launch the desktop checks the DSH version resolved from the host entry against the [engine configuration](src/engine.ts). A mismatch stops startup. The renderer requests the catalog through `maniuModels/list` and the main process selects the pinned route. Windows packaging [checks the distribution](../../../maniu/scripts/engine-footprint.mjs) after copying the host.
 
-构建与启动见 [maniu/s1.md](../../../maniu/s1.md)；Windows 打包见 [maniu/windows-packaging.md](../../../maniu/windows-packaging.md)。
+构建与启动见 [maniu/RUN.md](../../../maniu/RUN.md)；Windows 打包见 [docs/desktop-release.md](../../../docs/desktop-release.md)。
 
 The browse button's directory picker goes through the main process `maniu:pick-directory` and `dialog.showOpenDialog` (cancel returns null, failures report the reason); it starts at the current project path, falls back to the nearest existing ancestor and then the last successful pick, and persists successful picks in desktop preferences. The host `directory-picker` stays disabled in the release profile; do not mix the two.

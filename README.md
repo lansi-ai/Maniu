@@ -46,7 +46,7 @@ The launcher stops previous instances of this checkout, reuses the current build
 
 The full procedure — repository-local `DSH_HOME`, linking `@maniu/*` into the profile, model credentials, readiness checks, and the Web UI debugging entry `pnpm dsh web --patch maniu/cordis.patch.yml` — is in [RUN.md](maniu/RUN.md). Read the [safety notice](SAFETY.md) before running the harness.
 
-Root commands: `pnpm run build` builds every artifact and runs the aggregate checks, `pnpm run build:check` runs the checks alone, and `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run packages/maniu`, and `pnpm run test:docs` are the completion gates.
+Root commands: `pnpm run build` builds every artifact and runs the aggregate checks, `pnpm run build:check` runs the checks alone, and `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run packages/maniu`, and `pnpm exec tsx scripts/run-gates.ts doc-quick` (compared item by item against the recorded baseline) are the completion gates.
 
 ## Repository layout
 
@@ -56,7 +56,7 @@ Root commands: `pnpm run build` builds every artifact and runs the aggregate che
 | `packages/maniu/client/` | The workbench UI: dashboard, requirements, prototypes, tasks, execution history, office, talent pool, resource library, projects, settings, the prototype studio, the phone-preview popover, and the AI distillation modal. |
 | `packages/maniu/desktop/` | Electron host: windows and preload bridges, in-place prototype hot patching, the LAN mobile-preview server, the read-only source scanner, packaging, and the profile materializer. |
 | `maniu/` | Assembly layer: patch layer, desktop profile, launchers, layered rebuild scripts, upstream baseline and contact-surface records, and the pitfalls notebook. |
-| `docs/` | Governance and product documents, including [PROJECT-RULES.md](docs/PROJECT-RULES.md), [tasks.yaml](docs/tasks.yaml), `active-context.md`, and `desktop-release.md`. |
+| `docs/` | Governance and product documents, including [PROJECT-RULES.md](docs/PROJECT-RULES.md) (Chinese authority: `docs/PROJECT-RULES.zh.md`), [tasks.yaml](docs/tasks.yaml), `active-context.md` (legacy snapshot), and `desktop-release.md` (Chinese authority: `docs/desktop-release.zh.md`). |
 | `.spec/` | Product example data: specification entries, demo tasks, and evidence. Product data, not the development ledger. |
 | `packages/` and `apps/` | Upstream DeepSeek Harness component packages and the application shell. |
 
@@ -66,7 +66,7 @@ Maniu is a desktop second-development build of [DeepSeek Harness](https://github
 
 ## Platform and release status
 
-The desktop targets are Windows x64 and macOS arm64 and x64; Windows installs per user without elevation. Data and log directories, versioning, and channels are defined in `docs/desktop-release.md`.
+The desktop targets are Windows x64 and macOS arm64 and x64; Windows installs per user without elevation. Data and log directories, versioning, and channels are defined in `docs/desktop-release.md` (Chinese authority: `docs/desktop-release.zh.md`).
 
 Every first-phase build is an unsigned internal test artifact. Windows shows an unknown-publisher SmartScreen warning; macOS uses an ad-hoc signature and Gatekeeper blocks the first launch until the user allows it. Automatic updates are not implemented: do not present any build as publicly distributable or notarized. Development and verification use the repository-local `DSH_HOME` and Electron userData directories, never the installed app's data or the registry.
 

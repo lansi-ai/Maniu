@@ -4,7 +4,7 @@
 
 ## 结论
 
-- core set 仍是 333 个包 / 9,962 个受控文件 / 68.17 MiB 受控源码，口径与 `maniu/closure-audit.md` 一致，即 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-desktop-host` 的打包依赖闭包。
+- core set 仍是 333 个包 / 9,962 个受控文件 / 68.17 MiB 受控源码，口径与 `maniu/docs/archive/engineering/closure-audit.md` 一致，即 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-desktop-host` 的打包依赖闭包。
 - 这 333 个包里 276 个（54.24 MiB）从桌面启用装配可达；56 个（12.83 MiB）只由 `apps/cli` 的依赖声明带入，桌面装配既不挂载也解析不到；剩下 1 个是 `@deepseek-ai/dsh` 自身（1.10 MiB）。可排包候选只在后 56 个里。
 - 安装包体积不由这 68.17 MiB 源码决定。本机既有构建产物实测：主运行时载荷解包后 268 MiB（Node 90 + Python 157 + pnpm 22），Office 转换载荷 libreoffice-kit-win32-x64 另有 184 MiB，Electron dist 368 MiB。333 个包是 JS 代码，量级小一个数量级。
 - A 级可安全排包 11 个包 / 1.28 MiB 源码（非桌面 CLI 形态与小工具），收益小但不动产品路径；B 级两块：可选能力 bundle 45 个包 / 11.55 MiB 源码，Office 与 Python 载荷约 341 MiB 解包字节；C 级是运行必需面，不动。
@@ -114,7 +114,7 @@
 - 模型与 provider 8 个包 / 2.08 MiB：`llm`、`llm-deepseek*`、`llm-pi-ai`、`token-meter` 等，会话必需。
 - 桌面壳与打包 30 个包 / 4.23 MiB：含 `@deepseek-ai/dsh`、`dsh-desktop-host`、cordis 家族、`dsh-base`、`dsh-web-app`、`dsh-app-boot`、directory picker 与 `dsh-web-frontend`。
 - python 与 native 5 个包 / 0.05 MiB：win-x64 只会保留 `@deepseek-ai/node-addon-system` 入口包，另外 4 个平台包在选包阶段就按 `os`/`cpu` 剔除，字节可忽略，不值得单独立项。
-- LSP：`packages/lsp/*` 三个包本来就不在 core 闭包里（`maniu/closure-audit.md` 的 59 个非运行时包之一），删源码不影响安装包；要保持的是「别把它加回 `dsh` 的依赖」。
+- LSP：`packages/lsp/*` 三个包本来就不在 core 闭包里（`maniu/docs/archive/engineering/closure-audit.md` 的 59 个非运行时包之一），删源码不影响安装包；要保持的是「别把它加回 `dsh` 的依赖」。
 - 浏览器与 computer-use：`packages/browser-use/*`、`packages/computer-use/*` 不在 core 闭包里；`dsh-cua-bundle` 属 `ON_DEMAND_BUNDLES`，从 npm 现装。也就是说内置浏览器与电脑操作今天不进安装包。
 - web search：`web`、`web-search-deepseek`、`web-deepseek-api`、`web-fetch-http`、`tool-web` 五个包 0.52 MiB。四行装配启用、`tool-web` 禁用；保留（C），删除会改变模型的搜索能力，收益只有半 MiB。
 
@@ -187,7 +187,7 @@ node maniu/scripts/audit-package-closure.mjs --json "$LOCALAPPDATA/Temp/t179-aud
 
 - 本次 `--json` 输出确认了 333 包 / 9,962 文件 / 68.17 MiB、运行时 338、构建 56、测试 3、候选 0、workspace 边 6,523、实测链接 5,095。
 - core set 成员与分组是临时脚本从审计模块的三个导出函数复算的（脚本未入库，属本任务的一次性分析）；复算口径写在上文「口径」一节，任何人可以照同样的规则重跑。
-- 装配可达性用的是 `maniu/profile-slice.md` 附录 A 的 208 行快照作为挂载集合；上游清单变化后要重导再算。
+- 装配可达性用的是 `maniu/docs/archive/engineering/profile-slice.md` 附录 A 的 208 行快照作为挂载集合；上游清单变化后要重导再算。
 
 ## 未验项
 

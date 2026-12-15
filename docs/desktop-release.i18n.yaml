@@ -1,0 +1,76 @@
+# Bilingual-pair consistency record for desktop-release.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/desktop-release.md
+/maniu-desktop-release:
+  en: 5e51e26488fab1d3
+  zh: d5c59dae3543c8ea
+/maniu-desktop-release/0-purpose-and-authority:
+  en: f3256cdb3f3294dc
+  zh: 1720cc9dff732cfe
+/maniu-desktop-release/1-product-identity:
+  en: 4895b215370c1d6f
+  zh: 1af5cf3cdfe063c2
+/maniu-desktop-release/1-product-identity/1-1-application-identity:
+  en: d6df4d44f5d195aa
+  zh: 33d8b26308e330a6
+/maniu-desktop-release/1-product-identity/1-2-version-scheme:
+  en: ec6e33c8bfa0ee1f
+  zh: aec293dd4ab70907
+/maniu-desktop-release/1-product-identity/1-3-user-data-logs-and-migration:
+  en: 0b408e923ac1c411
+  zh: d2671ae5aa3c0928
+/maniu-desktop-release/1-product-identity/1-4-deep-links-and-single-instance:
+  en: a3305a6c58429f3c
+  zh: 75aa5eef60253880
+/maniu-desktop-release/2-current-windows-packaging-chain:
+  en: 8e274504e6e7b70d
+  zh: bbf084f016d7ba30
+/maniu-desktop-release/2-current-windows-packaging-chain/2-1-commands:
+  en: 1749b89374be8983
+  zh: 4d19a5c1ca4244bf
+/maniu-desktop-release/2-current-windows-packaging-chain/2-2-artifact-layout-and-dependency-pruning:
+  en: f4394c0c289034cc
+  zh: e98133edaa34067e
+/maniu-desktop-release/2-current-windows-packaging-chain/2-3-install-and-verification:
+  en: 4360e826fc549849
+  zh: c3109ec2d0ac6489
+/maniu-desktop-release/2-current-windows-packaging-chain/2-4-manual-steps:
+  en: 56bb7616bba673d0
+  zh: 2ffaf9d1127a591b
+/maniu-desktop-release/2-current-windows-packaging-chain/2-5-known-limitations:
+  en: ffe64bcd8f28b448
+  zh: 824c004fa11cc650
+/maniu-desktop-release/3-update-source-and-experience:
+  en: 5324089da2ce603c
+  zh: 9d9e5a4f0203de32
+/maniu-desktop-release/4-signing-gap:
+  en: 5d7906db8dc87c69
+  zh: 8e83ea79cc274215
+/maniu-desktop-release/4-signing-gap/4-1-windows-unsigned:
+  en: 57dd06f9b24fa432
+  zh: bcd422d7fa4d0b92
+/maniu-desktop-release/4-signing-gap/4-2-macos-unsigned:
+  en: f581e08e8a439f02
+  zh: dd9a40de3c926138
+/maniu-desktop-release/4-signing-gap/4-3-t-82-exit-condition:
+  en: 433c51da1f9db73a
+  zh: 5884d3a7b0f7dc4d
+/maniu-desktop-release/5-macos-adaptation-t-80:
+  en: 9d1e9b1bbb9ff493
+  zh: 6a77cb0354613773
+/maniu-desktop-release/6-release-process-and-rollback:
+  en: b82f4fcdad554267
+  zh: 306386918993ddda
+/maniu-desktop-release/6-release-process-and-rollback/6-1-pre-release-checks:
+  en: 3e23c70e83a25293
+  zh: 48ec91ef5b8004ef
+/maniu-desktop-release/6-release-process-and-rollback/6-2-release-steps:
+  en: 71625111fad5b708
+  zh: 897abd19143c2357
+/maniu-desktop-release/6-release-process-and-rollback/6-3-rollback:
+  en: 04b0b70b16402f64
+  zh: 1b3dc89eb5dda293
+/maniu-desktop-release/7-unverified-boundaries:
+  en: 7aee9685c5b8050d
+  zh: 04b4e4aa6395164a
