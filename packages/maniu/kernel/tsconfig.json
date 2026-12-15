@@ -14,6 +14,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../vendor/include"
+    },
+    {
       "path": "../../core/agent"
     },
     {

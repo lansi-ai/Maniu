@@ -11,7 +11,7 @@
     "src/types.ts"
   ],
   "references": [
-    { "path": "../../client/product-analytics/tsconfig.client.json" },
+    { "path": "../../team/agent-team" },
     {
       "path": "../../../vendor/cordis"
     },
@@ -37,7 +37,7 @@
       "path": "../../core/session"
     },
     {
-      "path": "../../extensions/cordis-host-runner"
+      "path": "../../core/session-store"
     },
     {
       "path": "../../goal/goal"
@@ -76,9 +76,6 @@
       "path": "../../interaction/user-questions"
     },
     {
-      "path": "../job-controller/tsconfig.client.json"
-    },
-    {
       "path": "../session-controller/tsconfig.client.json"
     },
     {
@@ -97,22 +94,13 @@
       "path": "../../feedback/command-feedback"
     },
     {
-      "path": "../terminal-controller/tsconfig.client.json"
-    },
-    {
       "path": "../../boot/plugin-manager"
     },
     {
-      "path": "../../boot/plugin-market"
+      "path": "../../account/deepseek-account"
     },
     {
-      "path": "../../document/office-to-pdf"
-    },
-    {
-      "path": "../account-controller"
-    },
-    {
-      "path": "../../credentials/deepseek-account"
+      "path": "../../web/web"
     }
   ]
 }

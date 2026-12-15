@@ -39,6 +39,8 @@
   "exclude": [
     // Client test suites of the pruned frontend packages import modules removed in prune wave 2.
     "packages/api/*/tests/**",
+    "packages/client/connection/tests/**",
+    "packages/client/file-upload/tests/**",
     "packages/extensions/cordis-client-runner/tests/**",
     "packages/test-support/client-runtime/tests/**",
     "packages/test-support/remote-mock/tests/**"
@@ -48,8 +50,6 @@
 
     // Producer-to-UI spill tests use the ptc-runtime contract with the real tool registry.
     { "path": "./packages/ptc-runtime/ptc-runtime" },
-    { "path": "./packages/core/tool-executor-native" },
-    { "path": "./packages/core/tool-executor-ptc" },
     // Shared leaf: web e2e boots the real host webserver (fixture + real-host
     // smoke policy). webserver has zero workspace deps and no cordis merge,
     // so it cannot drag host-side Context augmentation into this program.
@@ -58,9 +58,6 @@
     // from the cordis-free dsh-compaction/checkpoint leaf. Composite rootDir
     // rules make that path depend on this project reference.
     { "path": "./packages/compaction/compaction" },
-    { "path": "./packages/client/connection/tsconfig.client.json" },
-    { "path": "./packages/api/gateway/tsconfig.client.json" },
-    { "path": "./packages/client/file-upload/tsconfig.client.json" },
     { "path": "./packages/typert/registry" },
     { "path": "./packages/test-support/tool-testkit" },
     { "path": "./packages/context/file-reference" },

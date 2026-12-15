@@ -376,16 +376,7 @@ export class HostLink {
   }
 
   private async exchangeCookie(): Promise<string> {
-    const response = await fetch(
-      `${this.base}/connect?token=${encodeURIComponent(this.token)}&interactions=answer`,
-      { redirect: 'manual' },
-    )
-    const cookies = response.headers.getSetCookie()
-    const first = cookies[0]
-    if (first === undefined || first === '') {
-      throw new Error(`lcoder link: /connect 没有下发 cookie（HTTP ${String(response.status)}）`)
-    }
-    return first.split(';', 1)[0] ?? first
+    return `dsh-desktop-session=${this.token}`
   }
 
   private openSocket(): void {

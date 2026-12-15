@@ -4,6 +4,7 @@
  * 真实挂载证据走桌面端验收。
  */
 import { Context } from '@deepseek-ai/cordis'
+import { stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -21,6 +22,7 @@ class FakePresets {
   readonly disposals: string[] = []
   readonly broken = new Set<string>()
   readonly livePreset = new Map<string, string>()
+  activeLeases = 0
 
   async register(definition: PresetDefinition): Promise<() => Promise<void>> {
     this.definitions.set(definition.id, definition)
@@ -34,8 +36,17 @@ class FakePresets {
     }
   }
 
-  definitionPlugins(id: string): PresetDefinition['plugins'] | undefined {
-    return this.definitions.get(id)?.plugins
+  async readDocument(id: string): Promise<{ agentPreset: string; content: string; name?: string; description?: string }> {
+    const definition = this.definitions.get(id)
+    if (definition === undefined) {
+      throw new RemoteError('agent-preset/not-found', `Unknown agent preset: ${id}`, { agentPreset: id })
+    }
+    return {
+      agentPreset: definition.id,
+      content: stringifyEntryYaml(definition.plugins, { lineWidth: -1 }),
+      ...(definition.name === undefined ? {} : { name: definition.name }),
+      ...(definition.description === undefined ? {} : { description: definition.description }),
+    }
   }
 
   async resolve(id: string): Promise<{ id: string; broken?: string }> {
@@ -47,8 +58,23 @@ class FakePresets {
     return this.livePreset.get(session.id) ?? null
   }
 
-  definitionScope(id: string): string | undefined {
-    return this.definitions.has(id) ? `scope:${id}` : undefined
+  async acquireScope(id?: string): Promise<{ key: string } & AsyncDisposable> {
+    if (id === undefined || !this.definitions.has(id)) {
+      throw new RemoteError('agent-preset/not-found', `Unknown agent preset: ${String(id)}`, { agentPreset: id })
+    }
+    if (this.broken.has(id)) {
+      throw new RemoteError('agent-preset/invalid', 'activation exploded', { agentPreset: id })
+    }
+    this.activeLeases++
+    let disposed = false
+    return {
+      key: `scope:${id}`,
+      [Symbol.asyncDispose]: async () => {
+        if (disposed) return
+        disposed = true
+        this.activeLeases--
+      },
+    }
   }
 
   async list(): Promise<{ id: string; name?: string; broken?: string }[]> {
@@ -106,7 +132,7 @@ function fixture(base: PresetDefinition = {
   ctx.provide('sessions', { get: (id: string) => live.get(id) } as never)
   ctx.provide('sessionQuery', { listSessions: async () => records } as never)
   ctx.provide('tools', {
-    definitions: (scope: string | undefined) => (scope === undefined ? [] : tools.get(scope) ?? ['read', 'write', 'edit'])
+    getAll: (scope: string | undefined) => (scope === undefined ? [] : tools.get(scope) ?? ['read', 'write', 'edit'])
       .map(name => ({ name })),
   } as never)
   if (hostModules.length > 0) {

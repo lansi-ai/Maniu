@@ -10,8 +10,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import SessionStore from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { buildSessionHeader, SessionId, type Session } from '@deepseek-ai/dsh-session'
 import type { SessionFollowFrame } from '@deepseek-ai/dsh-api-session-controller/types'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as ToolTodo from '@deepseek-ai/dsh-tool-todo'
@@ -38,6 +39,7 @@ afterEach(async () => {
 async function harness(): Promise<{ ctx: Context; session: Session; todo: TodoTool }> {
   const ctx = new Context()
   ownedContexts.add(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SessionProjectionRegistry)
@@ -60,7 +62,15 @@ async function harness(): Promise<{ ctx: Context; session: Session; todo: TodoTo
     defaultModelSelection: () => ({ provider: 'p', model: 'm' }),
     cwd: '/tmp',
   })
-  const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace', agentPreset: 'maniu-prototype' } })
+  const session = prepareStoredSession(
+    ctx,
+    await ctx.sessionData.create(buildSessionHeader(SessionId('studio-todo-1'), { cwd: '/workspace', agentPreset: 'maniu-prototype' })),
+    { mode: 'create' },
+  )
+  ctx.effect(function* () {
+    yield ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+  }, 'studio-todo-follow.session')
   await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
   if (todo === undefined) throw new Error('tool-todo 没有注册 todo_write')
   return { ctx, session, todo }

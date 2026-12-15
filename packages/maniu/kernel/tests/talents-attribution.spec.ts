@@ -1,5 +1,6 @@
 /** 网关归属头：会话头常带，人才头只在会话绑定已登记人才时带上。 */
 import { Context } from '@deepseek-ai/cordis'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-llm-pi-ai'
 import { describe, expect, it } from 'vitest'
@@ -22,15 +23,15 @@ function harness(): {
   const ctx = new Context()
   ctx.provide('agentPresets', {
     presetForSession: (session: Session) => session.header.agentPreset ?? null,
-    definitionPlugins: () => undefined,
-    definitionScope: () => undefined,
+    readDocument: async (id: string) => { throw new RemoteError('agent-preset/not-found', `Unknown agent preset: ${id}`, {}) },
+    acquireScope: async (id?: string) => { throw new RemoteError('agent-preset/not-found', `Unknown agent preset: ${String(id)}`, {}) },
     register: async () => async () => {},
     resolve: async () => ({ id: 'x' }),
   } as never)
   ctx.provide('pluginPackages', { packageOf: () => undefined } as never)
   ctx.provide('sessions', { get: (id: string) => sessions.get(id) } as never)
   ctx.provide('sessionQuery', { listSessions: async () => [] } as never)
-  ctx.provide('tools', { definitions: () => [] } as never)
+  ctx.provide('tools', { getAll: () => [] } as never)
   apply(ctx)
   return {
     ctx,

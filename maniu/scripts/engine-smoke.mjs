@@ -57,7 +57,33 @@ try {
     await call('session', 'selectModel', { request: {
       sessionId: session.sessionId, provider: provider.id, model: provider.models[0].id,
     } })
-    console.log('DSH', engine.version, '目录组', catalog.groups.length, '服务商失败', catalog.failures.length, '已创建空白会话')
+    // 验证云账号服务、人才目录/作用域/工具白名单、人机命令与原型服务在真实宿主下均可用
+    const cloudState = await call('lcoderCloud', 'state', {})
+    assert.ok(cloudState && typeof cloudState === 'object', 'lcoderCloud/state 不可用')
+    const presets = await call('agentPresets', 'list', {})
+    assert.ok(Array.isArray(presets.presets) && presets.presets.some(p => p.id === 'maniu-review' && !p.broken), '内置角色 maniu-review 不可用')
+    const talentCatalog = await call('agentTalents', 'catalog', {})
+    assert.ok(Array.isArray(talentCatalog.presets) && talentCatalog.presets.some(p => p.id === 'maniu-review'), 'agentTalents/catalog 缺少基础角色')
+    const reviewTools = await call('agentTalents', 'presetTools', { presetId: 'maniu-review' })
+    assert.ok(!reviewTools.broken && Array.isArray(reviewTools.tools) && reviewTools.tools.some(t => t.name === 'file_read'),
+      'agentTalents/presetTools 失败: ' + JSON.stringify(reviewTools))
+    const applied = await call('agentTalents', 'applyTalents', {
+      request: {
+        talents: [{
+          id: 'smoke-reviewer',
+          name: '冒烟评审',
+          config: { version: 1, basePreset: 'maniu-review', tools: ['file_read'] },
+        }],
+      },
+    })
+    assert.equal(applied.applied.length, 1, '动态人才注册失败')
+    await call('agentTalents', 'removeTalent', { talentId: 'smoke-reviewer' })
+    const cmds = await call('commands', 'list', { agentId: session.sessionId })
+    assert.ok(Array.isArray(cmds) && cmds.length > 0, 'commands/list 不可用')
+    const snaps = await call('prototype', 'listSnapshots', { input: { sessionId: session.sessionId } })
+    assert.ok(Array.isArray(snaps.snapshots), 'prototype/listSnapshots 不可用')
+    console.log('DSH', engine.version, '目录组', catalog.groups.length, '服务商失败', catalog.failures.length,
+      '评审工具数', reviewTools.tools.length, '命令数', cmds.length, '已创建空白会话')
     return session.sessionId
   })
   await withHost(async call => {

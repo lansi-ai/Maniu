@@ -191,7 +191,7 @@ export function clientBundle(
     const clientFaces = options.dualClient === true
       ? [nodeClientConfig(manifest, clientEntry), client]
       : [client]
-    if (face === 'host') return options.hostPhase === true ? node : [SKIP_WORKSPACE_BUILD]
+    if (face === 'host') return node
     if (face === 'client') {
       return options.hostPhase === true ? clientFaces : [...node, ...clientFaces]
     }

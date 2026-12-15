@@ -6,9 +6,9 @@ import { createRequire } from 'node:module'
  * 单版本构建。升级分支整组替换版本、上游基线与目录接口，主线只保留验收通过的组合。
  */
 export const engine = {
-  version: '0.2.2-alpha.2',
-  upstream: 'ce7073d51254c26cd63b22a60835b8f948deb447',
-  catalog: 'session/modelCatalog',
+  version: '0.3.0-rc.2',
+  upstream: '3c8592f5417a5cb74e52832ac656260f3a3b58ee',
+  catalog: 'models/catalog',
 } as const
 
 /**

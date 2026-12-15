@@ -17,6 +17,7 @@ function isBuildFaceClient(value: unknown): boolean {
  * entry in the desktop workspace package.
  */
 const PRUNED_CLIENT_FACES = new Set([
+  'packages/api/gateway',
   'packages/api/job-controller',
   'packages/api/remote-access',
   'packages/api/remotes',
@@ -24,6 +25,8 @@ const PRUNED_CLIENT_FACES = new Set([
   'packages/api/terminal-controller',
   'packages/api/workspace-controller',
   'packages/api/workspace-files',
+  'packages/client/connection',
+  'packages/client/file-upload',
   'packages/extensions/cordis-client-runner',
   'packages/extensions/ui-cordis',
   'packages/session/message-quotes',

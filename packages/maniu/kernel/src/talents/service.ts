@@ -8,6 +8,7 @@
  */
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -93,7 +94,7 @@ export class AgentTalents extends TypertRemoteService {
    */
   @Remote('applyTalents')
   async applyTalents(request: TalentApplyRequest): Promise<TalentApplyResult> {
-    const prepared = this.prepare(request)
+    const prepared = await this.prepare(request)
     const applied: TalentApplied[] = []
     const skipped: string[] = []
     const staged: { previous: AppliedTalent | undefined; entry: AppliedTalent }[] = []
@@ -216,15 +217,23 @@ export class AgentTalents extends TypertRemoteService {
     const preset = (await this.owner.agentPresets.list()).find(row => row.id === presetId)
     if (preset === undefined) return { presetId, tools: [], broken: `unknown agent preset: ${presetId}` }
     if (preset.broken !== undefined) return { presetId, tools: [], broken: preset.broken }
-    const scope = this.owner.agentPresets.definitionScope(presetId)
-    if (scope === undefined) return { presetId, tools: [], broken: 'the preset exposes no tool scope' }
-    const role = this.kernelRoleOf(presetId)
-    const keep = role === null ? undefined : new Set(roleToolNames(role))
-    const tools = this.owner.tools.definitions(scope)
-      .filter(definition => keep === undefined || keep.has(definition.name))
-      .map((definition): TalentCatalogTool => ({ name: definition.name, description: definition.description }))
-      .sort((left, right) => left.name.localeCompare(right.name))
-    return { presetId, tools }
+    let lease: Awaited<ReturnType<Context['agentPresets']['acquireScope']>>
+    try {
+      lease = await this.owner.agentPresets.acquireScope(presetId)
+    } catch (error: unknown) {
+      return { presetId, tools: [], broken: error instanceof Error ? error.message : String(error) }
+    }
+    try {
+      const role = await this.kernelRoleOf(presetId)
+      const keep = role === null ? undefined : new Set(roleToolNames(role))
+      const tools = this.owner.tools.getAll(lease.key)
+        .filter(definition => keep === undefined || keep.has(definition.name))
+        .map((definition): TalentCatalogTool => ({ name: definition.name, description: definition.description }))
+        .sort((left, right) => left.name.localeCompare(right.name))
+      return { presetId, tools }
+    } finally {
+      await lease[Symbol.asyncDispose]()
+    }
   }
 
   /**
@@ -274,12 +283,25 @@ export class AgentTalents extends TypertRemoteService {
     }
   }
 
+  /** 通过公开 `readDocument` 读取基础 preset 的声明行；未注册时返回 undefined。 */
+  private async definitionPlugins(presetId: string): Promise<PresetDefinition['plugins'] | undefined> {
+    let content: string
+    try {
+      content = (await this.owner.agentPresets.readDocument(presetId)).content
+    } catch (error: unknown) {
+      if (error instanceof RemoteError && error.code === 'agent-preset/not-found') return undefined
+      throw error
+    }
+    const parsed = parseEntryYaml(content)
+    return Array.isArray(parsed) ? parsed as PresetDefinition['plugins'] : undefined
+  }
+
   /**
    * preset 挂着的内核角色：只有 `@maniu/kernel` 且配置了已知 `role` 时才收窄工具面。
    * 认不出的角色名按「没有角色」处理——只读取面不该因为配置笔误整页报错。
    */
-  private kernelRoleOf(presetId: string): RoleId | null {
-    for (const row of this.owner.agentPresets.definitionPlugins(presetId) ?? []) {
+  private async kernelRoleOf(presetId: string): Promise<RoleId | null> {
+    for (const row of await this.definitionPlugins(presetId) ?? []) {
       if (packageNameOf(row.name) !== '@maniu/kernel') continue
       const config: unknown = row.config
       if (typeof config !== 'object' || config === null) continue
@@ -327,17 +349,17 @@ export class AgentTalents extends TypertRemoteService {
     }
   }
 
-  private prepare(request: TalentApplyRequest): PreparedTalent[] {
+  private async prepare(request: TalentApplyRequest): Promise<PreparedTalent[]> {
     const selection = validateApplyRequest(request)
     const composed = new Map<string, PresetDefinition['plugins']>()
     const prepared: PreparedTalent[] = []
-    for (const talent of selection.talents) prepared.push(this.prepareOne(talent, composed))
+    for (const talent of selection.talents) prepared.push(await this.prepareOne(talent, composed))
     return prepared
   }
 
-  private prepareOne(talent: ValidatedTalent, composed: Map<string, PresetDefinition['plugins']>): PreparedTalent {
+  private async prepareOne(talent: ValidatedTalent, composed: Map<string, PresetDefinition['plugins']>): Promise<PreparedTalent> {
     const owned = this.entries.get(talent.talentId)
-    if (owned === undefined && this.owner.agentPresets.definitionPlugins(talent.presetId) !== undefined) {
+    if (owned === undefined && await this.definitionPlugins(talent.presetId) !== undefined) {
       throw new RemoteError('agent-talent/reserved',
         `Agent preset ${talent.presetId} is already declared by a non-talent source`,
         { talentId: talent.talentId, presetId: talent.presetId })
@@ -345,7 +367,7 @@ export class AgentTalents extends TypertRemoteService {
     let base: PresetDefinition['plugins'] = []
     const basePreset = talent.config.basePreset
     if (basePreset !== undefined) {
-      const declared = composed.get(basePreset) ?? this.owner.agentPresets.definitionPlugins(basePreset)
+      const declared = composed.get(basePreset) ?? await this.definitionPlugins(basePreset)
       if (declared === undefined) {
         throw invalidTalent(talent.talentId, `config.basePreset "${basePreset}" is not a registered agent preset`)
       }
@@ -408,7 +430,7 @@ export class AgentTalents extends TypertRemoteService {
       if (resolved.broken !== undefined) {
         throw invalidTalent(item.talentId, `preset activation failed: ${resolved.broken}`)
       }
-      this.assertKnownTools(item)
+      await this.assertKnownTools(item)
       return { ...item, dispose }
     } catch (error: unknown) {
       await dispose()
@@ -417,18 +439,24 @@ export class AgentTalents extends TypertRemoteService {
   }
 
   /** 挂载后按 preset 作用域的工具面拒绝白名单里不存在的工具。 */
-  private assertKnownTools(item: PreparedTalent): void {
+  private async assertKnownTools(item: PreparedTalent): Promise<void> {
     if (item.tools === undefined) return
-    const scope = this.owner.agentPresets.definitionScope(item.presetId)
-    if (scope === undefined) {
-      throw invalidTalent(item.talentId, 'the activated preset exposes no scope to inspect its tools')
+    let lease: Awaited<ReturnType<Context['agentPresets']['acquireScope']>>
+    try {
+      lease = await this.owner.agentPresets.acquireScope(item.presetId)
+    } catch (error: unknown) {
+      throw invalidTalent(item.talentId, error instanceof Error ? error.message : String(error))
     }
-    const known = new Set(this.owner.tools.definitions(scope).map(definition => definition.name))
-    const unknown = item.tools.filter(name => !known.has(name))
-    if (unknown.length > 0) {
-      throw new RemoteError('agent-talent/unknown-tool',
-        `Talent ${item.talentId} names tool(s) this preset does not expose: ${unknown.join(', ')}`,
-        { talentId: item.talentId, tools: unknown })
+    try {
+      const known = new Set(this.owner.tools.getAll(lease.key).map(definition => definition.name))
+      const unknown = item.tools.filter(name => !known.has(name))
+      if (unknown.length > 0) {
+        throw new RemoteError('agent-talent/unknown-tool',
+          `Talent ${item.talentId} names tool(s) this preset does not expose: ${unknown.join(', ')}`,
+          { talentId: item.talentId, tools: unknown })
+      }
+    } finally {
+      await lease[Symbol.asyncDispose]()
     }
   }
 

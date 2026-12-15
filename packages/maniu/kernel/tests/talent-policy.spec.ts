@@ -54,8 +54,15 @@ describe('talent policy row', () => {
   it('reports an unknown tool as a talent failure', () => {
     const h = harness({ talentId: 'a1', tools: ['read'] })
     const restrict = vi.fn(() => { throw new Error('tools.restrict() names unknown global tool "read"') })
-    expect(() => { h.emit(agent('talent-a1', restrict), 'startup') })
-      .toThrow(/talent a1: tools\.restrict\(\) names unknown global tool/)
+    let caught: unknown
+    try {
+      h.emit(agent('talent-a1', restrict), 'startup')
+    } catch (error: unknown) {
+      caught = error
+    }
+    const inner = caught instanceof AggregateError ? caught.errors[0] : caught
+    expect(inner).toBeInstanceOf(Error)
+    expect((inner as Error).message).toMatch(/talent a1: tools\.restrict\(\) names unknown global tool/)
   })
 
   it('does nothing at all without tools or model', () => {

@@ -18,9 +18,6 @@
     - id: workspace-files
       name: '@deepseek-ai/dsh-api-workspace-files'
 
-    - id: account-controller
-      name: '@deepseek-ai/dsh-api-account-controller'
-
     - id: settings-controller
       name: '@deepseek-ai/dsh-api-settings-controller'
 

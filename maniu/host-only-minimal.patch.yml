@@ -14,3 +14,5 @@
   disabled: true
 - id: hmr
   disabled: true
+- id: cli-account
+  disabled: true

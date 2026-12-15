@@ -1,5 +1,6 @@
 /** 最小宿主进程：用 `desktop` 启动语义跑一份 profile，并把 ready URL 报回主进程。 */
 
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { delimiter, join } from 'node:path'
 import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
@@ -62,7 +63,26 @@ async function main(): Promise<void> {
   })
   process.once('disconnect', () => { void stop() })
   const { ctx } = await application
-  const url = ctx.connection.authenticatedUrl(`${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}`)
+  const secret = randomBytes(32).toString('base64url')
+  const expected = Buffer.from(secret, 'ascii')
+  const peer = ctx.connection.createPeer({ principal: { kind: 'owner' }, interactions: 'answer' })
+  ctx.connection.authentication.register({
+    authenticate(request) {
+      const cookie = request.headers instanceof Headers ? request.headers.get('cookie') : request.headers.cookie
+      if (typeof cookie !== 'string') return undefined
+      let value: string | undefined
+      for (const part of cookie.split(';')) {
+        const equals = part.indexOf('=')
+        if (equals < 0 || part.slice(0, equals).trim() !== 'dsh-desktop-session') continue
+        if (value !== undefined) return undefined
+        value = part.slice(equals + 1).trim()
+      }
+      if (value === undefined || !/^[A-Za-z0-9_-]{43}$/u.test(value)) return undefined
+      const actual = Buffer.from(value, 'ascii')
+      return actual.length === expected.length && timingSafeEqual(actual, expected) ? peer : undefined
+    },
+  })
+  const url = `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}/?token=${encodeURIComponent(secret)}`
   send({ type: 'ready', url })
 }
 
